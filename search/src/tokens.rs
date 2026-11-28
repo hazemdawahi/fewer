@@ -393,7 +393,7 @@ fn replies_word(n: u64) -> String {
 
 /// The kept counts' file in the store, and its version (a file of another version is not read:
 /// all is counted again).
-const CACHE: &str = "tokens-cache.jsonl";
+pub const CACHE: &str = "tokens-cache.jsonl";
 const CACHE_V: i64 = 1;
 
 /// One saved session's counts as kept: its pieces then (`sig`), its counts on each side, its Mode.

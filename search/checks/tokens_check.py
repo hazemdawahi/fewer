@@ -325,11 +325,13 @@ ok(card_now() == off, "a broken file of kept counts: all counted again")
 os.remove(KEPT)
 r = subprocess.run([SEARCH, "tokens", "--split", "2026-11-22"], cwd=PROJ, env=env, capture_output=True, text=True)
 ok(r.returncode == 0 and not os.path.exists(KEPT), "--split counts in full and keeps nothing: %r" % r.stdout[-200:])
+ok(card_now() == off and os.path.exists(KEPT), "the counts are kept again")
 
 # the totals alone (/fewer-memory): no project's lines
 r = subprocess.run([SEARCH, "memory", "--total"], cwd=PROJ, env=env, capture_output=True, text=True)
 ok(r.returncode == 0 and r.stdout.startswith("fewer's memory, in ") and " outputs, files and chats, from " in r.stdout and "no size limit: nothing is deleted on its own" in r.stdout and "  1. " not in r.stdout, "memory --total: %r" % r.stdout[-400:])
 r = subprocess.run([SEARCH, "memory", "clear", "--yes"], cwd=PROJ, env=env, capture_output=True, text=True)
 ok(r.returncode == 0, "memory clear: %r" % r.stdout[-300:])
+ok(not os.path.exists(KEPT), "memory clear deletes the kept counts too")
 print("FAILED: %d" % len(fails) if fails else "ALL PASSED")
 sys.exit(1 if fails else 0)

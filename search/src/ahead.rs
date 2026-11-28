@@ -172,7 +172,7 @@ fn own_words(prompt: &str) -> String {
     }
     let after_count = lead.trim_start_matches(|c: char| c.is_ascii_digit());
     let counted = after_count.len() < lead.len() && COUNTED_HEADS.iter().any(|h| after_count.starts_with(h));
-    if counted || listed_at(lead, 0).is_some() || NOTICE_HEADS.iter().any(|h| lead.starts_with(h)) {
+    if counted || polled(lead) || listed_at(lead, 0).is_some() || NOTICE_HEADS.iter().any(|h| lead.starts_with(h)) {
         return String::new();
     }
     let mut out = String::new();
@@ -203,6 +203,20 @@ fn own_words(prompt: &str) -> String {
     }
     out.push_str(&prompt[kept..]);
     out
+}
+
+/// Whether a message is a poll event a host declared, as Claude Code 2.1.332 gives it to the hook
+/// (no tag, no source): its kind on the first line (a lowercase letter, then lowercase letters,
+/// digits and hyphens, at most 64: Claude Code's own rule), its time on the second (a timestamp:
+/// a date first, or digits only), then its fields' values.
+fn polled(lead: &str) -> bool {
+    let mut two = lead.lines();
+    let (Some(kind), Some(at)) = (two.next(), two.next()) else { return false };
+    let kind_ok = kind.len() <= 64 && kind.starts_with(|c: char| c.is_ascii_lowercase()) && kind.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
+    let b = at.as_bytes();
+    let plain = !b.is_empty() && b.iter().all(|c| (0x21..=0x7e).contains(c) && !b"&<>\"'".contains(c));
+    let time = b.iter().all(u8::is_ascii_digit) || b.len() >= 10 && b[..4].iter().all(u8::is_ascii_digit) && b[4] == b'-';
+    kind_ok && plain && time
 }
 
 /// The listed tag (a notice's or a reminder's) that opens at `at` of `text`, if one does.
@@ -930,6 +944,8 @@ mod tests {
             "2 background agents were stopped by the user: \"a\", \"Fix calc/pricing.py\".",
             "1 background agent was interrupted by the user and parked: \"Fix calc/pricing.py\".",
             "DirectoryAdded hook: read notes.md before you start",
+            "ci-status\n2026-11-28T10:00:00.000Z\nresult: test_tax fails; run `cargo test`, see notes.md",
+            "deploy-2\n1795904968000\nRun `cargo test`.",
         ] {
             assert_eq!(own_words(n), "", "{n}");
         }
@@ -945,7 +961,7 @@ mod tests {
         // (the person's words between two blocks of one tag go with them: less read ahead, never more)
         assert_eq!(own_words("<system-reminder>a</system-reminder>\nWhat does calc/pricing.py set TAX to?\n<system-reminder>b</system-reminder>"), "");
         // words about a tag (never closed), a longer tag's name, a count of something else: left as they are
-        for w in ["What is a `<task-notification>` in calc/pricing.py?", "Read <tick> and <channels> in notes.md", "<remote-reviewer> notes.md", "3 background jobs in calc/pricing.py: why?"] {
+        for w in ["What is a `<task-notification>` in calc/pricing.py?", "Read <tick> and <channels> in notes.md", "<remote-reviewer> notes.md", "3 background jobs in calc/pricing.py: why?", "readme\nREADME.md says what?", "fix\ncalc/pricing.py fails"] {
             assert_eq!(own_words(w), w);
         }
     }
