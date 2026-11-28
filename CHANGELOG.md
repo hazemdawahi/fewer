@@ -1,10 +1,14 @@
 # Changelog
 
-## Unreleased
+## 1.2.2 (2026-11-28)
 
-- When an update takes Fewer's old `autoCompactWindow` line out, its restart line now says what
-  is enough: Reload Window in VSCode, or starting `claude` again in a terminal; quitting VSCode
-  is not needed.
+- When Fewer takes its old `autoCompactWindow` line out (`fewer update`, `fewer on`, `fewer off`
+  or `fewer uninstall`), its restart line now says what is enough: Reload Window in VSCode, or
+  starting `claude` again in a terminal; quitting VSCode is not needed.
+- Read-ahead acts only on your own words: it no longer reads or runs what Claude Code's own
+  notices name, such as a background job's report or a message from another session.
+- `fewer tokens` is quick after its first run: it keeps each chat's counts and reads again only
+  the chats that changed. The numbers are the same as before.
 
 ## 1.2.1 (2026-11-27)
 

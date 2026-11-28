@@ -6,7 +6,9 @@ time given, and for every project; every number checked against Python's own cou
 lines (each reply once by its message id), and fewer's own runs (helpers.jsonl: helpers of the
 side their time falls in, counted with the session that started them); the card on top (the
 percent, the day, about what it saved) and the table (chats, replies, tokens per reply, a chat's
-first reply), in plain words: no UTC, no API prices. Then `memory --total` in plain words, and
+first reply), in plain words: no UTC, no API prices; the counts kept in the store (the same card
+again, and the card counted from nothing after new lines, other periods or a broken file). Then
+`memory --total` in plain words, and
 `memory clear`. Every process gets a made-up HOME and agents' folders
 (safe_env.py); WORK is a new scratch folder.
 """
@@ -286,6 +288,43 @@ r = subprocess.run([SEARCH, "tokens", "--here"], cwd=WORK + "/empty", env=dict(e
 ok(r.returncode == 0 and "no saved Claude Code chat" in r.stdout, "an empty project: %r" % r.stdout[-200:])
 r = subprocess.run([SEARCH, "tokens", "--split", "yesterday"], cwd=PROJ, env=env, capture_output=True, text=True)
 ok(r.returncode == 2 and "--split takes a UTC time" in r.stderr, "a bad --split is a usage error")
+
+# the counts kept in the store (tokens-cache.jsonl, 1.2.2): the card again is the same; after a
+# session's new lines, fewer's periods changed or a broken file, the same as counting everything
+# from nothing; --split keeps nothing
+KEPT = HOME + "/tokens-cache.jsonl"
+
+
+def card_now(args=("tokens",)):
+    r = subprocess.run([SEARCH] + list(args), cwd=PROJ, env=env, capture_output=True, text=True)
+    return r.returncode, r.stdout
+
+
+def from_nothing(args=("tokens",)):
+    if os.path.exists(KEPT):
+        os.remove(KEPT)
+    return card_now(args)
+
+
+ok(os.path.exists(KEPT), "the counts are kept in the store")
+first = card_now()
+ok(first[0] == 0 and first == card_now() and first == from_nothing(), "the card from the counts kept is the card counted from nothing: %r" % (first,))
+with open(os.path.join(folder, SID + ".jsonl"), "a") as f:
+    f.write(json.dumps(reply("m5", "2026-11-24T10:00:00Z", False, 2, 1000, 47000, 100)) + "\n")
+subprocess.run([SEARCH, "sessions", "sync"], cwd=PROJ, env=env, capture_output=True)
+subprocess.run([SEARCH, "pack-pending", "--wait"], cwd=PROJ, env=env, capture_output=True)
+again = card_now()
+ok(again[0] == 0 and again != first and again == from_nothing(), "a session with new lines is counted again: %r" % (again,))
+with open(HOME + "/config", "a") as f:
+    f.write("savers.off = 2026-11-24T09:59:00\n")
+off = card_now()
+ok(off[0] == 0 and off != again and off == from_nothing(), "fewer's periods changed: all counted again: %r" % (off,))
+with open(KEPT, "w") as f:
+    f.write("not json\n")
+ok(card_now() == off, "a broken file of kept counts: all counted again")
+os.remove(KEPT)
+r = subprocess.run([SEARCH, "tokens", "--split", "2026-11-22"], cwd=PROJ, env=env, capture_output=True, text=True)
+ok(r.returncode == 0 and not os.path.exists(KEPT), "--split counts in full and keeps nothing: %r" % r.stdout[-200:])
 
 # the totals alone (/fewer-memory): no project's lines
 r = subprocess.run([SEARCH, "memory", "--total"], cwd=PROJ, env=env, capture_output=True, text=True)

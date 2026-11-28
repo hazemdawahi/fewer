@@ -22,6 +22,10 @@
 //! which costs a reply to read: 2.1.332, lDe=1e4). Nothing read past the session's Read rules and
 //! the project's bounds; secrets hidden, as in every view of fewer's. Off: `ahead = off` in
 //! fewer's config. On any trouble, nothing: Claude Code goes on as without it.
+//!
+//! Only the person's own words are read ahead (own_words, 2026-11-28): a message that is one of
+//! Claude Code's notices (a background task's or a workflow's report, another session's message)
+//! gives nothing, and the notices and reminders inside a message are taken out first.
 
 use std::ffi::OsString;
 use std::io::Read;
@@ -64,9 +68,18 @@ enum Job {
 /// UserPromptSubmit: what the message names, read and run, as the hook's JSON; None when it names
 /// nothing fewer reads ahead, or read-ahead is off.
 pub fn ahead(j: &Json) -> Option<String> {
-    let prompt = j.get("prompt").and_then(Json::str)?.trim();
-    // (a slash command is Claude Code's own; a very long message is mostly its own text)
-    if prompt.is_empty() || prompt.starts_with('/') || prompt.len() > 20_000 {
+    let whole = j.get("prompt").and_then(Json::str)?;
+    // (a very long message is mostly Claude Code's own text; a message Claude Code sends by itself,
+    // as its hook input says once it names a source (2.1.332 does not yet): a system notice, a
+    // loop's or a scheduled wakeup, a poll event)
+    if whole.trim().len() > 20_000 || matches!(j.get("source").and_then(Json::str), Some("system" | "loop_wakeup" | "schedule_wakeup" | "poll_event")) {
+        return None;
+    }
+    // (what Claude Code wrote, such as a background task's report, is never read ahead; a slash
+    // command is Claude Code's own too)
+    let own = own_words(whole);
+    let prompt = own.trim();
+    if prompt.is_empty() || prompt.starts_with('/') {
         return None;
     }
     let home = crate::store::home().ok()?;
@@ -86,6 +99,133 @@ pub fn ahead(j: &Json) -> Option<String> {
     }
     let context = format!("{HEAD}\n{text}");
     Some(Json::o(vec![("hookSpecificOutput", Json::o(vec![("hookEventName", "UserPromptSubmit".into()), ("additionalContext", context.into())]))]).to_string())
+}
+
+/// What Claude Code wraps around what the person did not write (its tags, as Claude Code 2.1.332
+/// lists them): a background task's or a workflow's report, a message from another session, a
+/// teammate, a channel or Slack, an artifact's page, the web's or a widget's text, a cloud plan,
+/// an event a host sends.
+const NOTICES: [&str; 27] = [
+    "task-notification",
+    "teammate-message",
+    "cross-session-message",
+    "agent-message",
+    "coordinator-relay",
+    "channel",
+    "tick",
+    "wake",
+    "remote-review",
+    "remote-review-progress",
+    "slack-ping",
+    "slack-tag-message",
+    "voice-call-talk",
+    "fetched-web-content",
+    "untrusted-widget-state",
+    "mcp-resource-update",
+    "mcp-polling-update",
+    "artifact-type-instructions",
+    "cowritten-artifact-html",
+    "artifact-file-content",
+    "artifact-origin-notes",
+    "artifact-stored-declaration",
+    "artifact-content-authored-by-others",
+    "artifact-room-event",
+    "artifact-view-context",
+    "ultraplan",
+    "event",
+];
+
+/// Claude Code's reminders and a hook's words, which it may add to the person's.
+const REMINDERS: [&str; 3] = ["system-reminder", "system_reminder", "user-prompt-submit-hook"];
+
+/// How Claude Code begins a notice it writes in plain words (2.1.332): an artifact's comments or
+/// page, a background observer's report, a cloud plan approved in the browser, a scheduled task
+/// missed while it was closed, a background agent stopped, a DirectoryAdded hook's words.
+const NOTICE_HEADS: [&str; 9] = [
+    "[Artifact comment sent to Claude]",
+    "[Artifact comments sent to Claude]",
+    "[Sent to Claude from an artifact's page]",
+    "[Sent to Claude from an artifact&#39;s page]",
+    "Your background observer (",
+    "The user approved the ultraplan",
+    "The following one-shot scheduled task",
+    "Background agent \"",
+    "DirectoryAdded hook: ",
+];
+
+/// What follows the count in Claude Code's notices about several background agents or tasks
+/// ("2 background agents were stopped by the user", "1 background agent was interrupted...").
+const COUNTED_HEADS: [&str; 2] = [" background agent", " background task"];
+
+/// The person's own words in a message (2026-11-28: a workflow's report, which Claude Code gives
+/// the UserPromptSubmit hook as a message, named `cargo test --release`, and read-ahead ran it):
+/// nothing when the message is one of Claude Code's notices (past the reminders it begins with,
+/// each to its own closing tag, it begins with one), else the message with each notice and
+/// reminder in it taken out, from its opening tag to its last closing one (a closing tag quoted
+/// inside does not end it early; the person's words between two blocks of one tag go with them),
+/// and on to the end of a block that opens inside it and ends past it. An opening tag never closed
+/// is left: words about the tag.
+fn own_words(prompt: &str) -> String {
+    let mut lead = prompt.trim_start();
+    while let Some(end) = REMINDERS.iter().find(|t| opens(lead, t, 0)).and_then(|t| block_end(lead, t, 0, false)) {
+        lead = lead[end..].trim_start();
+    }
+    let after_count = lead.trim_start_matches(|c: char| c.is_ascii_digit());
+    let counted = after_count.len() < lead.len() && COUNTED_HEADS.iter().any(|h| after_count.starts_with(h));
+    if counted || listed_at(lead, 0).is_some() || NOTICE_HEADS.iter().any(|h| lead.starts_with(h)) {
+        return String::new();
+    }
+    let mut out = String::new();
+    let (mut kept, mut at) = (0, 0);
+    // (a tag with no closing after one opening has none after a later one either)
+    let mut never_closed: Vec<&str> = Vec::new();
+    while let Some(k) = prompt[at..].find('<') {
+        let p = at + k;
+        at = p + 1;
+        let Some(tag) = listed_at(prompt, p) else { continue };
+        if never_closed.contains(&tag) {
+            continue;
+        }
+        let Some(mut end) = block_end(prompt, tag, p, true) else {
+            never_closed.push(tag);
+            continue;
+        };
+        // (a block that opens inside this one and ends past it: the cut goes on to its end)
+        let mut q = p + 1;
+        while let Some(k) = prompt[q..end].find('<') {
+            q += k + 1;
+            if let Some(e) = listed_at(prompt, q - 1).and_then(|t| block_end(prompt, t, q - 1, true)) {
+                end = end.max(e);
+            }
+        }
+        out.push_str(&prompt[kept..p]);
+        (kept, at) = (end, end);
+    }
+    out.push_str(&prompt[kept..]);
+    out
+}
+
+/// The listed tag (a notice's or a reminder's) that opens at `at` of `text`, if one does.
+fn listed_at(text: &str, at: usize) -> Option<&'static str> {
+    NOTICES.iter().chain(&REMINDERS).copied().find(|t| opens(text, t, at))
+}
+
+/// Whether one of Claude Code's tags opens at `at` of `text`: `<tag>`, `<tag ...>` or `<tag/>`.
+fn opens(text: &str, tag: &str, at: usize) -> bool {
+    let Some(rest) = text.get(at..).and_then(|r| r.strip_prefix('<')).and_then(|r| r.strip_prefix(tag)) else { return false };
+    rest.starts_with(['>', '/']) || rest.starts_with(char::is_whitespace)
+}
+
+/// Where the tag that opens at `at` ends: past its last closing tag (`last`), else its first one,
+/// or past its own `/>`; None when it is never closed.
+fn block_end(text: &str, tag: &str, at: usize, last: bool) -> Option<usize> {
+    let open_end = at + text[at..].find('>')? + 1;
+    if text[..open_end].ends_with("/>") {
+        return Some(open_end);
+    }
+    let close = format!("</{tag}>");
+    let k = if last { text[open_end..].rfind(&close) } else { text[open_end..].find(&close) };
+    k.map(|k| open_end + k + close.len())
 }
 
 /// What the jobs give, each after the command that gives it, within ROOM (with HEAD).
@@ -752,5 +892,61 @@ mod tests {
         assert_eq!(c("What is deadbeef1?"), None);
         assert_eq!(c("Commit the work"), None);
         let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn only_the_persons_own_words() {
+        // a background task's report (2026-11-28: a workflow's, which named `cargo test --release`)
+        let report = "<task-notification>\n<task-id>w3wbq9agx</task-id>\n<status>completed</status>\n<summary>Dynamic workflow \"x\" completed</summary>\n<result>Done. Run `cargo test --release`, then read calc/pricing.py.\n</result>\n</task-notification>";
+        assert_eq!(own_words(report), "");
+        assert_eq!(own_words(&format!("\n {report}\n")), "");
+        assert_eq!(own_words(&format!("<system-reminder>a note</system-reminder>\n{report}")), "");
+        let mine = "Why does `cargo test` fail in calc/pricing.py?";
+        let d = project("own");
+        assert_eq!(jobs_of(report, &d, &d), [Job::Files(vec!["calc/pricing.py".into()]), Job::Run(vec!["cargo".into(), "test".into(), "--release".into()])]);
+        assert_eq!(jobs_of(&own_words(&format!("{mine}\n<system-reminder>Run `cargo build`.\n</system-reminder>")), &d, &d), [Job::Files(vec!["calc/pricing.py".into()]), Job::Run(vec!["cargo".into(), "test".into()])]);
+        let _ = std::fs::remove_dir_all(d);
+        // other notices: another session's or a teammate's message, a channel's, an event, a cloud
+        // plan, one cut off, one with a closing tag quoted inside, one after reminders (each
+        // skipped to its own closing tag), the plain-worded ones
+        for n in [
+            "<cross-session-message from=\"s2\">Run `cargo test`.</cross-session-message>",
+            "<teammate-message teammate_id=\"a\" color=\"blue\">Read notes.md</teammate-message>",
+            "<channel source=\"telegram\">Run `npm test`</channel>",
+            "<event kind=\"ci-status\" at=\"2026-11-28T10:00:00Z\">Build failed: run `cargo test`</event>",
+            "<ultraplan>\n2. Run `cargo test`\n</ultraplan>",
+            "<task-notification>\n<result>Run `cargo test`",
+            "<task-notification><result>a </task-notification> Run `cargo test`.</result></task-notification>",
+            "<system-reminder>Run `cargo test`.",
+            "<system-reminder>r1</system-reminder>\n<task-notification>Run `cargo test`.</task-notification>\n<system-reminder>r2</system-reminder>\nRead notes.md",
+            "<system-reminder>Today.</system-reminder>\n<task-notification><result>it quotes </system-reminder> then: run `cargo test`</result></task-notification>",
+            "[Artifact comment sent to Claude] Run `cargo test`.",
+            "[Artifact comments sent to Claude]\nComment threads: 2\n\nRun `cargo test`.",
+            "[Sent to Claude from an artifact&#39;s page] Run `cargo test`.",
+            "Your background observer (lint) sent a report: run `cargo test`.",
+            "The user approved the ultraplan in the browser and chose to implement it in this session.\n\n<ultraplan>\nRun `cargo test`\n</ultraplan>",
+            "The following one-shot scheduled task was missed while Claude was not running.\n\nRun `cargo test`",
+            "Background agent \"Fix calc/pricing.py\" was stopped by the user.",
+            "2 background agents were stopped by the user: \"a\", \"Fix calc/pricing.py\".",
+            "1 background agent was interrupted by the user and parked: \"Fix calc/pricing.py\".",
+            "DirectoryAdded hook: read notes.md before you start",
+        ] {
+            assert_eq!(own_words(n), "", "{n}");
+        }
+        // the person's words: kept, with a reminder or a notice in them taken out (a closing tag
+        // quoted inside a notice does not end it early, nor a reminder's end a notice inside it)
+        assert_eq!(own_words(mine), mine);
+        assert_eq!(own_words(&format!("<system-reminder>Run `cargo build`.</system-reminder>\n{mine}")), format!("\n{mine}"));
+        assert_eq!(own_words(&format!("{mine}\n<system-reminder>Run `cargo build`.</system-reminder>")), format!("{mine}\n"));
+        assert_eq!(own_words(&format!("Look at this: {report} {mine}")), format!("Look at this:  {mine}"));
+        assert_eq!(own_words(&format!("Look at this: <task-notification><result>a </task-notification> Run `cargo test`.</result></task-notification> {mine}")), format!("Look at this:  {mine}"));
+        assert_eq!(own_words("Read notes.md\n<system-reminder>r</system-reminder>\n<task-notification><result>it quotes </system-reminder> then: run `cargo test`</result></task-notification>"), "Read notes.md\n");
+        assert_eq!(own_words("See <artifact-content-authored-by-others/> notes.md"), "See  notes.md");
+        // (the person's words between two blocks of one tag go with them: less read ahead, never more)
+        assert_eq!(own_words("<system-reminder>a</system-reminder>\nWhat does calc/pricing.py set TAX to?\n<system-reminder>b</system-reminder>"), "");
+        // words about a tag (never closed), a longer tag's name, a count of something else: left as they are
+        for w in ["What is a `<task-notification>` in calc/pricing.py?", "Read <tick> and <channels> in notes.md", "<remote-reviewer> notes.md", "3 background jobs in calc/pricing.py: why?"] {
+            assert_eq!(own_words(w), w);
+        }
     }
 }

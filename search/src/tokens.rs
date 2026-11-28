@@ -12,6 +12,10 @@
 //! (helper, workflow, look, web: Claude Code saves no session of them) come from the store's
 //! helpers.jsonl, each counted as a helper with the session that started it, on its side at the
 //! run's time: its turns as replies, its tokens.
+//!
+//! Each saved session's counts are kept in the store (tokens-cache.jsonl, 1.2.2), so a session is
+//! read again only when its pieces changed: the card no longer reads every saved chat each time
+//! (about 30 s on 4,450 pieces, 2026-11-26). --split counts in full, as before.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ffi::OsString;
@@ -47,6 +51,21 @@ impl Totals {
 
     fn per_reply(&self, n: f64) -> f64 {
         n / self.replies.max(1) as f64
+    }
+
+    /// Another's counts added to these.
+    fn add(&mut self, o: &Totals) {
+        self.sessions += o.sessions;
+        self.replies += o.replies;
+        self.helper_replies += o.helper_replies;
+        self.input += o.input;
+        self.cache_write += o.cache_write;
+        self.cache_read += o.cache_read;
+        self.output += o.output;
+        self.helper_tokens += o.helper_tokens;
+        self.starts.extend_from_slice(&o.starts);
+        self.compactions += o.compactions;
+        self.workflows += o.workflows;
     }
 }
 
@@ -372,41 +391,175 @@ fn replies_word(n: u64) -> String {
     if n == 1 { "1 reply".into() } else { format!("{} replies", group(n)) }
 }
 
-/// The saved Claude Code sessions of these projects, each read whole, added up (`by_mode`: as
-/// add_session); and each session's Mode by its id.
-fn gather(projects: &[Project], periods: &[(String, Option<String>)], by_mode: bool) -> (Totals, Totals, HashMap<String, Mode>) {
+/// The kept counts' file in the store, and its version (a file of another version is not read:
+/// all is counted again).
+const CACHE: &str = "tokens-cache.jsonl";
+const CACHE_V: i64 = 1;
+
+/// One saved session's counts as kept: its pieces then (`sig`), its counts on each side, its Mode.
+#[derive(Clone, Debug, PartialEq)]
+struct Kept {
+    sig: String,
+    before: Totals,
+    after: Totals,
+    mode: Mode,
+}
+
+/// fewer's periods as one line: the kept counts hold only for the same periods.
+fn periods_sig(periods: &[(String, Option<String>)]) -> String {
+    periods.iter().map(|(s, e)| format!("{s}..{}", e.as_deref().unwrap_or(""))).collect::<Vec<_>>().join(",")
+}
+
+fn totals_json(t: &Totals) -> Json {
+    let n = [t.sessions, t.replies, t.helper_replies, t.input, t.cache_write, t.cache_read, t.output, t.helper_tokens, t.compactions, t.workflows];
+    let mut v: Vec<Json> = n.iter().map(|&x| Json::from(x)).collect();
+    v.push(Json::Arr(t.starts.iter().map(|&x| Json::from(x)).collect()));
+    Json::Arr(v)
+}
+
+fn totals_of(j: &Json) -> Option<Totals> {
+    let [sessions, replies, helper_replies, input, cache_write, cache_read, output, helper_tokens, compactions, workflows, starts] = j.arr()? else { return None };
+    let n = |x: &Json| x.int().filter(|&i| i >= 0).map(|i| i as u64);
+    Some(Totals {
+        sessions: n(sessions)?,
+        replies: n(replies)?,
+        helper_replies: n(helper_replies)?,
+        input: n(input)?,
+        cache_write: n(cache_write)?,
+        cache_read: n(cache_read)?,
+        output: n(output)?,
+        helper_tokens: n(helper_tokens)?,
+        starts: starts.arr()?.iter().map(n).collect::<Option<Vec<u64>>>()?,
+        compactions: n(compactions)?,
+        workflows: n(workflows)?,
+    })
+}
+
+fn mode_json(m: &Mode) -> Option<Json> {
+    match m {
+        Mode::Start(with) => Some(Json::from(*with)),
+        Mode::Switches(v) => Some(Json::Arr(v.iter().map(|(t, lean)| Json::Arr(vec![t.as_str().into(), Json::from(*lean)])).collect())),
+        Mode::Time => None,
+    }
+}
+
+fn mode_of(j: &Json) -> Option<Mode> {
+    if let Some(with) = j.bool() {
+        return Some(Mode::Start(with));
+    }
+    let switches = j
+        .arr()?
+        .iter()
+        .map(|s| match s.arr()? {
+            [t, lean] => Some((t.str()?.to_string(), lean.bool()?)),
+            _ => None,
+        })
+        .collect::<Option<Vec<_>>>()?;
+    // (add_session gives no empty list)
+    (!switches.is_empty()).then_some(Mode::Switches(switches))
+}
+
+/// The kept counts by "pid/session", when the file is of this version and for these periods;
+/// else none (all is counted again).
+fn read_kept(home: &std::path::Path, periods: &[(String, Option<String>)]) -> HashMap<String, Kept> {
+    let mut out = HashMap::new();
+    let Ok(b) = std::fs::read(home.join(CACHE)) else { return out };
+    let mut lines = b.split(|&c| c == b'\n').filter(|l| !l.trim_ascii().is_empty());
+    let Some(Ok(head)) = lines.next().map(json::parse) else { return out };
+    if head.get("v").and_then(Json::int) != Some(CACHE_V) || head.get("periods").and_then(Json::str) != Some(periods_sig(periods).as_str()) {
+        return out;
+    }
+    for l in lines {
+        let Ok(o) = json::parse(l) else { continue };
+        let (Some(k), Some(sig)) = (o.get("k").and_then(Json::str), o.get("sig").and_then(Json::str)) else { continue };
+        let (Some(before), Some(after), Some(mode)) = (o.get("b").and_then(totals_of), o.get("a").and_then(totals_of), o.get("m").and_then(mode_of)) else { continue };
+        out.insert(k.to_string(), Kept { sig: sig.to_string(), before, after, mode });
+    }
+    out
+}
+
+/// The kept counts written whole, then put in place (on any trouble, nothing kept: the next card
+/// counts again).
+fn write_kept(home: &std::path::Path, periods: &[(String, Option<String>)], kept: &HashMap<String, Kept>) {
+    let mut text = Json::o(vec![("v", Json::from(CACHE_V)), ("periods", periods_sig(periods).into())]).to_string();
+    text.push('\n');
+    let mut keys: Vec<&String> = kept.keys().collect();
+    keys.sort();
+    for k in keys {
+        let e = &kept[k];
+        let Some(m) = mode_json(&e.mode) else { continue };
+        text.push_str(&Json::o(vec![("k", k.as_str().into()), ("sig", e.sig.as_str().into()), ("b", totals_json(&e.before)), ("a", totals_json(&e.after)), ("m", m)]).to_string());
+        text.push('\n');
+    }
+    let _ = store::write_atomic(&home.join(CACHE), text.as_bytes());
+}
+
+/// The saved Claude Code sessions of these projects, added up (`by_mode`: as add_session); each
+/// session's Mode by its id; and how many sessions were read. With `kept` (each session's counts
+/// as kept): a session whose pieces are as they were then is not read again, and one read whole
+/// is kept anew. `seen` gets each session's "pid/session".
+fn gather(projects: &[Project], periods: &[(String, Option<String>)], by_mode: bool, mut kept: Option<&mut HashMap<String, Kept>>, seen: &mut HashSet<String>) -> (Totals, Totals, HashMap<String, Mode>, usize) {
     let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1);
-    let (mut before, mut after, mut modes) = (Totals::default(), Totals::default(), HashMap::new());
+    let (mut before, mut after, mut modes, mut read) = (Totals::default(), Totals::default(), HashMap::new(), 0);
     for p in projects {
         let runs = store::read_runs(&p.dir);
         let mut sessions: BTreeMap<&str, Vec<&RunRec>> = BTreeMap::new();
         for r in runs.iter().filter(|r| r.kind() == "session" && r.s("agent") == Some("claude") && r.state() == "ready") {
             sessions.entry(r.s("session").unwrap_or("?")).or_default().push(r);
         }
-        for pieces in sessions.values_mut() {
+        for (name, pieces) in sessions.iter_mut() {
             pieces.sort_by_key(|r| r.id());
+            let id = pieces.first().and_then(|r| r.s("session"));
+            // (its pieces as they are: each one's id, lines, bytes and when it was saved)
+            let sig = pieces.iter().map(|r| format!("{}:{}:{}:{}", r.id(), r.i("lines").unwrap_or(0), r.i("bytes").unwrap_or(0), r.i("end").unwrap_or(0))).collect::<Vec<_>>().join(",");
+            let key = format!("{}/{name}", p.pid);
+            seen.insert(key.clone());
+            if let Some(k) = kept.as_deref().and_then(|k| k.get(&key)).filter(|k| k.sig == sig) {
+                before.add(&k.before);
+                after.add(&k.after);
+                if let Some(id) = id {
+                    modes.insert(id.to_string(), k.mode.clone());
+                }
+                continue;
+            }
+            read += 1;
             let mut text = Vec::new();
+            let mut whole = true;
             for r in pieces.iter() {
                 let n = r.i("lines").unwrap_or(0).max(0) as u64;
                 if n == 0 {
                     continue;
                 }
-                if let Ok(got) = crate::fetch::fetch(&p.dir.join(store::run_file(r.id())), &[(1, n)], threads) {
-                    for (_, l) in got {
-                        text.extend_from_slice(&l);
-                        if !l.ends_with(b"\n") {
-                            text.push(b'\n');
+                match crate::fetch::fetch(&p.dir.join(store::run_file(r.id())), &[(1, n)], threads) {
+                    Ok(got) => {
+                        for (_, l) in got {
+                            text.extend_from_slice(&l);
+                            if !l.ends_with(b"\n") {
+                                text.push(b'\n');
+                            }
                         }
                     }
+                    Err(_) => whole = false,
                 }
             }
-            let mode = add_session(&text, periods, by_mode, &mut before, &mut after);
-            if let Some(id) = pieces.first().and_then(|r| r.s("session")) {
-                modes.insert(id.to_string(), mode);
+            let (mut b, mut a) = (Totals::default(), Totals::default());
+            let mode = add_session(&text, periods, by_mode, &mut b, &mut a);
+            before.add(&b);
+            after.add(&a);
+            if let Some(id) = id {
+                modes.insert(id.to_string(), mode.clone());
+            }
+            // (a piece that could not be read: counted without it, as before, and not kept)
+            if let Some(k) = kept.as_deref_mut() {
+                if whole {
+                    k.insert(key, Kept { sig, before: b, after: a, mode });
+                } else {
+                    k.remove(&key);
+                }
             }
         }
     }
-    (before, after, modes)
+    (before, after, modes, read)
 }
 
 /// fewer's periods from the store's config: each one it was turned off after
@@ -487,7 +640,19 @@ pub fn cmd_tokens(args: Vec<OsString>) -> i32 {
         let p = store::read_project(&home.join("projects").join(&pid));
         (p.into_iter().collect(), format!("this project ({pid})"), Some(ctx.root))
     };
-    let (mut before, mut after, modes) = gather(&projects, &periods, by_mode);
+    // (each session's counts as kept, for the card by how each session ran; --split counts in full)
+    let mut kept = if by_mode { read_kept(&home, &periods) } else { HashMap::new() };
+    let mut seen = HashSet::new();
+    let (mut before, mut after, modes, read) = gather(&projects, &periods, by_mode, by_mode.then_some(&mut kept), &mut seen);
+    if by_mode {
+        // (a session no longer saved, of a project counted now, is not kept)
+        let counted: HashSet<&str> = projects.iter().map(|p| p.pid.as_str()).collect();
+        let had = kept.len();
+        kept.retain(|k, _| seen.contains(k) || !k.split_once('/').is_some_and(|(pid, _)| counted.contains(pid)));
+        if read > 0 || kept.len() != had {
+            write_kept(&home, &periods, &kept);
+        }
+    }
     // (fewer's own runs: helpers, workflows, look and web, whose sessions Claude Code does not save)
     if let Ok(text) = std::fs::read(home.join("helpers.jsonl")) {
         add_runs(&text, &periods, root.as_deref(), &modes, &mut before, &mut after);
@@ -704,4 +869,31 @@ mod tests {
         assert_eq!(percent_number(0.0, 5.0), "0");
     }
 
+    #[test]
+    fn kept_counts_read_back_as_written() {
+        let d = std::env::temp_dir().join(format!("fewer-kept-{}-{}", std::process::id(), crate::times::now_ms()));
+        std::fs::create_dir_all(&d).unwrap();
+        let periods = vec![("2026-11-23T18:00:00".to_string(), None)];
+        let t = Totals { sessions: 1, replies: 3, helper_replies: 1, input: 16, cache_write: 70_500, cache_read: 40_010, output: 600, helper_tokens: 30_005, starts: vec![40_010], compactions: 2, workflows: 1 };
+        let mut kept = HashMap::new();
+        kept.insert("proj-1a2b/s1".to_string(), Kept { sig: "1:10:900:5".into(), before: t.clone(), after: Totals::default(), mode: Mode::Switches(vec![("2026-11-23T19:00:00Z".into(), true), ("2026-11-24T08:00:00Z".into(), false)]) });
+        kept.insert("proj-1a2b/s2".to_string(), Kept { sig: "2:4:100:6,7:1:20:9".into(), before: Totals::default(), after: t.clone(), mode: Mode::Start(true) });
+        kept.insert("other-9f9f/?".to_string(), Kept { sig: "3:0:0:0".into(), before: Totals::default(), after: Totals::default(), mode: Mode::Start(false) });
+        write_kept(&d, &periods, &kept);
+        assert_eq!(read_kept(&d, &periods), kept);
+        // other periods (fewer turned off since), another version, a broken file: nothing kept
+        assert!(read_kept(&d, &[("2026-11-23T18:00:00".to_string(), Some("2026-11-24T00:00:00".to_string()))]).is_empty());
+        let text = std::fs::read_to_string(d.join(CACHE)).unwrap();
+        let head2 = Json::o(vec![("v", Json::from(2i64)), ("periods", periods_sig(&periods).into())]).to_string();
+        let rest: String = text.lines().skip(1).map(|l| format!("{l}\n")).collect();
+        std::fs::write(d.join(CACHE), format!("{head2}\n{rest}")).unwrap();
+        assert!(read_kept(&d, &periods).is_empty());
+        std::fs::write(d.join(CACHE), "not json\n{\"k\":1}\n").unwrap();
+        assert!(read_kept(&d, &periods).is_empty());
+        // a line cut short: that session is counted again, the others are kept
+        let cut = format!("{}{}", text.trim_end(), "\n{\"k\":\"proj-1a2b/s3\",\"sig\":\"4:1");
+        std::fs::write(d.join(CACHE), cut).unwrap();
+        assert_eq!(read_kept(&d, &periods), kept);
+        let _ = std::fs::remove_dir_all(d);
+    }
 }

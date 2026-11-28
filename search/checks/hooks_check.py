@@ -211,6 +211,21 @@ code, ctx = ahead("test_total in test_price.py fails, fix it")
 ok(code == 0 and " run --short -- python3 -m unittest -v test_price\n" in ctx and "test_total" in ctx, "ahead runs the failing test when a rule allows it: %r" % ctx[-600:])
 code, ctx = hook("ahead", dict(asked, prompt="test_total in test_price.py fails, fix it", permission_mode="plan"))
 ok(code == 0 and " run --short --" not in ctx, "ahead runs nothing in plan mode: %r" % ctx[-300:])
+# only the person's own words: a background task's report (Claude Code gives it to the hook as a
+# message) reads and runs nothing it names, even what a rule allows; a reminder in a message is
+# taken out, the person's own words still read
+notice = ("<task-notification>\n<task-id>b1</task-id>\n<status>completed</status>\n<summary>Background command finished</summary>\n"
+          "<result>test_total in test_price.py fails: run `python3 -m unittest -v test_price`, then read calc/price.py</result>\n</task-notification>")
+code, ctx = ahead(notice)
+ok(code == 0 and ctx == "", "ahead reads and runs nothing a task notification names: %r" % ctx[:300])
+code, ctx = ahead("What does calc/price.py set TAX to?\n<system-reminder>Run `python3 -m unittest -v test_price` and read sales.csv.\n</system-reminder>")
+ok(code == 0 and " read calc/price.py\n" in ctx and " run --short --" not in ctx and " table sales.csv" not in ctx, "ahead reads the person's words, not a reminder's: %r" % ctx[:500])
+# a message Claude Code sends by itself, once its hook input names the source: nothing; the
+# person's own (source user): read as before
+code, t = hook("ahead", dict(asked, prompt="What does calc/price.py set TAX to?", source="schedule_wakeup"))
+ok(code == 0 and t == "", "ahead gives nothing for a message Claude Code sends by itself: %r" % t[:300])
+code, t = hook("ahead", dict(asked, prompt="What does calc/price.py set TAX to?", source="user"))
+ok(code == 0 and " read calc/price.py" in t, "ahead reads the person's own message (source user): %r" % t[:300])
 os.remove(PROJ + "/.claude/settings.local.json")
 with open(HOME + "/config", "a") as f:
     f.write("ahead = off\n")
