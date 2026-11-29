@@ -1,7 +1,17 @@
 # Changelog
 
-## Unreleased
+## 1.2.3 (2026-11-28)
 
+- Read-ahead gives Claude the lines of a run's output that hold your question's rarer words,
+  along with its short view, so a question about a line in the middle of a long output is often
+  answered in the first reply. In a test where the answer sat on line 300 of a 607-line passing
+  test run, with a wrong but likely answer near the end, Claude answered right in one reply in
+  6 of 6 runs, instead of looking again.
+- `fewer tool lines r12:1-600 | grep text` on Mac and Linux: the lines go to `grep` up to
+  20,000 tokens instead of 3,000, and what is left out is said on stderr too, so a search through
+  a saved output no longer misses a line past the first few hundred. Read on its own, the cap is
+  the same as before.
+- `fewer tool lines r12` without line numbers reads the whole saved output, from its first line.
 - `fewer test` runs your project's tests the way the project runs them (pytest or unittest,
   cargo, npm, pnpm, yarn or bun, go, make, and more), takes test names as that runner does, and
   shows each failure in full with the lines of code it points at. Claude now runs tests with it:

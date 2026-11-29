@@ -1,6 +1,6 @@
 [package]
 name = "fewer"
-version = "1.2.2"
+version = "1.2.3"
 # the shared files from ../src are edition 2024
 edition = "2024"
 # std File::lock

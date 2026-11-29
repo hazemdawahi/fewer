@@ -374,7 +374,7 @@ mod tests {
 
     #[test]
     fn answers_messages() {
-        let ctx = tools::Ctx { home: Err("FEWER_HOME is not set".into()), root: "/nowhere".into() };
+        let ctx = tools::Ctx { home: Err("FEWER_HOME is not set".into()), root: "/nowhere".into(), piped: false };
         let sh = Shared { current: Mutex::new(None), cancelled: Mutex::new(HashSet::new()) };
         let ask = |s: &str| handle(&ctx, &json::parse(s.as_bytes()).unwrap(), &sh).map(|v| v.to_string());
         let init = ask(r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}"#).unwrap();

@@ -323,10 +323,19 @@ fn cmd_tool(args: Vec<std::ffi::OsString>) -> i32 {
             return 2;
         }
     };
-    let ctx = tools::Ctx::new();
+    let mut ctx = tools::Ctx::new();
+    ctx.piped = stdout_is_pipe();
     match tools::call(&ctx, &name, &args, &std::sync::atomic::AtomicBool::new(false)) {
         Ok((text, is_error)) => {
             println!("{text}");
+            // (into a pipe, `| grep x` drops the line that says what was left out: it goes to
+            // stderr too, which reaches the agent when only stdout is piped)
+            if ctx.piped
+                && name == "lines"
+                && let Some(l) = text.lines().last().filter(|l| l.starts_with("left out: "))
+            {
+                eprintln!("fewer tool lines: {l}");
+            }
             i32::from(is_error)
         }
         Err(e) => {
@@ -334,6 +343,21 @@ fn cmd_tool(args: Vec<std::ffi::OsString>) -> i32 {
             2
         }
     }
+}
+
+/// Whether stdout is a pipe into another command (Mac and Linux). Claude Code reads a command
+/// alone from a file and a piped one's last command from a pipe, so `fewer tool lines ... | grep`
+/// says yes and `fewer tool lines ...` alone says no. Windows: no (not told apart there).
+#[cfg(unix)]
+fn stdout_is_pipe() -> bool {
+    use std::os::fd::AsFd;
+    use std::os::unix::fs::FileTypeExt;
+    std::io::stdout().as_fd().try_clone_to_owned().map(std::fs::File::from).and_then(|f| f.metadata()).is_ok_and(|m| m.file_type().is_fifo())
+}
+
+#[cfg(not(unix))]
+fn stdout_is_pipe() -> bool {
+    false
 }
 
 /// A command's entry in `--help all`: its line(s) and what it does.

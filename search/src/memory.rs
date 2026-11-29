@@ -413,7 +413,7 @@ fn see(home: &Path, args: &[&str]) -> i32 {
             println!("  {} forgotten session {} kept only as a record of where {} read from", group(c.forgotten), if c.forgotten == 1 { "piece is" } else { "pieces are" }, if c.forgotten == 1 { "it was" } else { "they were" });
         }
         if list {
-            let ctx = crate::tools::Ctx { home: Ok(home.to_path_buf()), root: here(home).1 };
+            let ctx = crate::tools::Ctx { home: Ok(home.to_path_buf()), root: here(home).1, piped: false };
             let args = Json::o(vec![("project", s.p.pid.as_str().into()), ("kind", "all".into()), ("limit", Json::from(500u64)), ("max_tokens", Json::from(20_000u64))]);
             match crate::tools::call(&ctx, "logs", &args, &AtomicBool::new(false)) {
                 Ok((t, _)) => {

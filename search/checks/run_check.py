@@ -28,7 +28,9 @@ The checks:
 - the lines of a run in progress found by the capture scan keep their numbers and bytes
   after packing;
 - and: no FEWER_HOME, a paused project, a command not found, the 4 GiB stop (made small with
-  a test switch), FL_ variables passed to the command, the detached pack-pending.
+  a test switch), FL_ variables passed to the command, the detached pack-pending;
+- `tool lines` of a long run into a pipe (`| grep`) gives every line asked for, and into a file
+  the cap as before.
 """
 import errno
 import fcntl
@@ -826,6 +828,32 @@ def check_misc(ctx):
     pack_wait(ctx, env)
 
 
+def check_lines_into_pipe(ctx):
+    """`tool lines` of a long run: into a pipe (`| grep`), every line asked for up to 20,000
+    tokens, and what is left out on stderr too; into a file (Claude Code's read of a command
+    alone), the 3,000-token cap as before."""
+    home, proj, env = ctx.store("lines-pipe")
+    code = "for i in range(1, 608):\n    print('loaded config: region=eu-west-3' if i == 300 else 'test_%04d (tests.test_many.Many) ... ok' % i)"
+    run_pipes(ctx, py(code), env, cwd=proj)
+    pack_wait(ctx, env)
+    pid, rid, rec = last_run(home)
+    ref = "r%d:1-607" % rid
+    # (line 300 itself: the header names the run's command, which holds the same words)
+    grep = subprocess.run(["sh", "-c", '"$0" tool lines "$1" | grep -c "300 loaded config"', ctx.bin, ref], env=env, cwd=proj, capture_output=True, timeout=60)
+    ok(grep.stdout.strip() == b"1", "pipe: `tool lines %s | grep` finds line 300 (%r %r)" % (ref, grep.stdout, grep.stderr[-300:]))
+    count = subprocess.run(["sh", "-c", '"$0" tool lines "$1" | grep -c " ok$"', ctx.bin, ref], env=env, cwd=proj, capture_output=True, timeout=60)
+    ok(count.stdout.strip() == b"606" and b"left out" not in count.stderr, "pipe: all 606 other lines reach the next command (%r)" % count.stdout)
+    path = os.path.join(proj, "lines.out")
+    with open(path, "wb") as f:
+        subprocess.run([ctx.bin, "tool", "lines", ref], stdout=f, stderr=subprocess.PIPE, env=env, cwd=proj, timeout=60)
+    out = open(path, "rb").read()
+    ok(b"300 loaded config" not in out and out.rstrip().split(b"\n")[-1].startswith(b"left out: "), "file: the 3,000-token cap as before, ending in its left-out line")
+    bare = subprocess.run(["sh", "-c", '"$0" tool lines "$1" | grep -c "300 loaded config"', ctx.bin, "r%d" % rid], env=env, cwd=proj, capture_output=True, timeout=60)
+    ok(bare.stdout.strip() == b"1" and not bare.stderr, "pipe: a run alone (r%d) is its whole output (%r %r)" % (rid, bare.stdout, bare.stderr[-300:]))
+    small = subprocess.run(["sh", "-c", '"$0" tool lines "$1" max_tokens=300 | grep -c "300 loaded config"', ctx.bin, ref], env=env, cwd=proj, capture_output=True, timeout=60)
+    ok(small.stdout.strip() == b"0" and b"fewer tool lines: left out: " in small.stderr, "pipe: a cap asked for holds, and what is left out reaches stderr (%r)" % small.stderr[-300:])
+
+
 def main():
     if len(sys.argv) != 4:
         sys.exit(__doc__)
@@ -835,7 +863,7 @@ def main():
     # WORK (safe_env.py)
     safe = safe_env.setup(work)
     ctx = Ctx(binary, fewer, work)
-    checks = [check_pty_terminal_bytes, check_pty_window_size, check_pty_restores_terminal, check_pty_stderr_redirected, check_pty_stdin_and_background, check_pty_ctrl_c, check_exit_codes, check_pipes_streams, check_pipes_ctrl_c, check_tags, check_secrets, check_kill9, check_kill9_pty, check_in_progress, check_real_logs, check_misc]
+    checks = [check_pty_terminal_bytes, check_pty_window_size, check_pty_restores_terminal, check_pty_stderr_redirected, check_pty_stdin_and_background, check_pty_ctrl_c, check_exit_codes, check_pipes_streams, check_pipes_ctrl_c, check_tags, check_secrets, check_kill9, check_kill9_pty, check_in_progress, check_real_logs, check_misc, check_lines_into_pipe]
     only = safe.caller.get("CHECK_ONLY")
     for c in checks:
         if only and only not in c.__name__:

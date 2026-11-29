@@ -445,12 +445,16 @@ fn check(d: &ToolDef, args: &Json) -> Result<(), String> {
 pub struct Ctx {
     pub home: Result<PathBuf, String>,
     pub root: PathBuf,
+    /// `fewer tool` writing into a pipe (`fewer tool lines r2:1-600 | grep x`): the command
+    /// after it picks what reaches the agent, so `lines` sends up to 20,000 tokens by default
+    /// instead of 3,000 (Claude Code reads a command alone from a file, not a pipe)
+    pub piped: bool,
 }
 
 impl Ctx {
     pub fn new() -> Ctx {
         let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("/"));
-        Ctx { home: store::home(), root: store::project_root(&cwd) }
+        Ctx { home: store::home(), root: store::project_root(&cwd), piped: false }
     }
 }
 
@@ -2790,7 +2794,10 @@ fn tool_outline(ctx: &Ctx, a: &Args) -> Result<String, String> {
 fn tool_lines(ctx: &Ctx, a: &Args) -> Result<String, String> {
     let home = ctx.home.clone()?;
     let rs = a.s("ref").unwrap_or("");
-    let (pid, id, first, last) = parse_line_ref(rs).ok_or_else(|| format!("'{rs}' is not a line reference (fewer-3fa2/r42:1201 or fewer-3fa2/r42:1201-1210)"))?;
+    // (a run alone, "r42": its lines from the first, as Claude writes it to read a whole output,
+    // `fewer tool lines r42 | grep x`: 2026-11-28, an error there cost a reply)
+    let whole = parse_run_ref(rs.trim()).map(|_| format!("{}:1-1000000000", rs.trim()));
+    let (pid, id, first, last) = parse_line_ref(whole.as_deref().unwrap_or(rs)).ok_or_else(|| format!("'{rs}' is not a line reference (fewer-3fa2/r42:1201 or fewer-3fa2/r42:1201-1210)"))?;
     let project = match pid {
         Some(p) => projects(ctx, &home, Some(p))?,
         None => projects(ctx, &home, a.s("project"))?,
@@ -2828,7 +2835,7 @@ fn tool_lines(ctx: &Ctx, a: &Args) -> Result<String, String> {
     }
     .map_err(|e| format!("{}: {e}", run_ref(&p.pid, id)))?;
     let shown_hi = got.last().map_or(lo, |l| l.0);
-    let mut ans = Answer::new(a.i("max_tokens", 3000) as usize);
+    let mut ans = Answer::new(a.i("max_tokens", if ctx.piped { 20_000 } else { 3000 }) as usize);
     // a run in progress: its output so far (its line count comes with its end)
     let of = match (&text, total) {
         (Text::Capture(..), None) => "its output so far".to_string(),

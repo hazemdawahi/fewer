@@ -312,7 +312,10 @@ fn give(prompt: &str, jobs: &[Job], cwd: &Path, rules: &crate::perms::Rules, mod
                 let mut args = vec!["run", "--short", "--"];
                 args.extend(words.iter().map(String::as_str));
                 match run_self(&args, RUN_SECS, cwd) {
-                    Some((t, Some(_))) => (format!("$ {me} run --short -- {}", words.join(" ")), t),
+                    Some((t, Some(_))) => {
+                        let extra = asked_lines(prompt, words, &t, cwd);
+                        (format!("$ {me} run --short -- {}", words.join(" ")), with_end(t) + &extra)
+                    }
                     Some((t, None)) => (format!("$ {me} run --short -- {}", words.join(" ")), format!("{t}(still running after {RUN_SECS} seconds: stopped; run it yourself)\n")),
                     None => continue,
                 }
@@ -329,7 +332,10 @@ fn give(prompt: &str, jobs: &[Job], cwd: &Path, rules: &crate::perms::Rules, mod
                 args.extend(words.iter().map(String::as_str));
                 let label = test_label(&me, words, dir, cwd);
                 match run_self_with(&args, RUN_SECS, dir, &[(crate::test::SEEN_VAR, seen.join("\n"))]) {
-                    Some((t, Some(_))) => (label, t),
+                    Some((t, Some(_))) => {
+                        let extra = asked_lines(prompt, words, &t, dir);
+                        (label, with_end(t) + &extra)
+                    }
                     Some((t, None)) => (label, format!("{t}(still running after {RUN_SECS} seconds: stopped; run it yourself)\n")),
                     None => continue,
                 }
@@ -351,6 +357,90 @@ fn give(prompt: &str, jobs: &[Job], cwd: &Path, rules: &crate::perms::Rules, mod
         seen.extend(whole);
     }
     out
+}
+
+/// The most lines of a run given for the message's own words, below its view.
+const ASKED_LINES: usize = 10;
+/// A word of the message points at an answer when 1 to this many lines of the run hold it
+/// ("region" in 2 lines does; "tests" in 600 does not).
+const RARE: usize = 10;
+/// Words of a message about a run that point at no line in particular.
+const PLAIN: &[&str] = &["run", "runs", "ran", "test", "tests", "line", "lines", "output", "show", "one", "all", "each", "there", "were", "did", "has", "have", "had", "why", "when", "where", "who", "fail", "fails", "pass", "passes", "then"];
+
+/// Text that ends in a line end.
+fn with_end(mut t: String) -> String {
+    if !t.is_empty() && !t.ends_with('\n') {
+        t.push('\n');
+    }
+    t
+}
+
+/// The lines of a run read ahead that hold the message's rarer words, but for those its view
+/// shows already: so a question about a line in the middle of a long output is answered in the
+/// first reply (2026-11-28: a passing test run's line 300 of 607, which the short view leaves
+/// out, cost Claude a reply to fetch). Nothing when the view names no saved run, or no word fits.
+fn asked_lines(prompt: &str, command: &[String], view: &str, cwd: &Path) -> String {
+    let Some(run) = saved_as(view) else {
+        return String::new();
+    };
+    let Some((t, Some(0))) = run_self(&["tool", "lines", &format!("{run}:1-1000000000"), "max_tokens=20000"], RUN_SECS, cwd) else {
+        return String::new();
+    };
+    let lines = numbered(&t);
+    let (words, picked, more) = pick(prompt, command, &lines, view);
+    if picked.is_empty() {
+        return String::new();
+    }
+    // (said whole, so that Claude does not fetch them again to be sure: 2026-11-28, 4 of 12 runs did)
+    let all = if more == 0 { "every one, with the view above (none left out)".to_string() } else { format!("the first {} of {}", picked.len(), picked.len() + more) };
+    let mut s = format!("the lines of {run} with your message's words ({}), {all}:\n", words.join(", "));
+    for (n, l) in picked {
+        let (l, cut) = crate::clean::cut(l, 300);
+        s.push_str(&format!("  {n} {l}{}\n", if cut > 0 { "…" } else { "" }));
+    }
+    s
+}
+
+/// The run a short view names: "607 lines saved as r33" (or "fewer-3fa2/r33").
+fn saved_as(view: &str) -> Option<String> {
+    let at = view.find(" saved as ")? + " saved as ".len();
+    let run: String = view[at..].chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '/' || *c == '-' || *c == '_').collect();
+    (run.starts_with('r') || run.contains("/r")).then_some(run)
+}
+
+/// The numbered lines of a `tool lines` answer ("> 300 text" or "  300 text").
+fn numbered(t: &str) -> Vec<(u64, &str)> {
+    t.lines()
+        .filter_map(|l| {
+            let rest = l.strip_prefix("> ").or_else(|| l.strip_prefix("  "))?;
+            let (n, text) = rest.split_once(' ')?;
+            Some((n.parse().ok()?, text))
+        })
+        .collect()
+}
+
+/// The message's words that 1 to RARE lines hold (not the command's own words, nor plain ones),
+/// and those lines in order, but for the ones the view shows: at most ASKED_LINES, and how many
+/// more there are.
+fn pick<'a>(prompt: &str, command: &[String], lines: &[(u64, &'a str)], view: &str) -> (Vec<String>, Vec<(u64, &'a str)>, usize) {
+    let own: Vec<String> = command.iter().flat_map(|w| crate::clean::words_of(w)).collect();
+    let low: Vec<String> = lines.iter().map(|l| l.1.to_lowercase()).collect();
+    let mut words = Vec::new();
+    let mut hit = vec![false; lines.len()];
+    for w in crate::clean::words_of(prompt) {
+        if w.len() < 3 || own.contains(&w) || PLAIN.contains(&w.as_str()) {
+            continue;
+        }
+        let at: Vec<usize> = (0..low.len()).filter(|&i| low[i].contains(&w)).collect();
+        if at.is_empty() || at.len() > RARE {
+            continue;
+        }
+        at.iter().for_each(|&i| hit[i] = true);
+        words.push(w);
+    }
+    let new: Vec<(u64, &str)> = (0..lines.len()).filter(|&i| hit[i] && !view.contains(lines[i].1)).map(|i| lines[i]).collect();
+    let more = new.len().saturating_sub(ASKED_LINES);
+    (words, new.into_iter().take(ASKED_LINES).collect(), more)
 }
 
 /// A test run's label: `fewer test -- WORDS`, after `cd DIR && ` when it ran in another folder
@@ -1143,5 +1233,36 @@ mod tests {
         for w in ["What is a `<task-notification>` in calc/pricing.py?", "Read <tick> and <channels> in notes.md", "<remote-reviewer> notes.md", "3 background jobs in calc/pricing.py: why?", "readme\nREADME.md says what?", "fix\ncalc/pricing.py fails"] {
             assert_eq!(own_words(w), w);
         }
+    }
+
+    #[test]
+    fn a_runs_lines_with_the_messages_rarer_words() {
+        // a passing run of 607 lines: the answer on line 300, a decoy near the end (in the view)
+        let view = "python3 -m unittest discover -s tests -v: exit 0 after 0.0 s; 607 lines saved as r33\nno error, failure or exception lines\nlast lines:\n  599 test_0598 (test_many.Many) ... cache warmed for region=us-east-1\n  607 OK\nthe whole output (607 lines): `fewer tool lines r33:1-40`, any A-B\n";
+        assert_eq!(saved_as(view).as_deref(), Some("r33"));
+        assert_eq!(saved_as("4 lines saved as fewer-3fa2/r7, all shown:\n").as_deref(), Some("fewer-3fa2/r7"));
+        assert_eq!(saved_as("no run here"), None);
+        let mut text = String::from("r33:1-607 of 607 lines (run python3 -m unittest discover -s tests -v)\n");
+        for i in 1..=607 {
+            let l = match i {
+                300 => "test_0300 (test_many.Many) ... loaded config: region=eu-west-3".to_string(),
+                599 => "test_0598 (test_many.Many) ... cache warmed for region=us-east-1".to_string(),
+                _ => format!("test_{i:04} (test_many.Many) ... ok"),
+            };
+            text.push_str(&format!("> {i} {l}\n"));
+        }
+        text.push_str("all shown\n");
+        let lines = numbered(&text);
+        assert_eq!(lines.len(), 607);
+        assert_eq!(lines[299], (300, "test_0300 (test_many.Many) ... loaded config: region=eu-west-3"));
+        let cmd: Vec<String> = ["python3", "-m", "unittest", "discover", "-s", "tests", "-v"].map(String::from).to_vec();
+        let ask = "Run the tests with `python3 -m unittest discover -s tests -v`. One of the tests logs which region the config loaded. Which region was it?";
+        let (words, picked, more) = pick(ask, &cmd, &lines, view);
+        assert_eq!(words, ["config", "loaded", "region"]);
+        // (line 599 is in the view already; "tests" and "many" hold too many lines)
+        assert_eq!((picked, more), (vec![(300, "test_0300 (test_many.Many) ... loaded config: region=eu-west-3")], 0));
+        // a message whose words no line holds, or only plain ones: nothing
+        assert!(pick("Run the tests: do they pass?", &cmd, &lines, view).1.is_empty());
+        assert!(pick("Which port did the server use?", &cmd, &lines, view).1.is_empty());
     }
 }
