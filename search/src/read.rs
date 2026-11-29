@@ -171,14 +171,16 @@ const MIN_MAX: usize = 3_000;
 
 /// Files as `fewer read FILE...` shows them, within `max`: several whole when they fit, else the
 /// view of many; one: as far as `max` goes, with the line that reads on (read-ahead, ahead.rs).
-pub fn ahead_view(files: &[OsString], max: usize, me: &str) -> String {
+/// Also whether each file is shown whole (read-ahead's test runs do not show its lines again).
+pub fn ahead_view(files: &[OsString], max: usize, me: &str) -> (String, bool) {
     let (view, _, stopped) = read_files(files, None, 0, max, me);
-    if files.len() == 1 || !(stopped || view.lines().any(is_cut_line)) {
-        return view;
+    let whole = !(stopped || view.lines().any(is_cut_line));
+    if files.len() == 1 || whole {
+        return (view, whole);
     }
     let size: u64 = files.iter().filter_map(|f| std::fs::metadata(f).ok()).map(|m| m.len()).sum();
     let fits = !read_files(files, None, 0, MAX_CHARS, me).2;
-    outline_view(files, size as usize, max, fits, me)
+    (outline_view(files, size as usize, max, fits, me), false)
 }
 
 /// The most definitions named for each file in an outline view.
@@ -606,7 +608,7 @@ pub fn read_files(files: &[OsString], from: Option<usize>, skip: usize, max: usi
 /// moved every later line 11 up); a last line with no line end, a marker (a key cut off at the
 /// file's end once lost its line and the "no newline" note). Also the
 /// file's own text of each long line whose shown text differs, for the note on where it is cut.
-fn hide_keeping_lines(b: &[u8], extras: &[crate::secrets::Extra]) -> (Vec<u8>, crate::secrets::Counts, HashMap<usize, String>) {
+pub(crate) fn hide_keeping_lines(b: &[u8], extras: &[crate::secrets::Extra]) -> (Vec<u8>, crate::secrets::Counts, HashMap<usize, String>) {
     let mut h = crate::secrets::Hider::new(extras.to_vec());
     let mut out = Vec::with_capacity(b.len());
     let mut originals = HashMap::new();

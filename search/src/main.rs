@@ -64,6 +64,7 @@ mod pack; // `fewer pack-pending`
 #[cfg(unix)]
 mod pty; // `run` on a pseudo-terminal
 mod run; // `fewer run`
+mod test; // `fewer test`: the project's tests, as `run --short` runs them, with the failures' code (2026-11-28)
 #[cfg(unix)]
 mod sys_run; // the C calls `run` needs: pseudo-terminals, terminal modes, poll, signals
 #[cfg(windows)]
@@ -170,6 +171,9 @@ What Claude runs itself with fewer on (any AI agent with a shell can use them to
                                   more shown once with its numbers (nothing lost)
   fewer run --short -- COMMAND    a command run, its output in short (a test run's failures, a
                                   build's errors), all of it saved
+  fewer test [TEST...]            the project's tests, run as the project runs them (pytest,
+                                  unittest, cargo, npm, go, make, ...): each failure in full with
+                                  the code it points at, all of it saved
   fewer tool lines rN:A-B         lines A to B of a saved output (`fewer tool` alone lists
                                   fewer's other tools: search, count, ...)
   fewer table FILE...             a CSV, TSV or key=value log in one call: columns, exact sums,
@@ -200,6 +204,7 @@ More commands:
                                   fewer on or off (a copy of the settings is kept each time)
   fewer tokens [--here] [--split TIME]
                                   the tokens fewer saved (--here: this project only)
+  fewer test -- COMMAND           a test command of your own, run and shown as fewer test runs one
   fewer mcp                       fewer's MCP server (Claude Code starts it; stdin/stdout)
   fewer add [--hide-secrets] [--force] PATH...
                                   save files and folders into the memory store ($FEWER_HOME); a
@@ -361,6 +366,10 @@ fn main() {
     if cmd == "run" {
         // before engine::clear_env_switches(): the command gets the environment as given
         std::process::exit(run::cmd_run(rest));
+    }
+    if cmd == "test" {
+        // (a command run as `run` runs it: the environment as given, too)
+        std::process::exit(test::cmd_test(rest));
     }
     // before any other thread starts: the engine's developer switches never apply
     engine::clear_env_switches();

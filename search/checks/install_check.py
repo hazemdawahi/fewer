@@ -592,7 +592,7 @@ def check_savers(ctx):
                **({"permissions": {"allow": read_rules(shlex.quote(ctx.bin))}} if read_rules(shlex.quote(ctx.bin)) else {})}, "savers: settings %r" % cfg)
     ok(stat.S_IMODE(os.stat(c.settings_file()).st_mode) == 0o600 and sorted(os.listdir(c.agent_dir("FEWER_CLAUDE_DIR"))) == ["agents", "commands", "settings.json"], "savers: a new file, mode 600, the agent's folder and the slash commands' folder")
     lean = open(os.path.join(c.agent_dir("FEWER_CLAUDE_DIR"), "agents", "fewer-lean.md")).read()
-    ok(lean.startswith("---\nname: fewer-lean\n") and ("`%s changes [REV]`" % shlex.quote(ctx.bin)) in lean and "ending in ` 2>&1 || true`" in lean and "its tools, as usual (ToolSearch loads them)" in lean and "mcp list" not in lean
+    ok(lean.startswith("---\nname: fewer-lean\n") and ("`%s changes [REV]`" % shlex.quote(ctx.bin)) in lean and ("`%s test [the runner's own test names]`" % shlex.quote(ctx.bin)) in lean and "ending in ` 2>&1 || true` in Bash" in lean and "its tools, as usual (ToolSearch loads them)" in lean and "mcp list" not in lean
        and "\ndisallowedTools: mcp__fewer\n" in lean and "\ntools:" not in lean.split("\n---\n")[0] and "agentType: 'fewer-worker' for every" in lean and "Change files only with Edit and Write" in lean, "savers: the lean agent's file: %r" % lean[:200])
     wf = open(os.path.join(c.agent_dir("FEWER_CLAUDE_DIR"), "agents", "fewer-lean-workflow.md")).read()
     ok(wf.startswith("---\nname: fewer-lean-workflow\n") and "tools: Bash, Read, Edit, Write, Workflow, Skill\n" in wf and "agentType: 'fewer-worker'" in wf, "savers: the workflow agent's file: %r" % wf[:200])

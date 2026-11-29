@@ -228,13 +228,13 @@ fn failure_head(l: &[u8]) -> bool {
 /// Where a failed test's report ends (not taken in): a ==== line (pytest's "=== short test
 /// summary info ===" too), unittest's "Ran N tests",
 /// cargo's "failures:" and "test result:", Jest's "Test Suites:", Go's package FAIL or ok.
-fn failure_end(l: &[u8]) -> bool {
+pub(crate) fn failure_end(l: &[u8]) -> bool {
     let t = l.trim_ascii();
     t.starts_with(b"==========") || (t.len() > 6 && t.starts_with(b"===") && t.ends_with(b"===")) || (t.starts_with(b"Ran ") && t.get(4).is_some_and(u8::is_ascii_digit)) || t == b"failures:" || t.starts_with(b"test result:") || t.starts_with(b"Test Suites:") || t.starts_with(b"FAIL\t") || t == b"FAIL" || t.starts_with(b"ok  ") || t.starts_with(b"ok \t")
 }
 
 /// The failed tests' own blocks: (first line, end), in the order they came.
-fn failure_blocks(lines: &[&[u8]]) -> Vec<(usize, usize)> {
+pub(crate) fn failure_blocks(lines: &[&[u8]]) -> Vec<(usize, usize)> {
     let mut v = Vec::new();
     let mut i = 0;
     while i < lines.len() {

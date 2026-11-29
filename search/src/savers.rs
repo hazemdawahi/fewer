@@ -702,13 +702,15 @@ mod start_tests {
 // Claude Code as it is, every answer kept, no less safe). Claude Code's `agent` setting makes fewer's lean
 // agent the main session's agent: short rules with the safety rules (they replace Claude Code's
 // own instructions, which is what an agent's prompt does), a question in one call plus the
-// answer, tests and builds run as Claude Code runs any command (` 2>&1 || true` at the end, so that
-// a failing run ends well and fewer's PostToolUse hook may shorten it: Claude Code lets a hook
-// replace only a successful command's output, 2.1.332), each one under the user's own Bash rules
-// as usual, with no wrapper around it. It keeps what people rely on: Claude Code's own Read, Edit
-// and Write tools, through which every
-// file change goes (rewind undoes it, the developer's Read, Edit and Write rules apply, each change
-// is shown as usual), and the developer's add-ons (MCP servers) and claude.ai's connectors as
+// answer, tests through `fewer test` (one plain command, the same in Bash and PowerShell, which
+// holds to the user's Bash deny and ask rules itself: test.rs; since 2026-11-28), builds and lints
+// run as Claude Code runs any command (in Bash ` 2>&1 || true` at the end, so that a failing run
+// ends well and fewer's PostToolUse hook may shorten it: Claude Code lets a hook replace only a
+// successful command's output, 2.1.332; PowerShell has no `true`: the command alone), each one
+// under the user's own Bash rules as usual, with no wrapper around it. It keeps what people rely
+// on: Claude Code's own Read, Edit and Write tools, through which every file change goes (rewind
+// undoes it, the developer's Read, Edit and Write rules apply, each change is shown as usual), and
+// the developer's add-ons (MCP servers) and claude.ai's connectors as
 // normal. The agent names the tools it leaves out (`disallowedTools`) rather than the ones it
 // keeps: only then does Claude Code give it the add-ons' tools (a `tools` list takes an add-on
 // only by its server's name, never mcp__*; read from its code and probed, 2.1.332), and
@@ -814,12 +816,13 @@ first (sums and counts by category: usually the answer). One python3 program rat
 alone in its command and each command under 10,000 characters (Claude Code refuses the rest: write a long file in parts); in it \
 never write a {{ with a quote before its }} ({{'a': 1}}, f\"{{', '.join(x)}}\"): Claude Code asks about such a command (in -p refuses \
 it), heredocs included, so use dict(...) and set([...]), keep quotes out of an f-string's braces (sep = ', ' then f\"{{sep.join(x)}}\"); \
-and no $(...) in a command (asked about too). Tests and builds: the command itself, ending in ` 2>&1 || true` \
-(a long output comes back short, each failure in full, all of it saved: `{c} tool lines` reads more); a commit's changes: `{c} changes [REV]`. \
+and no $(...) in a command (asked about too). Tests: `{c} test [the runner's own test names]` (it finds the project's runner; \
+each failure with the code it points at; Bash and PowerShell alike). Builds and lints: the command itself, ending in ` 2>&1 || true` \
+in Bash (a long output comes back short, all of it saved; PowerShell: the command alone); a commit's changes: `{c} changes [REV]`. \
 Change files only with Edit and Write, never with python3 or the shell, so the user's rewind and permission rules cover every change. \
 New code: Write each file once, its tests run in the same step. A change: Edit with an exact piece of text you have seen, never a \
 whole file again, no Read first (only if Edit says to, Read just the lines you change, with offset and limit). A fix: the failing \
-test and the code it uses in one step, the Edit and the test run again in one step, then answer. Answer briefly: exact names, \
+test and the code it uses in one step, the Edit and `{c} test` again in one step, then answer. Answer briefly: exact names, \
 numbers, paths, errors."
     )
 }
@@ -1309,6 +1312,9 @@ mod lean_tests {
         // the agents' files: written, rewritten, removed; someone else's is left alone
         write_lean_agent(&d, "fewer").unwrap();
         let text = fs::read_to_string(lean_agent_file(&d)).unwrap();
+        // (tests through `fewer test`, the same in Bash and PowerShell; ` 2>&1 || true` is Bash's
+        // ending for builds and lints, 2026-11-28)
+        assert!(text.contains("Tests: `fewer test [the runner's own test names]` (it finds the project's runner;") && text.contains("ending in ` 2>&1 || true` in Bash (a long output comes back short, all of it saved; PowerShell: the command alone)") && text.contains("the Edit and `fewer test` again in one step") && !text.contains("Tests and builds"), "{text}");
         assert!(text.starts_with("---\nname: fewer-lean\n") && text.contains(&format!("disallowedTools: {LEAN_LEAVES_OUT}\n---\n")) && text.contains("ending in ` 2>&1 || true`") && text.contains("An add-on (MCP server) or a claude.ai connector: its tools, as usual (ToolSearch loads them)") && !text.contains("mcp list") && text.contains("the Agent tool's subagent_type 'fewer-worker'"), "{text}");
         let wf = fs::read_to_string(workflow_agent_file(&d)).unwrap();
         assert!(wf.starts_with("---\nname: fewer-lean-workflow\n") && wf.contains("tools: Bash, Read, Edit, Write, Workflow, Skill\n") && wf.contains("agentType: 'fewer-worker'") && wf.contains("Load no skill"), "{wf}");

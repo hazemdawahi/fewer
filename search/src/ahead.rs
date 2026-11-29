@@ -16,7 +16,11 @@
 //!   rules let it run with no question asked (a Bash allow rule, no deny or ask rule; never in
 //!   plan mode): `fewer run --short`;
 //! - a failing Python test file ("... in tests/test_x.py fails"): the test file, the project's
-//!   modules it imports, and its run (under the same rules).
+//!   modules it imports, and its run through `fewer test` (under the same rules; the code its
+//!   failure points at, when the files above do not show it);
+//! - the tests, when the message asks to run them or says they fail, and names no test file and no
+//!   command (2026-11-28): the project's whole test run, as `fewer test` finds it (under the same
+//!   rules), with the code each failure points at.
 //!
 //! All within ROOM characters (Claude Code moves a hook's text past 10,000 characters to a file,
 //! which costs a reply to read: 2.1.332, lDe=1e4). Nothing read past the session's Read rules and
@@ -51,7 +55,7 @@ const MAX_FILES: usize = 300;
 pub const HEAD: &str = "fewer, before your first reply: what your message names, read and run just now in this folder (exact and current; nothing left out unless a line says so; secrets hidden). Use it as your own reads and runs: no need to do them again.";
 
 /// One thing to read or run ahead.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 enum Job {
     /// Files (as the message names them, relative to the folder), read in one view.
     Files(Vec<String>),
@@ -63,6 +67,8 @@ enum Job {
     Web,
     /// A command to run (its words).
     Run(Vec<String>),
+    /// A test command to run through `fewer test` (its words), in its folder.
+    Test(Vec<String>, PathBuf),
 }
 
 /// UserPromptSubmit: what the message names, read and run, as the hook's JSON; None when it names
@@ -88,7 +94,7 @@ pub fn ahead(j: &Json) -> Option<String> {
     }
     let cwd = std::env::current_dir().ok()?;
     let mode = j.get("permission_mode").and_then(Json::str).unwrap_or("default");
-    let jobs = jobs_of(prompt, &cwd, &crate::store::project_root(&cwd));
+    let jobs = jobs_of(prompt, &cwd, &crate::store::project_root(&cwd), mode);
     if jobs.is_empty() {
         return None;
     }
@@ -247,6 +253,8 @@ fn give(prompt: &str, jobs: &[Job], cwd: &Path, rules: &crate::perms::Rules, mod
     let start = Instant::now();
     let me = crate::savers::me();
     let mut out = String::new();
+    // (the files given whole above: a test run does not show their lines again)
+    let mut seen: Vec<String> = Vec::new();
     for job in jobs {
         if start.elapsed() > Duration::from_secs(ALL_SECS) {
             break;
@@ -255,6 +263,7 @@ fn give(prompt: &str, jobs: &[Job], cwd: &Path, rules: &crate::perms::Rules, mod
         if room < 400 {
             break;
         }
+        let mut whole: Vec<String> = Vec::new();
         let (label, body) = match job {
             Job::Files(files) => {
                 // (a file the Read rules deny or ask about is not read: Claude reads it with Claude
@@ -270,7 +279,10 @@ fn give(prompt: &str, jobs: &[Job], cwd: &Path, rules: &crate::perms::Rules, mod
                 if ok.is_empty() {
                     continue;
                 }
-                let view = crate::read::ahead_view(&ok, room.saturating_sub(notes.len() + 200), &me);
+                let (view, all) = crate::read::ahead_view(&ok, room.saturating_sub(notes.len() + 200), &me);
+                if all {
+                    whole = ok.iter().map(|f| cwd.join(f).to_string_lossy().into_owned()).collect();
+                }
                 (format!("$ {me} read {}", names(files)), format!("{notes}{view}"))
             }
             Job::Table(f) => {
@@ -305,6 +317,23 @@ fn give(prompt: &str, jobs: &[Job], cwd: &Path, rules: &crate::perms::Rules, mod
                     None => continue,
                 }
             }
+            // (a test run, under the same rule as a command: the code its failures point at comes
+            // with it, but for the files given whole above)
+            Job::Test(words, dir) => {
+                let argv: Vec<OsString> = words.iter().map(OsString::from).collect();
+                let allowed = rules.allows_command(&argv) || mode == "bypassPermissions" && rules.command(&argv) == crate::perms::Verdict::Free;
+                if mode == "plan" || !allowed {
+                    continue;
+                }
+                let mut args = vec!["test", "--"];
+                args.extend(words.iter().map(String::as_str));
+                let label = test_label(&me, words, dir, cwd);
+                match run_self_with(&args, RUN_SECS, dir, &[(crate::test::SEEN_VAR, seen.join("\n"))]) {
+                    Some((t, Some(_))) => (label, t),
+                    Some((t, None)) => (label, format!("{t}(still running after {RUN_SECS} seconds: stopped; run it yourself)\n")),
+                    None => continue,
+                }
+            }
         };
         let mut piece = format!("{label}\n{body}");
         if !piece.ends_with('\n') {
@@ -319,8 +348,18 @@ fn give(prompt: &str, jobs: &[Job], cwd: &Path, rules: &crate::perms::Rules, mod
             continue;
         }
         out.push_str(&piece);
+        seen.extend(whole);
     }
     out
+}
+
+/// A test run's label: `fewer test -- WORDS`, after `cd DIR && ` when it ran in another folder
+/// than the session's (`cwd`; the paths in its output are from there).
+fn test_label(me: &str, words: &[String], dir: &Path, cwd: &Path) -> String {
+    let real = |p: &Path| crate::test::real(p).unwrap_or_else(|| p.to_path_buf());
+    let at = real(dir);
+    let cd = if at == real(cwd) { String::new() } else { format!("cd {} && ", crate::test::quoted(&at.to_string_lossy())) };
+    format!("$ {cd}{me} test -- {}", words.join(" "))
 }
 
 /// Files as a command names them: up to five, then how many in all.
@@ -344,8 +383,9 @@ fn group(n: usize) -> String {
 }
 
 /// The jobs a message names, in the order it names them (files once each).
-/// (`root`: the project's, whose bounds nothing is read past)
-fn jobs_of(prompt: &str, cwd: &Path, root: &Path) -> Vec<Job> {
+/// (`root`: the project's, whose bounds nothing is read past; `mode`: the session's permission
+/// mode)
+fn jobs_of(prompt: &str, cwd: &Path, root: &Path, mode: &str) -> Vec<Job> {
     let lower = prompt.to_lowercase();
     let ws = words(prompt);
     let mut jobs: Vec<Job> = Vec::new();
@@ -410,12 +450,27 @@ fn jobs_of(prompt: &str, cwd: &Path, root: &Path) -> Vec<Job> {
                 add_file(m, &mut files);
             }
             if let Some(run) = python_test_run(t, cwd) {
-                let job = Job::Run(run);
+                let job = Job::Test(run, cwd.to_path_buf());
                 if !jobs.contains(&job) {
                     jobs.push(job);
                 }
             }
         }
+    }
+    // the project's whole test run, when the message asks to run the tests or says they fail, and
+    // names no test file and no command of its own; not in plan mode, where nothing is run; python
+    // starts to look pytest up only where read-ahead's rule lets it run; and only a run that starts
+    // at once (Python's, Node's: a build first could pass read-ahead's time and only make the
+    // first reply wait)
+    let runs = jobs.iter().any(|j| matches!(j, Job::Run(_) | Job::Test(..)));
+    if mode != "plan"
+        && !runs
+        && !files.iter().any(|f| test_file(f))
+        && suite_asked(&lower)
+        && let Ok(plan) = crate::test::plan(cwd, root, &[], may_start_python(cwd, mode))
+        && quick_run(&plan.words)
+    {
+        jobs.push(Job::Test(plan.words, plan.dir));
     }
     if !files.is_empty() {
         // (the files first: what is read is what a command or a test is about)
@@ -717,6 +772,62 @@ fn command_to_run(prompt: &str, at: usize, span: &str) -> Option<Vec<String>> {
     Some(words)
 }
 
+/// What asks for the project's whole test run: to run the tests, or that they fail ("which tests
+/// fail" is not one: it may be about the tests' names).
+const SUITE: [&str; 15] = [
+    "run the tests",
+    "run all the tests",
+    "run all tests",
+    "run the test suite",
+    "run the unit tests",
+    "run the suite",
+    "run tests",
+    "run my tests",
+    "run our tests",
+    "the tests fail",
+    "tests are failing",
+    "tests failing",
+    "failing tests",
+    "tests don't pass",
+    "tests do not pass",
+];
+
+/// Whether read-ahead may start python to look pytest up: only where its own rule would let python
+/// run (an allow rule, or bypass mode with no deny or ask rule).
+fn may_start_python(cwd: &Path, mode: &str) -> bool {
+    let py = if cfg!(windows) { "python" } else { "python3" };
+    let argv: Vec<OsString> = [py, "-m", "pytest"].map(OsString::from).to_vec();
+    let rules = crate::perms::Rules::load_session(cwd);
+    rules.allows_command(&argv) || mode == "bypassPermissions" && rules.command(&argv) == crate::perms::Verdict::Free
+}
+
+/// Whether a whole test run starts at once (Python's, Node's), so read-ahead may run it: a build
+/// first (cargo, go, dotnet, swift, zig, make) could pass read-ahead's time.
+fn quick_run(words: &[String]) -> bool {
+    let p = words.first().map_or("", |w| w.trim_end_matches(".exe").trim_end_matches(".cmd"));
+    matches!(p, "python" | "python3" | "npm" | "pnpm" | "yarn" | "bun")
+}
+
+/// Whether a message asks for the project's whole test run (SUITE, with no "don't" or the like
+/// just before it).
+fn suite_asked(lower: &str) -> bool {
+    SUITE.iter().any(|s| {
+        lower.match_indices(s).any(|(at, _)| {
+            let from = lower[..at].char_indices().rev().nth(20).map_or(0, |(i, _)| i);
+            let before = &lower[from..at];
+            !["don't", "do not", "dont", "never", "without", "no need", "not ", "skip", "avoid", "instead of"].iter().any(|w| before.contains(w))
+        })
+    })
+}
+
+/// A test file of any language, by its name (test_x.py, x_test.go, x.test.js, x.spec.ts, or a file
+/// under tests/, test/ or __tests__/).
+fn test_file(f: &str) -> bool {
+    let p = Path::new(f);
+    let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
+    is_python_test(f) || name.contains(".test.") || name.contains(".spec.") || name.ends_with("_test.go") || p.components().any(|c| matches!(c.as_os_str().to_str(), Some("tests" | "test" | "__tests__")))
+}
+
 /// A Python test file, by its name (test_x.py, x_test.py, or a .py file under tests/ or test/).
 fn is_python_test(f: &str) -> bool {
     let p = Path::new(f);
@@ -773,9 +884,17 @@ fn python_test_run(f: &str, cwd: &Path) -> Option<Vec<String>> {
 /// code; None when it was stopped at the time), or None when it could not start. In a group of its
 /// own, so that at the time the program it started is stopped too.
 fn run_self(args: &[&str], secs: u64, cwd: &Path) -> Option<(String, Option<i32>)> {
+    run_self_with(args, secs, cwd, &[])
+}
+
+/// run_self with these settings in its environment too.
+fn run_self_with(args: &[&str], secs: u64, cwd: &Path, env: &[(&str, String)]) -> Option<(String, Option<i32>)> {
     let exe = std::env::current_exe().ok()?;
     let mut cmd = Command::new(exe);
     cmd.args(args).current_dir(cwd).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).process_group(0);
+    for (k, v) in env {
+        cmd.env(k, v);
+    }
     // (the project's bounds kept, as for Claude's own reads in a session)
     if std::env::var_os("CLAUDECODE").is_none() {
         cmd.env("CLAUDECODE", "1");
@@ -808,8 +927,9 @@ fn run_self(args: &[&str], secs: u64, cwd: &Path) -> Option<(String, Option<i32>
     };
     let mut text = String::from_utf8_lossy(&out.join().unwrap_or_default()).into_owned();
     let e = err.join().unwrap_or_default();
-    // (what it said on stderr after, for a command's own errors; not for fewer's refusals)
-    if code.is_some_and(|c| c != 0) && !e.is_empty() && args.first() == Some(&"run") {
+    // (what it said on stderr after, for the errors of a command it ran; not for the refusals of
+    // fewer's reading commands)
+    if code.is_some_and(|c| c != 0) && !e.is_empty() && matches!(args.first(), Some(&"run" | &"test")) {
         text.push_str(&String::from_utf8_lossy(&e));
     }
     Some((text, code))
@@ -841,7 +961,7 @@ mod tests {
     #[test]
     fn what_a_message_names() {
         let d = project("names");
-        let j = |p: &str| jobs_of(p, &d, &d);
+        let j = |p: &str| jobs_of(p, &d, &d, "default");
         // a file, a table, a folder, a range
         assert_eq!(j("What does calc/pricing.py set TAX to?"), [Job::Files(vec!["calc/pricing.py".into()])]);
         assert_eq!(j("In data/sales.csv, the total for each region?"), [Job::Table("data/sales.csv".into())]);
@@ -853,10 +973,10 @@ mod tests {
         // not what is there, outside the project, or to delete
         assert_eq!(j("Write calc/new.py and ../outside.py"), []);
         assert_eq!(j("Delete calc/n01.py please"), []);
-        // a failing test: its file, the module it imports, its run
+        // a failing test: its file, the module it imports, its run (through `fewer test`, 2026-11-28)
         assert_eq!(j("The test test_tax in tests/test_pricing.py fails. Fix it."), [
             Job::Files(vec!["tests/test_pricing.py".into(), "calc/pricing.py".into()]),
-            Job::Run(vec![if cfg!(windows) { "python" } else { "python3" }.into(), "-m".into(), "unittest".into(), "-v".into(), "tests.test_pricing".into()]),
+            Job::Test(vec![if cfg!(windows) { "python" } else { "python3" }.into(), "-m".into(), "unittest".into(), "-v".into(), "tests.test_pricing".into()], d.clone()),
         ]);
         // the web: a search, or an address it asks about (not one only mentioned)
         assert_eq!(j("Search the web: when did Rust 1.0 come out?"), [Job::Web]);
@@ -886,6 +1006,49 @@ mod tests {
     }
 
     #[test]
+    fn the_whole_test_run_when_the_tests_are_asked_for() {
+        let d = project("suite");
+        let j = |p: &str| jobs_of(p, &d, &d, "default");
+        let real = crate::test::real(&d).unwrap();
+        let py = if cfg!(windows) { "python" } else { "python3" };
+        let suite = Job::Test([py, "-m", "unittest", "discover", "-s", "tests", "-v"].map(String::from).to_vec(), real);
+        // asked to run the tests, or told they fail: the run `fewer test` finds
+        assert_eq!(j("Run the tests and fix what fails."), std::slice::from_ref(&suite));
+        assert_eq!(j("The tests fail since I changed calc/pricing.py; fix it."), [Job::Files(vec!["calc/pricing.py".into()]), suite.clone()]);
+        assert!(suite_asked("please re-run the tests") && suite_asked("why are the tests failing?") && !suite_asked("which tests fail?"));
+        // not when told not to, when a command or a test file is named, or for a plain question
+        assert_eq!(j("Don't run the tests, just read calc/pricing.py."), [Job::Files(vec!["calc/pricing.py".into()])]);
+        assert_eq!(j("Run the tests with `cargo test --lib`."), [Job::Run(vec!["cargo".into(), "test".into(), "--lib".into()])]);
+        assert_eq!(j("Run the tests in tests/test_pricing.py"), [Job::Files(vec!["tests/test_pricing.py".into()])]);
+        assert_eq!(j("What does the test suite cover?"), []);
+        // in plan mode, where nothing is run, no test run is looked for either (it may start
+        // python, to look pytest up)
+        assert_eq!(jobs_of("Run the tests and fix what fails.", &d, &d, "plan"), []);
+        // (a project with no tests at all: nothing to run)
+        let empty = std::env::temp_dir().join(format!("fewer-ahead-none-{}-{}", std::process::id(), crate::times::now_ms()));
+        std::fs::create_dir_all(&empty).unwrap();
+        assert_eq!(jobs_of("Run the tests.", &empty, &empty, "default"), []);
+        let _ = std::fs::remove_dir_all(empty);
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn a_test_runs_label_names_the_folder_it_ran_in() {
+        let d = project("label");
+        let docs = d.join("my docs");
+        std::fs::create_dir_all(&docs).unwrap();
+        let words: Vec<String> = ["python3", "-m", "unittest", "discover", "-s", "tests", "-v"].map(String::from).to_vec();
+        let (real, real_docs) = (crate::test::real(&d).unwrap(), crate::test::real(&docs).unwrap());
+        // the session's folder, as given or as it really is: no cd
+        assert_eq!(test_label("fewer", &words, &real, &d), "$ fewer test -- python3 -m unittest discover -s tests -v");
+        // another folder (the session in a folder inside the project): that folder first, quoted
+        // when it needs it (running the words in the session's folder failed)
+        assert_eq!(test_label("fewer", &words, &real, &docs), format!("$ cd {} && fewer test -- python3 -m unittest discover -s tests -v", crate::test::quoted(&real.to_string_lossy())));
+        assert_eq!(test_label("fewer", &words, &real_docs, &d), format!("$ cd '{}' && fewer test -- python3 -m unittest discover -s tests -v", real_docs.display()));
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
     fn ranges_and_words() {
         assert_eq!(range("calc/n01.py", "calc/n03.py"), Some(vec!["calc/n01.py".into(), "calc/n02.py".into(), "calc/n03.py".into()]));
         assert_eq!(range("a9.txt", "a11.txt"), Some(vec!["a9.txt".into(), "a10.txt".into(), "a11.txt".into()]));
@@ -909,6 +1072,22 @@ mod tests {
     }
 
     #[test]
+    fn python_starts_to_look_pytest_up_only_where_its_rule_lets_it() {
+        let d = project("pyrule");
+        assert!(!may_start_python(&d, "default") && may_start_python(&d, "bypassPermissions"));
+        std::fs::create_dir_all(d.join(".claude")).unwrap();
+        std::fs::write(d.join(".claude/settings.local.json"), r#"{"permissions":{"allow":["Bash(python3:*)","Bash(python:*)"]}}"#).unwrap();
+        assert!(may_start_python(&d, "default"));
+        std::fs::write(d.join(".claude/settings.local.json"), r#"{"permissions":{"deny":["Bash(python3:*)","Bash(python:*)"]}}"#).unwrap();
+        assert!(!may_start_python(&d, "default") && !may_start_python(&d, "bypassPermissions"));
+        let _ = std::fs::remove_dir_all(d);
+        // (a whole run read ahead only when it starts at once: no build first)
+        let w = |s: &str| s.split(' ').map(String::from).collect::<Vec<_>>();
+        assert!(quick_run(&w("python3 -m unittest discover -s tests -v")) && quick_run(&w("npm test")) && quick_run(&w("npm.cmd test -- a")) && quick_run(&w("python.exe -m pytest -q")));
+        assert!(!quick_run(&w("cargo test")) && !quick_run(&w("go test ./...")) && !quick_run(&w("make test")) && !quick_run(&w("dotnet test")));
+    }
+
+    #[test]
     fn only_the_persons_own_words() {
         // a background task's report (2026-11-28: a workflow's, which named `cargo test --release`)
         let report = "<task-notification>\n<task-id>w3wbq9agx</task-id>\n<status>completed</status>\n<summary>Dynamic workflow \"x\" completed</summary>\n<result>Done. Run `cargo test --release`, then read calc/pricing.py.\n</result>\n</task-notification>";
@@ -917,8 +1096,8 @@ mod tests {
         assert_eq!(own_words(&format!("<system-reminder>a note</system-reminder>\n{report}")), "");
         let mine = "Why does `cargo test` fail in calc/pricing.py?";
         let d = project("own");
-        assert_eq!(jobs_of(report, &d, &d), [Job::Files(vec!["calc/pricing.py".into()]), Job::Run(vec!["cargo".into(), "test".into(), "--release".into()])]);
-        assert_eq!(jobs_of(&own_words(&format!("{mine}\n<system-reminder>Run `cargo build`.\n</system-reminder>")), &d, &d), [Job::Files(vec!["calc/pricing.py".into()]), Job::Run(vec!["cargo".into(), "test".into()])]);
+        assert_eq!(jobs_of(report, &d, &d, "default"), [Job::Files(vec!["calc/pricing.py".into()]), Job::Run(vec!["cargo".into(), "test".into(), "--release".into()])]);
+        assert_eq!(jobs_of(&own_words(&format!("{mine}\n<system-reminder>Run `cargo build`.\n</system-reminder>")), &d, &d, "default"), [Job::Files(vec!["calc/pricing.py".into()]), Job::Run(vec!["cargo".into(), "test".into()])]);
         let _ = std::fs::remove_dir_all(d);
         // other notices: another session's or a teammate's message, a channel's, an event, a cloud
         // plan, one cut off, one with a closing tag quoted inside, one after reminders (each

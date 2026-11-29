@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- `fewer test` runs your project's tests the way the project runs them (pytest or unittest,
+  cargo, npm, pnpm, yarn or bun, go, make, and more), takes test names as that runner does, and
+  shows each failure in full with the lines of code it points at. Claude now runs tests with it:
+  one plain command that works the same in Bash and PowerShell, so on Windows a test run no
+  longer fails on Bash's ` 2>&1 || true` ending. Your permission rules hold: a test command they
+  deny or ask about is not run by `fewer test`. Read-ahead runs a failing test this way, and the
+  whole suite when your message asks to run the tests, under the same rules as before.
+
 ## 1.2.2 (2026-11-28)
 
 - When Fewer takes its old `autoCompactWindow` line out (`fewer update`, `fewer on`, `fewer off`

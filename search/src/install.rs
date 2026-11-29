@@ -1897,7 +1897,7 @@ mod tests {
         // CLAUDE.md files stay on: the developer's own rules keep applying
         assert!(!settings.contains("CLAUDE_CODE_DISABLE_CLAUDE_MDS"), "{settings}");
         let agent = fs::read_to_string(d.join("claude").join("agents").join("fewer-lean.md")).unwrap();
-        assert!(agent.contains(&format!("`{ME} changes [REV]`")) && agent.contains("ending in ` 2>&1 || true`") && agent.contains("its tools, as usual (ToolSearch loads them)") && !agent.contains("mcp list"), "{agent}");
+        assert!(agent.contains(&format!("`{ME} changes [REV]`")) && agent.contains(&format!("`{ME} test [the runner's own test names]`")) && agent.contains("ending in ` 2>&1 || true`") && agent.contains("its tools, as usual (ToolSearch loads them)") && !agent.contains("mcp list"), "{agent}");
         let wf = fs::read_to_string(d.join("claude").join("agents").join("fewer-lean-workflow.md")).unwrap();
         assert!(wf.contains("tools: Bash, Read, Edit, Write, Workflow, Skill\n") && wf.contains("agentType: 'fewer-worker'"), "{wf}");
         let wk = fs::read_to_string(d.join("claude").join("agents").join("fewer-worker.md")).unwrap();

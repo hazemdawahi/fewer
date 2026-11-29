@@ -134,12 +134,39 @@ pub fn cmd_run(args: Vec<OsString>) -> i32 {
     // (--short: the output is saved, not shown; a short view is printed at the end)
     PASS_THROUGH.store(!short, std::sync::atomic::Ordering::Relaxed);
     match Setup::open(&argv) {
-        Ok(Some(s)) => s.go(&argv, short),
+        Ok(Some(s)) => {
+            let (code, view) = s.go(&argv, short);
+            if let Some(v) = view {
+                println!("{}", v.view);
+            }
+            code
+        }
         // saving paused: the command alone
         Ok(None) => exec_plain(&argv),
         Err(why) => {
             eprintln!("fewer run: not saving this run: {why}");
             exec_plain(&argv)
+        }
+    }
+}
+
+/// What `--short` gives at the end: the view, and the output as saved (secrets hidden).
+pub struct Short {
+    pub view: String,
+    pub text: Vec<u8>,
+}
+
+/// `run --short` for `fewer test` (its permission rules checked there): the command run and saved,
+/// its exit status, and its short view (None when nothing was saved: then the command ran alone,
+/// its output whole, as `run` runs it when saving is paused or the store cannot be used).
+pub fn run_short(argv: &[OsString]) -> (i32, Option<Short>) {
+    PASS_THROUGH.store(false, std::sync::atomic::Ordering::Relaxed);
+    match Setup::open(argv) {
+        Ok(Some(s)) => s.go(argv, true),
+        Ok(None) => (exec_plain(argv), None),
+        Err(why) => {
+            eprintln!("fewer test: not saving this run: {why}");
+            (exec_plain(argv), None)
         }
     }
 }
@@ -332,8 +359,9 @@ impl Setup {
         (id, hidden)
     }
 
-    /// Run the command, record its end, start pack-pending; the exit status to return.
-    fn go(mut self, argv: &[OsString], short: bool) -> i32 {
+    /// Run the command, record its end, start pack-pending; the exit status to return, and with
+    /// `short` the short view.
+    fn go(mut self, argv: &[OsString], short: bool) -> (i32, Option<Short>) {
         let started = std::time::Instant::now();
         #[cfg(windows)]
         let r = {
@@ -349,7 +377,7 @@ impl Setup {
                 let path = self.cap.path();
                 drop(self.cap);
                 let _ = fs::remove_file(path);
-                return exec_plain(argv);
+                return (exec_plain(argv), None);
             }
         };
         #[cfg(unix)]
@@ -392,6 +420,7 @@ impl Setup {
             eprintln!("fewer run: cannot record the end of {}/r{}: {e}", self.project.pid, self.id);
         }
         // --short: the view of the saved output, before pack-pending can take the capture
+        let mut view = None;
         if short {
             let path = self.cap.path();
             let dir = path.parent().map(Path::to_path_buf).unwrap_or_default();
@@ -411,7 +440,7 @@ impl Setup {
                 c => format!("exit {c}"),
             };
             let text = fs::read(&path).unwrap_or_default();
-            println!("{}", crate::short::view(&what, &format!("r{}", self.id), &status, Some(secs), &text, &tags, now));
+            view = Some(Short { view: crate::short::view(&what, &format!("r{}", self.id), &status, Some(secs), &text, &tags, now), text });
         }
         // (the end is recorded before the capture is unlocked: pack-pending never takes a
         // finished run for one whose writer died)
@@ -423,7 +452,7 @@ impl Setup {
         {
             eprintln!("fewer run: cannot start pack-pending: {e}; run `fewer pack-pending` to pack {}/r{}", self.project.pid, self.id);
         }
-        code
+        (code, view)
     }
 }
 

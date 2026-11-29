@@ -434,7 +434,7 @@ fn command_parts(argv: &[OsString]) -> Vec<String> {
 }
 
 /// Words as one command line (a word with a space or a quote is quoted, as a shell would need it).
-fn join(words: &[String]) -> String {
+pub(crate) fn join(words: &[String]) -> String {
     words
         .iter()
         .map(|w| if w.is_empty() || w.chars().any(|c| c.is_whitespace() || "'\"\\$`".contains(c)) { format!("'{}'", w.replace('\'', "'\\''")) } else { w.clone() })

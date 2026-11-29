@@ -11,7 +11,7 @@
   they are.
 Every process gets a made-up HOME and agents' folders (safe_env.py); WORK is a new scratch folder.
 """
-import importlib.util, json, os, subprocess, sys
+import importlib.util, json, os, shlex, subprocess, sys
 
 if len(sys.argv) != 4:
     raise SystemExit(__doc__)
@@ -205,12 +205,27 @@ ok(code == 0 and "1 TAX = 0.08" not in ctx, "ahead reads no file the Read rules 
 # a failing test: its file and the module it imports; its run only when a rule allows it
 open(PROJ + "/.claude/settings.local.json", "w").write("{}")
 code, ctx = ahead("test_total in test_price.py fails, fix it")
-ok(code == 0 and " read test_price.py calc/price.py\n" in ctx and " run --short --" not in ctx, "ahead reads a failing test and its module, runs nothing no rule allows: %r" % ctx[:500])
+ok(code == 0 and " read test_price.py calc/price.py\n" in ctx and " run --short --" not in ctx and " test --" not in ctx, "ahead reads a failing test and its module, runs nothing no rule allows: %r" % ctx[:500])
 open(PROJ + "/.claude/settings.local.json", "w").write(json.dumps({"permissions": {"allow": ["Bash(python3:*)"]}}))
+# (since 2026-11-28 through `fewer test`: the code a failure points at comes with it, but for the
+# files read whole above)
 code, ctx = ahead("test_total in test_price.py fails, fix it")
-ok(code == 0 and " run --short -- python3 -m unittest -v test_price\n" in ctx and "test_total" in ctx, "ahead runs the failing test when a rule allows it: %r" % ctx[-600:])
+ok(code == 0 and " test -- python3 -m unittest -v test_price\n" in ctx and "test_total" in ctx and "the code the failures point at" not in ctx, "ahead runs the failing test when a rule allows it: %r" % ctx[-600:])
 code, ctx = hook("ahead", dict(asked, prompt="test_total in test_price.py fails, fix it", permission_mode="plan"))
-ok(code == 0 and " run --short --" not in ctx, "ahead runs nothing in plan mode: %r" % ctx[-300:])
+ok(code == 0 and " run --short --" not in ctx and " test --" not in ctx, "ahead runs nothing in plan mode: %r" % ctx[-300:])
+# asked to run the tests, naming no test file or command: the whole test run `fewer test` finds,
+# with the code each failure points at (the test's line and the function it calls)
+code, ctx = ahead("Run the tests and fix what fails.")
+ok(code == 0 and " test -- python3 -m unittest discover -v\n" in ctx and "FAIL: test_total" in ctx and "\n== test_price.py:6\n" in ctx and "\n== calc/price.py:3 total, which test_price.py:6 calls\n3 def total(p):\n" in ctx,
+   "ahead runs the whole test run when asked to run the tests: %r" % ctx[-900:])
+# from a folder inside the project: the run's label starts with cd to the folder it ran in (its
+# words alone failed in the session's folder)
+os.makedirs(PROJ + "/docs", exist_ok=True)
+code, t = hook("ahead", dict(asked, cwd=PROJ + "/docs", prompt="Run the tests and fix what fails."), cwd=PROJ + "/docs")
+ctx = json.loads(t)["hookSpecificOutput"]["additionalContext"] if t.strip() else t
+ok(code == 0 and ("\n$ cd %s && " % shlex.quote(os.path.realpath(PROJ))) in ctx and " test -- python3 -m unittest discover -v\n" in ctx and "FAIL: test_total" in ctx,
+   "ahead from a folder inside the project: the run's label says the folder it ran in: %r" % ctx[-900:])
+os.rmdir(PROJ + "/docs")
 # only the person's own words: a background task's report (Claude Code gives it to the hook as a
 # message) reads and runs nothing it names, even what a rule allows; a reminder in a message is
 # taken out, the person's own words still read
@@ -219,7 +234,7 @@ notice = ("<task-notification>\n<task-id>b1</task-id>\n<status>completed</status
 code, ctx = ahead(notice)
 ok(code == 0 and ctx == "", "ahead reads and runs nothing a task notification names: %r" % ctx[:300])
 code, ctx = ahead("What does calc/price.py set TAX to?\n<system-reminder>Run `python3 -m unittest -v test_price` and read sales.csv.\n</system-reminder>")
-ok(code == 0 and " read calc/price.py\n" in ctx and " run --short --" not in ctx and " table sales.csv" not in ctx, "ahead reads the person's words, not a reminder's: %r" % ctx[:500])
+ok(code == 0 and " read calc/price.py\n" in ctx and " run --short --" not in ctx and " test --" not in ctx and " table sales.csv" not in ctx, "ahead reads the person's words, not a reminder's: %r" % ctx[:500])
 # a message Claude Code sends by itself, once its hook input names the source: nothing; the
 # person's own (source user): read as before
 code, t = hook("ahead", dict(asked, prompt="What does calc/price.py set TAX to?", source="schedule_wakeup"))
