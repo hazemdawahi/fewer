@@ -439,7 +439,9 @@ fn rebase(arg: &str, here: &Path, dir: &Path) -> String {
         return arg.to_string();
     }
     let Some(there) = real(&here.join(path)) else { return arg.to_string() };
-    let shown = there.strip_prefix(dir).map_or_else(|_| there.to_string_lossy().into_owned(), |r| r.to_string_lossy().into_owned());
+    // (its parts with / between them on every system: Go's package patterns need it, and the other
+    // runners take it on Windows too)
+    let shown = there.strip_prefix(dir).map_or_else(|_| there.to_string_lossy().into_owned(), |r| r.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect::<Vec<_>>().join("/"));
     format!("{shown}{dots}{node}")
 }
 
