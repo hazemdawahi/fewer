@@ -4,6 +4,7 @@ name: benchmark
 # CLAUDE_CODE_OAUTH_TOKEN (made with `claude setup-token`). Nothing personal is on these machines:
 # no CLAUDE.md, settings, add-ons or connectors. The table goes to the run's summary, the runs'
 # results into its files. By hand: gh workflow run benchmark [-f systems=linux] [-f runs=3]
+# [-f model=claude-sonnet-5-5] (the main page's numbers are Claude Opus 5.5's, the default)
 on:
   workflow_dispatch:
     inputs:
@@ -16,6 +17,9 @@ on:
       tasks:
         description: "tasks (T1,T7), or all"
         default: "all"
+      model:
+        description: "the model (the main page's numbers are claude-opus-5-5's)"
+        default: "claude-opus-5-5"
 jobs:
   bench:
     strategy:
@@ -81,8 +85,9 @@ jobs:
       - name: Run the benchmark
         env:
           CLAUDE_CODE_GIT_BASH_PATH: ${{ runner.os == 'Windows' && 'C:\Program Files\Git\bin\bash.exe' || '' }}
+          BENCH_MODEL: ${{ inputs.model }}
         run: |
-          set -- run "$RUNNER_TEMP/bench" --runs "${{ inputs.runs }}"
+          set -- run "$RUNNER_TEMP/bench" --runs "${{ inputs.runs }}" --model "${BENCH_MODEL:-claude-opus-5-5}"
           if [ "${{ inputs.tasks }}" != all ]; then set -- "$@" --tasks "${{ inputs.tasks }}"; fi
           python3 bench/bench.py "$@"
       - name: The table
