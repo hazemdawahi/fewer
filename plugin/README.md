@@ -85,7 +85,7 @@ Claude Code's settings; Fewer's install does, as above. Removing the plugin
 
 Claude Code 2.1.287 or later in the terminal, the VS Code extension 2.1.299 or later, or the
 Desktop app 2.1.286 or later: the line is drawn by a mod. Tested with Claude Code 2.1.332. The
-Desktop app loads no plugins in a WSL session. The line also needs Fewer 1.2.8 or later, the
+Desktop app loads no plugins in a WSL session. The line also needs Fewer 1.2.9 or later, the
 first that writes it (`fewer update` gets it).
 
 Apache-2.0, as Fewer.
