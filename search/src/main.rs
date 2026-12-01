@@ -130,6 +130,7 @@ mod sys_idle;
 mod times;
 mod tools;
 mod view; // a readable view of agent sessions' lines (the token test of 2026-11-23)
+mod edits; // the files a Bash command writes (python3, sed -i, tee, ...), listed as edits (2026-12-01)
 mod short; // `run --short`: a short view of a command's output for an AI agent (2026-11-23)
 mod outline; // a file's definitions or headings with their line ranges (2026-11-23)
 mod hook; // Claude Code hooks: long Bash output shortened, the start card (2026-11-23)

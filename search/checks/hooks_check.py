@@ -6,7 +6,8 @@
   runs and logs are shortened: a file read, a search, output already cut by `| tail`, and a
   command with FEWER_FULL=1 are left whole, while a long log printed by `cat` is shortened;
 - `hook start`: the start card as SessionStart's additionalContext; nothing for a folder with no
-  memory;
+  memory; after a compaction, and after a /clear (`hook end` noting the chat it ended), the
+  handoff from the chat before, its "Files changed" with the files shell commands wrote;
 - `hook precompact`: nothing while sessions are not saved; the short summary's instructions once
   they are.
 Every process gets a made-up HOME and agents' folders (safe_env.py); WORK is a new scratch folder.
@@ -282,5 +283,58 @@ with open(HOME + "/config", "a") as f:
     f.write("ahead = off\n")
 code, ctx = ahead("What does calc/price.py set TAX to?")
 ok(code == 0 and ctx == "", "ahead = off: nothing: %r" % ctx[:200])
+# (2026-12-01) the handoff after a compaction and after a /clear: "Files changed" lists the files
+# the chat's shell commands wrote (a python3 heredoc, sed -i) beside Edit's, each once; a write
+# that failed (its toolUseResult a string), a read-only script and a helper's write are not listed
+REAL = os.path.realpath(PROJ)
+
+
+def tl(o):
+    # (a transcript line as Claude Code writes it: compact JSON)
+    return json.dumps(dict(o, cwd=REAL), separators=(",", ":"))
+
+
+def bash(i, cmd, side=False):
+    return tl({"type": "assistant", "isSidechain": side, "message": {"role": "assistant", "content": [{"type": "tool_use", "id": "toolu_h%d" % i, "name": "Bash", "input": {"command": cmd}}]}})
+
+
+def result(i, error=False):
+    block = {"type": "tool_result", "tool_use_id": "toolu_h%d" % i, "content": "Error: Exit code 1" if error else "(Bash completed with no output)"}
+    if error:
+        block["is_error"] = True
+    return tl({"type": "user", "message": {"role": "user", "content": [block]}, "toolUseResult": "Error: Exit code 1" if error else {"stdout": "", "stderr": "", "interrupted": False, "isImage": False}})
+
+
+chat = [
+    tl({"type": "user", "message": {"role": "user", "content": "make the tax 9% everywhere"}}),
+    tl({"type": "assistant", "message": {"role": "assistant", "content": [{"type": "tool_use", "id": "toolu_h0", "name": "Edit", "input": {"file_path": REAL + "/calc/price.py", "old_string": "0.08", "new_string": "0.09"}}]}}),
+    result(0),
+    bash(1, "python3 - <<'EOF'\nimport json\nfrom pathlib import Path\np = Path('calc/price.py')\np.write_text(p.read_text().replace('TAX', 'RATE'))\njson.dump(dict(tax=0.09), open('calc/tax.json', 'w'))\nEOF"),
+    result(1),
+    bash(2, "python3 -c \"open('calc/missing/x.py', 'w').write('x')\""),
+    result(2, True),
+    bash(3, "python3 -c \"print(open('calc/price.py').read())\""),
+    result(3),
+    bash(4, "sed -i '' 's/10.9/10.99/' test_price.py"),
+    result(4),
+    bash(5, "echo x > helper.txt", True),
+    result(5),
+    tl({"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "Done: the tax is 9%."}]}}),
+]
+old = os.path.join(WORK, "chat-before.jsonl")
+open(old, "w").write("\n".join(chat) + "\n")
+FILES = "  Files changed: calc/price.py, calc/tax.json, test_price.py\n"
+for what, before, after in (("compaction", None, dict(start, session_id="s5", transcript_path=old, source="compact")),
+                            ("/clear", dict(start, session_id="s5", transcript_path=old, hook_event_name="SessionEnd", reason="clear"), dict(start, session_id="s6", transcript_path=os.path.join(WORK, "chat-new.jsonl"), source="clear"))):
+    if before:
+        code, t = hook("end", before)
+        ok(code == 0 and t == "", "the end of the chat a /clear ended is noted, quietly: %r" % t[:200])
+    code, t = hook("start", after)
+    try:
+        c = json.loads(t)["hookSpecificOutput"]["additionalContext"]
+    except (ValueError, KeyError, TypeError):
+        c = t
+    ok(code == 0 and c.startswith("Carried over from ") and "    - make the tax 9% everywhere\n" in c and FILES in c and "helper.txt" not in c,
+       "after a %s, the handoff lists the files Edit and the shell commands changed, each once: %r" % (what, c[:900]))
 print("FAILED: %d" % len(fails) if fails else "ALL PASSED")
 sys.exit(1 if fails else 0)

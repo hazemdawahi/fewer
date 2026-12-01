@@ -67,7 +67,8 @@ pub fn session_view(line: &[u8]) -> Option<String> {
 }
 
 /// What a Claude Code session did, from its lines: the commands it ran (with whether each
-/// failed), the files it edited (first edit first), and the time of its first and last line.
+/// failed), the files it edited (first edit first: Edit's and its kin's, and the files a Bash
+/// command that did not fail wrote, edits.rs), and the time of its first and last line.
 #[derive(Default, Debug, PartialEq)]
 pub struct Facts {
     pub commands: Vec<(String, bool)>,
@@ -82,6 +83,9 @@ pub fn facts(text: &[u8]) -> Facts {
     let mut f = Facts::default();
     // tool_use id -> the command's index, for the results that say it failed
     let mut at: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    // tool_use id -> the files the Bash call writes (edits.rs, against its line's cwd): edited
+    // once its result is not an error
+    let mut writes: std::collections::HashMap<String, Vec<String>> = std::collections::HashMap::new();
     for l in text.split(|&c| c == b'\n') {
         let Some(start) = l.iter().position(|&c| c == b'{') else { continue };
         let Ok(j) = json::parse(&l[start..]) else { continue };
@@ -108,6 +112,9 @@ pub fn facts(text: &[u8]) -> Facts {
                                 if let Some(id) = p.get("id").and_then(Json::str) {
                                     at.insert(id.to_string(), f.commands.len());
                                 }
+                                if let Some((id, files)) = crate::edits::call_writes(p, &j) {
+                                    writes.insert(id, files);
+                                }
                                 f.commands.push((one_line(&c), false));
                             }
                         }
@@ -124,9 +131,20 @@ pub fn facts(text: &[u8]) -> Facts {
                         _ => {}
                     }
                 }
-                Some("tool_result") if p.get("is_error").and_then(Json::bool) == Some(true) => {
-                    if let Some(&i) = p.get("tool_use_id").and_then(Json::str).and_then(|id| at.get(id)) {
+                Some("tool_result") => {
+                    let id = p.get("tool_use_id").and_then(Json::str);
+                    let failed = p.get("is_error").and_then(Json::bool) == Some(true);
+                    if failed && let Some(&i) = id.and_then(|id| at.get(id)) {
                         f.commands[i].1 = true;
+                    }
+                    if let Some(files) = id.and_then(|id| writes.remove(id))
+                        && !failed
+                    {
+                        for path in files {
+                            if !f.files.contains(&path) {
+                                f.files.push(path);
+                            }
+                        }
                     }
                 }
                 _ => {}
@@ -230,5 +248,26 @@ mod tests {
         assert_eq!(f.commands, [("npm test".to_string(), true), ("npm test\\n  --watch=false".to_string(), false)]);
         assert_eq!(f.files, ["/w/src/a.ts"]);
         assert_eq!((f.first.as_deref(), f.last.as_deref(), f.replies), (Some("2026-11-20T14:00:01Z"), Some("2026-11-20T14:02:30Z"), 3));
+    }
+
+    #[test]
+    fn files_written_by_shell_commands_are_edits() {
+        let t = concat!(
+            r#"{"type":"assistant","cwd":"/w","message":{"content":[{"type":"tool_use","id":"e1","name":"Edit","input":{"file_path":"/w/src/a.py"}}]}}"#, "\n",
+            // a python3 heredoc writing the Edit's file and another: each once, first edit first
+            r#"{"type":"assistant","cwd":"/w","message":{"content":[{"type":"tool_use","id":"b1","name":"Bash","input":{"command":"python3 - <<'EOF'\nfrom pathlib import Path\np = Path('src/a.py')\np.write_text(p.read_text() + '\\n')\nopen('notes.md', 'a').write('x')\nEOF"}}]}}"#, "\n",
+            r#"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"b1","content":"(Bash completed with no output)"}]},"toolUseResult":{"stdout":"","stderr":"","interrupted":false}}"#, "\n",
+            // a write that failed (its toolUseResult a string): not an edit
+            r#"{"type":"assistant","cwd":"/w","message":{"content":[{"type":"tool_use","id":"b2","name":"Bash","input":{"command":"python3 -c \"open('missing/x.txt', 'w').write('x')\""}}]}}"#, "\n",
+            r#"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"b2","content":"Error: Exit code 1\nTraceback","is_error":true}]},"toolUseResult":"Error: Exit code 1\nTraceback"}"#, "\n",
+            // a read-only script, and a sed -i in a folder of its own line's cwd
+            r#"{"type":"assistant","cwd":"/w","message":{"content":[{"type":"tool_use","id":"b3","name":"Bash","input":{"command":"python3 -c \"print(open('notes.md').read())\""}}]}}"#, "\n",
+            r#"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"b3","content":"x"}]},"toolUseResult":{"stdout":"x"}}"#, "\n",
+            r#"{"type":"assistant","cwd":"/w/sub","message":{"content":[{"type":"tool_use","id":"b4","name":"Bash","input":{"command":"sed -i '' 's/a/b/' m.rs"}}]}}"#, "\n",
+            r#"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"b4","content":"","is_error":false}]},"toolUseResult":{"stdout":""}}"#, "\n",
+        );
+        let f = facts(t.as_bytes());
+        assert_eq!(f.files, ["/w/src/a.py", "/w/notes.md", "/w/sub/m.rs"]);
+        assert_eq!(f.commands.iter().map(|c| c.1).collect::<Vec<_>>(), [false, true, false, false]);
     }
 }

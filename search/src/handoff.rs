@@ -147,6 +147,7 @@ pub fn tail_in(text: &[u8]) -> Option<Tail> {
                                 t.commands.retain(|x| *x != one);
                                 t.commands.push(one);
                             }
+                            crate::edits::note_writes(&mut t.files, p, &o, text, l);
                         }
                         _ => {}
                     }

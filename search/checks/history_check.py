@@ -67,6 +67,20 @@ for i, (cmd, bad) in enumerate([("npm test", True), ("npm run build", True), ("n
 for i, path in enumerate(["src/pages/Login.tsx", "src/pages/Login.test.tsx", "src/pages/Login.tsx"]):
     line("assistant", [{"type": "tool_use", "id": "e%d" % i, "name": "Edit" if i != 1 else "Write", "input": {"file_path": PROJ + "/" + path}}])
     line("user", [{"type": "tool_result", "tool_use_id": "e%d" % i, "content": "updated"}])
+# (2026-12-01) files written by shell commands are edits too: a python3 heredoc writing the file
+# the Edits changed (listed once) and a new one; a write that failed (its toolUseResult a string,
+# as Claude Code writes a failure) and a read-only script: none
+SHELL = [
+    ("python3 - <<'EOF'\nfrom pathlib import Path\np = Path('src/pages/Login.tsx')\np.write_text(p.read_text() + '// fixed\\n')\nPath('src/api/session.ts').write_text('export {}\\n')\nEOF", False),
+    ("python3 -c \"open('src/broken/x.ts', 'w').write('x')\"", True),
+    ("python3 -c \"print(open('README.md').read())\"", False),
+]
+for i, (cmd, bad) in enumerate(SHELL):
+    line("assistant", [{"type": "tool_use", "id": "s%d" % i, "name": "Bash", "input": {"command": cmd}}])
+    r = {"type": "tool_result", "tool_use_id": "s%d" % i, "content": "Error: Exit code 1\nFileNotFoundError" if bad else "(Bash completed with no output)"}
+    if bad:
+        r["is_error"] = True
+    line("user", [r], {"toolUseResult": "Error: Exit code 1\nFileNotFoundError" if bad else {"stdout": "", "stderr": "", "interrupted": False, "isImage": False}})
 claude = env["FEWER_CLAUDE_DIR"]
 os.makedirs(claude + "/projects/x", exist_ok=True)
 with open(claude + "/projects/x/%s.jsonl" % SID, "w") as f:
@@ -89,14 +103,15 @@ def local_minute(utc):
 
 
 when = "%s to %s" % (local_minute("2026-11-20T14:01:00Z"), local_minute("2026-11-20T14:%02d:00Z" % n[0])[11:])
-ok(("last session: claude 5e55a1d0 (r5), %s, " % when) in t and ": 6 commands (3 failed), 2 files edited" in t, "the card's last session (%s): %r" % (when, [l for l in t.split("\n") if "session" in l][:1]))
-ok("  failed in it: npm test · npm run build · npm run lint" in t, "the card names the session's failed commands")
-ok("  edited: pages/Login.tsx, pages/Login.test.tsx" in t, "the card names the files the session edited")
+ok(("last session: claude 5e55a1d0 (r5), %s, " % when) in t and ": 9 commands (4 failed), 3 files edited" in t, "the card's last session (%s): %r" % (when, [l for l in t.split("\n") if "session" in l][:1]))
+ok("  failed in it: npm test · npm run build · npm run lint · python3 -c " in t, "the card names the session's failed commands")
+ok("  edited: pages/Login.tsx, pages/Login.test.tsx, api/session.ts\n" in t, "the card names the files the session edited, by Edit and Write and by a python3 heredoc, each once")
 ok(t.endswith("all shown"), "the card ends with all shown")
 t, err = s.call("history", {"command": "test_b"})
 ok(not err and t.startswith('3 runs of commands holding "test_b" (the newest first): 2 failed') and t.index("  r6 ") < t.index("  r3 ") < t.index("  r2 "), "history command: %r" % t[:200])
 t, err = s.call("history", {"session": "last"})
 ok(not err and "commands, in order:\n  failed npm test\n  failed npm run build\n  ran npm run build\n  ran npm test\n  failed npm run lint\n  ran npm run lint\n" in t, "history session last: %r" % t[:400])
+ok(not err and "\nedited: pages/Login.tsx, pages/Login.test.tsx, api/session.ts" in t, "history session last names the files edited, the shell's too: %r" % t[-300:])
 t, err = s.call("history", {"session": "5e55"})
 ok(not err and t.startswith("session: claude 5e55a1d0 (r5)"), "history session by the start of its id")
 t, err = s.call("history", {"session": "ffff"})
@@ -105,6 +120,11 @@ t, err = s.call("history", {"file": "Login.tsx"})
 ok(not err and t.startswith("pages/Login.tsx: claude 5e55a1d0 (r5)") and "\n  then: r6 " in t, "history file: %r" % t[:300])
 t, err = s.call("history", {"file": "nowhere.rs"})
 ok(not err and t.startswith("no session of the newest 1 edited a file holding"), "history of a file no session edited")
+t, err = s.call("history", {"file": "session.ts"})
+ok(not err and t.startswith("api/session.ts: claude 5e55a1d0 (r5)"), "history file: a file a python3 heredoc wrote: %r" % t[:300])
+for f in ("broken/x.ts", "README.md"):
+    t, err = s.call("history", {"file": f})
+    ok(not err and t.startswith("no session of the newest 1 edited a file holding"), "history file: %s (a failed write, a read-only script) was not edited: %r" % (f, t[:200]))
 code = s.close()
 ok(code == 0, "the server exited 0")
 r = subprocess.run([SEARCH, "card"], cwd=PROJ, env=env, capture_output=True)

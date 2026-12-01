@@ -23,7 +23,8 @@ The checks:
 - a secret inside a tool result (and in the tool's result copy) is hidden and counted;
 - keys per message type and tool (with the real catalog: `BIN keys --cat`, against the rule
   of msgkey.rs written again here), and the files the session edited (Edit, Write,
-  MultiEdit, NotebookEdit), each with its line (the .cat file read here; with the
+  MultiEdit, NotebookEdit, and a Bash command's that did not fail: a python3 heredoc; a
+  failed sed -i and a read-only script list none), each with its line (the .cat file read here; with the
   catalog stand-in, the files it was given);
 - Codex, Aider and Cline fixtures, with their tails; Aider's history read only from the folder
   FEWER_AIDER_DIR names; Cline's task file read as one element of its array per
@@ -272,11 +273,19 @@ def session_key(o):
 
 
 EDITS = {"Edit": "file_path", "MultiEdit": "file_path", "Write": "file_path", "NotebookEdit": "notebook_path"}
+# (2026-12-01) Bash commands of the made-up sessions and the files each writes (edits.rs's rule,
+# given here): a python3 heredoc, a sed -i that fails, a read-only script
+SHELL_WRITE = "python3 - <<'EOF'\nfrom pathlib import Path\np = Path('src/lib.rs')\np.write_text(p.read_text().replace('a', 'b'))\nopen('docs/notes.md', 'a').write('- fixed\\n')\nEOF"
+SHELL_FAIL = "sed -i 's/a/b/' src/main.rs"
+SHELL_READ = "python3 -c \"print(len(open('src/lib.rs').read()))\""
+SHELL_WRITES = {SHELL_WRITE: ["src/lib.rs", "docs/notes.md"], SHELL_FAIL: ["src/main.rs"], SHELL_READ: []}
 
 
 def edits_of(lines):
-    """The files a piece's lines edit: [[path, line in the piece]]."""
-    out = []
+    """The files a piece's lines edit: [[path, line in the piece]]; a Bash command's
+    (SHELL_WRITES, against its line's cwd) with the call's line, once a later line of the piece
+    gives its result, not an error."""
+    out, waiting = [], {}
     for n, l in enumerate(lines, 1):
         try:
             o = json.loads(l)
@@ -289,6 +298,13 @@ def edits_of(lines):
                 path = (b.get("input") or {}).get(EDITS[b["name"]])
                 if isinstance(path, str):
                     out.append([path, n])
+            elif isinstance(b, dict) and b.get("type") == "tool_use" and b.get("name") == "Bash" and SHELL_WRITES.get((b.get("input") or {}).get("command")):
+                waiting[b.get("id")] = ([o["cwd"] + "/" + p for p in SHELL_WRITES[b["input"]["command"]]], n)
+            elif isinstance(b, dict) and b.get("type") == "tool_result" and b.get("tool_use_id") in waiting:
+                paths, at = waiting.pop(b["tool_use_id"])
+                if b.get("is_error") is not True:
+                    k = len([x for x in out if x[1] <= at])
+                    out[k:k] = [[p, at] for p in paths]
     return out
 
 
@@ -473,6 +489,14 @@ def session_a(cwd):
         claude_line(cwd, SID_A, "assistant", {"role": "assistant", "content": [tool_use("Edit", {"file_path": cwd + "/src/lib.rs", "old_string": "a", "new_string": "b"}, 2)]}, 4),
         claude_line(cwd, SID_A, "user", {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "toolu_02", "content": "The file has been updated."}]}, 5),
         claude_line(cwd, SID_A, "assistant", {"role": "assistant", "content": [{"type": "text", "text": "Now the notebook and two files."}, tool_use("NotebookEdit", {"notebook_path": cwd + "/nb/a.ipynb", "new_source": "x"}, 3), tool_use("Write", {"file_path": cwd + "/notes.md", "content": "n"}, 4), tool_use("MultiEdit", {"file_path": cwd + "/src/main.rs", "edits": [{"old_string": "c", "new_string": "d"}]}, 5)]}, 6),
+        # files written through the shell: listed at the call's line once its result is no
+        # error (Claude Code's toolUseResult: an object on success, a string on failure)
+        claude_line(cwd, SID_A, "assistant", {"role": "assistant", "content": [tool_use("Bash", {"command": SHELL_WRITE}, 7)]}, 40),
+        claude_line(cwd, SID_A, "user", {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "toolu_07", "content": "(Bash completed with no output)"}]}, 41, {"toolUseResult": {"stdout": "", "stderr": "", "interrupted": False, "isImage": False}}),
+        claude_line(cwd, SID_A, "assistant", {"role": "assistant", "content": [tool_use("Bash", {"command": SHELL_FAIL}, 8)]}, 42),
+        claude_line(cwd, SID_A, "user", {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "toolu_08", "content": "sed: 1: \"src/main.rs\": invalid command code s", "is_error": True}]}, 43, {"toolUseResult": "Error: sed: 1: \"src/main.rs\": invalid command code s"}),
+        claude_line(cwd, SID_A, "assistant", {"role": "assistant", "content": [tool_use("Bash", {"command": SHELL_READ}, 9)]}, 44),
+        claude_line(cwd, SID_A, "user", {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "toolu_09", "content": "3"}]}, 45, {"toolUseResult": {"stdout": "3", "stderr": "", "interrupted": False, "isImage": False}}),
         claude_line(cwd, SID_A, "system", None, 7, {"subtype": "informational", "content": "Compacted", "level": "info"}),
     ]
 

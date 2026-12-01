@@ -82,6 +82,13 @@
   `fewer --help`, which no longer lists it, and so always skipped it; it now looks in
   `fewer --help all`. A new GitHub workflow, linux-checks (run by hand), builds Fewer on Linux
   and runs checks/sessions_check.py, checks/safe_default_check.py and checks/hooks_check.py there.
+- Files Claude changes through the shell now count as edits: a python3 script (`python3 -c` or
+  one in a heredoc), `sed -i`, `perl -pi`, `tee`, and `cat`, `echo` or `printf` into a file.
+  History's start card, `history session` and `history file`, the saved sessions' list of edited
+  files, and the card carried over after a compaction or `/clear` list them beside the files
+  Edit and Write changed, each file once. A file counts only when the command names it as it is
+  and the command did not fail, so a script that only reads names nothing; a file the command
+  builds from a variable or a loop is left out.
 
 ## 1.2.12 (2026-12-01)
 

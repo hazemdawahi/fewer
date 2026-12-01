@@ -608,14 +608,16 @@ fn line_cwd(line: &[u8]) -> Option<String> {
 }
 
 /// The files a Claude Code session line edits: the `file_path` or `notebook_path` of each
-/// Edit, Write, MultiEdit and NotebookEdit call among its message's content blocks.
-fn line_edits(line: &[u8]) -> Vec<String> {
+/// Edit, Write, MultiEdit and NotebookEdit call among its message's content blocks; and its
+/// Bash calls that write files (edits.rs: python3, sed -i, tee, ..., against the line's own
+/// `cwd`), each with its id: those count once a later line gives the call's result, not an error.
+fn line_edits(line: &[u8]) -> (Vec<String>, Vec<(String, Vec<String>)>) {
+    let (mut v, mut calls) = (Vec::new(), Vec::new());
     if !contains(line, b"\"tool_use\"") {
-        return Vec::new();
+        return (v, calls);
     }
-    let Some(o) = json_line(line) else { return Vec::new() };
-    let Some(blocks) = o.get("message").and_then(|m| m.get("content")).and_then(Json::arr) else { return Vec::new() };
-    let mut v = Vec::new();
+    let Some(o) = json_line(line) else { return (v, calls) };
+    let Some(blocks) = o.get("message").and_then(|m| m.get("content")).and_then(Json::arr) else { return (v, calls) };
     for b in blocks {
         if b.get("type").and_then(Json::str) != Some("tool_use") {
             continue;
@@ -625,9 +627,50 @@ fn line_edits(line: &[u8]) -> Vec<String> {
             && let Some(path) = b.get("input").and_then(|i| i.get(field)).and_then(Json::str)
         {
             v.push(path.to_string());
+        } else if let Some(call) = crate::edits::call_writes(b, &o) {
+            calls.push(call);
         }
     }
-    v
+    (v, calls)
+}
+
+/// The Bash calls a piece still waits for the results of, at most (a call whose result never
+/// comes is dropped, the oldest first).
+const WAITING_CALLS: usize = 64;
+
+/// A session line's edits added to `files`, each with the line `n` of its edit: Edit's and its
+/// kin's at once; a Bash call's written files (`line_edits`) kept in `waiting` by the call's id,
+/// and added with the call's line once a later line gives its result, unless that is an error
+/// (rule 5 of edits.rs). A call whose result falls in the next piece is not counted: a miss,
+/// never a wrong file.
+fn take_edits(line: &[u8], n: u64, files: &mut Vec<(String, u64)>, waiting: &mut Vec<(String, Vec<String>, u64)>) {
+    let (edited, calls) = line_edits(line);
+    for f in edited {
+        files.push((f, n));
+    }
+    if !waiting.is_empty()
+        && contains(line, b"\"tool_result\"")
+        && waiting.iter().any(|w| contains(line, w.0.as_bytes()))
+        && let Some(o) = json_line(line)
+    {
+        for (id, failed) in crate::edits::results(&o) {
+            let Some(i) = waiting.iter().position(|w| w.0 == id) else { continue };
+            let (_, wrote, at) = waiting.remove(i);
+            if !failed {
+                for f in wrote {
+                    // (in the order of the lines: the call's, before the edits since)
+                    let k = files.partition_point(|x| x.1 <= at);
+                    files.insert(k, (f, at));
+                }
+            }
+        }
+    }
+    for (id, wrote) in calls {
+        waiting.push((id, wrote, n));
+    }
+    if waiting.len() > WAITING_CALLS {
+        waiting.remove(0);
+    }
 }
 
 /// The exact bytes of each element of a JSON array, in order (`doc` holds one array and white
@@ -718,6 +761,8 @@ struct Piece {
     /// list the files a Claude session edits
     edits: bool,
     files: Vec<(String, u64)>,
+    /// Bash calls that write files, waiting for their results: (id, files, the call's line)
+    waiting: Vec<(String, Vec<String>, u64)>,
     /// look for the working folder the lines name
     want_cwd: bool,
     cwd: Option<String>,
@@ -741,6 +786,7 @@ impl Piece {
             hidden: 0,
             edits: false,
             files: Vec::new(),
+            waiting: Vec::new(),
             want_cwd: false,
             cwd: None,
             line: Vec::new(),
@@ -777,9 +823,7 @@ impl Piece {
             self.cwd = line_cwd(&self.line);
         }
         if self.edits {
-            for f in line_edits(&self.line) {
-                self.files.push((f, self.lines));
-            }
+            take_edits(&self.line, self.lines, &mut self.files, &mut self.waiting);
         }
         self.bytes += self.line.len() as u64;
         self.out.write_all(&self.line)
@@ -1807,7 +1851,7 @@ mod tests {
     fn session_lines_name_their_folder_and_edits() {
         let l = br#"{"type":"assistant","cwd":"/w/app","message":{"role":"assistant","content":[{"type":"text","text":"ok"},{"type":"tool_use","id":"t1","name":"Edit","input":{"file_path":"/w/app/src/a.rs","old_string":"x","new_string":"y"}},{"type":"tool_use","name":"Bash","input":{"command":"ls"}},{"type":"tool_use","name":"NotebookEdit","input":{"notebook_path":"/w/app/n.ipynb"}},{"type":"tool_use","name":"Write","input":{"file_path":"/w/app/b.rs","content":"..."}},{"type":"tool_use","name":"MultiEdit","input":{"file_path":"/w/app/c.rs","edits":[]}}]}}
 "#;
-        assert_eq!(line_edits(l), vec!["/w/app/src/a.rs", "/w/app/n.ipynb", "/w/app/b.rs", "/w/app/c.rs"]);
+        assert_eq!(line_edits(l), (vec!["/w/app/src/a.rs".to_string(), "/w/app/n.ipynb".into(), "/w/app/b.rs".into(), "/w/app/c.rs".into()], vec![]));
         assert_eq!(line_cwd(l).as_deref(), Some("/w/app"));
         // Codex names its folder in session_meta and turn_context lines
         assert_eq!(line_cwd(br#"{"timestamp":"t","type":"session_meta","payload":{"id":"x","cwd":"/w/codex"}}"#).as_deref(), Some("/w/codex"));
@@ -1823,8 +1867,48 @@ mod tests {
             br#"{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Edit","input":{}}]}}"#,
             br#"{"type":"assistant","message":{"content":"tool_use"}}"#,
         ] {
-            assert!(line_edits(none).is_empty(), "{}", String::from_utf8_lossy(none));
+            assert_eq!(line_edits(none), (vec![], vec![]), "{}", String::from_utf8_lossy(none));
         }
+    }
+
+    #[test]
+    fn shell_writes_count_at_their_call_once_they_succeed() {
+        let bash = |id: &str, cwd: &str, command: &str| {
+            let block = Json::o(vec![("type", "tool_use".into()), ("id", id.into()), ("name", "Bash".into()), ("input", Json::o(vec![("command", command.into())]))]);
+            Json::o(vec![("type", "assistant".into()), ("cwd", cwd.into()), ("message", Json::o(vec![("role", "assistant".into()), ("content", Json::Arr(vec![block]))]))]).to_string() + "\n"
+        };
+        // (Claude Code 2.1.332: toolUseResult an object on success, a string on failure)
+        let result = |id: &str, error: bool| {
+            let mut block = Json::o(vec![("type", "tool_result".into()), ("tool_use_id", id.into()), ("content", "out".into())]);
+            if error {
+                block.set("is_error", true.into());
+            }
+            let copy = if error { Json::from("Error: Exit code 1") } else { Json::o(vec![("stdout", "out".into())]) };
+            Json::o(vec![("type", "user".into()), ("message", Json::o(vec![("role", "user".into()), ("content", Json::Arr(vec![block]))])), ("toolUseResult", copy)]).to_string() + "\n"
+        };
+        let edit = |path: &str| format!(r#"{{"type":"assistant","cwd":"/w/app","message":{{"content":[{{"type":"tool_use","id":"e","name":"Edit","input":{{"file_path":"{path}"}}}}]}}}}"#) + "\n";
+        let lines = [
+            edit("/w/app/src/a.py"),
+            bash("b1", "/w/app", "python3 - <<'EOF'\nfrom pathlib import Path\np = Path('src/a.py')\np.write_text(p.read_text())\nopen('notes.md', 'a').write('x')\nEOF"),
+            result("b1", false),
+            bash("b2", "/w/app", "python3 -c \"open('missing/x.txt', 'w').write('x')\""),
+            result("b2", true),
+            bash("b3", "/w/app", "python3 -c \"print(open('notes.md').read())\""),
+            result("b3", false),
+            // its own line's cwd; an Edit between the call and its result
+            bash("b4", "/w/other", "cd sub && echo x > s.txt"),
+            edit("/w/app/b.rs"),
+            result("b4", false),
+            // a call whose result never comes
+            bash("b5", "/w/app", "echo x > never.txt"),
+        ];
+        let (mut files, mut waiting) = (Vec::new(), Vec::new());
+        for (n, l) in lines.iter().enumerate() {
+            take_edits(l.as_bytes(), n as u64 + 1, &mut files, &mut waiting);
+        }
+        let want = [("/w/app/src/a.py", 1), ("/w/app/src/a.py", 2), ("/w/app/notes.md", 2), ("/w/other/sub/s.txt", 8), ("/w/app/b.rs", 9)];
+        assert_eq!(files, want.map(|(f, n)| (f.to_string(), n)));
+        assert_eq!(waiting.iter().map(|w| w.0.as_str()).collect::<Vec<_>>(), ["b5"]);
     }
 
     #[test]
