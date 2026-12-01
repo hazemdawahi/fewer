@@ -332,11 +332,42 @@ r = subprocess.run([SEARCH, "tokens", "--split", "2026-11-22"], cwd=PROJ, env=en
 ok(r.returncode == 0 and not os.path.exists(KEPT), "--split counts in full and keeps nothing: %r" % r.stdout[-200:])
 ok(card_now() == off and os.path.exists(KEPT), "the counts are kept again")
 
+# the chats from before fewer (1.2.6): counted once from Claude Code's own files (token counts
+# only) and kept (tokens-before.jsonl), so a chat whose saved copy was forgotten (memory forget,
+# or an uninstall that deleted what fewer saved) still counts before fewer; a chat the store
+# holds is not counted twice
+BEFORE = HOME + "/tokens-before.jsonl"
+ok(os.path.exists(BEFORE), "the chats from before fewer are kept in the store")
+SID2 = "7a0e5c11-0000-4000-8000-0000000070c4"
+old = [user("2026-11-21T09:00:00Z", "start"), reply("o1", "2026-11-21T09:00:05Z", False, 2, 30000, 0, 100), reply("o2", "2026-11-21T09:01:00Z", False, 1, 1000, 30002, 50)]
+for o in old:
+    o["sessionId"] = SID2
+with open(os.path.join(folder, SID2 + ".jsonl"), "w") as f:
+    f.write("".join(json.dumps(o) + "\n" for o in old))
+
+
+def before_column(out):
+    rows = table(out)
+    return [int(rows[n][0][0].replace(",", "")) for n in ("chats", "replies")]
+
+
+held = card_now()  # (the card saves the new chat first, and counts it from the store)
+ok(held[0] == 0 and before_column(held[1]) == [a + b for a, b in zip(before_column(off[1]), [1, 2])], "a new chat from before fewer, saved: counted once: %r" % (held[1][:900],))
+r = subprocess.run([SEARCH, "memory", "forget", "--session", SID2, "--yes"], cwd=PROJ, env=env, capture_output=True, text=True)
+ok(r.returncode == 0, "memory forget --session: %r" % (r.stdout[-300:] + r.stderr[-300:]))
+os.remove(BEFORE)  # (as at the first card after an update from 1.2.5)
+forgot = subprocess.run([SEARCH, "tokens"], cwd=PROJ, env=env, capture_output=True, text=True)
+ok((forgot.returncode, forgot.stdout) == held and "counting your chats from before fewer, once" in forgot.stderr and os.path.exists(BEFORE),
+   "its saved copy forgotten: still counted before fewer, from Claude Code's own file: %r %r" % (forgot.stdout[:900], forgot.stderr[-300:]))
+again = subprocess.run([SEARCH, "tokens"], cwd=PROJ, env=env, capture_output=True, text=True)
+ok((again.returncode, again.stdout) == held and "counting your chats" not in again.stderr, "the chats from before fewer are counted once, then read as kept: %r" % again.stderr[-300:])
+
 # the totals alone (/fewer-memory): no project's lines
 r = subprocess.run([SEARCH, "memory", "--total"], cwd=PROJ, env=env, capture_output=True, text=True)
 ok(r.returncode == 0 and r.stdout.startswith("fewer's memory, in ") and " outputs, files and chats, from " in r.stdout and "no size limit: nothing is deleted on its own" in r.stdout and "  1. " not in r.stdout, "memory --total: %r" % r.stdout[-400:])
 r = subprocess.run([SEARCH, "memory", "clear", "--yes"], cwd=PROJ, env=env, capture_output=True, text=True)
 ok(r.returncode == 0, "memory clear: %r" % r.stdout[-300:])
 ok(not os.path.exists(KEPT), "memory clear deletes the kept counts too")
+ok(not os.path.exists(BEFORE), "memory clear deletes the chats from before fewer's counts too (the next card counts them again)")
 print("FAILED: %d" % len(fails) if fails else "ALL PASSED")
 sys.exit(1 if fails else 0)

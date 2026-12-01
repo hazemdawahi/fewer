@@ -616,6 +616,155 @@ fn write_kept(home: &std::path::Path, periods: &[(String, Option<String>)], kept
     let _ = store::write_atomic(&home.join(CACHE), text.as_bytes());
 }
 
+/// The chats from before fewer (1.2.6), counted once from Claude Code's own chat files (token
+/// counts only, never their text) and kept in the store: fewer's saved copies can be forgotten
+/// (`memory forget`, an uninstall that deletes what fewer saved) and the store made again, so the
+/// card's "before" does not rest on them. Each chat that began before `until` (fewer's first
+/// period's start), not with fewer's agent: its counts before fewer and the folder it began in
+/// (for --here). The card adds those its store does not hold.
+pub const BEFORE: &str = "tokens-before.jsonl";
+const BEFORE_V: i64 = 1;
+
+/// One chat from before fewer: its session id, the folder it began in, its counts before fewer.
+#[derive(Clone, Debug, PartialEq)]
+struct Old {
+    session: String,
+    cwd: String,
+    before: Totals,
+}
+
+/// The chats from before `until` as kept; None when none are kept for that time (none yet,
+/// another version, another `until`, or a broken file: they are counted again).
+fn read_before(home: &std::path::Path, until: &str) -> Option<Vec<Old>> {
+    let b = std::fs::read(home.join(BEFORE)).ok()?;
+    let mut lines = b.split(|&c| c == b'\n').filter(|l| !l.trim_ascii().is_empty());
+    let head = json::parse(lines.next()?).ok()?;
+    if head.get("v").and_then(Json::int) != Some(BEFORE_V) || head.get("until").and_then(Json::str) != Some(until) {
+        return None;
+    }
+    lines
+        .map(|l| {
+            let o = json::parse(l).ok()?;
+            Some(Old { session: o.get("s")?.str()?.to_string(), cwd: o.get("cwd")?.str()?.to_string(), before: totals_of(o.get("b")?)? })
+        })
+        .collect()
+}
+
+/// The chats from before `until` written whole, then put in place.
+fn write_before(home: &std::path::Path, until: &str, olds: &[Old]) {
+    let mut text = Json::o(vec![("v", Json::from(BEFORE_V)), ("until", until.into())]).to_string();
+    text.push('\n');
+    for o in olds {
+        text.push_str(&Json::o(vec![("s", o.session.as_str().into()), ("cwd", o.cwd.as_str().into()), ("b", totals_json(&o.before))]).to_string());
+        text.push('\n');
+    }
+    let _ = store::write_atomic(&home.join(BEFORE), text.as_bytes());
+}
+
+/// The chats in Claude Code's folder that began before `until`, not with fewer's agent, each
+/// read from its own files (its transcript, then its helpers') and counted as add_session counts
+/// a saved one, by how it ran; one with no reply before fewer is left out. Of each line only what
+/// add_session reads is kept (an assistant reply's time, side, id, usage and Workflow calls;
+/// agent and compaction lines; the chat's first time), so a long chat is read in one pass
+/// without holding it.
+fn count_before(places: &crate::sessions::Places, until: &str) -> Vec<Old> {
+    let periods = vec![(until.to_string(), None)];
+    let mut out = Vec::new();
+    for (session, files) in crate::sessions::claude_chats(places) {
+        let (mut text, mut cwd, mut start): (Vec<u8>, String, Option<String>) = (Vec::new(), String::new(), None);
+        let mut skip = false;
+        for (k, path) in files.iter().enumerate() {
+            let Ok(mut f) = std::fs::File::open(path) else {
+                skip |= k == 0;
+                continue;
+            };
+            let len = f.metadata().map(|m| m.len()).unwrap_or(0);
+            let mut line = |l: &[u8]| -> std::io::Result<()> {
+                let Ok(s) = std::str::from_utf8(l) else { return Ok(()) };
+                let mut push = |b: &[u8]| {
+                    text.extend_from_slice(b.trim_ascii_end());
+                    text.push(b'\n');
+                };
+                if k == 0 && start.is_none() {
+                    // (how the chat began: at or after `until`, or with fewer's agent, it is no
+                    // chat from before fewer)
+                    if s.contains("agent-setting")
+                        && let Ok(o) = json::parse(l)
+                        && o.get("type").and_then(Json::str) == Some("agent-setting")
+                    {
+                        if o.get("agentSetting").and_then(Json::str).is_some_and(fewers_agent) {
+                            return Err(std::io::Error::other("began with fewer"));
+                        }
+                        push(l);
+                        return Ok(());
+                    }
+                    if (s.contains("\"timestamp\"") || s.contains("\"cwd\""))
+                        && let Ok(o) = json::parse(l)
+                    {
+                        if cwd.is_empty()
+                            && let Some(c) = o.get("cwd").and_then(Json::str)
+                        {
+                            cwd = c.to_string();
+                        }
+                        if let Some(t) = o.get("timestamp").and_then(Json::str) {
+                            if t >= until {
+                                return Err(std::io::Error::other("began after"));
+                            }
+                            start = Some(t.to_string());
+                            push(Json::o(vec![("type", "start".into()), ("timestamp", t.into())]).to_string().as_bytes());
+                        }
+                    }
+                }
+                if s.contains("\"usage\"") {
+                    let Ok(o) = json::parse(l) else { return Ok(()) };
+                    let Some(m) = o.get("message") else { return Ok(()) };
+                    let (Some(id), Some(u)) = (m.get("id").and_then(Json::str), m.get("usage")) else { return Ok(()) };
+                    if o.get("type").and_then(Json::str) != Some("assistant") {
+                        return Ok(());
+                    }
+                    let flows: Vec<Json> = match m.get("content") {
+                        Some(Json::Arr(c)) => c
+                            .iter()
+                            .filter(|p| p.get("type").and_then(Json::str) == Some("tool_use") && p.get("name").and_then(Json::str) == Some("Workflow"))
+                            .map(|_| Json::o(vec![("type", "tool_use".into()), ("name", "Workflow".into())]))
+                            .collect(),
+                        _ => Vec::new(),
+                    };
+                    let ts = o.get("timestamp").and_then(Json::str).unwrap_or("");
+                    let side = o.get("isSidechain").and_then(Json::bool) == Some(true);
+                    let msg = Json::o(vec![("id", id.into()), ("content", Json::Arr(flows)), ("usage", u.clone())]);
+                    push(Json::o(vec![("type", "assistant".into()), ("timestamp", ts.into()), ("isSidechain", Json::from(side)), ("message", msg)]).to_string().as_bytes());
+                } else if s.contains("isCompactSummary") || s.contains("agent-setting") {
+                    push(l);
+                }
+                Ok(())
+            };
+            match crate::sessions::each_line(&mut f, len, &mut line) {
+                // (a last line without its '\n' yet)
+                Ok(rest) => {
+                    if !rest.is_empty() && line(&rest).is_err() && k == 0 {
+                        skip = true;
+                    }
+                }
+                Err(_) if k == 0 => skip = true,
+                Err(_) => {}
+            }
+            if skip {
+                break;
+            }
+        }
+        if skip || start.is_none() {
+            continue;
+        }
+        let (mut b, mut a) = (Totals::default(), Totals::default());
+        add_session(&text, &periods, true, &mut b, &mut a);
+        if b.replies > 0 {
+            out.push(Old { session, cwd, before: b });
+        }
+    }
+    out
+}
+
 /// The saved Claude Code sessions of these projects, added up (`by_mode`: as add_session); each
 /// session's Mode by its id; and how many sessions were read. With `kept` (each session's counts
 /// as kept): a session whose pieces are as they were then is not read again, and one read whole
@@ -773,6 +922,31 @@ pub fn cmd_tokens(args: Vec<OsString>) -> i32 {
         kept.retain(|k, _| seen.contains(k) || !k.split_once('/').is_some_and(|(pid, _)| counted.contains(pid)));
         if read > 0 || kept.len() != had {
             write_kept(&home, &periods, &kept);
+        }
+    }
+    // (the chats from before fewer that its store does not hold, forgotten ones too: counted once
+    // from Claude Code's own files and kept; only while Claude Code's chats are being saved)
+    if by_mode
+        && saving
+        && let Some((until, _)) = periods.first()
+    {
+        let olds = match read_before(&home, until) {
+            Some(o) => o,
+            None => {
+                eprintln!("fewer tokens: counting your chats from before fewer, once (it can take a minute)");
+                let o = count_before(&crate::sessions::Places::from_env(), until);
+                write_before(&home, until, &o);
+                o
+            }
+        };
+        let mut roots: HashMap<String, bool> = HashMap::new();
+        for o in olds.iter().filter(|o| !modes.contains_key(&o.session)) {
+            if let Some(root) = &root
+                && !*roots.entry(o.cwd.clone()).or_insert_with(|| !o.cwd.is_empty() && crate::sessions::git_root(&o.cwd) == *root)
+            {
+                continue;
+            }
+            before.add(&o.before);
         }
     }
     // (fewer's own runs: helpers, workflows, look and web, whose sessions Claude Code does not save)
@@ -1080,6 +1254,67 @@ mod tests {
         let cut = format!("{}{}", text.trim_end(), "\n{\"k\":\"proj-1a2b/s3\",\"sig\":\"4:1");
         std::fs::write(d.join(CACHE), cut).unwrap();
         assert_eq!(read_kept(&d, &periods), kept);
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn chats_from_before_fewer_counted_from_claude_codes_own_files() {
+        let d = std::env::temp_dir().join(format!("fewer-before-{}-{}", std::process::id(), crate::times::now_ms()));
+        let proj = d.join("claude").join("projects").join("-p");
+        let put = |rel: &str, lines: &[String]| {
+            let p = proj.join(rel);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(&p, lines.join("\n") + "\n").unwrap();
+        };
+        let user = |ts: &str, cwd: &str| format!(r#"{{"type":"user","timestamp":"{ts}","cwd":"{cwd}","message":{{"content":"go"}}}}"#);
+        let (s1, s2, s3, s4) = ("11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "33333333-3333-4333-8333-333333333333", "44444444-4444-4444-8444-444444444444");
+        // a chat from before fewer: a first line with no time of its own, replies, a compaction
+        // (the count starts again), a reply cut at the end of the file (no '\n'), and a helper
+        put(
+            &format!("{s1}.jsonl"),
+            &[
+                r#"{"type":"file-history-snapshot","snapshot":{"timestamp":"2026-11-25T00:00:00Z"}}"#.to_string(),
+                user("2026-11-20T10:00:00Z", "/p"),
+                reply("m1", "2026-11-20T10:00:05Z", false, 10, 40_000, 0, 100, true),
+                reply("m2", "2026-11-20T10:01:00Z", false, 1, 500, 40_010, 100, false),
+                r#"{"type":"user","timestamp":"2026-11-20T11:00:00Z","isCompactSummary":true,"message":{"content":"summary"}}"#.to_string(),
+            ],
+        );
+        let mut f = std::fs::OpenOptions::new().append(true).open(proj.join(format!("{s1}.jsonl"))).unwrap();
+        std::io::Write::write_all(&mut f, reply("m3", "2026-11-20T11:00:05Z", false, 2, 1_000, 30_000, 100, false).as_bytes()).unwrap();
+        put(&format!("{s1}/subagents/agent-a1.jsonl"), &[reply("h1", "2026-11-20T10:00:30Z", true, 5, 30_000, 0, 100, false)]);
+        put(&format!("{s1}/subagents/notes.jsonl"), &[reply("n1", "2026-11-20T10:00:40Z", true, 1, 99_000, 0, 1, false)]);
+        // begun after fewer went on; begun with fewer's agent: no chat from before fewer
+        put(&format!("{s2}.jsonl"), &[user("2026-11-24T09:00:00Z", "/p"), reply("m21", "2026-11-24T09:00:05Z", false, 1, 9_000, 0, 1, false)]);
+        put(
+            &format!("{s3}.jsonl"),
+            &[r#"{"type":"agent-setting","agentSetting":"fewer-lean"}"#.to_string(), user("2026-11-20T09:00:00Z", "/p"), reply("m31", "2026-11-20T09:00:05Z", false, 1, 9_000, 0, 1, false)],
+        );
+        // begun before, then reopened with fewer's agent: only its replies before that
+        put(
+            &format!("{s4}.jsonl"),
+            &[
+                user("2026-11-21T09:00:00Z", "/q"),
+                reply("m41", "2026-11-21T09:00:05Z", false, 1, 2_000, 0, 1, false),
+                r#"{"type":"agent-setting","agentSetting":"fewer-lean"}"#.to_string(),
+                user("2026-11-21T10:00:00Z", "/q"),
+                reply("m42", "2026-11-21T10:00:05Z", false, 1, 500, 2_001, 1, false),
+            ],
+        );
+        let claude = d.join("claude");
+        let places = crate::sessions::Places::with(&|k: &str| (k == "FEWER_CLAUDE_DIR").then(|| claude.clone().into_os_string()));
+        let olds = count_before(&places, "2026-11-23");
+        assert_eq!(olds.iter().map(|o| (o.session.as_str(), o.cwd.as_str())).collect::<Vec<_>>(), [(s1, "/p"), (s4, "/q")], "{olds:?}");
+        let b = &olds[0].before;
+        assert_eq!((b.sessions, b.replies, b.helper_replies, b.compactions, b.workflows, b.tokens()), (1, 4, 1, 1, 1, 18 + 71_500 + 70_010), "{b:?}");
+        assert_eq!((b.starts.clone(), b.at.clone()), (vec![40_010], vec![(2, 40_010 + 31_002), (0, 0), (0, 0), (0, 0), (1, 40_511)]), "{b:?}");
+        assert_eq!((olds[1].before.replies, olds[1].before.tokens()), (1, 2_001));
+        // kept: read back for the same time only; a broken file is counted again
+        write_before(&d, "2026-11-23", &olds);
+        assert_eq!(read_before(&d, "2026-11-23"), Some(olds.clone()));
+        assert_eq!(read_before(&d, "2026-11-24"), None);
+        std::fs::write(d.join(BEFORE), format!("{}\nnot json\n", std::fs::read_to_string(d.join(BEFORE)).unwrap().lines().next().unwrap())).unwrap();
+        assert_eq!(read_before(&d, "2026-11-23"), None);
         let _ = std::fs::remove_dir_all(d);
     }
 }

@@ -372,6 +372,30 @@ fn folder(agent: &str, place: &Result<PathBuf, String>, sub: &str, found: &mut F
     None
 }
 
+/// Claude Code's sessions on disk, as the sweep finds them: each session's id and its files,
+/// its own transcript first, then its helpers' (none without its own transcript). `fewer
+/// tokens` counts the chats from before fewer from them (token counts only).
+pub fn claude_chats(places: &Places) -> Vec<(String, Vec<PathBuf>)> {
+    let mut by: std::collections::BTreeMap<String, (Option<PathBuf>, Vec<PathBuf>)> = std::collections::BTreeMap::new();
+    for s in find("claude", places).sources {
+        let Some(id) = s.session else { continue };
+        let own = s.path.file_stem().and_then(|n| n.to_str()) == Some(id.as_str());
+        let e = by.entry(id).or_default();
+        if own {
+            e.0 = Some(s.path);
+        } else {
+            e.1.push(s.path);
+        }
+    }
+    by.into_iter()
+        .filter_map(|(id, (own, mut helpers))| {
+            let mut files = vec![own?];
+            files.append(&mut helpers);
+            Some((id, files))
+        })
+        .collect()
+}
+
 /// The session sources of one agent, in order.
 fn find(agent: &'static str, places: &Places) -> Found {
     let mut f = Found::default();
