@@ -17,14 +17,18 @@ python3 bench/bench.py run ~/fewer-bench
 For a clean run without your own Claude Code settings, first make a login token with
 `claude setup-token` and set it as `CLAUDE_CODE_OAUTH_TOKEN`.
 
-It uses your Claude usage: about 6 million tokens alone, under 1 million with Fewer. To try it
-small first:
+It uses your Claude usage: with Opus 5.5, about 6 million tokens alone, under 1 million with
+Fewer. To try it small first:
 
 ```sh
 python3 bench/bench.py run ~/fewer-bench --tasks T1,T7 --runs 1
 ```
 
-To measure another Claude model, add `--model`, for example `--model claude-sonnet-5-5`.
+To measure another Claude model, use a new folder and add `--model`:
+
+```sh
+python3 bench/bench.py run ~/fewer-bench-sonnet --model claude-sonnet-5-5
+```
 
 If it hits your usage limit, it stops. Run the same command later and it picks up where it left off.
 
