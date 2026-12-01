@@ -488,9 +488,15 @@ def calls_of(res, config):
 
 def tokens(res):
     """Input and cache tokens of every model of one run (a chat of many messages: all of them),
-    and Fewer's helpers' tokens."""
-    n = res["_tokens_all"] if "_tokens_all" in res else sum(int(m.get("inputTokens") or 0) + int(m.get("cacheReadInputTokens") or 0) + int(m.get("cacheCreationInputTokens") or 0)
-                                                            for m in (res.get("modelUsage") or {}).values())
+    and Fewer's helpers' tokens. A chat sent on with --resume reports its usage so far with each
+    message (Claude Code 2.1.332: always rising), so its last message's is the chat's; a list that
+    does not rise is added up."""
+    if "_messages" in res:
+        v = [m.get("tokens") or 0 for m in res["_messages"]]
+        n = v[-1] if all(b >= a for a, b in zip(v, v[1:])) else sum(v)
+    else:
+        n = sum(int(m.get("inputTokens") or 0) + int(m.get("cacheReadInputTokens") or 0) + int(m.get("cacheCreationInputTokens") or 0)
+                for m in (res.get("modelUsage") or {}).values())
     return n + sum(h.get("tokens", 0) for h in res.get("_helpers") or [])
 
 
@@ -719,10 +725,11 @@ def run_all(work, tasks, runs, setups, model, claude, fewer, project, facts):
                     # (a chat of many messages: its tokens, steps and dollars in all; the answer is
                     # the last message's)
                     res = dict(res)
-                    res["_tokens_all"] = sum(tokens(p) for p in parts)
-                    res["_messages"] = [{"tokens": tokens(p), "steps": p.get("num_turns"), "error": p.get("error") or p.get("is_error")} for p in parts]
+                    res["_messages"] = [{"tokens": tokens(p), "steps": p.get("num_turns"), "dollars": p.get("total_cost_usd") or 0, "error": p.get("error") or p.get("is_error")} for p in parts]
                     res["num_turns"] = sum(p.get("num_turns") or 0 for p in parts)
-                    res["total_cost_usd"] = sum(p.get("total_cost_usd") or 0 for p in parts)
+                    # (each message reports the chat's dollars so far, as its tokens: the last)
+                    dollars = [m["dollars"] for m in res["_messages"]]
+                    res["total_cost_usd"] = dollars[-1] if all(b >= a for a, b in zip(dollars, dollars[1:])) else sum(dollars)
                     if len(parts) < len(msgs) and not res.get("error"):
                         res["error"] = "stopped after %d of %d messages" % (len(parts), len(msgs))
                 res["_seconds"] = round(time.time() - t0, 1)
