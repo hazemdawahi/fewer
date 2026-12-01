@@ -64,6 +64,9 @@ and a real `/clear` before each new task), use a new folder:
 python3 bench/bench.py run ~/fewer-bench-workday --tasks L3 --setups claude,fewer,fewer-clear --runs 1
 ```
 
+To measure many helpers working at once (M1: four helpers at the same time; M2: one workflow of four
+agents; each reviews 20 files, every helper's tokens counted), add `--tasks M1,M2` in a new folder.
+
 If it hits your usage limit, it stops. Run the same command later and it picks up where it left off.
 
 Claude answers a little differently every time, so expect numbers close to ours, not the same.

@@ -15,6 +15,11 @@ is Fewer.
 --setups claude,fewer-old measures a chat begun before Fewer was on, then reopened with it
 (not the main page's numbers).
 
+--tasks M1,M2 measures many helpers working at once (not the main page's numbers, run only when
+named): M1 asks for four helpers at the same time, M2 for one workflow of four agents. Every
+helper's and agent's tokens count in the task's, and the report says their share, how many agents
+ran and the most at once.
+
 The same setup for everyone: the model is fixed (Claude Opus 5.5 unless --model), and none of
 your own Claude Code is loaded (no CLAUDE.md, settings, add-ons, skills or claude.ai
 connectors): Claude Code runs from an empty folder of its own inside WORK, logged in with
@@ -31,7 +36,7 @@ where it stopped. Fewer must be installed (`fewer` on PATH), or name it with FEW
 uses your Claude usage: the whole benchmark is 54 runs (9 tasks, 3 runs each, 2 setups). It
 stops by itself when your plan's usage limit is reached; `run` again later goes on.
 """
-import glob, json, os, platform, random, re, shutil, statistics, subprocess, sys, time
+import datetime, glob, json, os, platform, random, re, shutil, statistics, subprocess, sys, time
 
 # the model and the Claude Code version of the numbers on the main page
 MODEL = "claude-opus-5-5"
@@ -47,12 +52,36 @@ TASKS = {
     "T6": "The test test_discount_rounding in tests/test_pricing.py fails. Fix the code, not the test, so that it passes, then run that test to show it passes.",
     "T8": "Read the modules in calc/ and answer: (a) the value of DEFAULT_TIMEOUT, (b) which module's normalize() raises ValueError, (c) which modules import json, (d) the value of LIMIT in calc/m09.py, (e) which function calls send_report().",
     "T9": "Review the modules calc/n01.py to calc/n20.py one at a time, in order, reading each one whole (do not search them with grep). List every function that divides by a value without first checking that the value is not zero, with its module. Then answer: (a) the value of MAX_BATCH in calc/n04.py, (b) which module defines retry_policy(), (c) which function in calc/n17.py calls archive().",
+    # (not in the main page's numbers, run only when named: MULTI below)
+    "M1": "Use four helpers (subagents) at the same time to review calc/n01.py to calc/n20.py: give each one five modules (n01 to n05, n06 to n10, n11 to n15, n16 to n20) to read whole (not with grep), and have it report every function in them that divides by a value without first checking that the value is not zero, any MAX_BATCH value, any module that defines retry_policy(), and any function that calls archive(). Then give one combined list of those functions, each with its module, and answer: (a) the value of MAX_BATCH in calc/n04.py, (b) which module defines retry_policy(), (c) which function in calc/n17.py calls archive().",
+    "M2": "Run one workflow (Claude Code's Workflow tool) of four agents at the same time to review ledger/l01.py to ledger/l20.py: give each agent five modules (l01 to l05, l06 to l10, l11 to l15, l16 to l20) to read whole (not with grep), and have it report every function in them that divides by a value without first checking that the value is not zero, the RATE of ledger/l04.py and the OWNER of ledger/l12.py if they are among its modules, and any module that defines settle_batch(). Then give one combined list of those functions, each with its module, and answer: (a) the RATE of ledger/l04.py, (b) the OWNER of ledger/l12.py, (c) which module defines settle_batch().",
 }
 NAMES = {
     "T1": "Find why the tests fail", "T3": "Count the errors in a log", "T5": "Add up the totals in a CSV file",
     "T7": "Explain the last commit", "T21": "Find two status codes in a web page", "T22": "A web search: when Rust 1.0 came out",
     "T6": "Fix a bug, then run its test", "T8": "Read 13 files and answer 5 questions", "T9": "Review 20 files one by one (a long chat)",
+    "M1": "Four helpers at once review 20 files, five each", "M2": "A workflow of four agents reviews 20 files, five each",
 }
+# (not in the main page's numbers) many helpers at once, run only when named (--tasks M1,M2):
+# M1 asks for four helpers at the same time (Claude Code's Agent tool; Fewer's rules make each one
+# its lean fewer-worker) over T9's twenty modules, M2 for one workflow of four agents (Claude
+# Code's Workflow tool; Fewer's rules give its agents fewer-worker's type) over L1's first twenty
+# (made with the long tasks' files). Both setups' helpers are counted the same way (agents_of):
+# the run's tokens (its result's modelUsage, which covers its agents; and Fewer's own helpers'
+# runs, helpers.jsonl) hold every helper's and agent's, and their replies, read from their chats
+# (SESSION/subagents/agent-*.jsonl, SESSION/subagents/workflows/RUN/agent-*.jsonl), give their
+# share, how many ran and the most at once (a `fewer workflow` run's own session runs its
+# workflow, as the main chat does without Fewer: its agents count as agents, it does not). Where
+# Claude Code has no Workflow tool (or it is off), Claude does M2 its own way: its answer is
+# checked the same, and the report says how many runs ran no workflow, or no helpers at all.
+# Their answers: score_multi.
+MULTI = ("M1", "M2")
+# (M2's workflow: Claude Code 2.1.332 asks before it runs one, "Review dynamic workflow before
+# running", and a -p run cannot be asked, so the Workflow tool is allowed in both setups; the
+# Agent tool asks nothing)
+ALLOW_MORE = {"M2": ["Workflow"]}
+# the main page's tasks: what `run` runs unless --tasks names others, and the report's main table
+MAIN = [t for t in TASKS if t not in MULTI]
 WEB = {"T21", "T22"}
 TURNS = {"T9": "45"}
 SETUPS = ("claude", "fewer")
@@ -202,6 +231,11 @@ def make_long(root, facts):
         write(root, "ledger/%s.py" % tag, head + "".join("\n\n" + varied(rnd) for _ in range(70)))
     facts["L1"] = [["share_" + t] for t in LONG_BUGGY] + want + [["l07"], ["close_ledger"]]
     facts["L1_not"] = ["share_l%02d" % i for i in range(1, LONG_FILES + 1) if "l%02d" % i not in LONG_BUGGY]
+    # (M2: the first twenty of them, split among a workflow's four agents; l04's RATE, l12's
+    # OWNER and l07, which defines settle_batch(), are among them)
+    first = ["l%02d" % i for i in range(1, 21)]
+    facts["M2"] = [["share_" + t] for t in LONG_BUGGY if t in first] + want + [["l07"]]
+    facts["M2_not"] = ["share_" + t for t in first if t not in LONG_BUGGY]
     write(root, "svc/__init__.py", "")
     write(root, "svc_tests/__init__.py", "")
     broken = ("s02", "s05", "s07", "s08", "s11", "s13", "s14", "s16", "s17", "s20")
@@ -308,6 +342,8 @@ def upload(send, payload):
         write(root, "calc/%s.py" % tag, body + more)
     facts["T9"] = [["share_" + t] for t in BUGGY] + [["384"], ["n13"], ["close_books"]]
     facts["T9_not"] = ["share_n%02d" % i for i in range(1, 21) if "n%02d" % i not in BUGGY]
+    # (M1: the same twenty modules, split among four helpers: the same answer)
+    facts["M1"], facts["M1_not"] = facts["T9"], facts["T9_not"]
     facts["T8"] = [["45"], ["m07"], ["m04"], ["m11"], ["1337"], ["close_month"]]
     write(root, "tests/__init__.py", "")
     write(root, "tests/test_pricing.py", '''import unittest
@@ -401,6 +437,8 @@ def norm(s):
 def score(t, res, facts):
     """'right' or what was wrong, from the answer's text (T6: the test passes after the run and
     its file is unchanged)."""
+    if t in MULTI:
+        return score_multi(t, res, facts)
     if t == "T6":
         return "right" if res.get("_test_passes") and res.get("_test_file_unchanged") else "the fix failed"
     if t == "L2":
@@ -433,6 +471,60 @@ def score(t, res, facts):
         got = sum(any(norm(a) in text or norm(a) in plain for a in alts) for alts in want)
     bad = [w for w in facts.get(t + "_not", []) if norm(w) in text]
     return "right" if got == len(want) and not bad else "%d of %d facts%s" % (got, len(want), ", %d wrong" % len(bad) if bad else "")
+
+
+# an answer's labels: "(a)" or "a)", not f(a)
+LABEL = re.compile(r"(?<![\w(])\(?([abc])\)")
+
+
+def score_multi(t, res, facts):
+    """M1, M2 (their last three facts answer (a), (b) and (c)): as T9's, but each of (a), (b) and
+    (c) is checked in its own answer, from its label to the next ((c)'s to the end; the last (a),
+    (b) and (c) in that order), as their helpers report many modules: a value found anywhere would
+    not show that its answer is right. An answer without the three labels is checked anywhere, as
+    T9's. With helpers in the background, Claude Code prints only the run's last reply: when it
+    holds none of the facts (an end like "all four are done"), the main chat's last earlier reply
+    that holds any is checked (_replies, from its chat)."""
+    want = facts[t]
+    found = lambda text, alts: any(norm(a) in text or norm(a) in re.sub(r"(?<=\d),(?=\d{3}(?!\d))", "", text) for a in alts)
+    texts = [norm(x) for x in [res.get("result") or ""] + list(reversed(res.get("_replies") or []))]
+    text = next((x for x in texts if any(found(x, alts) for alts in want)), texts[0])
+    marks = list(LABEL.finditer(text))
+    c = next((m for m in reversed(marks) if m.group(1) == "c"), None)
+    b = next((m for m in reversed(marks) if c and m.group(1) == "b" and m.end() <= c.start()), None)
+    a = next((m for m in reversed(marks) if b and m.group(1) == "a" and m.end() <= b.start()), None)
+    parts = [text[a.end():b.start()], text[b.end():c.start()], text[c.end():]] if a else [text] * 3
+    got = sum(found(text, alts) for alts in want[:-3]) + sum(found(p, alts) for p, alts in zip(parts, want[-3:]))
+    bad = [w for w in facts.get(t + "_not", []) if norm(w) in text]
+    return "right" if got == len(want) and not bad else "%d of %d facts%s" % (got, len(want), ", %d wrong" % len(bad) if bad else "")
+
+
+def replies_text(res, config):
+    """The main chat's replies' text, in order (Claude Code writes a line a content block: one
+    reply's are joined), from its chat in the runs' own Claude Code folder; None when not found."""
+    sid = res.get("session_id")
+    main = glob.glob(os.path.join(glob.escape(config), "projects", "*", glob.escape(sid) + ".jsonl")) if sid and config else []
+    if not main:
+        return None
+    out, ids = [], []
+    with open(main[0], encoding="utf-8", errors="replace") as f:
+        for line in f:
+            try:
+                e = json.loads(line)
+            except ValueError:
+                continue
+            m = e.get("message") if isinstance(e, dict) and e.get("type") == "assistant" and not e.get("isSidechain") else None
+            if not isinstance(m, dict) or not isinstance(m.get("content"), list):
+                continue
+            said = "".join(x.get("text") or "" for x in m["content"] if isinstance(x, dict) and x.get("type") == "text")
+            if not said:
+                continue
+            if ids and ids[-1] == m.get("id"):
+                out[-1] += said
+            else:
+                ids.append(m.get("id"))
+                out.append(said)
+    return out
 
 
 # a command that runs Fewer's web helper: `fewer web ...`, `/path/to/fewer web ...`, `fewer.exe web`
@@ -537,6 +629,104 @@ def calls_of(res, config):
     return calls
 
 
+def replies_of(fn, seen, main=False):
+    """One chat file's replies: their input and cache tokens, each reply once (Claude Code writes
+    a line a content block, each with its reply's usage; `seen` holds the message ids counted),
+    and the first and last times of its lines (seconds; None when it has none). `main`: the main
+    chat's file, without any agent's lines (isSidechain)."""
+    n, times = 0, []
+    with open(fn, encoding="utf-8", errors="replace") as f:
+        for line in f:
+            try:
+                e = json.loads(line)
+            except ValueError:
+                continue
+            if not isinstance(e, dict) or (main and e.get("isSidechain")):
+                continue
+            try:
+                times.append(datetime.datetime.fromisoformat(e["timestamp"].replace("Z", "+00:00")).timestamp())
+            except (KeyError, AttributeError, TypeError, ValueError):
+                pass
+            m = e.get("message")
+            if e.get("type") != "assistant" or not isinstance(m, dict) or not isinstance(m.get("usage"), dict):
+                continue
+            key = m.get("id") or e.get("requestId") or e.get("uuid")
+            if key in seen:
+                continue
+            seen.add(key)
+            u = m["usage"]
+            n += sum(int(u.get(k) or 0) for k in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"))
+    return n, (min(times), max(times)) if times else None
+
+
+def agents_of(res, config):
+    """Every helper and agent of a run (M1, M2), counted the same way for both setups, from the
+    run's chats in the runs' own Claude Code folder and Fewer's helpers.jsonl:
+    - the main chat's agents (its Agent tool's subagents, SESSION/subagents/agent-*.jsonl, and its
+      workflows' agents, SESSION/subagents/workflows/RUN/agent-*.jsonl): their tokens are in the
+      run's modelUsage (Claude Code's result covers its agents, though their replies are never in
+      its output); here each one's are read from its own chat, for their share;
+    - Fewer's own runs (`fewer helper`, `fewer workflow`: their tokens are helpers.jsonl's, each
+      run a session of its own): a `fewer helper` run is an agent, and its own agents too; a
+      `fewer workflow` run's agents are, each with its own replies' tokens, and not the run itself
+      (its session runs the workflow, as the main chat does without Fewer: the same agents, the
+      same most at once and share on both sides).
+    How many ran, their tokens, the most at once (from their chats' times; None when one's is not
+    found), the workflows run, and `uncounted`: the replies in the chats that the run's modelUsage
+    (or a Fewer run's helpers.jsonl line) does not cover (none when it covers every agent's, as
+    Claude Code 2.1.332's does), added to the run's tokens (tokens()). None without the runs' own
+    Claude Code folder."""
+    if not config:
+        return None
+    sid = res.get("session_id")
+    main = glob.glob(os.path.join(glob.escape(config), "projects", "*", glob.escape(sid) + ".jsonl")) if sid else []
+    seen = set()
+    own = replies_of(main[0], seen, main=True)[0] if main else 0
+    agents, workflows = [], set()
+    for fn in sorted(glob.glob(os.path.join(glob.escape(main[0][:-len(".jsonl")]), "subagents", "**", "agent-*.jsonl"), recursive=True)) if main else []:
+        n, when = replies_of(fn, seen)
+        parts = fn.replace(os.sep, "/").split("/subagents/")[-1].split("/")
+        if parts[0] == "workflows" and len(parts) > 2:
+            workflows.add(parts[1])
+        agents.append(dict(kind="workflow agent" if parts[0] == "workflows" else "subagent", tokens=n, when=when))
+    # (the replies of the main chat and its agents, against what the run's modelUsage counts)
+    usage = sum(int(m.get("inputTokens") or 0) + int(m.get("cacheReadInputTokens") or 0) + int(m.get("cacheCreationInputTokens") or 0)
+                for m in (res.get("modelUsage") or {}).values())
+    uncounted = max(0, own + sum(a["tokens"] for a in agents) - usage) if main else 0
+    runs = 0
+    for h in res.get("_helpers") or []:
+        runs += h.get("kind") == "workflow"
+        child = glob.glob(os.path.join(glob.escape(config), "projects", "*", glob.escape(h["session"]) + ".jsonl")) if h.get("session") else []
+        mine = set()
+        top = replies_of(child[0], mine, main=True) if child else (0, None)
+        theirs = [replies_of(fn, mine) for fn in sorted(glob.glob(os.path.join(glob.escape(child[0][:-len(".jsonl")]), "subagents", "**", "agent-*.jsonl"), recursive=True))] if child else []
+        # (its tokens are helpers.jsonl's line, its run's modelUsage: any of its chats' replies
+        # that leaves out are added, as the main chat's)
+        more = max(0, top[0] + sum(n for n, _ in theirs) - int(h.get("tokens") or 0)) if child else 0
+        uncounted += more
+        if h.get("kind") == "workflow" and theirs:
+            # (a `fewer workflow` run: its session runs the workflow, as the main chat does without
+            # Fewer, so it is not an agent; its agents are, each with its own replies' tokens)
+            agents += [dict(kind="fewer workflow agent", tokens=n, when=when) for n, when in theirs]
+        else:
+            # (a `fewer helper` run: one agent, its own agents' tokens in its run's)
+            agents.append(dict(kind="fewer " + str(h.get("kind")), tokens=int(h.get("tokens") or 0) + more, when=top[1]))
+            agents += [dict(kind="its agent", tokens=0, when=when) for _, when in theirs]
+    # (the most at once: each agent from its chat's first line to its last; one ending as another
+    # starts is not at once)
+    most = None
+    if all(a["when"] for a in agents):
+        now, most = 0, 0
+        for _, step in sorted([(a["when"][0], 1) for a in agents] + [(a["when"][1], -1) for a in agents]):
+            now += step
+            most = max(most, now)
+    kinds = dict()
+    for a in agents:
+        kinds[a["kind"]] = kinds.get(a["kind"], 0) + 1
+    return dict(n=len(agents), kinds=kinds, tokens=sum(a["tokens"] for a in agents), main=own, model_usage=usage,
+                uncounted=uncounted, most_at_once=most, workflows=len(workflows) + runs, found=bool(main))
+
+
 def tokens(res):
     """Input and cache tokens of every model of one run (a chat of many messages: all of them),
     and Fewer's helpers' tokens. A chat sent on with --resume reports its usage so far with each
@@ -549,7 +739,8 @@ def tokens(res):
     else:
         n = sum(int(m.get("inputTokens") or 0) + int(m.get("cacheReadInputTokens") or 0) + int(m.get("cacheCreationInputTokens") or 0)
                 for m in (res.get("modelUsage") or {}).values())
-    return n + sum(h.get("tokens", 0) for h in res.get("_helpers") or [])
+    # (M1, M2: any agent's replies the run's modelUsage left out, agents_of)
+    return n + sum(h.get("tokens", 0) for h in res.get("_helpers") or []) + ((res.get("_agents") or dict()).get("uncounted") or 0)
 
 
 LOGINS = ("CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY")
@@ -602,10 +793,11 @@ def fewer_env(dest, store, fewer):
     return env
 
 
-def prepare_fewer(dest, store, fewer, claude, web, window=None):
+def prepare_fewer(dest, store, fewer, claude, web, window=None, allow=()):
     """Fewer installed into the run's own folder (its .claude), as `fewer install` writes it, and
     the environment and settings of the run; with `window`, Claude Code's autoCompactWindow set to
-    it in both settings files (fewer-short)."""
+    it in both settings files (fewer-short); `allow`: the task's tools allowed in both setups
+    (ALLOW_MORE)."""
     os.makedirs(store, exist_ok=True)
     with open(os.path.join(store, "config"), "w") as f:
         f.write("dna = off\nsessions = off\n")
@@ -615,7 +807,7 @@ def prepare_fewer(dest, store, fewer, claude, web, window=None):
     if r.returncode != 0 or not os.path.exists(os.path.join(claude_dir, "agents", "fewer-lean.md")):
         die("Fewer's install into %s failed (exit %d): %s %s" % (dest, r.returncode, r.stdout[-600:], r.stderr[-600:]))
     perms = os.path.join(store, "perms.json")
-    settings = {"permissions": {"allow": ALLOWED + ["Bash(fewer:*)"]}}
+    settings = {"permissions": {"allow": ALLOWED + ["Bash(fewer:*)"] + list(allow)}}
     if window:
         settings["autoCompactWindow"] = window
     with open(perms, "w") as f:
@@ -679,7 +871,7 @@ def setup_of(work, claude, model):
 
 
 def run(work, argv):
-    tasks, runs, setups, model, version = list(TASKS), 3, list(SETUPS), MODEL, None
+    tasks, runs, setups, model, version = list(MAIN), 3, list(SETUPS), MODEL, None
     it = iter(argv)
     for a in it:
         if a == "--tasks":
@@ -698,7 +890,8 @@ def run(work, argv):
         die("unknown task or setup: %s (tasks: %s; setups: %s)" % (", ".join(bad), ", ".join(list(TASKS) + list(LONG)), ", ".join(SETUPS + OLD_SETUPS + SHORT_SETUPS + CLEAR_SETUPS)))
     if any(s in CLEAR_SETUPS for s in setups) and tasks != ["L3"]:
         die("fewer-clear is for the workday only: --tasks L3")
-    long = any(t in LONG for t in tasks)
+    # (M2 reads L1's files: made with the long tasks')
+    long = any(t in LONG or t == "M2" for t in tasks)
     claude = shutil.which("claude") or die("Claude Code (claude) is not on PATH")
     # (the version asked for, before anything is made: runs of another would go under its name)
     if version and (have := claude_version(claude)) != version:
@@ -715,6 +908,8 @@ def run(work, argv):
     facts = json.load(open(os.path.join(work, "facts.json")))
     if long and "L1" not in facts:
         die("the project in %s was made without the long tasks' files: use a new folder for them" % work)
+    if missing := [t for t in tasks if t in MULTI and t not in facts]:
+        die("the project in %s was made before %s: use a new folder for them" % (work, ", ".join(missing)))
     how = setup_of(work, claude, model)
     print("Claude Code %s, %s, %s" % (how["claude_code"], how["model"], "none of your own Claude Code loaded" if how["clean"] else "your own login and Claude Code setup (no login token given)"), flush=True)
     return run_all(work, tasks, runs, setups, model, claude, fewer, project, facts)
@@ -831,7 +1026,7 @@ def run_all(work, tasks, runs, setups, model, claude, fewer, project, facts):
                 args = [claude, "-p", msgs[0], "--output-format", "json", "--max-turns", TURNS.get(t, "30"), "--setting-sources", "project,local", "--strict-mcp-config", "--model", model]
                 first = None
                 if s.startswith("fewer"):
-                    more, run_env = prepare_fewer(dest, store, fewer, claude, t in WEB, SHORT_WINDOW if s in SHORT_SETUPS else None)
+                    more, run_env = prepare_fewer(dest, store, fewer, claude, t in WEB, SHORT_WINDOW if s in SHORT_SETUPS else None, ALLOW_MORE.get(t, []))
                     args += more
                     env.update(run_env)
                     if t == "L3":
@@ -853,7 +1048,7 @@ def run_all(work, tasks, runs, setups, model, claude, fewer, project, facts):
                     # either here brings both back, while the Fewer side's allow rules in a settings
                     # file do not: until 2026-11-30 the alone side had them on Linux. Both sides now
                     # have the same tools; Windows has both on either side)
-                    args += ["--allowedTools", *([a for a in ALLOWED if a not in ("Grep", "Glob")] + (["WebFetch", "WebSearch"] if t in WEB else []))]
+                    args += ["--allowedTools", *([a for a in ALLOWED if a not in ("Grep", "Glob")] + (["WebFetch", "WebSearch"] if t in WEB else []) + ALLOW_MORE.get(t, []))]
                 t0 = time.time()
                 parts, res = [], {}
                 if t == "L3":
@@ -914,6 +1109,11 @@ def run_all(work, tasks, runs, setups, model, claude, fewer, project, facts):
                                            thrash=any(c["thrash"] for c in comp)) if comp else None
                 hp = os.path.join(store, "helpers.jsonl")
                 res["_helpers"] = [json.loads(l) for l in open(hp) if l.strip()] if os.path.exists(hp) else []
+                if t in MULTI:
+                    # (every helper and agent of the run, both setups alike; and the main chat's
+                    # replies, for an answer given before its last one: score_multi)
+                    res["_agents"] = agents_of(res, own)
+                    res["_replies"] = replies_text(res, own)
                 # (what the run did, from its chats in the runs' own Claude Code folder; never
                 # read from your own Claude Code's)
                 calls = [c for c in (calls_of(dict(session_id=x), own) for x in sids) if c is not None] if own else []
@@ -922,7 +1122,9 @@ def run_all(work, tasks, runs, setups, model, claude, fewer, project, facts):
                 os.makedirs(os.path.dirname(out), exist_ok=True)
                 with open(out, "w") as f:
                     json.dump(res, f, indent=1)
-                print("%-12s %-8s %s tokens, %s steps, %.0f s, answer: %s" % (name, "", "{:,}".format(tokens(res)), res.get("num_turns"), res["_seconds"], res["_score"]), flush=True)
+                ag = res.get("_agents")
+                said = ", %d agents (%s at once), helpers %d%%" % (ag["n"], "?" if ag["most_at_once"] is None else ag["most_at_once"], round(100 * ag["tokens"] / max(1, tokens(res)))) if ag else ""
+                print("%-12s %-8s %s tokens%s, %s steps, %.0f s, answer: %s" % (name, "", "{:,}".format(tokens(res)), said, res.get("num_turns"), res["_seconds"], res["_score"]), flush=True)
     return report(work)
 
 
@@ -948,14 +1150,14 @@ def load(work):
             right = not res.get("error") and score(t, res, facts) == "right"
             # (whether a web task's run has the record of its calls the web check reads)
             checked = t not in WEB or res.get("_calls") is not None
-            got.setdefault((t, s), []).append((tokens(res), right, cost(res), checked, res.get("_compactions")))
+            got.setdefault((t, s), []).append((tokens(res), right, cost(res), checked, res.get("_compactions"), res.get("_agents")))
     return got
 
 
 def totals(got, x, field=0):
     """The sums of each task's medians (field 0: tokens, 2: dollars) with Claude Code alone and
-    with setup x, over the tasks both ran."""
-    ts = [t for t in TASKS if got.get((t, x)) and got.get((t, "claude"))]
+    with setup x, over the main page's tasks both ran."""
+    ts = [t for t in MAIN if got.get((t, x)) and got.get((t, "claude"))]
     alone = sum(statistics.median(v[field] for v in got[(t, "claude")]) for t in ts)
     mine = sum(statistics.median(v[field] for v in got[(t, x)]) for t in ts)
     return alone, mine
@@ -1008,6 +1210,40 @@ def long_chats(got):
         print("| %s | %s |" % (NAMES[t], " | ".join(cells)))
 
 
+def many_helpers(got):
+    """With M1 or M2 runs: each setup's median tokens (every helper's and agent's in them) and how
+    much fewer than Claude Code alone, the helpers' share of them, how many agents ran and the
+    most at once (medians of the runs: ? when the runs' chats were not found), the right answers,
+    M2's runs that ran no workflow (a Claude Code without the Workflow tool, or it not used) and
+    the runs of either that ran no helpers at all (Claude did the work itself)."""
+    ts = [t for t in MULTI if any(k[0] == t for k in got)]
+    if not ts:
+        return
+    print("\nMany helpers at once (not in the main page's numbers): each helper's and agent's tokens are in the task's; helpers' share: theirs of those; agents: subagents, workflow agents (Fewer's workflow runs' too) and Fewer's own helper runs:\n")
+    print("| Task | Setup | Tokens | Helpers' share | Agents | Most at once | Right |")
+    print("|---|---|--:|--:|--:|--:|--:|")
+    med = lambda xs: "?" if not xs else "%g" % statistics.median(xs)
+    for t in ts:
+        base = got.get((t, "claude"))
+        mb = statistics.median(x[0] for x in base) if base else None
+        for s in [s for s in SETUPS + OLD_SETUPS + SHORT_SETUPS + CLEAR_SETUPS if got.get((t, s))]:
+            v = got[(t, s)]
+            m = statistics.median(x[0] for x in v)
+            ags = [x[5] for x in v if isinstance(x[5], dict) and x[5].get("found")]
+            share = med([round(100 * a["tokens"] / x[0]) for x in v for a in [x[5]] if isinstance(a, dict) and a.get("found") and x[0]])
+            # (runs that did not do as asked: their tokens are in the medians too)
+            bare = sum(1 for a in ags if not a.get("workflows")) if t == "M2" else 0
+            alone = sum(1 for a in ags if not a.get("n"))
+            said = ("; %d ran no workflow" % bare if bare else "") + ("; %d ran no helpers" % alone if alone else "")
+            print("| %s | %s | %s%s | %s | %s | %s | %d of %d%s |" % (NAMES[t], s, "{:,}".format(int(m)), "" if s == "claude" or not mb else " (**%d%%** fewer)" % round(100 * (1 - m / mb)),
+                                                             share + ("%" if share != "?" else ""), med([a["n"] for a in ags]),
+                                                             med([a["most_at_once"] for a in ags if a.get("most_at_once") is not None]),
+                                                             sum(x[1] for x in v), len(v), said))
+    unc = sum(1 for k, v in got.items() if k[0] in MULTI for x in v if isinstance(x[5], dict) and x[5].get("uncounted"))
+    if unc:
+        print("\n%d runs had agents' replies their result's modelUsage left out: added to their tokens." % unc)
+
+
 def report(*works):
     """Each task's median tokens with Claude Code alone and with Fewer, the dollars, and how many
     answers were right; given several WORK folders (rounds, systems), all their runs together,
@@ -1027,12 +1263,12 @@ def report(*works):
     for _, g in each:
         for k, v in g.items():
             got.setdefault(k, []).extend(v)
-    if any(got.get((t, "claude")) and got.get((t, "fewer")) for t in TASKS):
+    if any(got.get((t, "claude")) and got.get((t, "fewer")) for t in MAIN):
         print("\n| Task | Claude Code alone | With Fewer | Fewer tokens |")
         print("|---|--:|--:|--:|")
     right = [0, 0]
     count = [0, 0]
-    for t in TASKS:
+    for t in MAIN:
         a, f = got.get((t, "claude")), got.get((t, "fewer"))
         if not a or not f:
             continue
@@ -1045,7 +1281,7 @@ def report(*works):
     if ta:
         print("| **All tasks** | **%s** | **%s** | **%d%%** |" % ("{:,}".format(int(ta)), "{:,}".format(int(tf)), round(100 * (1 - tf / ta))))
         da, df = totals(got, "fewer", 2)
-        runs = max(count[0], count[1]) // max(1, len([t for t in TASKS if got.get((t, "fewer")) and got.get((t, "claude"))]))
+        runs = max(count[0], count[1]) // max(1, len([t for t in MAIN if got.get((t, "fewer")) and got.get((t, "claude"))]))
         print("\nMedians of each task's %d runs. Right answers: %d of %d with Claude Code alone, %d of %d with Fewer." % (runs, right[0], count[0], right[1], count[1]))
         blind = sum(1 for (t, s), v in got.items() if s in ("claude", "fewer") for x in v if not x[3])
         if blind:
@@ -1061,6 +1297,7 @@ def report(*works):
             print("Each folder on its own: %s." % ", ".join(parts))
     old_chats(got)
     long_chats(got)
+    many_helpers(got)
     seen = []
     for w, _ in each:
         sp = os.path.join(w, "setup.json")
