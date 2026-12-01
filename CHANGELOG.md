@@ -1,6 +1,20 @@
 # Changelog
 
-## Unreleased
+## 1.2.7 (2026-11-30)
+
+- `fewer tokens` counts per message you send, as the benchmark counts per task: every reply,
+  helper and Fewer run Claude used to answer it, compared with your messages from before Fewer
+  at the same point in a chat. It also says how many replies Claude takes to answer a message,
+  before Fewer and with it. Before, it counted per reply, which missed Claude answering in
+  fewer replies.
+- It counts each chat from Claude Code's own chat files (token counts only), so every message
+  has its true place in its chat, even in a chat Fewer saved only part of or was told to forget.
+  Before, such a chat's later replies were counted as if they were its first, which made the
+  card's number too low. A chat Claude Code deletes keeps its counts; a chat only Fewer's memory
+  still holds is counted from there.
+- Background-task notices, Claude Code's reminders, tool results and command output are not
+  counted as messages you send. The first `fewer tokens` after the update counts your chats
+  again once.
 
 - Install now says what an older chat gets when you reopen it: Fewer's shorter outputs and
   read-ahead. Claude Code keeps the setup a chat began with, so Fewer's rules come with new
