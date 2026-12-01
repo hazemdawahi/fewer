@@ -24,6 +24,11 @@
 //! counted again only when its files, its pieces, its runs or fewer's periods changed; --split
 //! counts in full. fewer's own runs (helper, workflow, look, web: Claude Code saves no session of
 //! them) come from the store's helpers.jsonl, each with the chat that started it.
+//!
+//! The card for all projects also writes the line Claude Code shows above the prompt with
+//! Fewer's plugin (line.json in the store, LINE): the card's own numbers in one short line.
+//! `--line` writes only that and prints nothing: the start hook runs it in the background, when
+//! the plugin is installed.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ffi::OsString;
@@ -177,6 +182,24 @@ fn same_spots(before: &Totals, after: &Totals) -> Option<Same> {
     }
     let all: u64 = after.at.iter().map(|x| x.0).sum();
     (m > 0 && m * 2 >= all).then(|| Same { b: b / m as f64, a: a / m as f64, br: br / m as f64, ar: ar / m as f64, m })
+}
+
+impl Same {
+    /// About how many tokens fewer saved: the messages compared, times what each costs less.
+    fn saved(&self) -> u64 {
+        ((self.b - self.a).max(0.0) * self.m as f64).round() as u64
+    }
+}
+
+/// The card's comparison (and the line's): only when each side has MIN_CHATS chats.
+fn comparison(before: &Totals, after: &Totals) -> Option<Same> {
+    if before.sessions >= MIN_CHATS && after.sessions >= MIN_CHATS { same_spots(before, after) } else { None }
+}
+
+/// The card's day (and the line's): when fewer first went on (`when`), or fewer's first message
+/// when it came before that (an earlier install's).
+fn first_day(when: &str, after: &Totals) -> String {
+    day_words(if !after.since.is_empty() && after.since.as_str() < when { after.since.get(..19).unwrap_or(&after.since) } else { when })
 }
 
 /// fewer's periods: (from, until; None while it is on), as UTC times.
@@ -629,14 +652,11 @@ pub fn card(scope: &str, periods: &[(String, Option<String>)], before: &Totals, 
     match periods.first().map(|(s, _)| s.as_str()) {
         Some(when) => {
             // (since fewer's first message when it came before this period: an earlier install's)
-            let first = if !after.since.is_empty() && after.since.as_str() < when { after.since.get(..19).unwrap_or(&after.since) } else { when };
-            let day = day_words(first);
-            let fair = if before.sessions >= MIN_CHATS && after.sessions >= MIN_CHATS { same_spots(before, after) } else { None };
-            if let Some(s) = fair {
+            let day = first_day(when, after);
+            if let Some(s) = comparison(before, after) {
                 out.push_str(&format!("  {} tokens per message you send since {day}, at the same point in a chat: {} now, {} before\n", percent_fewer(s.b, s.a), group(s.a.round() as u64), group(s.b.round() as u64)));
                 out.push_str(&format!("  Claude answers a message in {:.1} replies now, {:.1} before\n", s.ar, s.br));
-                let saved = ((s.b - s.a).max(0.0) * s.m as f64).round() as u64;
-                out.push_str(&format!("  about {} tokens saved, in {}\n", human(saved), messages_word(s.m)));
+                out.push_str(&format!("  about {} tokens saved, in {}\n", human(s.saved()), messages_word(s.m)));
             } else {
                 let why = if before.sessions < MIN_CHATS {
                     format!("too few chats before {day} to compare yet ({}; it needs {MIN_CHATS})", group(before.sessions))
@@ -667,6 +687,134 @@ pub fn card(scope: &str, periods: &[(String, Option<String>)], before: &Totals, 
         out.push_str("  your Claude Code chats are not being saved now (fewer memory sessions on), so this does not grow\n");
     }
     out
+}
+
+/// The line Claude Code shows above the prompt with Fewer's plugin (plugin/hooks/fewer.mjs reads
+/// it): `{"v":1,"text":...,"at":...}` in the store. `fewer tokens` writes it for all projects, so
+/// the line and the card always agree; the start hook counts it again in the background at most
+/// every LINE_EVERY seconds when the plugin is installed (`fewer tokens --line`, refresh_line);
+/// `fewer off` and uninstall empty its text (no line), and `fewer on` makes it due again
+/// (line_due). The plugin draws nothing when the file is missing or empty, or its text is.
+pub const LINE: &str = "line.json";
+const LINE_V: i64 = 1;
+/// The start hook counts the line again at most this often (seconds).
+pub const LINE_EVERY: u64 = 600;
+/// The line is shorter than this (characters).
+const LINE_MAX: usize = 60;
+
+/// Whether fewer is on, by its periods: the last one has no end.
+fn is_on(periods: &[(String, Option<String>)]) -> bool {
+    periods.last().is_some_and(|(_, off)| off.is_none())
+}
+
+/// The line above the prompt: only what the card says, in fewer than LINE_MAX characters. With
+/// the card's comparison, its percent per message and about how many tokens that saved ("Fewer:
+/// 94% fewer tokens per message, about 12.6M saved"; its percent and day when it saved none).
+/// Without one: that Claude Code's chats are not being saved, when they are not; with too few
+/// chats since fewer, when it compares; else a new chat's start, when the card says it, or since
+/// when fewer is on (the day it was last turned on, as fewer's status says). Empty (no line) when
+/// fewer is off, or was never on.
+pub fn line(periods: &[(String, Option<String>)], before: &Totals, after: &Totals, saving: bool) -> String {
+    let (Some((when, _)), Some((on, None))) = (periods.first(), periods.last()) else { return String::new() };
+    // (the first that fits)
+    let mut tries = Vec::new();
+    if let Some(s) = comparison(before, after) {
+        let pct = percent_fewer(s.b, s.a);
+        match s.saved() {
+            0 => tries.push(format!("Fewer: {pct} tokens per message since {}", first_day(when, after))),
+            saved => tries.push(format!("Fewer: {pct} tokens per message, about {} saved", human(saved))),
+        }
+        tries.push(format!("Fewer: {pct} tokens per message"));
+    } else if !saving {
+        tries.push("Fewer: on; your chats are not being saved now".to_string());
+    } else if before.sessions >= MIN_CHATS && after.sessions < MIN_CHATS {
+        tries.push(format!("Fewer: on; it compares after {MIN_CHATS} chats ({} so far)", group(after.sessions)));
+    } else if (after.messages > 0 || after.replies > 0)
+        && let Some(s) = median(&after.starts)
+    {
+        tries.push(format!("Fewer: on; a new chat starts at {} tokens", group(s)));
+    }
+    tries.push(format!("Fewer: on since {}", day_words(on)));
+    tries.push("Fewer: on".to_string());
+    tries.into_iter().find(|t| t.chars().count() < LINE_MAX).unwrap_or_default()
+}
+
+/// line.json written whole, then put in place; Err when the store's folder is not there (it is
+/// never made for this).
+pub fn write_line(home: &Path, text: &str) -> std::io::Result<()> {
+    let (y, mo, d, h, mi, s) = crate::times::civil(crate::times::now_ms().div_euclid(1000));
+    let at = format!("{y:04}-{mo:02}-{d:02}T{h:02}:{mi:02}:{s:02}Z");
+    let j = Json::o(vec![("v", Json::from(LINE_V)), ("text", text.into()), ("at", at.as_str().into())]);
+    store::write_atomic(&home.join(LINE), format!("{j}\n").as_bytes())
+}
+
+/// The line counted from `periods` (the store's config as the count began) put in place. When
+/// fewer was turned off or on meanwhile (a count in the background can take a while), the line
+/// follows the config as it is now: none when fewer is off, counted again at the next start when
+/// it is on. (`fewer off` and uninstall change the config before they empty the line, so the
+/// line is empty whichever of the two comes last.)
+fn put_line(home: &Path, periods: &[(String, Option<String>)], text: &str) {
+    let _ = write_line(home, text);
+    let now = periods_of(&config::read(home));
+    if now.as_slice() != periods {
+        if is_on(&now) { line_due(home) } else { line_off(home) }
+    }
+}
+
+/// No line (`fewer off`, uninstall): its text emptied, when the store is there.
+pub fn line_off(home: &Path) {
+    let _ = write_line(home, "");
+}
+
+/// The line counted again at the next start (`fewer on`): its file's time set back, its text
+/// kept until then.
+pub fn line_due(home: &Path) {
+    if let Ok(f) = std::fs::OpenOptions::new().write(true).open(home.join(LINE)) {
+        let _ = f.set_modified(std::time::UNIX_EPOCH);
+    }
+}
+
+/// Whether the line is to be counted again: no line.json, or its time LINE_EVERY or more from
+/// `now` (ahead of it too: a clock set back).
+fn line_is_due(home: &Path, now: std::time::SystemTime) -> bool {
+    let Ok(t) = std::fs::metadata(home.join(LINE)).and_then(|m| m.modified()) else { return true };
+    match now.duration_since(t) {
+        Ok(age) => age.as_secs() >= LINE_EVERY,
+        Err(ahead) => ahead.duration().as_secs() >= LINE_EVERY,
+    }
+}
+
+/// The line claimed for one count, before it starts: its file's time set to now (made empty when
+/// there is none: the plugin draws nothing from it), so that another start meanwhile starts none.
+/// False when it cannot be, or another start made it first.
+fn claim_line(home: &Path) -> bool {
+    let f = home.join(LINE);
+    match std::fs::OpenOptions::new().write(true).open(&f) {
+        Ok(h) => h.set_modified(std::time::SystemTime::now()).is_ok(),
+        Err(_) => std::fs::OpenOptions::new().write(true).create_new(true).open(&f).is_ok(),
+    }
+}
+
+/// Whether Fewer's Claude Code plugin is installed: an id `fewer@...` (fewer, from any
+/// marketplace) in Claude Code's list of installed plugins (plugins/installed_plugins.json in its
+/// folder). The start hook counts the line only then: without the plugin no one sees it.
+fn plugin_installed(claude_dir: Option<&Path>) -> bool {
+    claude_dir.and_then(|d| std::fs::read(d.join("plugins").join("installed_plugins.json")).ok()).is_some_and(|b| b.windows(7).any(|w| w == b"\"fewer@"))
+}
+
+/// The start hook's part: when the line is due and the plugin is installed, `fewer tokens
+/// --line` started in the background (it saves Claude Code's newest chats first, after the save
+/// the hook started, then counts); never waited for. Whether one was started.
+pub fn refresh_line(home: &Path) -> bool {
+    let claude = crate::defaults::setting("FEWER_CLAUDE_DIR").map(PathBuf::from);
+    if !line_is_due(home, std::time::SystemTime::now()) || !plugin_installed(claude.as_deref()) || !claim_line(home) {
+        return false;
+    }
+    let Ok(exe) = std::env::current_exe() else { return false };
+    let mut c = std::process::Command::new(exe);
+    c.args(["tokens", "--line"]).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+    crate::sys_run::detach(&mut c);
+    c.spawn().is_ok()
 }
 
 /// The table under the card: chats, messages, replies, tokens per message and a chat's first
@@ -979,13 +1127,15 @@ pub fn periods_of(cfg: &[(String, String)]) -> Periods {
 const SAY_COUNTING: usize = 20;
 
 pub fn cmd_tokens(args: Vec<OsString>) -> i32 {
-    let (mut here, mut split) = (false, None);
+    let (mut here, mut split, mut line_only) = (false, None, false);
     let mut it = args.iter().map(|a| a.to_str());
     while let Some(a) = it.next() {
         match a {
             Some("--here") => here = true,
             // (the earlier spelling: everything is the default now)
             Some("--all") => here = false,
+            // (the line above the prompt only, printing nothing: the start hook's count)
+            Some("--line") => line_only = true,
             Some("--split") => match it.next().flatten().and_then(split_time) {
                 Some(t) => split = Some(t),
                 None => {
@@ -994,7 +1144,7 @@ pub fn cmd_tokens(args: Vec<OsString>) -> i32 {
                 }
             },
             Some("-h" | "--help") => {
-                println!("{USAGE}\n\nHow many tokens a message you send to Claude Code costs before fewer and with it, at the\nsame point in a chat, and about how many fewer saved: counted on this computer from your\nClaude Code chats (token counts only; and fewer's own helper and web runs). All your projects,\nor this one with --here; --split TIME compares before and after a time of your own (UTC,\nYYYY-MM-DD or YYYY-MM-DDTHH:MM).");
+                println!("{USAGE}\n\nHow many tokens a message you send to Claude Code costs before fewer and with it, at the\nsame point in a chat, and about how many fewer saved: counted on this computer from your\nClaude Code chats (token counts only; and fewer's own helper and web runs). All your projects,\nor this one with --here; --split TIME compares before and after a time of your own (UTC,\nYYYY-MM-DD or YYYY-MM-DDTHH:MM). For all your projects it also writes the one line Fewer's\nClaude Code plugin shows above the prompt ({LINE} in the store); --line writes only that and\nprints nothing.");
                 return 0;
             }
             _ => {
@@ -1010,6 +1160,10 @@ pub fn cmd_tokens(args: Vec<OsString>) -> i32 {
             return 2;
         }
     };
+    // (the line is all projects', by how each session ran)
+    if line_only {
+        (here, split) = (false, None);
+    }
     // (fewer's periods: from the store's config, or one from --split on)
     let cfg = config::read(&home);
     // (by how each session ran, unless a time to split at is given)
@@ -1047,7 +1201,7 @@ pub fn cmd_tokens(args: Vec<OsString>) -> i32 {
             todo.push((id, files, sig));
         }
     }
-    if todo.len() >= SAY_COUNTING {
+    if todo.len() >= SAY_COUNTING && !line_only {
         eprintln!("fewer tokens: counting your chats, once (it can take a minute)");
     }
     let changed = !todo.is_empty();
@@ -1097,6 +1251,13 @@ pub fn cmd_tokens(args: Vec<OsString>) -> i32 {
     }
     // (3) fewer's runs without a parent, by their time
     add_loose(&runs, &periods, root.as_deref(), &mut before, &mut after);
+    // (the line above the prompt, from the card's own numbers: all projects only)
+    if !here && by_mode {
+        put_line(&home, &periods, &line(&periods, &before, &after, saving));
+    }
+    if line_only {
+        return 0;
+    }
     if before.sessions + after.sessions == 0 {
         // (no chat: a short note, not a table of zeros (fewer's own runs count only with their
         // chats); sessions on already: none saved yet, say that)
@@ -1313,6 +1474,138 @@ mod tests {
         assert!(card("all projects", &on, &before, &early, true).contains(&format!(" tokens per message you send since {}, ", day_words("2026-11-20T08:00:00"))));
         // the counts kept in the store come back the same
         assert_eq!(totals_of(&totals_json(&early)), Some(early.clone()));
+    }
+
+    #[test]
+    fn the_line_says_what_the_card_says() {
+        let day = day_words("2026-11-23");
+        let on = vec![("2026-11-23".to_string(), None)];
+        let short = |l: &str| l.chars().count() < LINE_MAX && !l.contains('\n');
+        // the card's comparison: its percent per message and the tokens it saved, as the card says
+        let mut before = chats(12, 20, 40_000, 1_000, 5);
+        before.add(&chats(1, 300, 40_000, 1_000, 5));
+        let mut after = chats(10, 20, 32_000, 800, 2);
+        after.add(&chats(1, 600, 32_000, 800, 2));
+        let s = same_spots(&before, &after).unwrap();
+        let (pct, saved) = (percent_fewer(s.b, s.a), human(s.saved()));
+        let l = line(&on, &before, &after, true);
+        assert_eq!(l, format!("Fewer: {pct} tokens per message, about {saved} saved"));
+        let c = card("all projects", &on, &before, &after, true);
+        assert!(c.contains(&format!("  {pct} tokens per message you send since {day}, ")) && c.contains(&format!("  about {saved} tokens saved, in ")), "{c}\n{l}");
+        assert!(short(&l), "{l}");
+        // fewer worse at the same point: said so, with no saving, since the card's day (fewer's
+        // first message when an earlier install's came before this period)
+        let worse = line(&on, &chats(10, 20, 20_000, 500, 2), &chats(10, 20, 40_000, 1_000, 2), true);
+        assert!(worse.starts_with("Fewer: ") && worse.ends_with(&format!("% more tokens per message since {day}")) && short(&worse), "{worse}");
+        let mut early = chats(10, 20, 40_000, 1_000, 2);
+        early.since = "2026-11-20T08:00:00.000Z".into();
+        assert!(line(&on, &chats(10, 20, 20_000, 500, 2), &early, true).ends_with(&format!(" since {}", day_words("2026-11-20T08:00:00"))));
+        // too few chats since fewer: when it compares; the card says the same
+        let few = chats(3, 20, 20_000, 500, 2);
+        assert_eq!(line(&on, &before, &few, true), "Fewer: on; it compares after 10 chats (3 so far)");
+        assert!(card("all projects", &on, &before, &few, true).contains("to compare yet (3; it needs 10)"));
+        assert_eq!(line(&on, &before, &Totals::default(), true), "Fewer: on; it compares after 10 chats (0 so far)");
+        // too few chats before fewer: no comparison; what the card says is known
+        let start = line(&on, &chats(2, 20, 40_000, 1_000, 5), &after, true);
+        assert_eq!(start, "Fewer: on; a new chat starts at 32,800 tokens");
+        assert!(card("all projects", &on, &chats(2, 20, 40_000, 1_000, 5), &after, true).contains("; a new chat starts at 32,800 tokens\n"));
+        assert_eq!(line(&on, &Totals::default(), &Totals::default(), true), format!("Fewer: on since {day}"));
+        // enough chats, but most since are further into a chat than any before
+        let mut long = chats(10, 20, 20_000, 500, 2);
+        long.add(&chats(1, 5_000, 20_000, 500, 2));
+        assert_eq!(line(&on, &before, &long, true), "Fewer: on; a new chat starts at 20,500 tokens");
+        // the chats not being saved: the card's words (with the card's comparison, that)
+        assert_eq!(line(&on, &before, &few, false), "Fewer: on; your chats are not being saved now");
+        assert!(card("all projects", &on, &before, &few, false).contains("  your Claude Code chats are not being saved now "));
+        assert_eq!(line(&on, &before, &after, false), l);
+        // off, or never on: no line
+        let off = vec![("2026-11-23".to_string(), Some("2026-11-24".to_string()))];
+        assert_eq!(line(&off, &before, &after, true), "");
+        assert_eq!(line(&[], &before, &after, true), "");
+        // on again after a period off: on since it was turned on again, as fewer's status says
+        let again = vec![("2026-11-20".to_string(), Some("2026-11-21".to_string())), ("2026-11-23".to_string(), None)];
+        assert_eq!(line(&again, &Totals::default(), &Totals::default(), true), format!("Fewer: on since {day}"));
+        assert!(line(&again, &before, &after, true).starts_with("Fewer: "));
+        // never 60 characters or more: a day with its year, the longest percent and saving
+        let old = vec![("2025-12-30".to_string(), None)];
+        for l in [line(&old, &chats(10, 20, 20_000, 500, 2), &chats(10, 20, 40_000, 1_000, 2), true), line(&old, &chats(2, 2, 1, 1, 1), &chats(2, 2, 1, 1, 1), true)] {
+            assert!(short(&l) && l.starts_with("Fewer: "), "{l}");
+        }
+        let l = line(&on, &chats(10, 20, 900_000_000, 1, 1), &chats(10, 20, 1_000, 1, 1), true);
+        assert!(short(&l) && l.contains("99.9% fewer") && l.contains("B saved"), "{l}");
+    }
+
+    #[test]
+    fn the_line_file_is_written_emptied_and_counted_again_when_due() {
+        let d = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target").join("test-tmp").join(format!("{}-line", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let text = || json::parse(&std::fs::read(d.join(LINE)).unwrap()).ok().and_then(|j| j.get("text").and_then(Json::str).map(str::to_string));
+        let now = || std::time::SystemTime::now();
+        // no line yet: due; claimed, it is made empty (the plugin draws nothing from it), and not
+        // due again for LINE_EVERY
+        let t = now();
+        assert!(line_is_due(&d, t));
+        assert!(claim_line(&d));
+        assert_eq!(std::fs::read(d.join(LINE)).unwrap(), b"");
+        assert!(!line_is_due(&d, now()));
+        assert!(line_is_due(&d, t + std::time::Duration::from_secs(LINE_EVERY + 1)));
+        // (a clock set back: its time ahead of now)
+        assert!(line_is_due(&d, t - std::time::Duration::from_secs(LINE_EVERY + 5)));
+        // written: the text, its version and time
+        write_line(&d, "Fewer: 94% fewer tokens per message, about 12.6M saved").unwrap();
+        let j = json::parse(&std::fs::read(d.join(LINE)).unwrap()).unwrap();
+        assert_eq!((j.get("v").and_then(Json::int), j.get("text").and_then(Json::str)), (Some(1), Some("Fewer: 94% fewer tokens per message, about 12.6M saved")));
+        assert!(j.get("at").and_then(Json::str).is_some_and(|t| t.len() == 20 && t.ends_with('Z')));
+        // fewer on: due at the next start, its text kept until then; a claim keeps the text too
+        line_due(&d);
+        assert!(line_is_due(&d, now()));
+        assert!(claim_line(&d) && !line_is_due(&d, now()));
+        assert_eq!(text().as_deref(), Some("Fewer: 94% fewer tokens per message, about 12.6M saved"));
+        // fewer off: no line
+        line_off(&d);
+        assert_eq!(text().as_deref(), Some(""));
+        // no store: nothing made
+        let gone = d.join("no-store");
+        line_off(&gone);
+        assert!(!claim_line(&gone) && !gone.exists());
+        // a count that began with fewer on puts its line; with fewer turned off meanwhile (fewer
+        // off while the start hook's count runs): none; turned on meanwhile: due at the next start
+        config::set(&d, "savers.on", "2026-11-23T10:00:00").unwrap();
+        let on = periods_of(&config::read(&d));
+        put_line(&d, &on, "Fewer: on since Nov 23");
+        assert!(text().as_deref() == Some("Fewer: on since Nov 23") && !line_is_due(&d, now()));
+        config::set(&d, "savers.off", "2026-11-24T10:00:00").unwrap();
+        put_line(&d, &on, "Fewer: on since Nov 23");
+        assert_eq!(text().as_deref(), Some(""));
+        let off = periods_of(&config::read(&d));
+        config::set(&d, "savers.on", "2026-11-25T10:00:00").unwrap();
+        config::set(&d, "savers.off", "").unwrap();
+        put_line(&d, &off, "");
+        assert!(text().as_deref() == Some("") && line_is_due(&d, now()));
+        // the plugin installed: an id fewer@ (any marketplace's) in Claude Code's list
+        let claude = d.join("claude");
+        std::fs::create_dir_all(claude.join("plugins")).unwrap();
+        assert!(!plugin_installed(Some(&claude)) && !plugin_installed(None));
+        std::fs::write(claude.join("plugins").join("installed_plugins.json"), r#"{"version":2,"plugins":{"other@fewer":[]}}"#).unwrap();
+        assert!(!plugin_installed(Some(&claude)));
+        std::fs::write(claude.join("plugins").join("installed_plugins.json"), r#"{"version":2,"plugins":{"fewer@fewer":[{"scope":"user"}]}}"#).unwrap();
+        assert!(plugin_installed(Some(&claude)));
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn the_plugin_comes_with_the_fewer_that_writes_its_line() {
+        // (plugin/.claude-plugin/plugin.json: its users stay on its version until it changes, so it
+        // is Fewer's, raised with each release; while CHANGELOG.md's newest part is "Unreleased",
+        // a later one: the release the plugin comes with)
+        let repo = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+        let Ok(manifest) = std::fs::read(repo.join("plugin").join(".claude-plugin").join("plugin.json")) else { return };
+        let v = json::parse(&manifest).unwrap().get("version").and_then(Json::str).unwrap_or("").to_string();
+        let n = |s: &str| s.split('.').map(|p| p.parse::<u64>().unwrap_or(0)).collect::<Vec<_>>();
+        let unreleased = std::fs::read_to_string(repo.join("CHANGELOG.md")).is_ok_and(|c| c.lines().find(|l| l.starts_with("## ")) == Some("## Unreleased"));
+        let fewer = env!("CARGO_PKG_VERSION");
+        assert!(v == fewer || (unreleased && n(&v) > n(fewer)), "plugin.json's version {v}, Fewer's {fewer}");
     }
 
     #[test]

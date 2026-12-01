@@ -12,7 +12,9 @@
 //!   is left alone.
 //! - `fewer hook start` (SessionStart): the start card (history with no input) added to
 //!   a new, resumed, cleared or compacted session (`additionalContext`); nothing in a folder
-//!   with no memory.
+//!   with no memory. It also starts, in the background, the save of Claude Code's chats and,
+//!   when Fewer's Claude Code plugin is installed, at most every 10 minutes a new count of the
+//!   line the plugin shows above the prompt (tokens::refresh_line); it waits for neither.
 //! - `fewer hook precompact` (PreCompact): when fewer saves
 //!   Claude Code's sessions (`sessions = on`), it asks for a short summary (Claude Code adds a
 //!   PreCompact hook's output to its summary's instructions): the whole session is kept by fewer,
@@ -426,10 +428,13 @@ fn start(b: &[u8]) -> Option<String> {
     note_session_folder(&j);
     // (Claude Code's chats saved in the background when sessions are on: the last session's whole
     // chat, for the token card and this card)
-    if let Ok(home) = crate::store::home()
-        && crate::sessions::agents_on(&crate::config::read(&home), &mut Vec::new()).contains(&"claude")
-    {
-        let _ = crate::sessions::sync_detached();
+    if let Ok(home) = crate::store::home() {
+        if crate::sessions::agents_on(&crate::config::read(&home), &mut Vec::new()).contains(&"claude") {
+            let _ = crate::sessions::sync_detached();
+        }
+        // (the line Fewer's plugin shows above the prompt, when the plugin is installed: counted
+        // again in the background at most every 10 minutes, after that save; never waited for)
+        crate::tokens::refresh_line(&home);
     }
     let ctx = crate::tools::Ctx::new();
     // (after a compaction or a /clear: the handoff from the chat before, first)

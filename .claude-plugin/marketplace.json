@@ -1,0 +1,14 @@
+{
+  "name": "fewer",
+  "owner": { "name": "Hazem Dawahi", "url": "https://github.com/hazemdawahi" },
+  "description": "Fewer: Claude Code uses fewer tokens, with the same answers.",
+  "plugins": [
+    {
+      "name": "fewer",
+      "source": "./plugin",
+      "description": "Shows what Fewer saved in one line above the prompt, and /fewer-install installs Fewer after asking you.",
+      "category": "productivity",
+      "tags": ["tokens", "cost", "context"]
+    }
+  ]
+}

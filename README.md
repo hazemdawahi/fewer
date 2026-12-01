@@ -104,6 +104,10 @@ Or paste this into Claude Code:
 Install Fewer for me: curl -fsSL https://github.com/hazemdawahi/fewer/releases/latest/download/install.sh | sh -s -- --yes
 ```
 
+Or add Fewer's Claude Code plugin in a chat: `/plugin marketplace add hazemdawahi/fewer`, then
+`/plugin install fewer@fewer`. It shows what Fewer saved in one line above the prompt, and
+`/fewer-install` installs Fewer after asking you ([plugin/README.md](plugin/README.md)).
+
 **Update:** `fewer update` &nbsp;·&nbsp; **Remove:** `fewer uninstall`
 
 ## Use

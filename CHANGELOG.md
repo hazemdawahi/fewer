@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- A small Claude Code plugin, from this repo as its own marketplace (`/plugin marketplace add
+  hazemdawahi/fewer`, then `/plugin install fewer@fewer`): one line above the prompt says what
+  Fewer saved, in the terminal, VS Code and the Desktop app, and `/fewer-install` runs Fewer's
+  one-line install after showing it and asking you. `fewer tokens` writes that line from its own
+  numbers (line.json in Fewer's folder). With the plugin installed, Fewer's start hook counts it
+  again in the background, at most every 10 minutes; without it, the start hook does nothing
+  new. `fewer off` takes the line away. The plugin changes no setting itself and sends nothing
+  anywhere; checks/plugin_check.py tries it with a real Claude Code.
+
 ## 1.2.8 (2026-12-01)
 
 - When you switch tasks, type `/clear`: Fewer carries over where you were. The new chat starts

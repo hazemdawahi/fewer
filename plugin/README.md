@@ -1,0 +1,91 @@
+# Fewer for Claude Code
+
+This plugin shows what [Fewer](https://github.com/hazemdawahi/fewer) saved, in one line above
+the prompt, and adds one command, `/fewer-install`, that installs Fewer after asking you. Fewer
+makes Claude Code use fewer tokens, with the same answers.
+
+## Add it
+
+In a Claude Code chat:
+
+```
+/plugin marketplace add hazemdawahi/fewer
+/plugin install fewer@fewer
+```
+
+## What it shows
+
+One dim line above the prompt, in the terminal, the VS Code extension and the Desktop app. It
+says only what `fewer tokens` says, for example:
+
+- `Fewer: 94% fewer tokens per message, about 12.6M saved`, once Fewer can compare at least 10
+  chats from before it with 10 since, each message you send with yours from before Fewer at the
+  same point in a chat
+- `Fewer: on; it compares after 10 chats (3 so far)` before that
+- `Fewer is not installed: /fewer-install` when Fewer is not on this computer
+
+When Fewer is off, there is no line.
+
+## What `/fewer-install` runs
+
+It shows the command first, asks yes or no, and runs it only after your yes. On Mac and Linux:
+
+```
+curl -fsSL https://github.com/hazemdawahi/fewer/releases/latest/download/install.sh | sh -s -- --yes
+```
+
+On Windows, in Windows PowerShell, started as Fewer's own install script starts it
+(`powershell -NoProfile -ExecutionPolicy Bypass`: without your profile, scripts allowed for this
+run only, and with Windows PowerShell's own module folders):
+
+```
+$env:FEWER_YES = "1"; irm https://github.com/hazemdawahi/fewer/releases/latest/download/install.ps1 | iex
+```
+
+That is Fewer's usual one-line install. It downloads Fewer from GitHub, checks it against the
+release's checksums, puts it in `~/.local/bin` (on Windows `%USERPROFILE%\.local\bin`) and adds
+that folder to your PATH. Then `fewer install` sets Fewer up in Claude Code:
+
+- it registers Fewer's MCP server with `claude mcp add`, so it needs Claude Code's `claude`
+  command on your PATH (the VS Code extension and the Desktop app do not add it);
+- in Claude Code's settings, after keeping a copy of the file: Fewer's hooks, Fewer's agent as
+  the main agent, allow rules for Fewer's read-only commands (`fewer read`, `table`, `look`,
+  `changes`, `tool` and `skill`), two env settings (`CLAUDE_CODE_ATTRIBUTION_ANNOUNCEMENT` and
+  `CLAUDE_CODE_TOTAL_TOKENS_REMINDER`, and `FEWER_HOME` when you set your own), and Fewer's own
+  MCP server turned off, as Claude runs Fewer's commands instead;
+- Fewer's agents and slash commands in Claude Code's folder;
+- your Claude Code chats saved on this computer, secrets hidden, for Fewer's token count and
+  memory.
+
+`fewer off` takes the settings back out; `fewer uninstall` takes it all out. After the install,
+`/fewer-install` says whether Fewer is installed and on (then open a new chat), or what to run.
+
+When Fewer is installed already, `/fewer-install` asks nothing and installs nothing: it says so
+and names `fewer update`, or `fewer on` when Fewer is off, or `fewer install` when its program is
+there but it is not set up in Claude Code yet.
+
+## What it reads, runs and sends
+
+For the line, the plugin reads one small file that Fewer writes: `line.json` in Fewer's folder
+(`~/.fewer`, or the folder `FEWER_HOME` names). It reads it when a chat starts, after each reply
+and every 30 seconds, and runs no program for it. Fewer writes the file when you run
+`fewer tokens`, and, with this plugin installed, counts it again in the background, at most
+every 10 minutes, when a chat starts.
+
+`/fewer-install` looks for Fewer first: it runs `fewer --version` from your PATH and from where
+Fewer is usually put, and reads Fewer's settings file (`config` in Fewer's folder) to see whether
+Fewer is on. It runs the install only after your yes.
+
+The plugin sends nothing anywhere: it makes no network call and collects nothing. Only
+`/fewer-install`, after your yes, downloads Fewer from GitHub. The plugin itself changes none of
+Claude Code's settings; Fewer's install does, as above. Removing the plugin
+(`/plugin uninstall fewer@fewer`) leaves Fewer as it is.
+
+## What it needs
+
+Claude Code 2.1.287 or later in the terminal, the VS Code extension 2.1.299 or later, or the
+Desktop app 2.1.286 or later: the line is drawn by a mod. Tested with Claude Code 2.1.332. The
+Desktop app loads no plugins in a WSL session. The line also needs Fewer 1.2.8 or later, the
+first that writes it (`fewer update` gets it).
+
+Apache-2.0, as Fewer.

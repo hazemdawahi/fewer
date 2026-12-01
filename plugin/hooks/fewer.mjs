@@ -1,0 +1,282 @@
+// Fewer's Claude Code plugin: one line above the prompt (the band, drawn in the terminal, the
+// VS Code panel and the Desktop app) and the /fewer-install command. Nothing else: no hooks of
+// Claude Code's settings, no agents, no program of its own, no change to any setting.
+//
+// The line is the text Fewer itself wrote: line.json in Fewer's store ($FEWER_HOME, else .fewer
+// in the home folder, USERPROFILE first on Windows, as Fewer finds it). `fewer tokens` writes it,
+// and, with this plugin installed, Fewer's start hook counts it again in the background at most
+// every 10 minutes (an empty file first, while it counts). The mod
+// runs no program for it and shows no error: a missing or unreadable file, or an empty text
+// (Fewer off), draws nothing. Only with no store at all (Fewer not installed) does it say so,
+// and not on a hosted server, where /fewer-install does not run.
+//
+// /fewer-install shows the one-line install it runs, asks yes or no, and only on a yes runs it:
+// the same command as Fewer's README. Then it says what the install left: Fewer installed and on
+// (open a new chat), or what to run. With Fewer there already it says so and names fewer update.
+// To find Fewer it runs `fewer --version` and reads Fewer's config file in its store.
+
+const SH_URL = 'https://github.com/hazemdawahi/fewer/releases/latest/download/install.sh'
+const PS1_URL = 'https://github.com/hazemdawahi/fewer/releases/latest/download/install.ps1'
+// The one-line install as a person types it: in a terminal on Mac and Linux, in PowerShell on Windows
+const SH_LINE = `curl -fsSL ${SH_URL} | sh -s -- --yes`
+const PS_LINE = `$env:FEWER_YES = "1"; irm ${PS1_URL} | iex`
+const NOT_INSTALLED = 'Fewer is not installed: /fewer-install'
+const YES = 'Yes, install Fewer'
+const NO = 'No'
+// The most of a line drawn (Fewer writes under 60 characters)
+const MOST = 80
+// How long the install may take, and how much of what it printed is shown
+const INSTALL_MS = 600000
+const SHOWN_LINES = 40
+
+// Fewer's setup needs Claude Code's `claude` command (to register Fewer's MCP server)
+const CLAUDE_NEEDED =
+  "Its setup needs Claude Code's `claude` command on your PATH, which the VS Code extension and the Desktop app do not add: " +
+  'install Claude Code for the terminal first (https://code.claude.com/docs/en/setup). '
+
+let line = ''
+let seen = ''
+let system = ''
+let hosted = false
+
+export function register(on) {
+  on('session.start', async ($, e, next) => {
+    const result = await next(e)
+    const info = await $.session.info().catch(() => ({}))
+    system = info?.platform ?? ''
+    hosted = info?.isHosted === true
+    await refresh($)
+    // Fewer writes line.json in the background: the new text is picked up with no turn
+    $.clock.every(30000, () => refresh($))
+    try {
+      await $.command.register({ name: 'fewer-install', description: 'Install Fewer: shows the command it runs and asks you first' })
+    } catch {
+      // (the name taken: the line still works)
+    }
+    return result
+  })
+
+  on('turn.complete', async ($, e, next) => {
+    const result = await next(e)
+    // (a subagent's turn has an agentId: only the main conversation's)
+    if (!e.agentId) await refresh($)
+    return result
+  })
+
+  on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
+    const p = e.props ?? {}
+    if (!line || p.hasSurvey) return next(e)
+    const { Box, Text } = $.ui.resolve(e)
+    const mine = Text({ dimColor: true, wrap: 'truncate-end', children: [line] })
+    // Before 2.1.323 the mods shared one drawing of the band: keep what the later ones drew
+    const theirs = await next(e)
+    return Box({ flexDirection: 'column', children: theirs ? [mine, theirs] : [mine] })
+  })
+
+  on('command.run', { command: 'fewer-install' }, async ($, e) => {
+    const text = await install($)
+    await refresh($)
+    // Printed for the person only: Claude does not read it, and no turn starts
+    return { text, isTextDisplayOnly: true }
+  })
+}
+
+// ------------------------------------------------------------------ the line
+
+async function refresh($) {
+  let text = line
+  try {
+    const dir = await store($)
+    if (!dir) {
+      seen = ''
+      text = ''
+    } else {
+      const file = join(dir, 'line.json')
+      // ($.fs.exists rejects when the look is refused: no line then)
+      if (!(await $.fs.exists(file))) {
+        seen = ''
+        // No line yet. With no store at all, Fewer is not installed: say how to get it (not on a
+        // hosted server, where /fewer-install does not run)
+        text = hosted || (await $.fs.exists(dir)) ? '' : NOT_INSTALLED
+      } else {
+        const st = await $.fs.stat(file)
+        const key = `${st.mtimeMs}:${st.size}`
+        if (key === seen) return
+        seen = key
+        text = lineOf(await $.fs.read(file))
+      }
+    }
+  } catch {
+    seen = ''
+    text = ''
+  }
+  if (text !== line) {
+    line = text
+    $.ui.invalidate('ui.render')
+  }
+}
+
+// line.json's text: {"v":1,"text":"...","at":"..."}; anything else draws nothing
+function lineOf(raw) {
+  try {
+    const j = JSON.parse(raw)
+    if (!j || j.v !== 1 || typeof j.text !== 'string') return ''
+    return j.text.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, MOST)
+  } catch {
+    return ''
+  }
+}
+
+// Fewer's store, as Fewer finds it: FEWER_HOME (an absolute path), else .fewer in the home
+// folder (on Windows USERPROFILE first, then HOME); '' when there is none
+async function store($) {
+  const own = await $.env.get('FEWER_HOME')
+  if (own) return absolute(own) ? own : ''
+  const home = await homeFolder($)
+  return home ? join(home, '.fewer') : ''
+}
+
+async function homeFolder($) {
+  const profile = system === 'windows' ? await $.env.get('USERPROFILE') : ''
+  const home = profile || (await $.env.get('HOME'))
+  return home && absolute(home) ? home : ''
+}
+
+function absolute(p) {
+  return p.startsWith('/') || /^[A-Za-z]:[\\/]/.test(p) || p.startsWith('\\\\')
+}
+
+// A path in a folder, with the folder's own separator (a Windows folder written with \)
+function join(dir, ...names) {
+  const sep = dir.includes('\\') && !dir.includes('/') ? '\\' : '/'
+  return [dir.replace(/[\\/]+$/, ''), ...names].join(sep)
+}
+
+// ------------------------------------------------------------------ /fewer-install
+
+async function install($) {
+  const info = await $.session.info().catch(() => ({}))
+  if (info?.isHosted) {
+    return 'Fewer installs on your own computer, and this session runs on a server: run /fewer-install in Claude Code on your computer.'
+  }
+  const windows = (info?.platform ?? system) === 'windows'
+  const shown = windows ? PS_LINE : SH_LINE
+  const where = windows ? 'in PowerShell' : 'in a terminal'
+  const have = await installed($, windows)
+  if (have.version) return already(have, windows)
+  const question =
+    (windows
+      ? `This runs Fewer's one-line install in Windows PowerShell, started as Fewer's own install script starts it (without your profile, scripts allowed for this run only):  ${shown}  `
+      : `This runs Fewer's one-line install, as in a terminal:  ${shown}  `) +
+    `It downloads Fewer from GitHub, checks it against the release's checksums, puts it in ${windows ? '%USERPROFILE%\\.local\\bin' : '~/.local/bin'} and adds that folder to your PATH. ` +
+    `Then it sets Fewer up in Claude Code: it registers Fewer's MCP server; in Claude Code's settings (a copy is kept first) it adds Fewer's hooks, makes Fewer's agent the main one, ` +
+    `allows Fewer's read-only commands (fewer read, table, look, changes, tool, skill), sets two env settings and turns Fewer's own MCP server off; it adds Fewer's agents and slash commands; ` +
+    `and it saves your Claude Code chats on this computer, secrets hidden, for Fewer's token count and memory. fewer off takes the settings back out; fewer uninstall takes it all out. Run it now?`
+  let answer = NO
+  try {
+    answer = await $.ui.ask(question, { options: [YES, NO], header: 'Fewer' })
+  } catch {
+    // dismissed, or a claude -p run with no one to ask: no
+  }
+  if (!(answer === YES || /^\s*y(es)?\s*$/i.test(answer))) {
+    return `Nothing was installed. To install Fewer yourself, run ${where}:\n  ${shown}`
+  }
+  $.ui.toast('Installing Fewer: this takes about a minute.')
+  let r
+  try {
+    r = windows
+      ? await $.process.run(['powershell', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', `${PS_LINE}; exit $LASTEXITCODE`], {
+          env: { PSModulePath: await windowsModules($) },
+          timeoutMs: INSTALL_MS,
+        })
+      : await $.process.run(['sh', '-c', SH_LINE], { timeoutMs: INSTALL_MS })
+  } catch (err) {
+    return `Fewer's install did not finish (${String(err?.message ?? err)}). To install it yourself, run ${where}:\n  ${shown}`
+  }
+  const printed = `${r.stdout ?? ''}${r.stderr ? '\n' + r.stderr : ''}`
+  const said = lastLines(printed)
+  // What the install left, not its exit code alone: piped into sh, a download that failed (no
+  // network, no curl) leaves sh an empty script, which ends with 0
+  const now = await installed($, windows)
+  if (now.version && now.state === 'on') {
+    return `${said}\n\nFewer is installed. Open a new chat to use it: a chat keeps the setup it began with.`
+  }
+  if (now.version) return `${said}\n\n${notOn(now, windows, printed)}`
+  const stopped = r.exitCode !== 0 ? `Fewer's install stopped (exit ${r.exitCode})` : "Fewer's install did not finish"
+  return `${said}\n\n${stopped}. To try again, run ${where}:\n  ${shown}`
+}
+
+// Fewer there already: said, with what to run
+function already(have, windows) {
+  const where = windows ? 'in PowerShell' : 'in a terminal'
+  if (have.state === 'on') {
+    return `Fewer is installed already (${have.version}). To get the newest version, run ${where}:\n  fewer update`
+  }
+  if (have.state === 'off') {
+    return `Fewer is installed already (${have.version}), and turned off. To turn it on, run ${where}:\n  fewer on\nTo get the newest version: fewer update`
+  }
+  return notOn(have, windows)
+}
+
+// Fewer's program here, Fewer not on in Claude Code: what to run (`printed`: what the install
+// printed, when it just ran)
+function notOn(have, windows, printed = '') {
+  const shell = windows ? 'a new PowerShell window' : 'a new terminal'
+  if (have.state === 'off') {
+    return `Fewer is installed (${have.version}), and turned off. To turn it on, open ${shell} and run:\n  fewer on`
+  }
+  const noClaude = /`claude` was not found on PATH/.test(printed)
+  return `Fewer's program is installed (${have.version}), but Fewer is not set up in Claude Code yet. ${noClaude ? CLAUDE_NEEDED : ''}To set it up, open ${shell} and run:\n  fewer install`
+}
+
+// The Fewer program here, and whether Fewer is on: { version: 'fewer 1.2.7', state }, the
+// version '' when the program is not here. Looked for on PATH, where Fewer's store says it was
+// put, in FEWER_BIN_DIR and where the one-line install puts it (`fewer --version` in each).
+async function installed($, windows) {
+  const exe = windows ? 'fewer.exe' : 'fewer'
+  const dir = await store($).catch(() => '')
+  const cfg = dir ? await $.fs.read(join(dir, 'config')).catch(() => '') : ''
+  const places = ['fewer']
+  for (const folder of [setting(cfg, 'install.bin'), await $.env.get('FEWER_BIN_DIR').catch(() => '')]) {
+    if (folder && absolute(folder)) places.push(join(folder, exe))
+  }
+  const home = await homeFolder($).catch(() => '')
+  if (home) places.push(join(home, '.local', 'bin', exe))
+  for (const prog of [...new Set(places)]) {
+    try {
+      const r = await $.process.run([prog, '--version'], { timeoutMs: 10000 })
+      const v = (r.stdout ?? '').trim()
+      if (r.exitCode === 0 && /^fewer \d/.test(v)) return { version: v, state: stateOf(cfg) }
+    } catch {
+      // (not there)
+    }
+  }
+  return { version: '', state: stateOf(cfg) }
+}
+
+// Whether Fewer is on in Claude Code, as its store's config records it (each version since
+// 1.0.0): 'on', 'off' (turned off), or '' (never set up, or taken out by fewer uninstall)
+function stateOf(cfg) {
+  if (setting(cfg, 'savers.off')) return 'off'
+  return setting(cfg, 'savers.on') ? 'on' : ''
+}
+
+// A setting's value in Fewer's config ("key = value" lines: its first line's), '' when none
+function setting(cfg, key) {
+  return new RegExp(`^\\s*${key.replace(/\./g, '\\.')}\\s*=[ \\t]*(.*?)\\s*$`, 'm').exec(cfg ?? '')?.[1] ?? ''
+}
+
+// Windows PowerShell's own module folders, for the install's PowerShell: not the ones a
+// PowerShell 7 passed down to Claude Code, which Windows PowerShell cannot load. (Fewer's own
+// install script and `fewer update` take the variable out; a mod can only set it.)
+async function windowsModules($) {
+  const root = (await $.env.get('SystemRoot').catch(() => '')) || 'C:\\Windows'
+  const programs = (await $.env.get('ProgramFiles').catch(() => '')) || 'C:\\Program Files'
+  return `${programs}\\WindowsPowerShell\\Modules;${root}\\System32\\WindowsPowerShell\\v1.0\\Modules`
+}
+
+function lastLines(text) {
+  const lines = text.replace(/\r\n/g, '\n').trimEnd().split('\n')
+  const kept = lines.slice(-SHOWN_LINES).join('\n')
+  return lines.length > SHOWN_LINES ? `(the last ${SHOWN_LINES} lines of what it printed)\n${kept}` : kept
+}

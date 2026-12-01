@@ -950,6 +950,10 @@ fn again_tenx(s: &Setup, o: Opts, t: &mut Talk, me: &Path) -> io::Result<bool> {
         return tenx_step(s, o, t, me, Plan::Show);
     }
     if let Some(off) = got("savers.off") {
+        // (a line an earlier version left there: none while it is off)
+        if !o.dry_run && let Ok(h) = &s.home && h.join(crate::tokens::LINE).exists() {
+            crate::tokens::line_off(h);
+        }
         writeln!(t.out, "fewer is off, as it was turned off ({}). To turn it on: fewer on", crate::times::local_of_utc(&off))?;
         return Ok(true);
     }
@@ -1173,6 +1177,8 @@ fn tenx_step(s: &Setup, o: Opts, t: &mut Talk, me: &Path, plan_shown: Plan) -> i
                     let _ = config::set(h, "savers.on", &now_utc());
                     // (on again: the token card counts from now, with no end)
                     let _ = config::set(h, "savers.off", "");
+                    // (and the line above the prompt is counted again at the next start)
+                    crate::tokens::line_due(h);
                 }
                 if made_file {
                     let _ = config::set(h, "savers.made", "settings.json");
@@ -1292,6 +1298,8 @@ fn take_back(s: &Setup, (file, was, after, said, _): &TakeBack) -> Result<Option
         let _ = config::set(h, "savers.lean", "");
         let _ = config::set(h, "savers.made", "");
         let _ = config::set(h, "savers.made_agents", "");
+        // (no line above the prompt while fewer is off or out: Fewer's plugin draws none)
+        crate::tokens::line_off(h);
         // (a time the person set on fewer's read-ahead hook goes out with the hook: kept, for fewer
         // on and install to give back)
         if let Some(t) = was.as_deref().and_then(|b| crate::json::parse(b).ok()).and_then(|j| savers::own_time(&j)) {
@@ -1387,6 +1395,10 @@ fn tenx_off(s: &Setup, dry_run: bool, t: &mut Talk) -> io::Result<i32> {
         // only the agents' files are left: take them out alone
         agents.then(|| savers::settings_file(&s.places).ok().and_then(|f| savers::read(&f).ok().map(|(was, now)| (f, was, now, Vec::new(), false)))).flatten()
     }) else {
+        // (a line an earlier version left there: none while it is off)
+        if !dry_run && let Ok(h) = &s.home && h.join(crate::tokens::LINE).exists() {
+            crate::tokens::line_off(h);
+        }
         writeln!(t.out, "fewer is off already.")?;
         return Ok(0);
     };
@@ -2636,25 +2648,37 @@ mod tests {
         // the status, then the one command that takes it back (no question), then on again
         let (code, out, _) = talk(|s, _, t| tenx_status(s, t), &s, Opts::default(), false, "");
         assert!(code == 0 && out.starts_with(&format!("fewer is on in {} since ", file.display())) && out.ends_with(". To turn it off: fewer off\n") && !out.contains("UTC"), "{out}");
+        // (the line Fewer's plugin shows above the prompt: none while fewer is off or out, and
+        // counted again at the next start once it is on again)
+        let line_file = d.join("home").join(crate::tokens::LINE);
+        let line = || crate::json::parse(&fs::read(&line_file).unwrap()).unwrap().get("text").and_then(crate::json::Json::str).map(str::to_string);
+        crate::tokens::write_line(&d.join("home"), "Fewer: on since Nov 29").unwrap();
         // (the list of what it takes out: for --dry-run; done, one line)
         let (code, out, _) = talk(|s, _, t| tenx_off(s, true, t), &s, Opts::default(), false, "");
         assert!(code == 0 && out.ends_with("Dry run: nothing was changed.\n") && fs::read_to_string(&file).unwrap() == now, "{out}");
+        assert_eq!(line().as_deref(), Some("Fewer: on since Nov 29"));
         assert_eq!(copies(&d), std::slice::from_ref(&original));
         assert!(flat(&out).starts_with(&format!("fewer off takes fewer out of {} (a copy of the file is kept first): PostToolUse hook removed, SessionStart hook removed, PreCompact hook removed, ", tilde(&file))) && out.contains("agent removed"), "{out}");
         let (code, out, err) = talk(|s, _, t| tenx_off(s, false, t), &s, Opts::default(), false, "");
         assert_eq!((code, err.as_str(), out.as_str()), (0, "", "✓ Fewer is off. To turn it on: fewer on\n"));
         assert_eq!(fs::read_to_string(&file).unwrap(), theirs);
+        assert_eq!(line().as_deref(), Some(""));
         assert!(["fewer-lean.md", "fewer-lean-workflow.md", "fewer-worker.md"].iter().all(|f| !d.join("claude").join("agents").join(f).exists()));
         assert_eq!(copies(&d).len(), 2);
         let fewers = copies(&d).into_iter().find(|p| *p != original).unwrap();
         assert_eq!(fs::read_to_string(&fewers).unwrap(), now);
         let (_, out, _) = talk(|s, _, t| tenx_status(s, t), &s, Opts::default(), false, "");
         assert_eq!(out, "fewer is off. To turn it on: fewer on\n");
+        // (off already, with a line an earlier version left there: none)
+        crate::tokens::write_line(&d.join("home"), "Fewer: on since Nov 29").unwrap();
         let (_, out, _) = talk(|s, _, t| tenx_off(s, false, t), &s, Opts::default(), false, "");
         assert_eq!(out, "fewer is off already.\n");
+        assert_eq!(line().as_deref(), Some(""));
         // `fewer on` itself: one line, and one when it is on already
         let (code, out, _) = talk(|s, o, t| tenx_step(s, o, t, Path::new(ME), Plan::Quiet).map(|ok| if ok { 0 } else { 1 }), &s, Opts::default(), false, "");
         assert_eq!((code, out.as_str()), (0, "✓ Fewer is on. To turn it off: fewer off\n"));
+        // (the line due at the next start: its file's time set back)
+        assert_eq!(fs::metadata(&line_file).unwrap().modified().unwrap(), std::time::UNIX_EPOCH);
         assert_eq!(fs::read_to_string(&file).unwrap(), now);
         // (the file as the copy from before fewer holds it: that copy is the one, none made again)
         assert_eq!(copies(&d).len(), 2);
@@ -2670,8 +2694,10 @@ mod tests {
         // (each names the copy that holds the file as it was: theirs from before fewer, fewer's)
         let (_, out, _) = talk(|s, o, t| tenx_step(s, o, t, Path::new(ME), Plan::Show).map(|ok| if ok { 0 } else { 1 }), &s, Opts::default(), false, "");
         assert!(flat(&out).contains(&format!("✓ fewer is on (a copy of the file before this change: {}): ", tilde(&original))), "{out}");
+        crate::tokens::write_line(&d.join("home"), "Fewer: on since Nov 29").unwrap();
         let (code, out, err) = talk(uninstall, &s, Opts::default(), true, "y\n");
         assert_eq!((code, err.as_str()), (0, ""), "{out}");
+        assert_eq!(line().as_deref(), Some(""));
         assert!(out.contains("take out fewer (PostToolUse hook removed, SessionStart hook removed, PreCompact hook removed, ") && out.contains("agent removed"), "{out}");
         assert!(out.contains(&format!(" (a copy of the file before this change: {}).\n", fewers.display())), "{out}");
         assert_eq!(fs::read_to_string(&file).unwrap(), theirs);
