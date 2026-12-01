@@ -141,8 +141,10 @@ def filler(i, rnd, extra=""):
     return "\n".join(lines) + "\n"
 
 
+# (no word Python keeps for itself: until 2026-12-01 "yield" was one, so many long-task files did
+# not load; "surplus" in its place keeps every other draw the same)
 WORDS = ["ledger", "entry", "batch", "fee", "total", "amount", "balance", "credit", "debit", "period", "account", "invoice", "refund", "quota",
-         "limit", "tier", "bucket", "window", "margin", "ratio", "weight", "score", "offset", "carry", "payout", "reserve", "spread", "yield",
+         "limit", "tier", "bucket", "window", "margin", "ratio", "weight", "score", "offset", "carry", "payout", "reserve", "spread", "surplus",
          "tax", "levy", "rebate", "grant", "cycle", "span", "slot", "stage", "queue", "audit", "ticket", "voucher", "claim", "accrual"]
 
 
@@ -417,9 +419,13 @@ def score(t, res, facts):
     plain = re.sub(r"(?<=\d),(?=\d{3}(?!\d))", "", text)
     want = facts[t]
     if t == "L1":
-        # (its last message asks for the modules: a module named in place of its function counts)
+        # (its last message asks for the modules: a module named in place of its function counts,
+        # as l03.py or bare, l03, as a word)
         want = [alts + [a[len("share_"):] + ".py" for a in alts if a.startswith("share_")] for alts in want]
-    got = sum(any(norm(a) in text or norm(a) in plain for a in alts) for alts in want)
+        bare = [[a[len("share_"):] for a in alts if a.startswith("share_")] for alts in want]
+        got = sum(any(norm(a) in text or norm(a) in plain for a in alts) or any(re.search(r"\b%s\b" % re.escape(b), text) for b in bs) for alts, bs in zip(want, bare))
+    else:
+        got = sum(any(norm(a) in text or norm(a) in plain for a in alts) for alts in want)
     bad = [w for w in facts.get(t + "_not", []) if norm(w) in text]
     return "right" if got == len(want) and not bad else "%d of %d facts%s" % (got, len(want), ", %d wrong" % len(bad) if bad else "")
 
@@ -724,6 +730,9 @@ def workday(args, dest, env, clear):
     errs = []
     threading.Thread(target=lambda: errs.append(p.stderr.read()), daemon=True).start()
     msgs, sessions, answers, last, stop = [], [], dict(), dict(), None
+    # (each result says its chat's tokens and dollars so far, Claude Code 2.1.332: a message's own
+    # are the rise since the last one in the same chat; a /clear starts a new chat at nothing)
+    so_far = dict()
 
     def send(text):
         """One message in; its result event (None: claude ended, or no answer within an hour)."""
@@ -761,7 +770,11 @@ def workday(args, dest, env, clear):
             if e.get("is_error") and any(w in said.lower() for w in LIMIT_WORDS):
                 p.kill()
                 return None
-            msgs.append(dict(tokens=tokens(e), steps=e.get("num_turns"), dollars=e.get("total_cost_usd") or 0, error=e.get("is_error"), task=k + 1))
+            sid = e.get("session_id")
+            was_t, was_d = so_far.get(sid, (0, 0))
+            now_t, now_d = tokens(e), e.get("total_cost_usd") or 0
+            so_far[sid] = (now_t, now_d)
+            msgs.append(dict(tokens=now_t - was_t, dollars=now_d - was_d, so_far=now_t, session=sid, steps=e.get("num_turns"), error=e.get("is_error"), task=k + 1))
             last = e
         if stop:
             break
