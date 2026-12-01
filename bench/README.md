@@ -30,6 +30,9 @@ To measure another Claude model, use a new folder and add `--model`:
 python3 bench/bench.py run ~/fewer-bench-sonnet --model claude-sonnet-5-5
 ```
 
+To measure a chat that began before Fewer was on and is reopened with it, use a new folder and
+add `--setups claude,fewer-old`.
+
 If it hits your usage limit, it stops. Run the same command later and it picks up where it left off.
 
 Claude answers a little differently every time, so expect numbers close to ours, not the same.

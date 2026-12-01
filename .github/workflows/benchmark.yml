@@ -20,6 +20,9 @@ on:
       model:
         description: "the model (the main page's numbers are claude-opus-5-5's)"
         default: "claude-opus-5-5"
+      setups:
+        description: "setups (claude,fewer: the main page's; fewer-old: a chat begun before Fewer was on, reopened with it)"
+        default: "claude,fewer"
 jobs:
   bench:
     strategy:
@@ -86,8 +89,9 @@ jobs:
         env:
           CLAUDE_CODE_GIT_BASH_PATH: ${{ runner.os == 'Windows' && 'C:\Program Files\Git\bin\bash.exe' || '' }}
           BENCH_MODEL: ${{ inputs.model }}
+          BENCH_SETUPS: ${{ inputs.setups }}
         run: |
-          set -- run "$RUNNER_TEMP/bench" --runs "${{ inputs.runs }}" --model "${BENCH_MODEL:-claude-opus-5-5}"
+          set -- run "$RUNNER_TEMP/bench" --runs "${{ inputs.runs }}" --model "${BENCH_MODEL:-claude-opus-5-5}" --setups "${BENCH_SETUPS:-claude,fewer}"
           if [ "${{ inputs.tasks }}" != all ]; then set -- "$@" --tasks "${{ inputs.tasks }}"; fi
           python3 bench/bench.py "$@"
       - name: The table

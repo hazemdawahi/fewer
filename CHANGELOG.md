@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+- Install now says what an older chat gets when you reopen it: Fewer's shorter outputs and
+  read-ahead. Claude Code keeps the setup a chat began with, so Fewer's rules come with new
+  chats. (Giving an old chat the rules when it is reopened was tried and measured: about 1,200
+  more tokens a task and no step saved, so Fewer does not.)
+- checks/oldchat_check.py: a real Claude Code against a made-up API checks what old and new
+  chats get when reopened, from a terminal and the way VS Code reopens them.
+- The benchmark can measure an old chat reopened with Fewer (`--setups claude,fewer-old`), and
+  both setups now have the same tools: on Mac and Linux the "Claude Code alone" side had Glob
+  and Grep, which Claude Code leaves out by default. The main page's 86% holds on the Windows
+  runs alone, which this did not touch.
+
 ## 1.2.6 (2026-11-30)
 
 - `fewer tokens` counts your chats from before Fewer straight from Claude Code's own chat

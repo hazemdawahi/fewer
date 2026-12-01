@@ -80,7 +80,7 @@ MARK = ".laneb-check-scratch"
 HERE = os.path.dirname(os.path.abspath(__file__))
 STUB = os.path.normpath(os.path.join(HERE, "..", "tests", "data", "claude-stub"))
 SYSTEM_PATH = "/usr/bin:/bin"
-USE_LINE = "\nNext: in Claude Code, open a new chat (or close and reopen an old one) and ask it to run your tests and tell you what fails\n  fewer tokens   the tokens fewer saved\n  fewer off      turn fewer off (fewer on turns it back on)"
+USE_LINE = "\nNext: in Claude Code, open a new chat and ask it to run your tests and tell you what fails\n  fewer tokens   the tokens fewer saved\n  fewer off      turn fewer off (fewer on turns it back on)"
 # the "timeout" fewer's read-ahead hook gets (ahead::HOOK_SECS; Claude Code's own is 30)
 AHEAD_SECS = 120
 
@@ -309,7 +309,7 @@ def chats_said(c):
     return "3. Save your Claude Code chats (%s/projects) on this computer too, in %s, with secrets hidden: the token card and the start card come from them (sessions = on in %s/config; to stop: fewer memory sessions off)." % (c.agent_dir("FEWER_CLAUDE_DIR"), c.home, c.home)
 
 
-TENX_ON = "✓ fewer is on: it applies to new Claude Code chats, and to old ones when you reopen them.\n"
+TENX_ON = "✓ fewer is on: new Claude Code chats get all of it; older chats you reopen get its shorter\n  outputs and read-ahead.\n"
 # fewer's slash commands, written after fewer (install, and again on an update)
 SLASH_ON = "✓ fewer's slash commands are in Claude Code: type /fewer in a chat (/fewer-tokens, /fewer-off, /fewer-on, /fewer-memory).\n"
 SLASH_FILES = ["fewer-memory.md", "fewer-off.md", "fewer-on.md", "fewer-tokens.md"]

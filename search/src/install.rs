@@ -28,8 +28,9 @@
 //!    in development without FEWER_CLAUDE_DIR, nothing is changed). Claude Code compacts long
 //!    chats as it does without fewer: the autoCompactWindow line 1.0.0 to 1.2.0 wrote is taken
 //!    back out while it is still fewer's (savers::take_back_window), and WINDOW_BACK said then.
-//! 8. One line of use: open a new chat (or reopen an old one: a chat takes its setup when it
-//!    opens), and ask Claude to run the tests and say what fails
+//! 8. One line of use: open a new chat and ask Claude to run the tests and say what fails (a
+//!    chat keeps the setup it began with: an older chat reopened gets fewer's hooks, its shorter
+//!    outputs and read-ahead, not its rules; Claude Code 2.1.332, checks/oldchat_check.py)
 //!
 //! uninstall: steps 1 to 5 for `claude mcp remove --scope user fewer` ("Remove it? [y/N]"),
 //! and the same yes takes the token savers out of Claude Code's settings.json (a copy kept);
@@ -64,7 +65,7 @@ use crate::store;
 pub(crate) const NAME: &str = "fewer";
 
 /// The line of use an install ends with.
-pub const USE_LINE: &str = "\nNext: in Claude Code, open a new chat (or close and reopen an old one) and ask it to run your tests and tell you what fails\n  fewer tokens   the tokens fewer saved\n  fewer off      turn fewer off (fewer on turns it back on)";
+pub const USE_LINE: &str = "\nNext: in Claude Code, open a new chat and ask it to run your tests and tell you what fails\n  fewer tokens   the tokens fewer saved\n  fewer off      turn fewer off (fewer on turns it back on)";
 
 /// Said once, exactly when install, an update, `fewer on`, `fewer off` or uninstall took
 /// fewer's own old autoCompactWindow line out of Claude Code's settings.json (1.0.0 to 1.2.0
@@ -1082,7 +1083,7 @@ fn tenx_step(s: &Setup, o: Opts, t: &mut Talk, me: &Path, plan_shown: Plan) -> i
         if plan_shown == Plan::Quiet {
             writeln!(t.out, "✓ Fewer is on. To turn it off: fewer off")?;
         } else {
-            writeln!(t.out, "{}", wrapped("✓ ", "  ", &format!("fewer is on; its agents' files are brought up to this version ({} unchanged): they apply to new chats, and to old ones when you reopen them.", tilde(&file))))?;
+            writeln!(t.out, "{}", wrapped("✓ ", "  ", &format!("fewer is on; its agents' files are brought up to this version ({} unchanged): they apply to new chats.", tilde(&file))))?;
         }
         return Ok(true);
     }
@@ -1205,7 +1206,7 @@ fn tenx_step(s: &Setup, o: Opts, t: &mut Talk, me: &Path, plan_shown: Plan) -> i
                 writeln!(t.out, "✓ Fewer is on. To turn it off: fewer off")?;
             } else {
                 let done = if updating { "fewer is brought up to this version" } else { "fewer is on" };
-                writeln!(t.out, "{}", wrapped("✓ ", "  ", &format!("{done}{copy}: it applies to new Claude Code chats, and to old ones when you reopen them.")))?;
+                writeln!(t.out, "{}", wrapped("✓ ", "  ", &format!("{done}{copy}: new Claude Code chats get all of it; older chats you reopen get its shorter outputs and read-ahead.")))?;
                 // (`fewer on` alone: what next; install says it after)
                 if plan_shown == Plan::Show {
                     writeln!(t.out, "  fewer tokens shows the tokens saved; fewer off turns it off.")?;
@@ -1833,7 +1834,7 @@ mod tests {
         assert_eq!(config_rest(&d).as_deref(), Some("sessions = on\nsessions.codex = off\nsessions.aider = off\nsessions.cline = off\nsessions.cursor = off\n"));
         // fewer came on by itself, recorded
         assert!(config_text(&d).unwrap().contains("savers.lean = lean:agent,"));
-        assert!(out.contains("✓ fewer is on: it applies to new Claude Code chats, and to old ones when you reopen them.\n"), "{out}");
+        assert!(flat(&out).contains("✓ fewer is on: new Claude Code chats get all of it; older chats you reopen get its shorter outputs and read-ahead."), "{out}");
         // (a second install: fewer on already, left so; savers.on kept, the token card's start)
         let on = config::get(&config::read(&home), "savers.on").map(str::to_string);
         let (code, out, _) = talk(install, &s, Opts::default(), true, "");
@@ -1905,7 +1906,7 @@ mod tests {
         assert!(!out.contains("[y/N]"));
         // (--yes is the yes to the one question: the chats are saved too)
         assert!(out.contains("✓ Your Claude Code chats will be saved (sessions = on in "), "{out}");
-        assert!(out.contains("✓ fewer is on: it applies to new Claude Code chats, and to old ones when you reopen them"), "{out}");
+        assert!(flat(&out).contains("✓ fewer is on: new Claude Code chats get all of it; older chats you reopen get its shorter outputs and read-ahead"), "{out}");
         assert_eq!(calls(&d)[3..], [get_call(), add_call(&d.join("home"))]);
         assert_eq!(config_rest(&d).as_deref(), Some("sessions = on\nsessions.codex = off\nsessions.aider = off\nsessions.cline = off\nsessions.cursor = off\n"));
         let settings = fs::read_to_string(d.join("claude").join("settings.json")).unwrap();
@@ -2617,7 +2618,7 @@ mod tests {
         // (the developer's window is theirs: kept, and not mentioned)
         assert!(!out.contains("autoCompactWindow") && !restart_said(&out), "{out}");
         let h = d.join("home").display().to_string();
-        assert!(flat(&out).contains("✓ fewer is on (a copy of the file before this change: ") && flat(&out).ends_with(&flat(&format!("it applies to new Claude Code chats, and to old ones when you reopen them.\n✓ fewer's slash commands are in Claude Code: type /fewer in a chat (/fewer-tokens, /fewer-off, /fewer-on, /fewer-memory).\n{USE_LINE}"))), "{out}");
+        assert!(flat(&out).contains("✓ fewer is on (a copy of the file before this change: ") && flat(&out).ends_with(&flat(&format!("new Claude Code chats get all of it; older chats you reopen get its shorter outputs and read-ahead.\n✓ fewer's slash commands are in Claude Code: type /fewer in a chat (/fewer-tokens, /fewer-off, /fewer-on, /fewer-memory).\n{USE_LINE}"))), "{out}");
         let now = fs::read_to_string(&file).unwrap();
         let h_cmd = hook_home(Path::new(&h));
         assert!(now.starts_with("{\n  \"model\": \"opus\",\n  \"autoCompactWindow\": 400000,\n  \"hooks\": {\n") && now.contains(&format!("FEWER_HOME={h_cmd} /opt/fewer/bin/fewer hook precompact")), "{now}");

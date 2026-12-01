@@ -10,6 +10,9 @@ is Fewer.
   python3 bench/bench.py run WORK [--tasks T1,T3] [--runs 3] [--setups claude,fewer] [--model M]
   python3 bench/bench.py report WORK [WORK...]   (several: their runs together, and each one's)
 
+--setups claude,fewer-old measures a chat begun before Fewer was on, then reopened with it
+(not the main page's numbers).
+
 The same setup for everyone: the model is fixed (Claude Opus 5.5 unless --model), and none of
 your own Claude Code is loaded (no CLAUDE.md, settings, add-ons, skills or claude.ai
 connectors): Claude Code runs from an empty folder of its own inside WORK, logged in with
@@ -48,6 +51,11 @@ NAMES = {
 WEB = {"T21", "T22"}
 TURNS = {"T9": "45"}
 SETUPS = ("claude", "fewer")
+# (not in the main page's numbers) "fewer-old": a chat begun with Fewer off (one short first
+# message, WARMUP), then reopened with Fewer on for the task. Claude Code keeps the setup a chat
+# began with, so such a chat gets Fewer's hooks but not its rules (checks/oldchat_check.py)
+OLD_SETUPS = ("fewer-old",)
+WARMUP = "Say ok."
 # the tools both setups may use without asking (a `-p` run cannot ask)
 ALLOWED = ["Read", "Grep", "Glob", "Edit", "Write"] + ["Bash(%s:*)" % c for c in (
     "python3", "python", "git", "cat", "head", "tail", "grep", "wc", "sort", "uniq", "awk", "cut", "ls", "find", "jq", "sed", "echo")]
@@ -386,21 +394,27 @@ def stub(folder):
     return p
 
 
+def fewer_env(dest, store, fewer):
+    """The environment Fewer is installed, turned on and turned off with, in a run's folder."""
+    home = os.path.join(store, "home")
+    os.makedirs(home, exist_ok=True)
+    env = clean_env()
+    env.update({"HOME": home, "FEWER_HOME": store, "FEWER_CLAUDE_DIR": os.path.join(dest, ".claude"), "FEWER_CLAUDE_BIN": stub(store),
+                "PATH": os.path.dirname(fewer) + os.pathsep + env.get("PATH", "")})
+    if os.name == "nt":
+        # (Fewer finds the home folder there first)
+        env["USERPROFILE"] = home
+    return env
+
+
 def prepare_fewer(dest, store, fewer, claude, web):
     """Fewer installed into the run's own folder (its .claude), as `fewer install` writes it, and
     the environment and settings of the run."""
     os.makedirs(store, exist_ok=True)
     with open(os.path.join(store, "config"), "w") as f:
         f.write("dna = off\nsessions = off\n")
-    home = os.path.join(store, "home")
-    os.makedirs(home, exist_ok=True)
     claude_dir = os.path.join(dest, ".claude")
-    env = clean_env()
-    env.update({"HOME": home, "FEWER_HOME": store, "FEWER_CLAUDE_DIR": claude_dir, "FEWER_CLAUDE_BIN": stub(store),
-                "PATH": os.path.dirname(fewer) + os.pathsep + env.get("PATH", "")})
-    if os.name == "nt":
-        # (Fewer finds the home folder there first)
-        env["USERPROFILE"] = home
+    env = fewer_env(dest, store, fewer)
     r = subprocess.run([fewer, "install", "claude", "--yes"], cwd=dest, env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=120)
     if r.returncode != 0 or not os.path.exists(os.path.join(claude_dir, "agents", "fewer-lean.md")):
         die("Fewer's install into %s failed (exit %d): %s %s" % (dest, r.returncode, r.stdout[-600:], r.stderr[-600:]))
@@ -419,6 +433,27 @@ def prepare_fewer(dest, store, fewer, claude, web):
     if web:
         run_env["FEWER_CLAUDE_DIR"] = claude_dir
     return ["--settings", perms], run_env
+
+
+def old_chat(dest, store, fewer, first_args, env):
+    """An old chat for an old-chat setup's task to reopen: Fewer turned off in the run's folder,
+    the chat begun with Claude Code (first_args: its first message), Fewer turned on again. The
+    first message's run, as `claude -p --output-format json` gave it."""
+    fenv = fewer_env(dest, store, fewer)
+
+    def switch(way):
+        r = subprocess.run([fewer, way], cwd=dest, env=fenv, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=120)
+        if r.returncode != 0:
+            die("fewer %s in %s failed (exit %d): %s %s" % (way, dest, r.returncode, r.stdout[-600:], r.stderr[-600:]))
+
+    switch("off")
+    r = subprocess.run(first_args, cwd=dest, capture_output=True, text=True, timeout=600, env=env)
+    try:
+        first = json.loads(r.stdout)
+    except ValueError:
+        first = {"error": "no JSON from claude", "exit": r.returncode, "stderr": r.stderr[-2000:]}
+    switch("on")
+    return first
 
 
 def claude_version(claude):
@@ -456,11 +491,11 @@ def run(work, argv):
             model = next(it, MODEL)
         else:
             die("unknown argument %s" % a)
-    if bad := [t for t in tasks if t not in TASKS] + [s for s in setups if s not in SETUPS]:
-        die("unknown task or setup: %s (tasks: %s; setups: %s)" % (", ".join(bad), ", ".join(TASKS), ", ".join(SETUPS)))
+    if bad := [t for t in tasks if t not in TASKS] + [s for s in setups if s not in SETUPS + OLD_SETUPS]:
+        die("unknown task or setup: %s (tasks: %s; setups: %s)" % (", ".join(bad), ", ".join(TASKS), ", ".join(SETUPS + OLD_SETUPS)))
     claude = shutil.which("claude") or die("Claude Code (claude) is not on PATH")
     fewer = os.environ.get("FEWER_BIN") or shutil.which("fewer")
-    if "fewer" in setups and not fewer:
+    if any(s.startswith("fewer") for s in setups) and not fewer:
         die("Fewer (fewer) is not on PATH: install it, or name it with FEWER_BIN")
     project = os.path.join(work, "project")
     if not os.path.exists(project):
@@ -496,12 +531,25 @@ def run_all(work, tasks, runs, setups, model, claude, fewer, project, facts):
                 env.update(clean_claude(work))
                 env["ENABLE_CLAUDEAI_MCP_SERVERS"] = "false"
                 args = [claude, "-p", TASKS[t], "--output-format", "json", "--max-turns", TURNS.get(t, "30"), "--setting-sources", "project,local", "--strict-mcp-config", "--model", model]
-                if s == "fewer":
+                first = None
+                if s.startswith("fewer"):
                     more, run_env = prepare_fewer(dest, store, fewer, claude, t in WEB)
                     args += more
                     env.update(run_env)
+                    if s in OLD_SETUPS:
+                        # (the chat begun with Fewer off, then Fewer on again: the task reopens it)
+                        first = old_chat(dest, store, fewer, args[:1] + ["-p", WARMUP] + args[3:], env)
+                        said = (first.get("result") or "") + (first.get("stderr") or "")
+                        if any(w in said.lower() for w in ("usage limit", "limit reached", "rate limit", "out of extra usage")):
+                            print("%s: stopped: your plan's usage limit. Run again later: it goes on from here." % name, flush=True)
+                            return 3
+                        args += ["--resume", first.get("session_id") or "none"]
                 else:
-                    args += ["--allowedTools", *(ALLOWED + (["WebFetch", "WebSearch"] if t in WEB else []))]
+                    # (not Grep or Glob: on Mac and Linux Claude Code leaves both out, and naming
+                    # either here brings both back, while the Fewer side's allow rules in a settings
+                    # file do not: until 2026-11-30 the alone side had them on Linux. Both sides now
+                    # have the same tools; Windows has both on either side)
+                    args += ["--allowedTools", *([a for a in ALLOWED if a not in ("Grep", "Glob")] + (["WebFetch", "WebSearch"] if t in WEB else []))]
                 t0 = time.time()
                 r = subprocess.run(args, cwd=dest, capture_output=True, text=True, timeout=3600, env=env)
                 try:
@@ -513,6 +561,9 @@ def run_all(work, tasks, runs, setups, model, claude, fewer, project, facts):
                     print("%s: stopped: your plan's usage limit. Run again later: it goes on from here." % name, flush=True)
                     return 3
                 res["_seconds"] = round(time.time() - t0, 1)
+                if first is not None:
+                    # (the first message's run, kept apart: the task's tokens are the reopened chat's)
+                    res["_first"] = {"session_id": first.get("session_id"), "tokens": tokens(first), "error": first.get("error")}
                 if t == "T6":
                     chk = subprocess.run([sys.executable, "-m", "unittest", "tests.test_pricing", "-v"], cwd=dest, capture_output=True, text=True)
                     res["_test_passes"] = chk.returncode == 0 and re.search(r"test_discount_rounding \(.*\) \.\.\. ok", chk.stderr) is not None
@@ -566,6 +617,24 @@ def totals(got, x, field=0):
     return alone, mine
 
 
+def old_chats(got):
+    """With old-chat runs: each task's median tokens in each setup there, and the right answers
+    (the task's part of the run: the reopened chat's)."""
+    have = [s for s in SETUPS + OLD_SETUPS if any(s == k[1] for k in got)]
+    if not any(s in OLD_SETUPS for s in have):
+        return
+    print("\nfewer-old: a chat begun before Fewer was on, reopened with it for the task (it keeps Claude Code's own setup and gets Fewer's hooks):\n")
+    print("| Task | %s |" % " | ".join(have))
+    print("|---|%s" % ("--:|" * len(have)))
+    both = [t for t in TASKS if all(got.get((t, s)) for s in have)]
+    for t in TASKS:
+        if any(got.get((t, s)) for s in have):
+            print("| %s | %s |" % (NAMES[t], " | ".join("{:,}".format(int(statistics.median(x[0] for x in got[(t, s)]))) if got.get((t, s)) else "-" for s in have)))
+    if both:
+        print("| **Tasks every setup ran (%d)** | %s |" % (len(both)," | ".join("**{:,}**".format(int(sum(statistics.median(x[0] for x in got[(t, s)]) for t in both))) for s in have)))
+    print("\nRight answers: %s." % ", ".join("%s %d of %d" % (s, sum(x[1] for t in TASKS for x in got.get((t, s), [])), sum(len(got.get((t, s), [])) for t in TASKS)) for s in have))
+
+
 def report(*works):
     """Each task's median tokens with Claude Code alone and with Fewer, the dollars, and how many
     answers were right; given several WORK folders (rounds, systems), all their runs together,
@@ -575,8 +644,9 @@ def report(*works):
     for _, g in each:
         for k, v in g.items():
             got.setdefault(k, []).extend(v)
-    print("\n| Task | Claude Code alone | With Fewer | Fewer tokens |")
-    print("|---|--:|--:|--:|")
+    if any(got.get((t, "claude")) and got.get((t, "fewer")) for t in TASKS):
+        print("\n| Task | Claude Code alone | With Fewer | Fewer tokens |")
+        print("|---|--:|--:|--:|")
     right = [0, 0]
     count = [0, 0]
     for t in TASKS:
@@ -606,6 +676,7 @@ def report(*works):
                 if a1:
                     parts.append("%s %d%%" % (os.path.basename(os.path.normpath(w)), round(100 * (1 - f1 / a1))))
             print("Each folder on its own: %s." % ", ".join(parts))
+    old_chats(got)
     seen = []
     for w, _ in each:
         sp = os.path.join(w, "setup.json")
