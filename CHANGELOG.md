@@ -95,6 +95,12 @@
   Edit and Write changed, each file once. A file counts only when the command names it as it is
   and the command did not fail, so a script that only reads names nothing; a file the command
   builds from a variable or a loop is left out.
+- The checks: a new GitHub workflow, plugin-windows (run by hand), tests the plugin's
+  `/fewer-install` on a real Windows machine (checks/plugin_windows_check.py): Claude Code
+  2.1.332 from its official installer, the plugin added from the checkout, a made-up user and
+  API, and the question answered No (nothing changes) and Yes (the one-line install runs, its
+  github.com being the checkout's own install.ps1 and a Fewer built there, and Fewer is
+  installed and on, as the plugin's line then says).
 
 ## 1.2.12 (2026-12-01)
 

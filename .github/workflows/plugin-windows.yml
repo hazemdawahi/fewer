@@ -1,0 +1,62 @@
+name: plugin-windows
+# Fewer's Claude Code plugin on a real Windows machine: /fewer-install end to end
+# (search/checks/plugin_windows_check.py says what it checks). Claude Code 2.1.332 from its
+# official installer, as a Windows user installs it; Fewer's two programs built from this
+# checkout and laid out as release.yml lays out the release; then the check adds the plugin from
+# this checkout with a made-up user, runs Claude Code against a made-up API on 127.0.0.1 (no
+# model, no key) and answers /fewer-install No, then Yes. For the Yes, this machine's github.com
+# is this checkout (the check's hosts line and made-up certificate, taken out again): nothing
+# comes from the internet's latest release, and Fewer and its plugin run as they are.
+# By hand: gh workflow run plugin-windows
+on:
+  workflow_dispatch:
+jobs:
+  fewer-install:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Claude Code 2.1.332, with its official installer
+        # (the line of Claude Code's setup page for Windows PowerShell, with the version the
+        # plugin's checks were made with)
+        shell: powershell
+        run: |
+          & ([scriptblock]::Create((irm https://claude.ai/install.ps1))) 2.1.332
+          $v = & (Join-Path $env:USERPROFILE '.local\bin\claude.exe') --version
+          Write-Host "claude --version: $v"
+          if ("$v" -notmatch '^2\.1\.332\b') { throw "Claude Code is not 2.1.332: $v" }
+      - name: Build fewer-pack
+        run: cargo build --release --locked
+      - name: Build fewer
+        run: cargo build --release --locked
+        working-directory: search
+      - name: Fewer's release for Windows, from this checkout
+        # (as release.yml makes it: the zip of the two programs, get.ps1 as install.ps1, and
+        # SHA256SUMS; the check serves it at the release's URLs)
+        shell: pwsh
+        run: |
+          $d = Join-Path $env:RUNNER_TEMP 'release'
+          $dist = Join-Path $env:RUNNER_TEMP 'dist'
+          New-Item -ItemType Directory -Force $d, $dist | Out-Null
+          Copy-Item target/release/fewer-pack.exe, search/target/release/fewer.exe $dist
+          Compress-Archive -Path (Join-Path $dist 'fewer.exe'), (Join-Path $dist 'fewer-pack.exe') -DestinationPath (Join-Path $d 'fewer-x86_64-pc-windows-msvc.zip')
+          Copy-Item get.ps1 (Join-Path $d 'install.ps1')
+          $sums = foreach ($n in 'fewer-x86_64-pc-windows-msvc.zip', 'install.ps1') { '{0}  {1}' -f (Get-FileHash -Algorithm SHA256 (Join-Path $d $n)).Hash.ToLower(), $n }
+          [IO.File]::WriteAllText((Join-Path $d 'SHA256SUMS'), (($sums -join "`n") + "`n"))
+          Get-ChildItem $d | Format-Table Name, Length
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: cryptography, for the check's made-up certificate for github.com
+        run: python -m pip install --disable-pip-version-check --quiet cryptography
+      - name: plugin_windows_check.py
+        run: python -I search/checks/plugin_windows_check.py "$env:RUNNER_TEMP\release" "$env:USERPROFILE\.local\bin\claude.exe" "$env:RUNNER_TEMP\plugin-windows"
+      - name: The check's logs, when it failed
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: plugin-windows-logs
+          path: |
+            ${{ runner.temp }}/plugin-windows/debug-*.txt
+            ${{ runner.temp }}/plugin-windows/stderr-*.txt
+          if-no-files-found: ignore
