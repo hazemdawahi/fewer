@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.2.10 (2026-12-01)
 
 - Fewer now installs and works when you have only Claude Code's extension for VS Code, Cursor,
   Windsurf or VSCodium, which keeps its own `claude` off your PATH: with no `claude` on PATH,
