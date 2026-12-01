@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.2.8 (2026-12-01)
+
+- When you switch tasks, type `/clear`: Fewer carries over where you were. The new chat starts
+  with your last messages, the end of Claude's last reply, the files changed and the last
+  commands from the chat you just cleared, so you just go on. It costs like a fresh chat, and
+  Fewer keeps the old chat whole, so Claude looks up anything else in it. Only the chat you
+  cleared is carried over, never another one running in the same folder (a new SessionEnd hook
+  says which chat ended).
+- After a compaction, the start card carries over the same from the chat before it, and the
+  compaction is asked to keep less, since Fewer has the rest.
+- Once a chat re-reads 150,000 tokens or more on every reply, Fewer tells you once: type
+  `/clear` when you start your next task.
+- `fewer update` adds the SessionEnd hook; `fewer off` and `fewer uninstall` take it out with
+  the others.
+- The benchmark has long chats too (`--tasks L1,L2`, and `--setups fewer-short` for a smaller
+  compaction window): see bench/README.md.
+
 ## 1.2.7 (2026-11-30)
 
 - `fewer tokens` counts per message you send, as the benchmark counts per task: every reply,

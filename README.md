@@ -13,7 +13,7 @@
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-6366F1?style=flat-square" alt="License: Apache 2.0"></a>
-  <img src="https://img.shields.io/badge/version-1.2.7-818CF8?style=flat-square" alt="Version 1.2.7">
+  <img src="https://img.shields.io/badge/version-1.2.8-818CF8?style=flat-square" alt="Version 1.2.8">
 </p>
 
 <p align="center">
@@ -121,6 +121,9 @@ Use Claude Code as usual, in any project: it uses Fewer by itself. These are for
 | `fewer off` / `fewer on` | Turn Fewer off or on |
 
 In a Claude Code chat: `/fewer-tokens`, `/fewer-memory`, `/fewer-off`, `/fewer-on`.
+
+When you switch tasks, type `/clear`: Fewer carries over where you were, and the new chat costs
+far less than a long one.
 
 ## License
 
