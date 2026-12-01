@@ -940,7 +940,11 @@ fn slash_step(s: &Setup, t: &mut Talk, me: &Path) -> io::Result<()> {
 fn again_tenx(s: &Setup, o: Opts, t: &mut Talk, me: &Path) -> io::Result<bool> {
     let cfg: Vec<(String, String)> = s.home.as_ref().map(|h| config::read(h)).unwrap_or_default();
     let got = |k: &str| config::get(&cfg, k).filter(|v| !v.is_empty()).map(str::to_string);
-    let on = got("savers.start").is_some() || got("savers.lean").is_some();
+    // (or by fewer's read-ahead hook as 1.2.0 to 1.2.3 wrote it, with no time, which only fewer
+    // off and uninstall take out: over the developer's own agent and env values those versions
+    // recorded nothing)
+    let untimed = savers::settings_file(&s.places).ok().and_then(|f| savers::read(&f).ok()).is_some_and(|(_, now)| savers::hook_time_missing(&now));
+    let on = got("savers.start").is_some() || got("savers.lean").is_some() || untimed;
     if on {
         return tenx_step(s, o, t, me, Plan::Show);
     }
@@ -1017,14 +1021,20 @@ fn tenx_step(s: &Setup, o: Opts, t: &mut Talk, me: &Path, plan_shown: Plan) -> i
     // (the add-ons back: 1.1.0; the session titles back: 1.2.0)
     let add_ons_back = retired.split(',').any(|p| !matches!(p, "" | "lean:env:CLAUDE_CODE_DISABLE_TERMINAL_TITLE" | "lean:window"));
     let titles_back = retired.split(',').any(|p| p == "lean:env:CLAUDE_CODE_DISABLE_TERMINAL_TITLE");
-    let updated = !savers::remove_lean(&mut after, &retired).is_empty() || !retired.is_empty() || window_back;
+    // (the read-ahead hook as 1.2.0 to 1.2.3 wrote it, with no time: savers::add_with_time gives
+    // it, an update too)
+    let hook_time = savers::hook_time_missing(&after);
+    let updated = !savers::remove_lean(&mut after, &retired).is_empty() || !retired.is_empty() || window_back || hook_time;
     // (an update from a version before 1.2.0: workflows and the Artifact tool were turned off by
     // fewer; they are the developer's switches, so fewer's own values are taken back)
     let old_start = s.home.as_ref().ok().and_then(|h| config::get(&config::read(h), "savers.start").map(str::to_string)).unwrap_or_default();
     let (retired_start, kept_start) = savers::retired_start(&old_start);
     let features_back = !savers::remove_start(&mut after, &retired_start).is_empty() || !retired_start.is_empty();
     let skills = savers::skills_found(&dir);
-    let plan = savers::add(&mut after, home, me).and_then(|said| {
+    // (a time the person set on fewer's read-ahead hook, which fewer off or uninstall kept: the
+    // hook gets it back)
+    let own_time = s.home.as_ref().ok().and_then(|h| config::get(&config::read(h), "savers.ahead_time").filter(|v| !v.is_empty()).map(str::to_string));
+    let plan = savers::add_with_time(&mut after, home, me, own_time.as_deref()).and_then(|said| {
         let names = savers::start_plan(&after, &skills);
         let start = savers::add_start(&mut after, &names)?;
         let mut lean = savers::lean_plan(&after, home);
@@ -1076,7 +1086,10 @@ fn tenx_step(s: &Setup, o: Opts, t: &mut Talk, me: &Path, plan_shown: Plan) -> i
         }
         return Ok(true);
     }
-    let was_on = s.home.as_ref().map(|h| config::read(h)).is_ok_and(|c| ["savers.start", "savers.lean"].iter().any(|k| config::get(&c, k).is_some_and(|v| !v.is_empty())));
+    // (on already: by fewer's record, or by its read-ahead hook as 1.2.0 to 1.2.3 wrote it, with no
+    // time, which only fewer off and uninstall take out: over the developer's own agent and env
+    // values those versions recorded nothing. The token card's start is kept, and it is an update)
+    let was_on = hook_time || s.home.as_ref().map(|h| config::read(h)).is_ok_and(|c| ["savers.start", "savers.lean"].iter().any(|k| config::get(&c, k).is_some_and(|v| !v.is_empty())));
     // (fewer's reading commands allowed: savers::READS)
     let reads = lean.split(',').any(|p| p.starts_with("lean:allow:"));
     let reads_line = format!(
@@ -1165,6 +1178,10 @@ fn tenx_step(s: &Setup, o: Opts, t: &mut Talk, me: &Path, plan_shown: Plan) -> i
                 }
                 if made_agents {
                     let _ = config::set(h, "savers.made_agents", "agents");
+                }
+                // (the person's time given back: the record has done its part)
+                if own_time.is_some() {
+                    let _ = config::set(h, "savers.ahead_time", "");
                 }
                 for (key, rec) in [("savers.start", &start), ("savers.lean", &lean)] {
                     let mut old = config::get(&config::read(h), key).unwrap_or("").to_string();
@@ -1274,6 +1291,11 @@ fn take_back(s: &Setup, (file, was, after, said, _): &TakeBack) -> Result<Option
         let _ = config::set(h, "savers.lean", "");
         let _ = config::set(h, "savers.made", "");
         let _ = config::set(h, "savers.made_agents", "");
+        // (a time the person set on fewer's read-ahead hook goes out with the hook: kept, for fewer
+        // on and install to give back)
+        if let Some(t) = was.as_deref().and_then(|b| crate::json::parse(b).ok()).and_then(|j| savers::own_time(&j)) {
+            let _ = config::set(h, "savers.ahead_time", &t);
+        }
     }
     if let Ok(d) = &s.places.claude {
         savers::remove_lean_agent(d);
@@ -1887,6 +1909,13 @@ mod tests {
         assert_eq!(config_rest(&d).as_deref(), Some("sessions = on\nsessions.codex = off\nsessions.aider = off\nsessions.cline = off\nsessions.cursor = off\n"));
         let settings = fs::read_to_string(d.join("claude").join("settings.json")).unwrap();
         assert!(settings.contains(&format!("\"command\": \"FEWER_HOME={} {ME} hook post-bash\"", hook_home(&d.join("home")))), "{settings}");
+        // (the read-ahead hook given its time, Claude Code's own 30 seconds being too short for
+        // it; the other three keep Claude Code's own)
+        let hooks = json_of(&settings).get("hooks").cloned().unwrap();
+        for (event, time) in [("PostToolUse", None), ("SessionStart", None), ("PreCompact", None), ("UserPromptSubmit", Some(120))] {
+            let first = hooks.get(event).and_then(|l| l.arr()?.first()?.get("hooks")?.arr()?.first().cloned());
+            assert_eq!(first.map(|h| h.get("timeout").and_then(crate::json::Json::int)), Some(time), "{event}: {settings}");
+        }
         // (no autoCompactWindow: Claude Code compacts long chats as it does without fewer, and
         // nothing about it is said)
         assert!(!settings.contains("autoCompactWindow") && !out.contains("autoCompactWindow") && !restart_said(&out), "{settings}\n{out}");
@@ -2151,14 +2180,16 @@ mod tests {
     /// The settings and the records 1.0.0 (1.1.0 alike) and 1.2.0 left with fewer on, installed
     /// over the developer's {"model":"opus"} with this test's store and ME (the reads' rules
     /// naming fewer as command_word does): (the version, settings.json, savers.start,
-    /// savers.lean, settings.json once this version has taken fewer's old window line back,
-    /// savers.lean then).
+    /// savers.lean, settings.json once this version has taken fewer's old window line back and
+    /// given the read-ahead hook its time, savers.lean then).
     fn golden(home: &Path) -> Vec<(&'static str, String, &'static str, String, String, String)> {
         let q = |x: &str| crate::json::Json::from(x).to_string();
         let h = home.to_str().unwrap();
         let hook = |event: &str, matcher: &str, which: &str| format!(r#"{}:[{{{matcher}"hooks":[{{"type":"command","command":{}}}]}}]"#, q(event), q(&savers::command(Some(h), ME, which)));
         let three = [hook("PostToolUse", r#""matcher":"Bash","#, "post-bash"), hook("SessionStart", "", "start"), hook("PreCompact", "", "precompact")].join(",");
-        let four = format!("{three},{}", hook("UserPromptSubmit", "", "ahead"));
+        // (1.2.0 to 1.2.3 gave the read-ahead hook no time; this version gives it HOOK_SECS)
+        let four_then = format!("{three},{}", hook("UserPromptSubmit", "", "ahead"));
+        let four = timed(&four_then);
         let rules = savers::read_rules(&savers::command_word(ME, std::env::var_os("PATH").as_deref()));
         let allow = rules.iter().map(|r| q(r)).collect::<Vec<_>>().join(",");
         let allowed: String = rules.iter().map(|r| format!(",lean:allow:{r}")).collect();
@@ -2171,19 +2202,26 @@ mod tests {
                 format!(r#"{{"model":"opus","hooks":{{{three}}},"autoCompactWindow":100000,"env":{{"CLAUDE_CODE_DISABLE_WORKFLOWS":"1","CLAUDE_CODE_ATTRIBUTION_ANNOUNCEMENT":"0","CLAUDE_CODE_DISABLE_TERMINAL_TITLE":"1","CLAUDE_CODE_TOTAL_TOKENS_REMINDER":"off","FEWER_HOME":{}}},"enableArtifact":false,"agent":"fewer-lean",{rest}}}"#, q(h)),
                 "workflows,artifact",
                 format!("lean:agent,lean:env:CLAUDE_CODE_ATTRIBUTION_ANNOUNCEMENT,lean:env:CLAUDE_CODE_DISABLE_TERMINAL_TITLE,lean:env:CLAUDE_CODE_TOTAL_TOKENS_REMINDER,lean:env:FEWER_HOME,lean:deny-own{allowed},lean:window"),
-                // (with 1.2.0's own changes too: the switches given back, the read-ahead hook)
+                // (with 1.2.0's own changes too: the switches given back, the read-ahead hook, with
+                // this version's time)
                 format!(r#"{{"model":"opus","hooks":{{{four}}},"env":{{{env}}},"agent":"fewer-lean",{rest}}}"#),
                 lean.clone(),
             ),
             (
                 "1.2.0",
-                format!(r#"{{"model":"opus","hooks":{{{four}}},"autoCompactWindow":100000,"agent":"fewer-lean","env":{{{env}}},{rest}}}"#),
+                format!(r#"{{"model":"opus","hooks":{{{four_then}}},"autoCompactWindow":100000,"agent":"fewer-lean","env":{{{env}}},{rest}}}"#),
                 "",
                 format!("{lean},lean:window"),
                 format!(r#"{{"model":"opus","hooks":{{{four}}},"agent":"fewer-lean","env":{{{env}}},{rest}}}"#),
                 lean,
             ),
         ]
+    }
+
+    /// `s` (settings as JSON text) with fewer's read-ahead hook given this version's time, which
+    /// 1.2.0 to 1.2.3 did not give it.
+    fn timed(s: &str) -> String {
+        s.replace(r#"hook ahead"}"#, &format!(r#"hook ahead","timeout":{}}}"#, crate::ahead::HOOK_SECS))
     }
 
     /// A golden state put in a test's folder: settings.json (as fewer writes it) and the store's
@@ -2371,13 +2409,15 @@ mod tests {
         // at a value an earlier fewer wrote too: 1.0.0 to 1.2.0 wrote nothing of the lean part, so
         // 1.2.0 left savers.lean empty, and an update from 1.0.0 empties it (its one part is
         // retired). An empty record is a record: the window is kept by the update, fewer on, a
-        // second update, off and uninstall, never mentioned. No FEWER_HOME, as real installs)
+        // second update, off and uninstall, never mentioned. 1.2.1 to 1.2.3 left 1.2.0's settings
+        // and records here (the window theirs, not claimed). Fewer is on all the same: the token
+        // card's start is kept. No FEWER_HOME, as real installs)
         let q = |x: &str| crate::json::Json::from(x).to_string();
         let hook = |event: &str, matcher: &str, which: &str| format!(r#"{}:[{{{matcher}"hooks":[{{"type":"command","command":{}}}]}}]"#, q(event), q(&savers::command(None, ME, which)));
         let three = [hook("PostToolUse", r#""matcher":"Bash","#, "post-bash"), hook("SessionStart", "", "start"), hook("PreCompact", "", "precompact")].join(",");
         let four = format!("{three},{}", hook("UserPromptSubmit", "", "ahead"));
         let env = r#""CLAUDE_CODE_ATTRIBUTION_ANNOUNCEMENT":"0","CLAUDE_CODE_TOTAL_TOKENS_REMINDER":"off""#;
-        for (v, start, lean) in [("1.0.0 and 1.1.0", "workflows,artifact", "lean:env:CLAUDE_CODE_DISABLE_TERMINAL_TITLE"), ("1.2.0", "", "")] {
+        for (v, start, lean) in [("1.0.0 and 1.1.0", "workflows,artifact", "lean:env:CLAUDE_CODE_DISABLE_TERMINAL_TITLE"), ("1.2.0 to 1.2.3", "", "")] {
             for w in ["100000", "120000", "150000"] {
                 let set = if start.is_empty() {
                     format!(r#"{{"model":"opus","agent":"mine","env":{{{env}}},"autoCompactWindow":{w},"hooks":{{{four}}}}}"#)
@@ -2397,13 +2437,16 @@ mod tests {
                 let (code, out, err) = talk(install, &s, yes, false, "");
                 assert!(code == 0 && err.is_empty() && quiet(&out), "{what}: {out}{err}");
                 assert_eq!(window(&file).as_deref(), Some(w), "{what}: {out}");
-                // (the record left empty, a record still)
+                // (the record left empty, a record still; fewer on since it was, said as an update)
                 let cfg = config::read(&home);
                 assert_eq!((config::get(&cfg, "savers.start"), config::get(&cfg, "savers.lean")), (Some(""), Some("")), "{what}");
+                assert_eq!(config::get(&cfg, "savers.on"), Some("2026-11-20T10:00:00"), "{what}");
+                assert!(flat(&out).contains("✓ fewer is brought up to this version (a copy of the file before this change: ") && !out.contains("86%"), "{what}: {out}");
                 for flow in [ON, install as Flow] {
                     let (code, out, _) = talk(flow, &s, yes, false, "");
                     assert!(code == 0 && quiet(&out), "{what}: {out}");
                     assert_eq!(window(&file).as_deref(), Some(w), "{what}: {out}");
+                    assert_eq!(config::get(&config::read(&home), "savers.on"), Some("2026-11-20T10:00:00"), "{what}");
                 }
                 let (code, out, _) = talk(OFF, &s, Opts::default(), false, "");
                 assert_eq!((code, out.as_str()), (0, "✓ Fewer is off. To turn it on: fewer on\n"), "{what}");
@@ -2413,6 +2456,149 @@ mod tests {
                 assert_eq!(json_in(&file), theirs, "{what}");
                 fs::remove_dir_all(&d).unwrap();
             }
+        }
+    }
+
+    #[test]
+    fn with_their_own_agent_the_time_is_an_update() {
+        // (1.2.0 to 1.2.3 over the developer's own agent and both lean env values set before
+        // fewer: nothing recorded (savers.start and savers.lean empty), the read-ahead hook with no
+        // time. The update, fewer on and an install in a terminal give it its time as an update of
+        // fewer that is on: the token card's start kept, no first-time plan, no question)
+        let q = |x: &str| crate::json::Json::from(x).to_string();
+        let hook = |event: &str, matcher: &str, which: &str| format!(r#"{}:[{{{matcher}"hooks":[{{"type":"command","command":{}}}]}}]"#, q(event), q(&savers::command(None, ME, which)));
+        let four = [hook("PostToolUse", r#""matcher":"Bash","#, "post-bash"), hook("SessionStart", "", "start"), hook("PreCompact", "", "precompact"), hook("UserPromptSubmit", "", "ahead")].join(",");
+        let set = format!(r#"{{"model":"opus","agent":"mine","env":{{"CLAUDE_CODE_ATTRIBUTION_ANNOUNCEMENT":"0","CLAUDE_CODE_TOTAL_TOKENS_REMINDER":"off"}},"hooks":{{{four}}}}}"#);
+        let yes = Opts { yes: true, ..Opts::default() };
+        for way in ["update", "on", "terminal"] {
+            let (d, s) = setup(&format!("own-agent-time-{way}"));
+            let s = Setup { home_var: None, ..s };
+            let home = d.join("home");
+            let file = put_golden(&d, &set, "", "");
+            fs::write(d.join("stub").join("server-fewer"), format!("scope=user\ncommand={ME}\narg=mcp\n")).unwrap();
+            let (code, out, err) = match way {
+                "update" => talk(install, &s, yes, false, ""),
+                "on" => talk(ON, &s, yes, false, ""),
+                _ => talk(install, &s, Opts::default(), true, ""),
+            };
+            assert_eq!((code, err.as_str()), (0, ""), "{way}: {out}");
+            assert_eq!(json_in(&file), json_of(&timed(&set)), "{way}: {out}");
+            let cfg = config::read(&home);
+            assert_eq!((config::get(&cfg, "savers.on"), config::get(&cfg, "savers.off"), config::get(&cfg, "savers.start"), config::get(&cfg, "savers.lean")), (Some("2026-11-20T10:00:00"), Some(""), Some(""), Some("")), "{way}");
+            if way == "on" {
+                assert_eq!(out, "✓ Fewer is on. To turn it off: fewer off\n");
+            } else {
+                let said = flat(&out);
+                assert!(said.contains("✓ fewer is brought up to this version (a copy of the file before this change: ") && !said.contains("86%") && !said.contains("Turn fewer on") && !said.contains("[y/N]"), "{way}: {out}");
+            }
+            // a second update: on already
+            let (code, out, _) = talk(install, &s, yes, false, "");
+            assert!(code == 0 && out.contains("fewer is on already in"), "{way}: {out}");
+            fs::remove_dir_all(&d).unwrap();
+        }
+    }
+
+    #[test]
+    fn an_update_gives_read_ahead_its_time() {
+        // (1.2.0 to 1.2.3 wrote the read-ahead hook with no "timeout", so Claude Code stopped it
+        // at 30 seconds and dropped what it had found: the update (fewer update runs this
+        // version's install --yes) and fewer on give it HOOK_SECS, said as an update, and change
+        // nothing else; off and uninstall take it out whole. 1.2.1 to 1.2.3 left 1.2.0's settings
+        // and record without the window line and its claim)
+        let yes = Opts { yes: true, ..Opts::default() };
+        for way in ["update", "on", "off", "uninstall"] {
+            let (d, s) = setup(&format!("hook-time-{way}"));
+            let home = d.join("home");
+            let (_, set, start, _, set_after, lean) = golden(&home).swap_remove(1);
+            let set = set.replace(r#""autoCompactWindow":100000,"#, "");
+            assert_eq!(timed(&set), set_after);
+            let file = put_golden(&d, &set, start, &lean);
+            if way == "update" {
+                // a dry run first: said as an update, nothing changed
+                let general = format!("{}\n", wrapped("", "", &format!("fewer is on; this version brings it up to date in {} (a copy of the file is kept first) and in its agents' files.", tilde(&file))));
+                for (flow, then) in [(ON_DRY, "Dry run: nothing was changed. fewer on turns it on; fewer off turns it off.\n"), (PREVIEW, "")] {
+                    let (code, out, _) = talk(flow, &s, Opts::default(), false, "");
+                    assert_eq!((code, out), (0, format!("{general}{then}")));
+                    assert_eq!(json_in(&file), json_of(&set));
+                }
+            }
+            let (code, out, err) = match way {
+                "update" => talk(install, &s, yes, false, ""),
+                "on" => talk(ON, &s, yes, false, ""),
+                "off" => talk(OFF, &s, Opts::default(), false, ""),
+                _ => talk(uninstall, &s, yes, false, ""),
+            };
+            assert_eq!((code, err.as_str()), (0, ""), "{way}: {out}");
+            assert!(!out.contains("autoCompactWindow") && !restart_said(&out), "{way}: {out}");
+            if way == "off" || way == "uninstall" {
+                assert_eq!(json_in(&file), json_of(r#"{"model":"opus"}"#), "{way}: {out}");
+                if way == "off" {
+                    assert_eq!(out, "✓ Fewer is off. To turn it on: fewer on\n");
+                } else {
+                    assert!(out.contains("UserPromptSubmit hook removed") && out.ends_with("Removed from Claude Code.\n"), "{out}");
+                }
+                fs::remove_dir_all(&d).unwrap();
+                continue;
+            }
+            assert_eq!(json_in(&file), json_of(&set_after), "{way}: {out}");
+            if way == "on" {
+                assert_eq!(out, "✓ Fewer is on. To turn it off: fewer off\n");
+            } else {
+                let said = flat(&out);
+                assert!(said.contains("✓ fewer is brought up to this version (a copy of the file before this change: ") && !said.contains("turns it on, 86%") && !said.contains("this version changes it in"), "{out}");
+            }
+            // the record as it was, and the token card's start
+            let cfg = config::read(&home);
+            assert_eq!((config::get(&cfg, "savers.on"), config::get(&cfg, "savers.start"), config::get(&cfg, "savers.lean")), (Some("2026-11-20T10:00:00"), Some(""), Some(lean.as_str())), "{way}");
+            // a second update, and fewer on: on already
+            let text = fs::read_to_string(&file).unwrap();
+            let (code, out, _) = talk(install, &s, yes, false, "");
+            assert!(code == 0 && out.contains("fewer is on already in"), "{way}: {out}");
+            let (code, out, _) = talk(ON, &s, yes, false, "");
+            assert_eq!((code, out.as_str()), (0, "Fewer is on already. To turn it off: fewer off\n"), "{way}");
+            assert_eq!(fs::read_to_string(&file).unwrap(), text);
+            // off: fewer's hooks out whole, the time with them
+            let (code, out, _) = talk(OFF, &s, Opts::default(), false, "");
+            assert_eq!((code, out.as_str()), (0, "✓ Fewer is off. To turn it on: fewer on\n"), "{way}");
+            assert_eq!(json_in(&file), json_of(r#"{"model":"opus"}"#), "{way}");
+            fs::remove_dir_all(&d).unwrap();
+        }
+        // a time the person set on fewer's hook, shorter or longer, and a read-ahead hook of their
+        // own with its time: kept by the update and fewer on (settings.json not written), never
+        // said; off takes fewer's hook out with the time set on it, and leaves theirs
+        let mine = r#"{"hooks":[{"type":"command","command":"my-check","timeout":10}]}"#;
+        for t in ["20", "90"] {
+            let (d, s) = setup(&format!("hook-time-theirs-{t}"));
+            let home = d.join("home");
+            let (_, set, start, _, _, lean) = golden(&home).swap_remove(1);
+            let set = set.replace(r#""autoCompactWindow":100000,"#, "").replace(r#"hook ahead"}"#, &format!(r#"hook ahead","timeout":{t}}}"#)).replace(r#""UserPromptSubmit":["#, &format!(r#""UserPromptSubmit":[{mine},"#));
+            let file = put_golden(&d, &set, start, &lean);
+            let text = fs::read_to_string(&file).unwrap();
+            let (code, out, _) = talk(install, &s, yes, false, "");
+            assert!(code == 0 && flat(&out).contains(&format!("its agents' files are brought up to this version ({} unchanged)", tilde(&file))), "{t}: {out}");
+            let (code, out, _) = talk(ON, &s, yes, false, "");
+            assert_eq!((code, out.as_str()), (0, "Fewer is on already. To turn it off: fewer off\n"), "{t}");
+            assert_eq!(fs::read_to_string(&file).unwrap(), text, "{t}");
+            let (code, _, _) = talk(OFF, &s, Opts::default(), false, "");
+            assert_eq!(code, 0);
+            assert_eq!(json_in(&file), json_of(&format!(r#"{{"model":"opus","hooks":{{"UserPromptSubmit":[{mine}]}}}}"#)), "{t}");
+            // fewer on again, and an install after uninstall: fewer's hook back with the time they
+            // set (kept in fewer's record while the hook was out), theirs as it was
+            let back = format!(r#"[{mine},{{"hooks":[{{"type":"command","command":{},"timeout":{t}}}]}}]"#, crate::json::Json::from(savers::command(home.to_str(), ME, "ahead").as_str()));
+            let ahead = |file: &Path| json_in(file).get("hooks").and_then(|h| h.get("UserPromptSubmit")).map(|l| l.to_string());
+            let kept = || config::get(&config::read(&home), "savers.ahead_time").map(str::to_string);
+            assert_eq!(kept().as_deref(), Some(t));
+            let (code, out, _) = talk(ON, &s, yes, false, "");
+            assert_eq!((code, out.as_str()), (0, "✓ Fewer is on. To turn it off: fewer off\n"), "{t}");
+            assert_eq!(ahead(&file), Some(back.clone()), "{t}");
+            assert_eq!(kept().as_deref(), Some(""), "{t}");
+            let (code, out, _) = talk(uninstall, &s, yes, false, "");
+            assert!(code == 0 && out.ends_with("Removed from Claude Code.\n"), "{t}: {out}");
+            assert_eq!(kept().as_deref(), Some(t));
+            let (code, out, _) = talk(install, &s, yes, false, "");
+            assert_eq!(code, 0, "{t}: {out}");
+            assert_eq!(ahead(&file), Some(back), "{t}: {out}");
+            fs::remove_dir_all(&d).unwrap();
         }
     }
 

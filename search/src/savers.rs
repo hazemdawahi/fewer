@@ -7,7 +7,11 @@
 //!   and compacted sessions;
 //! - a UserPromptSubmit hook, `<fewer> hook ahead`: read-ahead, what a message names (files, a
 //!   table, the last commit, a web page, a test run the user's rules allow) read and run before
-//!   Claude's first reply (ahead.rs).
+//!   Claude's first reply (ahead.rs). Its "timeout" gives it ahead::HOOK_SECS (120 seconds, past
+//!   read-ahead's own budgets): Claude Code's own limit on this event is 30, and a hook stopped at
+//!   its limit gives nothing. The other three keep Claude Code's own (600 seconds). As 1.2.0 to
+//!   1.2.3 wrote it, with no "timeout", it is given its time; a time the person set on it is
+//!   kept, also through `fewer off` and on again (own_time).
 //!
 //! Nothing the developer set is changed: a hook of ours already there is not added again (one
 //! from fewer in another place is pointed at this one). Every other key stays as it was, numbers
@@ -36,8 +40,14 @@ pub const LEAN_WINDOW: u64 = 100_000;
 /// only these exact values are taken back as fewer's.
 const PAST_WINDOWS: [u64; 3] = [LEAN_WINDOW, 120_000, 150_000];
 
-/// Our hooks: (event, matcher, the argument after `hook`).
-const HOOKS: [(&str, Option<&str>, &str); 4] = [("PostToolUse", Some("Bash"), "post-bash"), ("SessionStart", None, "start"), ("PreCompact", None, "precompact"), ("UserPromptSubmit", None, "ahead")];
+/// Our hooks: (event, matcher, the argument after `hook`, the time given to it in seconds, its
+/// "timeout": None for Claude Code's own).
+const HOOKS: [(&str, Option<&str>, &str, Option<u64>); 4] = [
+    ("PostToolUse", Some("Bash"), "post-bash", None),
+    ("SessionStart", None, "start", None),
+    ("PreCompact", None, "precompact", None),
+    ("UserPromptSubmit", None, "ahead", Some(crate::ahead::HOOK_SECS)),
+];
 
 /// A word as a shell reads it back: quoted when it needs it. On Windows a Windows path (a
 /// drive or a `\` in it) is written with `/` in double quotes, which Claude Code's two shells
@@ -88,33 +98,98 @@ fn our_hook<'a>(entry: &'a Json, which: &str) -> Option<(usize, &'a str)> {
     h.iter().enumerate().find_map(|(i, x)| x.get("command").and_then(Json::str).filter(|c| ours(c, which)).map(|c| (i, c)))
 }
 
+/// Our hook in a list of hook entries, the first: (its entry's index, its index in that entry's
+/// "hooks", its command).
+fn ours_in<'a>(list: &'a [Json], which: &str) -> Option<(usize, usize, &'a str)> {
+    list.iter().enumerate().find_map(|(e, entry)| our_hook(entry, which).map(|(i, c)| (e, i, c)))
+}
+
+/// Whether our hook `h` is to be given its time: it has none (1.2.0 to 1.2.3 gave the read-ahead
+/// hook none, so Claude Code stopped it at its own 30 seconds). A time there is kept, whatever it
+/// is: no fewer before this one wrote one, so it is the person's.
+fn untimed(h: &Json) -> bool {
+    h.get("timeout").is_none()
+}
+
+/// Whether one of our hooks in `settings` is there without the time this version gives it (an
+/// install of 1.2.0 to 1.2.3): add gives it, so an update changes the settings.
+pub fn hook_time_missing(settings: &Json) -> bool {
+    let Some(hooks) = settings.get("hooks") else { return false };
+    HOOKS.iter().any(|(event, _, which, secs)| {
+        let Some(Json::Arr(list)) = hooks.get(event) else { return false };
+        secs.is_some() && ours_in(list, which).is_some_and(|(e, i, _)| list[e].get("hooks").and_then(Json::arr).is_some_and(|h| untimed(&h[i])))
+    })
+}
+
+/// The time the person set on our read-ahead hook in `settings`, as JSON text: None when it has
+/// none or ahead::HOOK_SECS (the one this version gives it), or is not there. `fewer off` and
+/// uninstall take the hook out whole, so they keep this one in fewer's record
+/// (savers.ahead_time), and add_with_time gives it back.
+pub fn own_time(settings: &Json) -> Option<String> {
+    let hooks = settings.get("hooks")?;
+    HOOKS.iter().find_map(|(event, _, which, secs)| {
+        let secs = (*secs)?;
+        let Some(Json::Arr(list)) = hooks.get(event) else { return None };
+        let (e, i, _) = ours_in(list, which)?;
+        let t = list[e].get("hooks")?.arr()?.get(i)?.get("timeout")?;
+        (*t != Json::from(secs)).then(|| t.to_string())
+    })
+}
+
+/// add_with_time with no time kept (the tests').
+#[cfg(test)]
+pub fn add(settings: &mut Json, home: Option<&str>, me: &str) -> Result<Vec<String>, String> {
+    add_with_time(settings, home, me, None)
+}
+
 /// Add the savers to `settings` (an object; anything else is an error, and nothing is changed),
 /// the hooks naming this fewer (`me`) and the store (`home`, FEWER_HOME as install was
-/// given it). What was done, one line each.
-pub fn add(settings: &mut Json, home: Option<&str>, me: &str) -> Result<Vec<String>, String> {
+/// given it). `own`: the time the person set on our read-ahead hook, which `fewer off` or
+/// uninstall kept (own_time, as JSON text), given to it in place of ahead::HOOK_SECS. What was
+/// done, one line each.
+pub fn add_with_time(settings: &mut Json, home: Option<&str>, me: &str, own: Option<&str>) -> Result<Vec<String>, String> {
     let mut after = settings.clone();
     let Json::Obj(top) = &mut after else { return Err("it does not hold a JSON object".into()) };
     let mut said = Vec::new();
     let Json::Obj(hooks) = field(top, "hooks", Json::Obj(Vec::new())) else { return Err("its \"hooks\" is not an object".into()) };
-    for (event, matcher, which) in HOOKS {
+    let own = own.and_then(|t| json::parse(t.as_bytes()).ok());
+    for (event, matcher, which, secs) in HOOKS {
         let cmd = command(home, me, which);
+        // (the time a hook of ours gets where it has none: the person's own, kept, else this
+        // version's)
+        let secs = secs.map(|s| own.clone().unwrap_or_else(|| Json::from(s)));
         let Json::Arr(list) = field(hooks, event, Json::Arr(Vec::new())) else { return Err(format!("its hooks.{event} is not a list")) };
-        let found = list.iter().enumerate().find_map(|(e, entry)| our_hook(entry, which).map(|(i, c)| (e, i, c == cmd)));
-        match found {
-            Some((_, _, true)) => said.push(format!("{event} hook there already: {cmd}")),
-            Some((e, i, false)) => {
-                if let Some(Json::Arr(h)) = list[e].get("hooks").cloned().as_mut() {
-                    h[i].set("command", Json::from(cmd.as_str()));
-                    list[e].set("hooks", Json::Arr(h.clone()));
+        match ours_in(list, which).map(|(e, i, c)| (e, i, c == cmd)) {
+            Some((e, i, same)) => {
+                // (ours there: pointed at this fewer, and given its time where it has none)
+                let mut done = Vec::new();
+                if let Some(Json::Arr(mut h)) = list[e].get("hooks").cloned() {
+                    if !same {
+                        h[i].set("command", Json::from(cmd.as_str()));
+                        done.push("pointed at this fewer".to_string());
+                    }
+                    if let Some(s) = &secs
+                        && untimed(&h[i])
+                    {
+                        h[i].set("timeout", s.clone());
+                        done.push(format!("given {s} seconds"));
+                    }
+                    if !done.is_empty() {
+                        list[e].set("hooks", Json::Arr(h));
+                    }
                 }
-                said.push(format!("{event} hook pointed at this fewer: {cmd}"));
+                said.push(if done.is_empty() { format!("{event} hook there already: {cmd}") } else { format!("{event} hook {}: {cmd}", done.join(" and ")) });
             }
             None => {
                 let mut entry = Vec::new();
                 if let Some(m) = matcher {
                     entry.push(("matcher".to_string(), Json::from(m)));
                 }
-                entry.push(("hooks".to_string(), Json::Arr(vec![Json::o(vec![("type", "command".into()), ("command", cmd.as_str().into())])])));
+                let mut hook = Json::o(vec![("type", "command".into()), ("command", cmd.as_str().into())]);
+                if let Some(s) = secs {
+                    hook.set("timeout", s);
+                }
+                entry.push(("hooks".to_string(), Json::Arr(vec![hook])));
                 list.push(Json::Obj(entry));
                 said.push(format!("{event} hook added: {cmd}"));
             }
@@ -132,7 +207,7 @@ pub fn remove(settings: &mut Json) -> Vec<String> {
     if let Some(i) = top.iter().position(|(k, _)| k == "hooks")
         && let Json::Obj(hooks) = &mut top[i].1
     {
-            for (event, _, which) in HOOKS {
+            for (event, _, which, _) in HOOKS {
                 let Some(j) = hooks.iter().position(|(k, _)| k == event) else { continue };
                 let Json::Arr(list) = &mut hooks[j].1 else { continue };
                 for entry in list.iter_mut() {
@@ -160,7 +235,7 @@ pub fn remove(settings: &mut Json) -> Vec<String> {
 /// version of fewer left).
 fn hooked(settings: &Json) -> bool {
     let Some(hooks) = settings.get("hooks") else { return false };
-    HOOKS.iter().any(|(event, _, which)| matches!(hooks.get(event), Some(Json::Arr(list)) if list.iter().any(|e| our_hook(e, which).is_some())))
+    HOOKS.iter().any(|(event, _, which, _)| matches!(hooks.get(event), Some(Json::Arr(list)) if list.iter().any(|e| our_hook(e, which).is_some())))
 }
 
 /// Take fewer's own old autoCompactWindow line back out of `settings`, which this version never
@@ -409,6 +484,10 @@ mod tests {
         assert!(!t.contains(WINDOW_KEY), "{t}");
         assert!(t.contains(r#""matcher":"Edit""#) && t.contains(r#""cleanupPeriodDays":30.0"#), "{t}");
         assert!(t.contains(r#"{"matcher":"Bash","hooks":[{"type":"command","command":"/opt/fewer/fewer hook post-bash"}]}"#), "{t}");
+        // (the read-ahead hook given its time, Claude Code's own 30 seconds being too short for
+        // it; the other three keep Claude Code's own)
+        assert!(t.contains(r#""UserPromptSubmit":[{"hooks":[{"type":"command","command":"/opt/fewer/fewer hook ahead","timeout":120}]}]"#), "{t}");
+        assert_eq!(t.matches("timeout").count(), 1, "{t}");
         assert!(present(&s));
         // a second install adds nothing again
         let again = add(&mut s, None, ME).unwrap();
@@ -465,7 +544,7 @@ mod tests {
         assert_eq!(write(&file, None, &j).unwrap(), None);
         let text = fs::read_to_string(&file).unwrap();
         assert!(text.starts_with("{\n  \"hooks\": {\n    \"PostToolUse\": [\n      {\n        \"matcher\": \"Bash\",\n"), "{text}");
-        assert!(text.ends_with("hook ahead\"\n          }\n        ]\n      }\n    ]\n  }\n}\n") && !text.contains(WINDOW_KEY), "{text}");
+        assert!(text.ends_with("hook ahead\",\n            \"timeout\": 120\n          }\n        ]\n      }\n    ]\n  }\n}\n") && !text.contains(WINDOW_KEY), "{text}");
         assert_eq!(json::parse(text.as_bytes()).unwrap(), j);
         #[cfg(unix)]
         assert_eq!(fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o600);
@@ -1399,7 +1478,8 @@ mod lean_tests {
 }
 
 /// fewer's old autoCompactWindow line, taken back from the settings and records that 1.0.0,
-/// 1.1.0 and 1.2.0 left (their install_check and savers tests).
+/// 1.1.0 and 1.2.0 left (their install_check and savers tests); and the read-ahead hook given its
+/// time over them.
 #[cfg(test)]
 mod window_tests {
     use super::*;
@@ -1587,6 +1667,113 @@ mod window_tests {
             // wrote, exactly, cannot be told from theirs, and goes)
             let mut s = parse(&theirs);
             assert!(take_back_window(&mut s, None), "{v}");
+        }
+    }
+
+    /// `s` with fewer's read-ahead hook as this version writes it: given its time.
+    fn timed(s: &str) -> String {
+        s.replace(r#"hook ahead"}"#, r#"hook ahead","timeout":120}"#)
+    }
+
+    /// Every "there already" line but the read-ahead hook's (the fourth), which is `fourth`.
+    fn said_so(said: &[String], fourth: &str) -> bool {
+        said.len() == 4 && said[..3].iter().all(|l| l.contains(" hook there already: ")) && said[3] == fourth
+    }
+
+    #[test]
+    fn the_read_ahead_hook_is_given_its_time_once() {
+        // 1.2.0 to 1.2.3 (1.2.1 on: no window line), with FEWER_HOME, over the developer's own
+        // agent: the read-ahead hook with no time, which Claude Code stopped at 30 seconds
+        for (set, home) in [(SET_1_2.to_string(), None), (without(SET_1_2), None), (SET_1_2_HOME.to_string(), Some("/h")), (SET_1_2_OWN.to_string(), None)] {
+            let mut s = parse(&set);
+            assert!(hook_time_missing(&s), "{set}");
+            let said = add(&mut s, home, "/b/fewer").unwrap();
+            assert!(said_so(&said, &format!("UserPromptSubmit hook given 120 seconds: {}", command(home, "/b/fewer", "ahead"))), "{said:?}");
+            // (the time alone, in fewer's hook: every other key as it was, in its place; the other
+            // three hooks keep Claude Code's own)
+            assert_eq!(s.to_string(), timed(&set));
+            assert_eq!(s.to_string().matches("timeout").count(), 1);
+            assert!(!hook_time_missing(&s));
+            // (fewer's own time: none of the person's to keep on off)
+            assert_eq!(own_time(&s), None);
+            // a second update, and fewer on: nothing more
+            let again = add(&mut s, home, "/b/fewer").unwrap();
+            assert!(said_so(&again, &format!("UserPromptSubmit hook there already: {}", command(home, "/b/fewer", "ahead"))), "{again:?}");
+            assert_eq!(s.to_string(), timed(&set));
+            // off and uninstall: fewer's hooks out whole, with the time or without it
+            let mut old = parse(&set);
+            assert_eq!(remove(&mut s), remove(&mut old));
+            assert_eq!(s, old);
+            assert!(!s.to_string().contains("hook"), "{s}");
+        }
+        // 1.0.0 and 1.1.0: no read-ahead hook, so it is added, with its time
+        let mut s = parse(SET_1_0);
+        assert!(!hook_time_missing(&s));
+        assert!(add(&mut s, None, "/b/fewer").unwrap()[3] == "UserPromptSubmit hook added: /b/fewer hook ahead");
+        assert_eq!(s.get("hooks").and_then(|h| h.get("UserPromptSubmit")).map(Json::to_string).as_deref(), Some(r#"[{"hooks":[{"type":"command","command":"/b/fewer hook ahead","timeout":120}]}]"#));
+        assert_eq!(s.to_string().matches("timeout").count(), 1);
+        // fewer moved too: pointed at this one and given its time, in one change
+        let mut s = parse(SET_1_2);
+        assert_eq!(add(&mut s, None, "/new/fewer").unwrap()[3], "UserPromptSubmit hook pointed at this fewer and given 120 seconds: /new/fewer hook ahead");
+        assert_eq!(s.to_string(), timed(SET_1_2).replace("/b/fewer", "/new/fewer"));
+    }
+
+    #[test]
+    fn a_time_the_person_set_is_kept() {
+        // on fewer's own hook, longer or shorter (no fewer before this one wrote a time, so one
+        // there is the person's: never lowered, raised or taken off by add); it goes with fewer's
+        // hook on off and uninstall, which keep it (own_time) for on and install to give back
+        for t in ["90", "600", "60", "60.0", "120.0", "20", "1", "\"45\"", "null", "120"] {
+            let theirs = SET_1_2.replace(r#"hook ahead"}"#, &format!(r#"hook ahead","timeout":{t}}}"#));
+            let mut s = parse(&theirs);
+            assert!(!hook_time_missing(&s), "{t}");
+            assert!(said_so(&add(&mut s, None, "/b/fewer").unwrap(), "UserPromptSubmit hook there already: /b/fewer hook ahead"), "{t}");
+            assert_eq!(s.to_string(), theirs);
+            // (120, the time this version gives, written as it writes it: nothing to keep)
+            let own = own_time(&s);
+            assert_eq!(own.as_deref(), (t != "120").then_some(t), "{t}");
+            let mut old = parse(SET_1_2);
+            remove(&mut s);
+            remove(&mut old);
+            assert_eq!(s, old, "{t}");
+            // on again: fewer's hook added with their time
+            assert_eq!(add_with_time(&mut s, None, "/b/fewer", own.as_deref()).unwrap()[3], "UserPromptSubmit hook added: /b/fewer hook ahead", "{t}");
+            assert_eq!(s.get("hooks").and_then(|h| h.get("UserPromptSubmit")).map(Json::to_string), Some(format!(r#"[{{"hooks":[{{"type":"command","command":"/b/fewer hook ahead","timeout":{t}}}]}}]"#)), "{t}");
+            assert_eq!(s.to_string().matches("timeout").count(), 1, "{t}");
+        }
+        // a time kept, and fewer's hook there with none (a version before this one turned it on
+        // again): given that time; one there already is kept; a record that is not JSON gives
+        // this version's
+        let mut s = parse(SET_1_2);
+        assert_eq!(add_with_time(&mut s, None, "/b/fewer", Some("20")).unwrap()[3], "UserPromptSubmit hook given 20 seconds: /b/fewer hook ahead");
+        assert_eq!(s.to_string(), SET_1_2.replace(r#"hook ahead"}"#, r#"hook ahead","timeout":20}"#));
+        let theirs = SET_1_2.replace(r#"hook ahead"}"#, r#"hook ahead","timeout":90}"#);
+        let mut s = parse(&theirs);
+        add_with_time(&mut s, None, "/b/fewer", Some("20")).unwrap();
+        assert_eq!(s.to_string(), theirs);
+        let mut s = parse(SET_1_2);
+        add_with_time(&mut s, None, "/b/fewer", Some("twenty")).unwrap();
+        assert_eq!(s.to_string(), timed(SET_1_2));
+        // (no hook of fewer's, or one with no time: nothing kept)
+        assert_eq!((own_time(&parse(SET_1_2)), own_time(&parse(SET_1_0)), own_time(&parse("{}"))), (None, None, None));
+        // their own read-ahead-time hooks beside fewer's, in an entry of their own or in fewer's,
+        // and a program of theirs that is not fewer: as they are, with their time or none;
+        // fewer's alone given its time, and taken out; their time is not fewer's to keep
+        let mine = r#"{"type":"command","command":"my-check","timeout":10}"#;
+        let not_fewer = r#"{"type":"command","command":"/x/fewerer hook ahead"}"#;
+        let fewer_now = r#"{"type":"command","command":"/b/fewer hook ahead","timeout":120}"#;
+        for (theirs, after, left) in [
+            (format!(r#"[{{"hooks":[{mine}]}},{{"hooks":[{{"type":"command","command":"/b/fewer hook ahead"}}]}}]"#), format!(r#"[{{"hooks":[{mine}]}},{{"hooks":[{fewer_now}]}}]"#), format!(r#"[{{"hooks":[{mine}]}}]"#)),
+            (r#"[{"hooks":[{"type":"command","command":"my-check"},{"type":"command","command":"/b/fewer hook ahead"}]}]"#.to_string(), format!(r#"[{{"hooks":[{{"type":"command","command":"my-check"}},{fewer_now}]}}]"#), r#"[{"hooks":[{"type":"command","command":"my-check"}]}]"#.to_string()),
+            (format!(r#"[{{"hooks":[{not_fewer}]}}]"#), format!(r#"[{{"hooks":[{not_fewer}]}},{{"hooks":[{fewer_now}]}}]"#), format!(r#"[{{"hooks":[{not_fewer}]}}]"#)),
+        ] {
+            let mut s = parse(&format!(r#"{{"hooks":{{"UserPromptSubmit":{theirs}}}}}"#));
+            add(&mut s, None, "/b/fewer").unwrap();
+            assert_eq!(s.get("hooks").and_then(|h| h.get("UserPromptSubmit")).map(Json::to_string), Some(after), "{theirs}");
+            assert_eq!(s.to_string().matches("timeout").count(), 1 + theirs.matches("timeout").count(), "{s}");
+            assert_eq!(own_time(&s), None, "{theirs}");
+            remove(&mut s);
+            assert_eq!(s.to_string(), format!(r#"{{"hooks":{{"UserPromptSubmit":{left}}}}}"#), "{theirs}");
         }
     }
 }

@@ -44,10 +44,21 @@ use crate::json::Json;
 /// hooks: room for another hook's few lines).
 pub const ROOM: usize = 9_000;
 /// How long a command may run, a web read take, and all of read-ahead (seconds; Claude Code
-/// stops a hook at 60).
+/// stops fewer's hook at HOOK_SECS). The whole is looked at before each job (give), so a job
+/// started just under ALL_SECS still takes its own time.
 const RUN_SECS: u64 = 30;
 const WEB_SECS: u64 = 40;
 const ALL_SECS: u64 = 50;
+/// The longest one job can take: a web read, or a run (a test run too) and then the lines that
+/// hold the message's words (asked_lines), RUN_SECS each.
+const JOB_SECS: u64 = if WEB_SECS > 2 * RUN_SECS { WEB_SECS } else { 2 * RUN_SECS };
+/// The time fewer's UserPromptSubmit hook entry gives read-ahead: its "timeout" in Claude Code's
+/// settings (seconds; savers.rs writes it). Without one Claude Code stops the hook at 30 and drops
+/// all it found (its hooks docs; 2.1.332), and at any time it gives, all of it too. Past
+/// read-ahead's longest (ALL_SECS, then the last job's JOB_SECS: 110), with 10 more for its start
+/// and its answer, so that all it finds within its budgets reaches Claude (2026-11-30: three make
+/// targets of 24, 23 and 29 seconds took 76).
+pub const HOOK_SECS: u64 = ALL_SECS + JOB_SECS + 10;
 /// The most files of a folder or a range read.
 const MAX_FILES: usize = 300;
 
@@ -1046,6 +1057,17 @@ mod tests {
             std::fs::write(p, t).unwrap();
         }
         d
+    }
+
+    #[test]
+    fn the_hook_waits_past_every_budget() {
+        // (Claude Code stops the hook at HOOK_SECS and drops all it found. The whole budget is
+        // looked at before each job, so the last one can start just under ALL_SECS and then take
+        // its own time: a web read, or a run (a test run too) and its asked lines)
+        const { assert!(HOOK_SECS > ALL_SECS + WEB_SECS && HOOK_SECS > ALL_SECS + RUN_SECS + RUN_SECS) };
+        // (120, as installs of this version write it: savers::add_with_time keeps a time there as
+        // the person's, so a new time needs an update that knows this one as fewer's own)
+        assert_eq!(HOOK_SECS, 120);
     }
 
     #[test]

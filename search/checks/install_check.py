@@ -39,12 +39,17 @@ it says otherwise:
   keeping every other line and the file's mode; no changes nothing; not asked when they are
   saved already, or when no agent's folder is set;
 - fewer (savers.rs): shown first, turned on under the one question that registers fewer; it writes Claude Code's settings.json in the made-up
-  FEWER_CLAUDE_DIR (four hooks naming BIN and the store, the smaller start, the lean agent
+  FEWER_CLAUDE_DIR (four hooks naming BIN and the store, the read-ahead one given 120 seconds by
+  its "timeout", the smaller start, the lean agent
   setting and environment; no autoCompactWindow) and the three agents' files (fewer-lean,
   fewer-lean-workflow, fewer-worker), keeping the developer's own keys and a copy of the file as it was; the
   hook commands written there work when run as Claude Code runs them (sh -c, the event on
   stdin, no FEWER_HOME in the environment); also when fewer is registered already, not again
   when it is on; a file fewer cannot read is left as it is; uninstall's yes takes it out again;
+- the read-ahead hook's time: in a home as 1.2.0 to 1.2.3 left it (no "timeout"), the update
+  and `fewer on` give it, nothing else changed (over the person's own agent too: fewer's start
+  kept); a time the person set on it, and a read-ahead hook of their own, are kept; off and
+  uninstall take fewer's hook out whole, and on and install give it the person's time back;
 - uninstall: yes removes (`mcp remove --scope user fewer`), no keeps, not registered says so,
   --dry-run, not a terminal, a failure prints the command; install again afterwards;
 - and: claude mcp add failing (the command is printed, exit 1), no FEWER_HOME (exit 2),
@@ -74,6 +79,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 STUB = os.path.normpath(os.path.join(HERE, "..", "tests", "data", "claude-stub"))
 SYSTEM_PATH = "/usr/bin:/bin"
 USE_LINE = "\nNext: in Claude Code, open a new chat (or close and reopen an old one) and ask it to run your tests and tell you what fails\n  fewer tokens   the tokens fewer saved\n  fewer off      turn fewer off (fewer on turns it back on)"
+# the "timeout" fewer's read-ahead hook gets (ahead::HOOK_SECS; Claude Code's own is 30)
+AHEAD_SECS = 120
 
 
 def flat(text):
@@ -583,8 +590,10 @@ def check_savers(ctx):
     start = "FEWER_HOME=%s %s hook start" % (shlex.quote(c.home), shlex.quote(ctx.bin))
     precompact = "FEWER_HOME=%s %s hook precompact" % (shlex.quote(c.home), shlex.quote(ctx.bin))
     ahead = "FEWER_HOME=%s %s hook ahead" % (shlex.quote(c.home), shlex.quote(ctx.bin))
+    # (the read-ahead hook with its time, Claude Code's own 30 seconds being too short for it; the
+    # other three with Claude Code's own)
     ok(cfg == {"hooks": {"PostToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": post}]}], "SessionStart": [{"hooks": [{"type": "command", "command": start}]}], "PreCompact": [{"hooks": [{"type": "command", "command": precompact}]}],
-                         "UserPromptSubmit": [{"hooks": [{"type": "command", "command": ahead}]}]},
+                         "UserPromptSubmit": [{"hooks": [{"type": "command", "command": ahead, "timeout": AHEAD_SECS}]}]},
                # (Claude Code's own switches stay the user's: no workflows, Artifact or
                # session-title switch, 1.2.0; no autoCompactWindow, 1.2.1)
                "env": {"CLAUDE_CODE_ATTRIBUTION_ANNOUNCEMENT": "0", "CLAUDE_CODE_TOTAL_TOKENS_REMINDER": "off", "FEWER_HOME": c.home},
@@ -708,14 +717,24 @@ def restarts(out):
     return flat(out).count("Restart Claude Code")
 
 
+def without_time(cfg):
+    """Settings `cfg` with fewer's read-ahead hook as 1.2.0 to 1.2.3 wrote it: no "timeout"."""
+    for entry in cfg.get("hooks", {}).get("UserPromptSubmit", []):
+        for h in entry.get("hooks", []):
+            if h.get("command", "").endswith(" hook ahead"):
+                h.pop("timeout", None)
+    return cfg
+
+
 def as_1_2_0(c, window=100000, claimed=True):
     """This version's install in case c made into what 1.0.0 to 1.2.0 left there (savers.rs at
-    v1.2.0): the line `"autoCompactWindow": window` right after fewer's hooks and, when claimed,
-    "lean:window" last in fewer's record (claimed=False: a window the developer set before fewer,
-    kept and not recorded). The settings' text as this version wrote it."""
+    v1.2.0): the line `"autoCompactWindow": window` right after fewer's hooks, the read-ahead hook
+    with no time and, when claimed, "lean:window" last in fewer's record (claimed=False: a window
+    the developer set before fewer, kept and not recorded). The settings' text as this version
+    wrote it."""
     text = open(c.settings_file(), encoding="utf-8").read()
     old = {}
-    for k, v in json.loads(text).items():
+    for k, v in without_time(json.loads(text)).items():
         old[k] = v
         if k == "hooks":
             old["autoCompactWindow"] = window
@@ -775,6 +794,82 @@ def check_old_window(ctx):
         ok(c.settings() == {"model": "opus", "autoCompactWindow": theirs}, "%s: kept by off: %r" % (name, c.settings()))
         code, out, err = c.pipe(runs["uninstall"])
         ok(code == 0 and "autoCompactWindow" not in out and c.settings() == {"model": "opus", "autoCompactWindow": theirs}, "%s: uninstall: %r\n%s" % (name, c.settings(), out))
+        c.done()
+
+
+def check_ahead_time(ctx):
+    """fewer's read-ahead hook gets "timeout": AHEAD_SECS (Claude Code stops a UserPromptSubmit
+    hook at 30 seconds by itself and drops what it found), the other three hooks none. In a home
+    as 1.2.0 to 1.2.3 left it (the hook with no time), the update (`fewer install` again, as
+    `fewer update` runs it) and `fewer on` give it the time, said as an update, every other
+    setting and fewer's record kept; a second update finds fewer on already; `off` and uninstall
+    take fewer's hooks out whole. Over the person's own agent and env values, where those versions
+    recorded nothing, the same: fewer's start (savers.on) kept. A time the person set on fewer's
+    hook, and a read-ahead hook of their own with its time, are kept, and `off` leaves theirs;
+    `fewer on` after off, and install after uninstall, give fewer's hook their time back."""
+    runs = {"update": ["install", "claude", "--yes"], "on": ["on"], "off": ["off"], "uninstall": ["uninstall", "claude", "--yes"]}
+    events = ("PostToolUse", "SessionStart", "PreCompact", "UserPromptSubmit")
+    for way in ("update", "on", "off", "uninstall"):
+        c = Case(ctx, "ahead-time-" + way)
+        os.makedirs(c.agent_dir("FEWER_CLAUDE_DIR"))
+        open(c.settings_file(), "w").write('{\n  "model": "opus"\n}\n')
+        code, out, err = c.pipe(runs["update"])
+        hooks = (c.settings() or {}).get("hooks", {})
+        times = dict((ev, [h.get("timeout") for e in hooks.get(ev, []) for h in e.get("hooks", [])]) for ev in events)
+        ok(code == 0 and times == dict(PostToolUse=[None], SessionStart=[None], PreCompact=[None], UserPromptSubmit=[AHEAD_SECS]), "ahead time, %s: the fresh install's hooks %r\n%s" % (way, times, out))
+        mine, record = open(c.settings_file(), encoding="utf-8").read(), c.config()
+        open(c.settings_file(), "w", encoding="utf-8").write(json.dumps(without_time(json.loads(mine)), indent=2) + "\n")
+        code, out, err = c.pipe(runs[way])
+        if way in ("update", "on"):
+            ok(code == 0 and err == "" and open(c.settings_file(), encoding="utf-8").read() == mine and c.config() == record, "ahead time, %s: given, the rest kept: %r %r\n%s%s" % (way, c.settings(), c.config(), out, err))
+            said = ("✓ fewer is brought up to this version (a copy of the file before this change: " in flat(out) and "turns it on, 86%" not in flat(out)) if way == "update" else out == "✓ Fewer is on. To turn it off: fewer off\n"
+            ok(said and "autoCompactWindow" not in out and restarts(out) == 0, "ahead time, %s: said as an update:\n%s" % (way, out))
+            code, out, err = c.pipe(runs["update"])
+            ok(code == 0 and ("fewer is on already in %s.\n" % c.settings_file()) in out, "ahead time, %s: a second update:\n%s" % (way, out))
+            code, out, err = c.pipe(["off"])
+        ok(code == 0 and c.settings() == {"model": "opus"}, "ahead time, %s: fewer's hooks out whole: %r\n%s%s" % (way, c.settings(), out, err))
+        c.done()
+    for way in ("update", "on"):
+        c = Case(ctx, "ahead-time-own-" + way)
+        os.makedirs(c.agent_dir("FEWER_CLAUDE_DIR"))
+        own = {"model": "opus", "agent": "mine", "env": {"CLAUDE_CODE_ATTRIBUTION_ANNOUNCEMENT": "0", "CLAUDE_CODE_TOTAL_TOKENS_REMINDER": "off", "FEWER_HOME": c.home}}
+        open(c.settings_file(), "w").write(json.dumps(own, indent=2) + "\n")
+        c.pipe(runs["update"])
+        mine = open(c.settings_file(), encoding="utf-8").read()
+        open(c.settings_file(), "w", encoding="utf-8").write(json.dumps(without_time(json.loads(mine)), indent=2) + "\n")
+        c.put_config(re.sub(rb"(?m)^savers\.on = .*$", b"savers.on = 2026-11-20T10:00:00", c.config()))
+        record = c.config()
+        code, out, err = c.pipe(runs[way])
+        ok(code == 0 and err == "" and b"savers.start = \n" in record and open(c.settings_file(), encoding="utf-8").read() == mine and c.config() == record, "ahead time, own agent, %s: given, fewer's start kept: %r %r\n%s%s" % (way, c.settings(), c.config(), out, err))
+        said = ("✓ fewer is brought up to this version (a copy of the file before this change: " in flat(out) and "86%" not in out) if way == "update" else out == "✓ Fewer is on. To turn it off: fewer off\n"
+        ok(said, "ahead time, own agent, %s: said as an update:\n%s" % (way, out))
+        c.done()
+    theirs = {"hooks": [{"type": "command", "command": "my-check", "timeout": 10}]}
+    for t in (20, 90):
+        c = Case(ctx, "ahead-time-theirs-%d" % t)
+        os.makedirs(c.agent_dir("FEWER_CLAUDE_DIR"))
+        open(c.settings_file(), "w").write('{\n  "model": "opus"\n}\n')
+        c.pipe(runs["update"])
+        cfg = c.settings()
+        cfg["hooks"]["UserPromptSubmit"][0]["hooks"][0]["timeout"] = t
+        cfg["hooks"]["UserPromptSubmit"].insert(0, theirs)
+        text = json.dumps(cfg, indent=2) + "\n"
+        open(c.settings_file(), "w", encoding="utf-8").write(text)
+        outs = [c.pipe(runs["update"]), c.pipe(runs["on"])]
+        ok(all(r[0] == 0 for r in outs) and outs[1][1] == "Fewer is on already. To turn it off: fewer off\n" and open(c.settings_file(), encoding="utf-8").read() == text, "ahead time, theirs %d: kept: %r %r" % (t, c.settings(), outs))
+        code, out, err = c.pipe(["off"])
+        ok(code == 0 and c.settings() == {"model": "opus", "hooks": {"UserPromptSubmit": [theirs]}}, "ahead time, theirs %d: off: %r\n%s" % (t, c.settings(), out))
+        # fewer on after off, and install after uninstall: fewer's hook back with their time
+        back = [theirs, {"hooks": [{"type": "command", "command": "FEWER_HOME=%s %s hook ahead" % (shlex.quote(c.home), shlex.quote(ctx.bin)), "timeout": t}]}]
+        for way in ("on", "uninstall"):
+            if way == "uninstall":
+                code, out, err = c.pipe(runs["uninstall"])
+                ok(code == 0 and c.settings() == {"model": "opus", "hooks": {"UserPromptSubmit": [theirs]}}, "ahead time, theirs %d: uninstall: %r\n%s%s" % (t, c.settings(), out, err))
+                code, out, err = c.pipe(runs["update"])
+            else:
+                code, out, err = c.pipe(runs["on"])
+            got = (c.settings() or {}).get("hooks", {}).get("UserPromptSubmit")
+            ok(code == 0 and got == back, "ahead time, theirs %d: back after %s: %r\n%s%s" % (t, way, got, out, err))
         c.done()
 
 
@@ -886,7 +981,7 @@ def main():
     # WORK (safe_env.py)
     safe = safe_env.setup(work)
     ctx = Ctx(binary, work)
-    checks = [check_yes, check_no, check_dry_run, check_already, check_missing, check_claude_bin_required, check_not_terminal, check_exact_args, check_sessions_config, check_uninstall, check_savers, check_update_adds_new_rules, check_old_window, check_install_places, check_add_fails, check_misc, check_registered_command_serves]
+    checks = [check_yes, check_no, check_dry_run, check_already, check_missing, check_claude_bin_required, check_not_terminal, check_exact_args, check_sessions_config, check_uninstall, check_savers, check_update_adds_new_rules, check_old_window, check_ahead_time, check_install_places, check_add_fails, check_misc, check_registered_command_serves]
     only = safe.caller.get("CHECK_ONLY")
     for c in checks:
         if only and only not in c.__name__:

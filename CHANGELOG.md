@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Read-ahead now has up to 120 seconds, enough for all of its own time limits. Before, Claude
+  Code stopped it at 30 seconds and threw away everything it had read for that message.
+  `fewer update` (or `fewer on`) gives an existing install the new time; a timeout you set on
+  Fewer's hook yourself is kept, also through `fewer off` and `fewer on`.
+
 ## 1.2.3 (2026-11-28)
 
 - Read-ahead gives Claude the lines of a run's output that hold your question's rarer words,
