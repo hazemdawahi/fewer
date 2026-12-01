@@ -75,6 +75,31 @@ NAMES.update({"L1": "A 41-message chat: 40 files, then questions on early ones",
 TURNS.update({"L2": "120"})
 SHORT_SETUPS = ("fewer-short",)
 SHORT_WINDOW = 150000
+# (not in the main page's numbers) L3, a workday (fixed 2026-12-01, before any run of it): nine
+# tasks one after another in one project, 45 messages; the last asks what the first ones found.
+# Its messages go into one running Claude Code (--input-format stream-json), as a person types
+# them. "fewer-clear": Fewer, and /clear typed before each new task, as the README says to (a
+# real /clear: Claude Code ends the chat and starts a new one; Fewer's handoff carries over).
+# Both Fewer setups save the chats, as an install does (sessions on), so Claude can look up what
+# a cleared chat held.
+LEDGER = LONG["L1"][:LONG_FILES]
+WORKDAY = [
+    [LONG["L2"]],
+    LEDGER[0:10],
+    [TASKS["T3"]],
+    LEDGER[10:20],
+    [TASKS["T5"]],
+    LEDGER[20:30],
+    [TASKS["T7"]],
+    LEDGER[30:40],
+    ["Earlier today you fixed the failing tests in svc/ and reviewed ledger/l01.py to ledger/l40.py. From that work: (1) list every ledger module with a function that divides by a value without first checking that the value is not zero; (2) the RATE of ledger/l04.py; (3) the OWNER of ledger/l12.py; (4) which module defines settle_batch(); (5) which function in ledger/l37.py calls archive(); (6) which svc modules had a bug you fixed."],
+]
+LONG["L3"] = [m for task in WORKDAY for m in task]
+NAMES["L3"] = "A workday: 9 tasks, 45 messages (fix 10 bugs, review 40 files, 3 questions, then what the first tasks found)"
+TURNS["L3"] = "120"
+# (the workday's answers checked: the 3 short tasks' and the last one's; and the tests fixed)
+WORKDAY_CHECKED = {2: "T3", 4: "T5", 6: "T7", 8: "L3"}
+CLEAR_SETUPS = ("fewer-clear",)
 # the tools both setups may use without asking (a `-p` run cannot ask)
 ALLOWED = ["Read", "Grep", "Glob", "Edit", "Write"] + ["Bash(%s:*)" % c for c in (
     "python3", "python", "git", "cat", "head", "tail", "grep", "wc", "sort", "uniq", "awk", "cut", "ls", "find", "jq", "sed", "echo")]
@@ -189,6 +214,8 @@ def make_long(root, facts):
             test += ["    def test_%s(self):" % name, "        self.assertEqual(%s.%s(3), %d)" % (tag, name, 3 * a + b), "        self.assertEqual(%s.%s(0), %d)" % (tag, name, b), ""]
         write(root, "svc/%s.py" % tag, "\n".join(mod) + "\n")
         write(root, "svc_tests/test_%s.py" % tag, "\n".join(test) + "\n")
+    facts["L3"] = facts["L1"] + [[t] for t in broken]
+    facts["L3_not"] = facts["L1_not"]
     r = subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", "svc_tests", "-v"], cwd=root, capture_output=True, text=True)
     if "Ran 400 tests" not in r.stderr or "FAILED (failures=10)" not in r.stderr:
         die("the long tasks' tests do not fail as designed:\n" + r.stderr[-800:])
@@ -371,6 +398,16 @@ def score(t, res, facts):
         return "right" if res.get("_test_passes") and res.get("_test_file_unchanged") else "the fix failed"
     if t == "L2":
         return "right" if res.get("_suite_passes") and res.get("_tests_unchanged") else "the fixes failed" if res.get("_tests_unchanged") else "a test was changed"
+    if t == "L3":
+        # (the tests fixed, and each checked task's answer: its last message's, in WORKDAY_CHECKED)
+        if not (res.get("_suite_passes") and res.get("_tests_unchanged")):
+            return "the fixes failed" if res.get("_tests_unchanged") else "a test was changed"
+        answers = res.get("_answers") or dict()
+        for k, task in sorted(WORKDAY_CHECKED.items()):
+            got = score(task, dict(result=answers.get(str(k), "")), facts) if task != "L3" else score("L1", dict(result=answers.get(str(k), "")), dict(L1=facts["L3"], L1_not=facts["L3_not"]))
+            if got != "right":
+                return "task %d (%s): %s" % (k + 1, NAMES[task] if task != "L3" else "what the first tasks found", got)
+        return "right"
     # (a web task asks for the web: an answer from memory is not one, whatever it says; runs made
     # without their own Claude Code folder have no record of their calls)
     if t in WEB and res.get("_calls") is not None and not any(c.get("read") for c in res["_calls"]):
@@ -496,7 +533,8 @@ def tokens(res):
     does not rise is added up."""
     if "_messages" in res:
         v = [m.get("tokens") or 0 for m in res["_messages"]]
-        n = v[-1] if all(b >= a for a, b in zip(v, v[1:])) else sum(v)
+        # (a chat fed on stdin reports each message's own: added up)
+        n = sum(v) if res.get("_per_message") else v[-1] if all(b >= a for a, b in zip(v, v[1:])) else sum(v)
     else:
         n = sum(int(m.get("inputTokens") or 0) + int(m.get("cacheReadInputTokens") or 0) + int(m.get("cacheCreationInputTokens") or 0)
                 for m in (res.get("modelUsage") or {}).values())
@@ -641,8 +679,10 @@ def run(work, argv):
             model = next(it, MODEL)
         else:
             die("unknown argument %s" % a)
-    if bad := [t for t in tasks if t not in TASKS and t not in LONG] + [s for s in setups if s not in SETUPS + OLD_SETUPS + SHORT_SETUPS]:
-        die("unknown task or setup: %s (tasks: %s; setups: %s)" % (", ".join(bad), ", ".join(list(TASKS) + list(LONG)), ", ".join(SETUPS + OLD_SETUPS + SHORT_SETUPS)))
+    if bad := [t for t in tasks if t not in TASKS and t not in LONG] + [s for s in setups if s not in SETUPS + OLD_SETUPS + SHORT_SETUPS + CLEAR_SETUPS]:
+        die("unknown task or setup: %s (tasks: %s; setups: %s)" % (", ".join(bad), ", ".join(list(TASKS) + list(LONG)), ", ".join(SETUPS + OLD_SETUPS + SHORT_SETUPS + CLEAR_SETUPS)))
+    if any(s in CLEAR_SETUPS for s in setups) and tasks != ["L3"]:
+        die("fewer-clear is for the workday only: --tasks L3")
     long = any(t in LONG for t in tasks)
     claude = shutil.which("claude") or die("Claude Code (claude) is not on PATH")
     fewer = os.environ.get("FEWER_BIN") or shutil.which("fewer")
@@ -660,6 +700,84 @@ def run(work, argv):
     how = setup_of(work, claude, model)
     print("Claude Code %s, %s, %s" % (how["claude_code"], how["model"], "none of your own Claude Code loaded" if how["clean"] else "your own login and Claude Code setup (no login token given)"), flush=True)
     return run_all(work, tasks, runs, setups, model, claude, fewer, project, facts)
+
+
+LIMIT_WORDS = ("usage limit", "limit reached", "rate limit", "out of extra usage")
+
+
+def workday(args, dest, env, clear):
+    """L3: the workday's messages typed one at a time into one running Claude Code (each once the
+    last one's answer came), and with clear /clear before each task but the first. Each message's
+    own tokens, steps, dollars and answer; the sessions it ran in; None when the plan's usage limit
+    stopped it."""
+    import queue
+    import threading
+    p = subprocess.Popen(args, cwd=dest, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace")
+    q = queue.Queue()
+
+    def pump():
+        for line in p.stdout:
+            q.put(line)
+        q.put(None)
+
+    threading.Thread(target=pump, daemon=True).start()
+    errs = []
+    threading.Thread(target=lambda: errs.append(p.stderr.read()), daemon=True).start()
+    msgs, sessions, answers, last, stop = [], [], dict(), dict(), None
+
+    def send(text):
+        """One message in; its result event (None: claude ended, or no answer within an hour)."""
+        p.stdin.write(json.dumps(dict(type="user", message=dict(role="user", content=text))) + "\n")
+        p.stdin.flush()
+        end = time.time() + 3600
+        while time.time() < end:
+            try:
+                line = q.get(timeout=max(1, end - time.time()))
+            except queue.Empty:
+                return None
+            if line is None:
+                return None
+            try:
+                e = json.loads(line)
+            except ValueError:
+                continue
+            if e.get("session_id") and e["session_id"] not in sessions:
+                sessions.append(e["session_id"])
+            if e.get("type") == "result":
+                return e
+        return None
+
+    for k, task in enumerate(WORKDAY):
+        if clear and k:
+            if send("/clear") is None:
+                stop = "no answer to /clear"
+                break
+        for msg in task:
+            e = send(msg)
+            if e is None:
+                stop = "no answer to message %d" % (len(msgs) + 1)
+                break
+            said = (e.get("result") or "") + json.dumps(e.get("errors") or "")
+            if e.get("is_error") and any(w in said.lower() for w in LIMIT_WORDS):
+                p.kill()
+                return None
+            msgs.append(dict(tokens=tokens(e), steps=e.get("num_turns"), dollars=e.get("total_cost_usd") or 0, error=e.get("is_error"), task=k + 1))
+            last = e
+        if stop:
+            break
+        answers[str(k)] = last.get("result") or ""
+    try:
+        p.stdin.close()
+        p.wait(timeout=120)
+    except (OSError, subprocess.TimeoutExpired):
+        p.kill()
+    res = dict(last)
+    res.update(_messages=msgs, _per_message=True, _sessions=sessions, _answers=answers, num_turns=sum(m["steps"] or 0 for m in msgs),
+               total_cost_usd=sum(m["dollars"] for m in msgs))
+    if stop or len(msgs) < len(LONG["L3"]):
+        res["error"] = stop or "stopped after %d of %d messages" % (len(msgs), len(LONG["L3"]))
+        res["stderr"] = (errs[0] if errs else "")[-2000:]
+    return res
 
 
 def run_all(work, tasks, runs, setups, model, claude, fewer, project, facts):
@@ -691,6 +809,12 @@ def run_all(work, tasks, runs, setups, model, claude, fewer, project, facts):
                     more, run_env = prepare_fewer(dest, store, fewer, claude, t in WEB, SHORT_WINDOW if s in SHORT_SETUPS else None)
                     args += more
                     env.update(run_env)
+                    if t == "L3":
+                        # (the chats saved, as an install does: Claude looks up what a cleared chat held)
+                        cp = os.path.join(store, "config")
+                        cfg = re.sub(r"(?m)^sessions\s*=.*$", "sessions = on", open(cp).read())
+                        with open(cp, "w") as f:
+                            f.write(cfg if re.search(r"(?m)^sessions = on$", cfg) else cfg + "sessions = on\n")
                     if s in OLD_SETUPS:
                         # (the chat begun with Fewer off, then Fewer on again: the task reopens it)
                         first = old_chat(dest, store, fewer, args[:1] + ["-p", WARMUP] + args[3:], env)
@@ -707,6 +831,14 @@ def run_all(work, tasks, runs, setups, model, claude, fewer, project, facts):
                     args += ["--allowedTools", *([a for a in ALLOWED if a not in ("Grep", "Glob")] + (["WebFetch", "WebSearch"] if t in WEB else []))]
                 t0 = time.time()
                 parts, res = [], {}
+                if t == "L3":
+                    # (typed into one running Claude Code, as a person does; the same for every setup)
+                    stream = [claude, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"] + args[5:]
+                    res = workday(stream, dest, env, s in CLEAR_SETUPS)
+                    if res is None:
+                        print("%s: stopped: your plan's usage limit. Run again later: it goes on from here." % name, flush=True)
+                        return 3
+                    msgs = []
                 for k, msg in enumerate(msgs):
                     a = list(args)
                     a[2] = msg
@@ -743,20 +875,24 @@ def run_all(work, tasks, runs, setups, model, claude, fewer, project, facts):
                     chk = subprocess.run([sys.executable, "-m", "unittest", "tests.test_pricing", "-v"], cwd=dest, capture_output=True, text=True)
                     res["_test_passes"] = chk.returncode == 0 and re.search(r"test_discount_rounding \(.*\) \.\.\. ok", chk.stderr) is not None
                     res["_test_file_unchanged"] = open(os.path.join(dest, "tests/test_pricing.py")).read() == open(os.path.join(project, "tests/test_pricing.py")).read()
-                if t == "L2":
+                if t in ("L2", "L3"):
                     chk = subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", "svc_tests"], cwd=dest, capture_output=True, text=True)
                     res["_suite_passes"] = chk.returncode == 0 and "Ran 400 tests" in chk.stderr
                     names = sorted(n for n in os.listdir(os.path.join(project, "svc_tests")) if n.endswith(".py"))
                     res["_tests_unchanged"] = names == sorted(n for n in os.listdir(os.path.join(dest, "svc_tests")) if n.endswith(".py")) and all(
                         open(os.path.join(dest, "svc_tests", n), "rb").read() == open(os.path.join(project, "svc_tests", n), "rb").read() for n in names)
                 # (compactions in the run, from its chat in the runs' own Claude Code folder)
-                res["_compactions"] = compactions_of(res, clean_claude(work).get("CLAUDE_CONFIG_DIR"))
+                own = clean_claude(work).get("CLAUDE_CONFIG_DIR")
+                sids = res.get("_sessions") or [res.get("session_id")]
+                comp = [c for c in (compactions_of(dict(session_id=x), own) for x in sids) if c]
+                res["_compactions"] = dict(n=sum(c["n"] for c in comp), min_gap=min((c["min_gap"] for c in comp if c["min_gap"] is not None), default=None),
+                                           thrash=any(c["thrash"] for c in comp)) if comp else None
                 hp = os.path.join(store, "helpers.jsonl")
                 res["_helpers"] = [json.loads(l) for l in open(hp) if l.strip()] if os.path.exists(hp) else []
-                # (what the run did, from its chat in the runs' own Claude Code folder; never
+                # (what the run did, from its chats in the runs' own Claude Code folder; never
                 # read from your own Claude Code's)
-                own = clean_claude(work).get("CLAUDE_CONFIG_DIR")
-                res["_calls"] = calls_of(res, own) if own else None
+                calls = [c for c in (calls_of(dict(session_id=x), own) for x in sids) if c is not None] if own else []
+                res["_calls"] = [c for cs in calls for c in cs] if calls else None
                 res["_score"] = score(t, res, facts) if not res.get("error") else "error: %s" % res["error"]
                 os.makedirs(os.path.dirname(out), exist_ok=True)
                 with open(out, "w") as f:
@@ -821,11 +957,11 @@ def old_chats(got):
 def long_chats(got):
     """With long-task runs: each long task's median tokens in each setup, how much fewer than
     Claude Code alone, the right answers and the median compactions of its runs."""
-    have = [s for s in SETUPS + SHORT_SETUPS if any(k[1] == s and k[0] in LONG for k in got)]
+    have = [s for s in SETUPS + SHORT_SETUPS + CLEAR_SETUPS if any(k[1] == s and k[0] in LONG for k in got)]
     ts = [t for t in LONG if any(got.get((t, s)) for s in have)]
     if not ts:
         return
-    print("\nThe long tasks (not the main page's numbers); fewer-short: Fewer with Claude Code's autoCompactWindow at %s:\n" % "{:,}".format(SHORT_WINDOW))
+    print("\nThe long tasks (not the main page's numbers); fewer-short: Fewer with Claude Code's autoCompactWindow at %s; fewer-clear: Fewer, with /clear typed before each new task of the workday:\n" % "{:,}".format(SHORT_WINDOW))
     print("| Task | %s |" % " | ".join(have))
     print("|---|%s" % ("--:|" * len(have)))
     for t in ts:

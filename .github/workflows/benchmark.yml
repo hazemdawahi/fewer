@@ -21,7 +21,7 @@ on:
         description: "the model (the main page's numbers are claude-opus-5-5's)"
         default: "claude-opus-5-5"
       setups:
-        description: "setups (claude,fewer: the main page's; fewer-old: a chat begun before Fewer was on, reopened with it; fewer-short: Fewer with a 150,000 autoCompactWindow, for the long tasks L1,L2)"
+        description: "setups (claude,fewer: the main page's; fewer-old: a chat begun before Fewer was on, reopened with it; fewer-short: Fewer with a 150,000 autoCompactWindow, for the long tasks L1,L2; fewer-clear: Fewer with /clear before each new task, for the workday L3)"
         default: "claude,fewer"
 jobs:
   bench:
@@ -91,7 +91,6 @@ jobs:
           BENCH_MODEL: ${{ inputs.model }}
           BENCH_SETUPS: ${{ inputs.setups }}
         run: |
-          if [ "${{ inputs.tasks }}" = probe ]; then python3 bench/probe.py "$RUNNER_TEMP/probe"; exit 0; fi
           set -- run "$RUNNER_TEMP/bench" --runs "${{ inputs.runs }}" --model "${BENCH_MODEL:-claude-opus-5-5}" --setups "${BENCH_SETUPS:-claude,fewer}"
           if [ "${{ inputs.tasks }}" != all ]; then set -- "$@" --tasks "${{ inputs.tasks }}"; fi
           python3 bench/bench.py "$@"
