@@ -42,7 +42,41 @@ pub struct Totals {
     pub starts: Vec<u64>,
     pub compactions: u64,
     pub workflows: u64,
+    /// main-thread replies by how far into their chat they are (reply n since it started or was
+    /// last compacted, at spot floor(4 log2 n): spots a quarter of a doubling wide, AT_SPOTS of
+    /// them): (replies, tokens) at each spot.
+    /// Every reply re-reads the chat so far, so a long chat's replies cost more with or without
+    /// fewer: the card compares replies at the same spot.
+    pub at: Vec<(u64, u64)>,
+    /// the most tokens per reply of one of these chats' main threads with LONG_CHAT replies or
+    /// more (0: none that long)
+    pub heaviest: u64,
 }
+
+/// How many spots `Totals::at` has (the last holds every reply from about 55,000 on).
+const AT_SPOTS: usize = 64;
+
+/// The spot of a chat's reply number `n` (1 on): floor(4 log2 n), as the top bit of n^4 (whole
+/// numbers: the same spot on every computer).
+fn spot(n: u64) -> usize {
+    let n = n.clamp(1, 1 << 16) as u128;
+    (127 - (n * n * n * n).leading_zeros() as usize).min(AT_SPOTS - 1)
+}
+
+/// The card compares before and after only when each side has this many chats.
+const MIN_CHATS: u64 = 10;
+
+/// A spot's replies before fewer count for the card's comparison when there are this many.
+const MIN_AT: u64 = 3;
+
+/// A chat this long (main-thread replies on one side) counts for `heaviest`.
+const LONG_CHAT: u64 = 100;
+
+/// The card names the heaviest chat with fewer when it re-reads this many tokens a reply or more.
+const HEAVY: u64 = 200_000;
+
+/// The benchmark's result (README.md, bench/): the same tasks with and without fewer.
+const BENCH_LINE: &str = "same tasks with and without fewer, on clean machines: 86% fewer (github.com/hazemdawahi/fewer#benchmark)";
 
 impl Totals {
     pub fn tokens(&self) -> u64 {
@@ -66,7 +100,42 @@ impl Totals {
         self.starts.extend_from_slice(&o.starts);
         self.compactions += o.compactions;
         self.workflows += o.workflows;
+        if self.at.len() < o.at.len() {
+            self.at.resize(o.at.len(), (0, 0));
+        }
+        for (k, &(n, t)) in o.at.iter().enumerate() {
+            self.at[k].0 += n;
+            self.at[k].1 += t;
+        }
+        self.heaviest = self.heaviest.max(o.heaviest);
     }
+
+    /// A main-thread reply at reply number `n` of its chat, of `t` tokens.
+    fn add_at(&mut self, n: u64, t: u64) {
+        let k = spot(n);
+        if self.at.len() <= k {
+            self.at.resize(k + 1, (0, 0));
+        }
+        self.at[k].0 += 1;
+        self.at[k].1 += t;
+    }
+}
+
+/// Tokens per reply before and with fewer at the same spots in a chat, and the replies compared:
+/// with fewer's replies at each spot where there are MIN_AT before, against before's tokens per
+/// reply at that spot. None when those are under half of with fewer's main-thread replies.
+fn same_spots(before: &Totals, after: &Totals) -> Option<(f64, f64, u64)> {
+    let (mut m, mut a, mut b) = (0u64, 0f64, 0f64);
+    for (k, &(na, ta)) in after.at.iter().enumerate() {
+        let Some(&(nb, tb)) = before.at.get(k) else { continue };
+        if na > 0 && nb >= MIN_AT {
+            m += na;
+            a += ta as f64;
+            b += na as f64 * tb as f64 / nb as f64;
+        }
+    }
+    let all: u64 = after.at.iter().map(|x| x.0).sum();
+    (m > 0 && m * 2 >= all).then(|| (b / m as f64, a / m as f64, m))
 }
 
 /// fewer's periods: (from, until; None while it is on), as UTC times.
@@ -237,11 +306,17 @@ pub fn add_session(text: &[u8], periods: &[(String, Option<String>)], by_mode: b
     };
     let mut seen = HashSet::new();
     let (mut in_before, mut in_after, mut started) = (false, false, false);
+    // (the main thread's reply number since the chat started or was last compacted, and its
+    // replies and tokens on each side, for `heaviest`)
+    let (mut n, mut main) = (0u64, [(0u64, 0u64); 2]);
     for (ts, ev) in events {
         let late = mode.with_at(&ts, periods);
         let t = if late { &mut *after } else { &mut *before };
         match ev {
-            Ev::Compaction => t.compactions += 1,
+            Ev::Compaction => {
+                t.compactions += 1;
+                n = 0;
+            }
             Ev::Workflows(n) => t.workflows += n,
             Ev::Reply { id, side, i, w, r, out } => {
                 // (each reply once by its message id: one line a content block)
@@ -256,9 +331,15 @@ pub fn add_session(text: &[u8], periods: &[(String, Option<String>)], by_mode: b
                 if side {
                     t.helper_replies += 1;
                     t.helper_tokens += i + w + r;
-                } else if !started {
-                    started = true;
-                    t.starts.push(i + w + r);
+                } else {
+                    if !started {
+                        started = true;
+                        t.starts.push(i + w + r);
+                    }
+                    n += 1;
+                    t.add_at(n, i + w + r);
+                    main[usize::from(late)].0 += 1;
+                    main[usize::from(late)].1 += i + w + r;
                 }
                 if late {
                     in_after = true;
@@ -270,6 +351,11 @@ pub fn add_session(text: &[u8], periods: &[(String, Option<String>)], by_mode: b
     }
     before.sessions += u64::from(in_before);
     after.sessions += u64::from(in_after);
+    for (t, (k, tok)) in [&mut *before, &mut *after].into_iter().zip(main) {
+        if k >= LONG_CHAT {
+            t.heaviest = t.heaviest.max(tok / k);
+        }
+    }
     mode
 }
 
@@ -290,20 +376,41 @@ pub fn split_time(s: &str) -> Option<String> {
 }
 
 /// The token card: a few lines on top of the table, for people (and for a screenshot): how much
-/// smaller a reply is since fewer went on, and about how many tokens that saved (the replies
-/// since, times what each reads less); else what is known so far. `saving`: whether Claude Code's
-/// chats are being saved now (when not, the card says so: it does not grow).
+/// smaller a reply is since fewer went on, at the same point in a chat (every reply re-reads the
+/// chat so far: a long chat costs more per reply with or without fewer), and about how many
+/// tokens that saved (the replies compared, times what each reads less); only when each side has
+/// MIN_CHATS chats and those spots hold most replies since. Else why not yet, what is known so
+/// far and the benchmark's result. A chat with fewer that re-reads HEAVY tokens a reply is named.
+/// `saving`: whether Claude Code's chats are being saved now (when not, the card says so: it
+/// does not grow).
 pub fn card(scope: &str, periods: &[(String, Option<String>)], before: &Totals, after: &Totals, saving: bool) -> String {
     let mut out = format!("fewer: your Claude Code tokens, {scope}\n");
     match periods.first().map(|(s, _)| s.as_str()) {
-        Some(when) if before.replies > 0 && after.replies > 0 => {
-            let (b, a) = (before.per_reply(before.tokens() as f64), after.per_reply(after.tokens() as f64));
-            out.push_str(&format!("  {} tokens per reply since {}: {} now, {} before\n", percent_fewer(b, a), day_words(when), group(a.round() as u64), group(b.round() as u64)));
-            let saved = ((b - a).max(0.0) * after.replies as f64).round() as u64;
-            out.push_str(&format!("  about {} tokens saved, in {}\n", human(saved), replies_word(after.replies)));
-        }
         Some(when) => {
-            out.push_str(&format!("  fewer on since {}: not enough replies yet to compare ({} before, {} with fewer)\n", day_words(when), group(before.replies), group(after.replies)));
+            let day = day_words(when);
+            let fair = if before.sessions >= MIN_CHATS && after.sessions >= MIN_CHATS { same_spots(before, after) } else { None };
+            if let Some((b, a, m)) = fair {
+                out.push_str(&format!("  {} tokens per reply since {day}, at the same point in a chat: {} now, {} before\n", percent_fewer(b, a), group(a.round() as u64), group(b.round() as u64)));
+                let saved = ((b - a).max(0.0) * m as f64).round() as u64;
+                out.push_str(&format!("  about {} tokens saved, in {}\n", human(saved), replies_word(m)));
+            } else {
+                let why = if before.sessions < MIN_CHATS {
+                    format!("too few chats before {day} to compare yet ({}; it needs {MIN_CHATS})", group(before.sessions))
+                } else if after.sessions < MIN_CHATS {
+                    format!("too few chats since {day} to compare yet ({}; it needs {MIN_CHATS})", group(after.sessions))
+                } else {
+                    format!("too few chats before {day} as long as yours now to compare yet")
+                };
+                out.push_str(&format!("  {why}\n"));
+                if after.replies > 0 {
+                    let start = median(&after.starts).map(|s| format!("; a new chat starts at {} tokens", group(s))).unwrap_or_default();
+                    out.push_str(&format!("  since {day}: {}, {}{start}\n", chats_word(after.sessions), replies_word(after.replies)));
+                }
+                out.push_str(&format!("  {BENCH_LINE}\n"));
+            }
+            if after.heaviest >= HEAVY {
+                out.push_str(&format!("  your longest chats re-read about {} tokens every reply: a new chat for each new task saves the most\n", human(after.heaviest)));
+            }
         }
         None => {
             out.push_str(&format!("  {}, {} tokens; to compare, turn fewer on: fewer install\n", replies_word(before.replies), human(before.tokens())));
@@ -321,14 +428,6 @@ pub fn card(scope: &str, periods: &[(String, Option<String>)], before: &Totals, 
 /// The table under the card: chats, replies, tokens per reply and a chat's first reply, before
 /// fewer and with it (`by_fewer`; else before and after the time given), or all of them.
 pub fn report(split: Option<&str>, by_fewer: bool, before: &Totals, after: &Totals) -> String {
-    let median = |v: &[u64]| -> String {
-        if v.is_empty() {
-            return "-".into();
-        }
-        let mut v = v.to_vec();
-        v.sort_unstable();
-        group(v[v.len() / 2])
-    };
     let cols: Vec<(&str, &Totals)> = match (split, by_fewer) {
         (Some(_), true) => vec![("before fewer", before), ("with fewer", after)],
         (Some(_), false) => vec![("before", before), ("after", after)],
@@ -339,7 +438,7 @@ pub fn report(split: Option<&str>, by_fewer: bool, before: &Totals, after: &Tota
         ("chats", Box::new(|t: &Totals| group(t.sessions))),
         ("replies", Box::new(|t: &Totals| group(t.replies))),
         ("tokens per reply", Box::new(|t: &Totals| group(t.per_reply(t.tokens() as f64).round() as u64))),
-        ("a chat's first reply", Box::new(move |t: &Totals| median(&t.starts))),
+        ("a chat's first reply", Box::new(|t: &Totals| median(&t.starts).map_or_else(|| "-".into(), group))),
     ];
     let w = rows.iter().map(|(n, _)| n.len()).max().unwrap_or(0);
     let mut out = format!("{:w$}", "");
@@ -391,10 +490,22 @@ fn replies_word(n: u64) -> String {
     if n == 1 { "1 reply".into() } else { format!("{} replies", group(n)) }
 }
 
+fn chats_word(n: u64) -> String {
+    if n == 1 { "1 chat".into() } else { format!("{} chats", group(n)) }
+}
+
+/// The middle one of some counts (the upper of the two middle ones), None when there are none.
+fn median(v: &[u64]) -> Option<u64> {
+    let mut v = v.to_vec();
+    v.sort_unstable();
+    v.get(v.len() / 2).copied()
+}
+
 /// The kept counts' file in the store, and its version (a file of another version is not read:
 /// all is counted again).
 pub const CACHE: &str = "tokens-cache.jsonl";
-const CACHE_V: i64 = 1;
+/// (2: with each side's replies by spot and its heaviest chat, 1.2.5)
+const CACHE_V: i64 = 2;
 
 /// One saved session's counts as kept: its pieces then (`sig`), its counts on each side, its Mode.
 #[derive(Clone, Debug, PartialEq)]
@@ -414,11 +525,13 @@ fn totals_json(t: &Totals) -> Json {
     let n = [t.sessions, t.replies, t.helper_replies, t.input, t.cache_write, t.cache_read, t.output, t.helper_tokens, t.compactions, t.workflows];
     let mut v: Vec<Json> = n.iter().map(|&x| Json::from(x)).collect();
     v.push(Json::Arr(t.starts.iter().map(|&x| Json::from(x)).collect()));
+    v.push(Json::Arr(t.at.iter().map(|&(n, k)| Json::Arr(vec![Json::from(n), Json::from(k)])).collect()));
+    v.push(Json::from(t.heaviest));
     Json::Arr(v)
 }
 
 fn totals_of(j: &Json) -> Option<Totals> {
-    let [sessions, replies, helper_replies, input, cache_write, cache_read, output, helper_tokens, compactions, workflows, starts] = j.arr()? else { return None };
+    let [sessions, replies, helper_replies, input, cache_write, cache_read, output, helper_tokens, compactions, workflows, starts, at, heaviest] = j.arr()? else { return None };
     let n = |x: &Json| x.int().filter(|&i| i >= 0).map(|i| i as u64);
     Some(Totals {
         sessions: n(sessions)?,
@@ -432,6 +545,15 @@ fn totals_of(j: &Json) -> Option<Totals> {
         starts: starts.arr()?.iter().map(n).collect::<Option<Vec<u64>>>()?,
         compactions: n(compactions)?,
         workflows: n(workflows)?,
+        at: at
+            .arr()?
+            .iter()
+            .map(|p| match p.arr()? {
+                [k, t] => Some((n(k)?, n(t)?)),
+                _ => None,
+            })
+            .collect::<Option<Vec<_>>>()?,
+        heaviest: n(heaviest)?,
     })
 }
 
@@ -722,8 +844,9 @@ mod tests {
         let (mut b, mut a) = (Totals::default(), Totals::default());
         let from = |s: &str, e: Option<&str>| vec![(s.to_string(), e.map(str::to_string))];
         assert_eq!(add_session(text.as_bytes(), &from("2026-11-23", None), false, &mut b, &mut a), Mode::Time);
-        assert_eq!(b, Totals { sessions: 1, replies: 3, helper_replies: 1, input: 16, cache_write: 70_500, cache_read: 40_010, output: 600, helper_tokens: 30_005, starts: vec![40_010], compactions: 0, workflows: 1 });
-        assert_eq!(a, Totals { sessions: 1, replies: 1, input: 2, cache_write: 1_000, cache_read: 30_000, output: 50, compactions: 1, ..Totals::default() });
+        assert_eq!(b, Totals { sessions: 1, replies: 3, helper_replies: 1, input: 16, cache_write: 70_500, cache_read: 40_010, output: 600, helper_tokens: 30_005, starts: vec![40_010], compactions: 0, workflows: 1, at: vec![(1, 40_010), (0, 0), (0, 0), (0, 0), (1, 40_511)], heaviest: 0 });
+        // (the compaction starts the count again: m3 is reply 1 again)
+        assert_eq!(a, Totals { sessions: 1, replies: 1, input: 2, cache_write: 1_000, cache_read: 30_000, output: 50, compactions: 1, at: vec![(1, 31_002)], ..Totals::default() });
         // no split: one column
         let (mut all, mut none) = (Totals::default(), Totals::default());
         add_session(text.as_bytes(), &[], false, &mut all, &mut none);
@@ -732,13 +855,15 @@ mod tests {
         add_session(text.as_bytes(), &from("2026-11-23", Some("2026-11-23T00:00:01")), false, &mut b2, &mut a2);
         assert_eq!(a2.replies, 0, "{a2:?}");
         let off = card("all projects", &from("2026-11-23", Some("2026-11-24")), &b2, &a2, true);
-        assert!(off.contains(&format!("  fewer is off since {}: fewer on turns it on again\n", day_words("2026-11-24"))) && off.contains("not enough replies yet to compare"), "{off}");
+        assert!(off.contains(&format!("  fewer is off since {}: fewer on turns it on again\n", day_words("2026-11-24"))) && off.contains(&format!("  too few chats before {}: ", day_words("2026-11-23")).replace(": ", " to compare yet (1; it needs 10)\n")) && !off.contains("\n  since ") && off.contains(BENCH_LINE), "{off}");
         // on, off, on again: each period's replies are fewer's
         let (mut b3, mut a3) = (Totals::default(), Totals::default());
         let two = vec![("2026-11-20T10:00:01".to_string(), Some("2026-11-20T10:00:02.5".to_string())), ("2026-11-24".to_string(), None)];
         add_session(text.as_bytes(), &two, false, &mut b3, &mut a3);
         assert_eq!((b3.replies, a3.replies), (2, 2), "{b3:?} {a3:?}");
-        assert!(card("all projects", &two, &b3, &a3, true).contains(" tokens per reply since "), "{}", card("all projects", &two, &b3, &a3, true));
+        // (one chat a side: too few to compare, so no percent)
+        let c3 = card("all projects", &two, &b3, &a3, true);
+        assert!(!c3.contains(" tokens per reply since ") && c3.contains(&format!("  since {}: 1 chat, 2 replies; a new chat starts at 40,010 tokens\n", day_words("2026-11-20T10:00:01"))), "{c3}");
         let cfg = vec![("savers.periods".to_string(), "2026-11-20T10:00:01..2026-11-21T00:00:00".to_string()), ("savers.on".to_string(), "2026-11-22T00:00:00".to_string()), ("savers.off".to_string(), String::new())];
         assert_eq!(periods_of(&cfg), vec![("2026-11-20T10:00:01".to_string(), Some("2026-11-21T00:00:00".to_string())), ("2026-11-22T00:00:00".to_string(), None)]);
         // (an install from before the periods: on and off alone)
@@ -747,13 +872,73 @@ mod tests {
         assert_eq!((all.replies, all.compactions, none.replies), (4, 1, 0));
         let c = card("all projects", &from("2026-11-23", None), &b, &a, true);
         assert!(!c.contains("not being saved") && card("all projects", &from("2026-11-23", None), &b, &a, false).ends_with("  your Claude Code chats are not being saved now (fewer memory sessions on), so this does not grow\n"));
-        assert!(c.starts_with("fewer: your Claude Code tokens, all projects\n  ") && c.contains(&format!(" tokens per reply since {}: ", day_words("2026-11-23"))) && c.contains(" tokens saved, in 1 reply\n"), "{c}");
+        let day = day_words("2026-11-23");
+        assert_eq!(c, format!("fewer: your Claude Code tokens, all projects\n  too few chats before {day} to compare yet (1; it needs 10)\n  since {day}: 1 chat, 1 reply\n  {BENCH_LINE}\n"));
         assert!(card("all projects", &[], &b, &Totals::default(), true).contains("3 replies, 111K tokens; to compare, turn fewer on"));
         let r = report(Some("2026-11-23"), true, &b, &a);
         assert!(r.lines().next().is_some_and(|l| l.trim().starts_with("before fewer") && l.trim().ends_with("with fewer")) && !r.contains("UTC") && !r.contains("API"), "{r}");
         assert!(r.lines().any(|l| l.split_whitespace().collect::<Vec<_>>() == ["replies", "3", "1"]), "{r}");
         assert!(r.ends_with("\nCounted on this computer, from your own Claude Code chats.\n"), "{r}");
         assert!(report(Some("2026-11-23"), false, &b, &a).lines().next().is_some_and(|l| l.split_whitespace().collect::<Vec<_>>() == ["before", "after"]));
+    }
+
+    /// A side of `chats` chats, each `len` main-thread replies long, reply k (1 on) re-reading
+    /// `base + k * grow` tokens, counted as add_session counts them.
+    fn chats(chats: u64, len: u64, base: u64, grow: u64) -> Totals {
+        let mut t = Totals::default();
+        for _ in 0..chats {
+            let mut one = Totals { sessions: 1, ..Totals::default() };
+            let mut tok = 0;
+            for k in 1..=len {
+                one.add_at(k, base + k * grow);
+                one.replies += 1;
+                one.cache_read += base + k * grow;
+                tok += base + k * grow;
+            }
+            one.starts.push(base + grow);
+            if len >= LONG_CHAT {
+                one.heaviest = tok / len;
+            }
+            t.add(&one);
+        }
+        t
+    }
+
+    #[test]
+    fn card_compares_the_same_point_in_a_chat() {
+        let day = day_words("2026-11-23");
+        let on = vec![("2026-11-23".to_string(), None)];
+        // before: 12 short chats and one of 300 replies; with fewer: 10 short ones and a marathon
+        // of 600, each reply 80% of before's at the same point. Per reply in all, the marathon
+        // makes fewer look worse (67% more); at the same point in a chat, it is 20% fewer
+        let mut before = chats(12, 20, 40_000, 1_000);
+        before.add(&chats(1, 300, 40_000, 1_000));
+        let mut after = chats(10, 20, 32_000, 800);
+        after.add(&chats(1, 600, 32_000, 800));
+        assert!(after.per_reply(after.tokens() as f64) > before.per_reply(before.tokens() as f64) * 1.6);
+        let c = card("all projects", &on, &before, &after, true);
+        let (b, a, m) = same_spots(&before, &after).unwrap();
+        // (the spots before has: replies 1-304 of a chat; 10 * 20 + 304 of 800)
+        assert_eq!(m, 504, "{c}");
+        assert!(a > b * 0.75 && a < b * 0.85, "{a} {b}");
+        assert!(c.starts_with(&format!("fewer: your Claude Code tokens, all projects\n  {} tokens per reply since {day}, at the same point in a chat: ", percent_fewer(b, a))) && c.contains(" fewer tokens per reply") && c.contains(" tokens saved, in 504 replies\n"), "{c}");
+        // the marathon is named: it re-reads 272,400 tokens a reply
+        assert!(c.ends_with("  your longest chats re-read about 272K tokens every reply: a new chat for each new task saves the most\n"), "{c}");
+        // fewer than 10 chats on a side: no percent, why, what is known and the benchmark
+        let few = card("all projects", &on, &chats(2, 20, 40_000, 1_000), &after, true);
+        assert!(few.starts_with(&format!("fewer: your Claude Code tokens, all projects\n  too few chats before {day} to compare yet (2; it needs 10)\n  since {day}: 11 chats, 800 replies; a new chat starts at 32,800 tokens\n  {BENCH_LINE}\n")), "{few}");
+        let few = card("all projects", &on, &before, &chats(3, 20, 20_000, 500), true);
+        assert!(few.contains(&format!("  too few chats since {day} to compare yet (3; it needs 10)\n")) && !few.contains("longest"), "{few}");
+        // enough chats, but most replies since are further into a chat than any before: too few
+        let mut long = chats(10, 20, 20_000, 500);
+        long.add(&chats(1, 5_000, 20_000, 500));
+        let few = card("all projects", &on, &before, &long, true);
+        assert!(few.contains(&format!("  too few chats before {day} as long as yours now to compare yet\n")), "{few}");
+        // fewer worse at the same point: it says so
+        let worse = card("all projects", &on, &chats(10, 20, 20_000, 500), &chats(10, 20, 40_000, 1_000), true);
+        assert!(worse.contains("% more tokens per reply since "), "{worse}");
+        // the counts kept in the store come back the same
+        assert_eq!(totals_of(&totals_json(&after)), Some(after.clone()));
     }
 
     #[test]
@@ -874,7 +1059,7 @@ mod tests {
         let d = std::env::temp_dir().join(format!("fewer-kept-{}-{}", std::process::id(), crate::times::now_ms()));
         std::fs::create_dir_all(&d).unwrap();
         let periods = vec![("2026-11-23T18:00:00".to_string(), None)];
-        let t = Totals { sessions: 1, replies: 3, helper_replies: 1, input: 16, cache_write: 70_500, cache_read: 40_010, output: 600, helper_tokens: 30_005, starts: vec![40_010], compactions: 2, workflows: 1 };
+        let t = Totals { sessions: 1, replies: 3, helper_replies: 1, input: 16, cache_write: 70_500, cache_read: 40_010, output: 600, helper_tokens: 30_005, starts: vec![40_010], compactions: 2, workflows: 1, at: vec![(1, 40_010), (1, 40_511)], heaviest: 250_000 };
         let mut kept = HashMap::new();
         kept.insert("proj-1a2b/s1".to_string(), Kept { sig: "1:10:900:5".into(), before: t.clone(), after: Totals::default(), mode: Mode::Switches(vec![("2026-11-23T19:00:00Z".into(), true), ("2026-11-24T08:00:00Z".into(), false)]) });
         kept.insert("proj-1a2b/s2".to_string(), Kept { sig: "2:4:100:6,7:1:20:9".into(), before: Totals::default(), after: t.clone(), mode: Mode::Start(true) });
@@ -884,7 +1069,8 @@ mod tests {
         // other periods (fewer turned off since), another version, a broken file: nothing kept
         assert!(read_kept(&d, &[("2026-11-23T18:00:00".to_string(), Some("2026-11-24T00:00:00".to_string()))]).is_empty());
         let text = std::fs::read_to_string(d.join(CACHE)).unwrap();
-        let head2 = Json::o(vec![("v", Json::from(2i64)), ("periods", periods_sig(&periods).into())]).to_string();
+        // (another version: 1.2.2's, before the spots, is counted again)
+        let head2 = Json::o(vec![("v", Json::from(1i64)), ("periods", periods_sig(&periods).into())]).to_string();
         let rest: String = text.lines().skip(1).map(|l| format!("{l}\n")).collect();
         std::fs::write(d.join(CACHE), format!("{head2}\n{rest}")).unwrap();
         assert!(read_kept(&d, &periods).is_empty());

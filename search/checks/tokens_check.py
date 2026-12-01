@@ -271,12 +271,17 @@ for args, split, label in ((["tokens", "--here"], "2026-11-23T18:00:00", "split 
         starts = sorted(w["starts"])
         ok(rows.get("a chat's first reply", [[]])[0][k] == (g(starts[len(starts) // 2]) if starts else "-"), "%s: first reply %r, want %s" % (label, rows.get("a chat's first reply"), starts))
     b, a = want
-    pbr, par = b["tokens"] / b["replies"], a["tokens"] / a["replies"]
-    # the card on top: the percent, the day, and about what it saved
-    saved = round((b["tokens"] / b["replies"] - a["tokens"] / a["replies"]) * a["replies"])
-    ok(r.stdout.startswith("fewer: your Claude Code tokens, ") and ("  %s tokens per reply since " % pct_fewer(pbr, max(par, 1.0))) in r.stdout
-       and ("  about %s tokens saved, in " % human(max(0, saved))) in r.stdout and "UTC" not in r.stdout and "API" not in r.stdout
-       and r.stdout.rstrip("\n").endswith("Counted on this computer, from your own Claude Code chats."), "%s: the card: %r" % (label, r.stdout[:400]))
+    # the card on top (1.2.5): one chat a side is too few to compare (it takes 10 a side, at the
+    # same point in a chat: tokens.rs card_compares_the_same_point_in_a_chat), so no percent; why,
+    # the chats, replies and a new chat's start since, and the benchmark's result
+    starts = sorted(a["starts"])
+    since = "%s, %s%s\n" % ("1 chat" if a["sessions"] == 1 else g(a["sessions"]) + " chats", "1 reply" if a["replies"] == 1 else g(a["replies"]) + " replies",
+                            "; a new chat starts at %s tokens" % g(starts[len(starts) // 2]) if starts else "")
+    lines = r.stdout.split("\n")
+    ok(r.stdout.startswith("fewer: your Claude Code tokens, ") and lines[1].startswith("  too few chats before ") and lines[1].endswith(" to compare yet (%d; it needs 10)" % b["sessions"])
+       and lines[2].startswith("  since ") and lines[2].endswith(since.rstrip("\n")) and lines[3] == "  same tasks with and without fewer, on clean machines: 86% fewer (github.com/hazemdawahi/fewer#benchmark)"
+       and " tokens per reply since " not in r.stdout and "UTC" not in r.stdout and "API" not in r.stdout
+       and r.stdout.rstrip("\n").endswith("Counted on this computer, from your own Claude Code chats."), "%s: the card: %r" % (label, r.stdout[:600]))
 # the journal is not a transcript: not saved; the helpers' transcripts are pieces of the session
 runs = [json.loads(l) for d in os.listdir(HOME + "/projects") for l in open(os.path.join(HOME, "projects", d, "runs.jsonl"))]
 sessions = [x for x in runs if x.get("kind") == "session"]
