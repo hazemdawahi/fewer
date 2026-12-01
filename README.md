@@ -64,6 +64,22 @@ tokens, and 84% less in dollars.
 | Review 20 files one by one (a long chat) | 642,263 | 21,481 | **97%** |
 | **All 9 tasks** | **1,530,392** | **208,591** | **86%** |
 
+### Other Claude models
+
+A quick test: the same 9 tasks, run once each with and without Fewer, on GitHub's clean Linux
+machine.
+
+| Model | Claude Code alone | With Fewer | Fewer tokens |
+|---|--:|--:|--:|
+| Sonnet 5.5 | 1,089,131 | 176,784 | **84%** |
+| Haiku 5.5 | 3,184,582 | 177,022 | **94%** |
+| Fable 5.2 | 1,012,647 | 176,768 | **83%** |
+
+Every answer was right with Fewer, at 79–95% less in dollars. Alone, Haiku answered one web task
+from memory instead of reading the page.
+
+**Check it:** [Sonnet 5.5](https://github.com/hazemdawahi/fewer/actions/runs/46343993110) · [Haiku 5.5](https://github.com/hazemdawahi/fewer/actions/runs/46344529398) · [Fable 5.2](https://github.com/hazemdawahi/fewer/actions/runs/46345089057)
+
 ## See it
 
 `/fewer-tokens` in my own Claude Code chat:

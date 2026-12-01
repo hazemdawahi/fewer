@@ -24,6 +24,8 @@ small first:
 python3 bench/bench.py run ~/fewer-bench --tasks T1,T7 --runs 1
 ```
 
+To measure another Claude model, add `--model`, for example `--model claude-sonnet-5-5`.
+
 If it hits your usage limit, it stops. Run the same command later and it picks up where it left off.
 
 Claude answers a little differently every time, so expect numbers close to ours, not the same.
@@ -46,7 +48,7 @@ The exact wording of each task is at the top of `bench.py`.
 
 ## Our runs
 
-[results/](results) holds every run behind the main page's numbers. To print the table from them:
+[results/](results) holds every run behind the main page's Opus 5.5 numbers. To print the table from them:
 
 ```sh
 python3 bench/bench.py report bench/results/*
