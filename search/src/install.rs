@@ -37,6 +37,11 @@
 //! 9. One line of use: open a new chat and ask Claude to run the tests and say what fails (a
 //!    chat keeps the setup it began with: an older chat reopened gets fewer's hooks, its shorter
 //!    outputs and read-ahead, not its rules; Claude Code 2.1.332, checks/oldchat_check.py)
+//! 10. Last, once fewer is set up (a first install, an update, the same again; not a dry run, a
+//!     no or a failure): the Fewer map's line (map_line, analyze::install_line), the map made in
+//!     a thread of its own and waited for MAP_WAIT at most: with 10 chats or more its page,
+//!     written and named; else how many so far, or no count when it took longer. It opens no
+//!     browser, asks nothing, and an install never fails over it.
 //!
 //! uninstall: steps 1 to 5 for `claude mcp remove --scope user fewer` ("Remove it? [y/N]"),
 //! and the same yes takes the token savers out of Claude Code's settings.json (a copy kept), and
@@ -113,7 +118,8 @@ hidden), for the token card and the start card (to stop: fewer memory sessions o
 Nothing else in Claude Code changes. Then, in a terminal, it asks once more: whether to add
 Fewer's Claude Code plugin (one line above the prompt with what Fewer saved, and /fewer-install);
 with --yes it only says how to add it in a chat. Run again (fewer update does), it brings
-fewer's files up to this version and leaves fewer on or off as you set it.
+fewer's files up to this version and leaves fewer on or off as you set it. Its last line is
+your Fewer map (fewer analyze): its page once you have 10 chats, else how many so far.
 
   --dry-run   print what would change; change nothing
   --yes       answer the question yes (for scripts and agents)
@@ -301,10 +307,27 @@ pub fn cmd_install(args: Vec<OsString>) -> i32 {
             if code == 0 && !o.dry_run {
                 record_places(&s);
             }
+            // (the Fewer map's line, after all else: an output that fails is no failed install)
+            if let Some(line) = map_line(&s, o, code, MAP_WAIT) {
+                let _ = writeln!(io::stdout(), "{line}");
+            }
             code
         }
         Err(code) => code,
     }
+}
+
+/// How long install waits for the Fewer map before it names the command alone.
+const MAP_WAIT: Duration = Duration::from_secs(3);
+
+/// The line `fewer install` ends with once Fewer is set up (a first install, an update, the same
+/// again; not a dry run, a no or an install that failed): the Fewer map's page, or the command
+/// with how many chats so far (analyze::install_line, waited for `wait` at most). It opens
+/// nothing and asks nothing. (Set up: savers.on, not the empty one an uninstall leaves.)
+fn map_line(s: &Setup, o: Opts, code: i32, wait: Duration) -> Option<String> {
+    let home = s.home.as_ref().ok()?;
+    let set_up = config::get(&config::read(home), "savers.on").is_some_and(|v| !v.is_empty());
+    (code == 0 && !o.dry_run && set_up).then(|| crate::analyze::install_line(home, &s.places, wait))
 }
 
 /// Where fewer came from and where it was put (FEWER_FROM: the folder install.sh built it in, or
@@ -1205,7 +1228,7 @@ pub fn install(s: &Setup, o: Opts, t: &mut Talk) -> io::Result<i32> {
     writeln!(t.out)?;
     if let Ok(settings) = savers::settings_file(&s.places) {
         let commands = settings.parent().map(|d| d.join("commands")).unwrap_or_default();
-        writeln!(t.out, "  4. Add fewer's slash commands to Claude Code ({}): /fewer-tokens, /fewer-off,\n     /fewer-on and /fewer-memory. Only you run them: Claude is not told about them.", tilde(&commands))?;
+        writeln!(t.out, "  4. Add fewer's slash commands to Claude Code ({}): /fewer-tokens,\n     /fewer-analyze, /fewer-off, /fewer-on and /fewer-memory. Only you run them: Claude is not\n     told about them.", tilde(&commands))?;
         writeln!(t.out)?;
     }
     // 4. the developer's yes
@@ -1281,7 +1304,7 @@ fn slash_step(s: &Setup, t: &mut Talk, me: &Path) -> io::Result<()> {
     let Some(me) = me.to_str() else { return Ok(()) };
     let Some(home) = s.home_var.as_deref().map(|h| h.to_str()).map_or(Some(None), |h| h.map(Some)) else { return Ok(()) };
     match savers::write_slash(&dir, home, me) {
-        Ok(()) => writeln!(t.out, "✓ fewer's slash commands are in Claude Code: type /fewer in a chat (/fewer-tokens, /fewer-off, /fewer-on, /fewer-memory)."),
+        Ok(()) => writeln!(t.out, "✓ fewer's slash commands are in Claude Code: type /fewer in a chat (/fewer-tokens, /fewer-analyze, /fewer-off, /fewer-on, /fewer-memory)."),
         Err(e) => writeln!(t.out, "fewer's slash commands were not added: {e}."),
     }
 }
@@ -2353,7 +2376,7 @@ mod tests {
         // (fewer's changes shown before the one question that covers them, release check)
         assert!(flat(&out).contains("Settings you set yourself stay as they are; fewer off takes all of this back out. 3. Save your Claude Code chats ("), "{out}");
         // (the chats, saved by the same yes, said before the question too)
-        assert!(flat(&out).contains(&format!("3. Save your Claude Code chats ({}) on this computer too, in {}, with secrets hidden: the token card and the start card come from them (sessions = on in {}; to stop: fewer memory sessions off). 4. Add fewer's slash commands to Claude Code ({}): /fewer-tokens, /fewer-off, /fewer-on and /fewer-memory. Only you run them: Claude is not told about them. Register fewer and turn it on (the changes above)? [y/N] Added stdio MCP server fewer with command: ", shown(&d, "claude/projects"), tilde(&home), shown(&home, "config"), shown(&d, "claude/commands"))), "{out}");
+        assert!(flat(&out).contains(&format!("3. Save your Claude Code chats ({}) on this computer too, in {}, with secrets hidden: the token card and the start card come from them (sessions = on in {}; to stop: fewer memory sessions off). 4. Add fewer's slash commands to Claude Code ({}): /fewer-tokens, /fewer-analyze, /fewer-off, /fewer-on and /fewer-memory. Only you run them: Claude is not told about them. Register fewer and turn it on (the changes above)? [y/N] Added stdio MCP server fewer with command: ", shown(&d, "claude/projects"), tilde(&home), shown(&home, "config"), shown(&d, "claude/commands"))), "{out}");
         // (and the plugin's, once the setup went through: the end of input, a no)
         assert_eq!(out.matches("[y/N]").count(), 2, "{out}");
         assert_eq!(out.matches("fewer on, 86% fewer tokens in our tests").count(), 1, "{out}");
@@ -3258,7 +3281,7 @@ mod tests {
         // (the developer's window is theirs: kept, and not mentioned)
         assert!(!out.contains("autoCompactWindow") && !restart_said(&out), "{out}");
         let h = d.join("home").display().to_string();
-        assert!(flat(&out).contains("✓ fewer is on (a copy of the file before this change: ") && flat(&out).ends_with(&flat(&format!("new Claude Code chats get all of it; older chats you reopen get its shorter outputs and read-ahead.\n✓ fewer's slash commands are in Claude Code: type /fewer in a chat (/fewer-tokens, /fewer-off, /fewer-on, /fewer-memory).\n{}{USE_LINE}", plugin_no()))), "{out}");
+        assert!(flat(&out).contains("✓ fewer is on (a copy of the file before this change: ") && flat(&out).ends_with(&flat(&format!("new Claude Code chats get all of it; older chats you reopen get its shorter outputs and read-ahead.\n✓ fewer's slash commands are in Claude Code: type /fewer in a chat (/fewer-tokens, /fewer-analyze, /fewer-off, /fewer-on, /fewer-memory).\n{}{USE_LINE}", plugin_no()))), "{out}");
         let now = fs::read_to_string(&file).unwrap();
         let h_cmd = hook_home(Path::new(&h));
         assert!(now.starts_with("{\n  \"model\": \"opus\",\n  \"autoCompactWindow\": 400000,\n  \"hooks\": {\n") && now.contains(&format!("FEWER_HOME={h_cmd} /opt/fewer/bin/fewer hook precompact")), "{now}");
@@ -3516,6 +3539,45 @@ mod tests {
     }
 
     #[test]
+    fn install_ends_with_the_fewer_map() {
+        // (cmd_install's last line, once Fewer is set up: never a browser, a question or a
+        // failure)
+        let (d, s) = setup("map-line");
+        let yes = Opts { yes: true, ..Opts::default() };
+        let wait = Duration::from_secs(3);
+        assert_eq!(map_line(&s, yes, 0, wait), None, "not set up");
+        assert_eq!(talk(install, &s, yes, false, "").0, 0);
+        assert_eq!(map_line(&s, yes, 0, wait).as_deref(), Some("Your Fewer map: fewer analyze (after 10 chats; 0 so far)"));
+        assert_eq!(map_line(&s, Opts { dry_run: true, ..Opts::default() }, 0, wait), None, "a dry run");
+        assert_eq!(map_line(&s, yes, 1, wait), None, "an install that failed");
+        // ten chats of the last hour: the map's page, written, and its path
+        let home = d.join("home");
+        config::set(&home, "sessions", "on").unwrap();
+        let (y, mo, day, h, mi, sec) = crate::times::civil(crate::times::now_ms().div_euclid(1000) - 3600);
+        let ts = format!("{y:04}-{mo:02}-{day:02}T{h:02}:{mi:02}:{sec:02}.000Z");
+        let folder = d.join("claude").join("projects").join("-w-proj");
+        fs::create_dir_all(&folder).unwrap();
+        for k in 0..9 {
+            let reply = format!(r#"{{"type":"assistant","timestamp":"{ts}","message":{{"id":"m{k}","usage":{{"input_tokens":1,"output_tokens":1}}}}}}"#);
+            fs::write(folder.join(format!("{k:08}-0000-4000-8000-000000000000.jsonl")), format!("{reply}\n")).unwrap();
+        }
+        assert_eq!(map_line(&s, yes, 0, wait).as_deref(), Some("Your Fewer map: fewer analyze (after 10 chats; 9 so far)"));
+        assert!(!home.join("map").exists(), "no page before 10 chats");
+        fs::copy(folder.join("00000000-0000-4000-8000-000000000000.jsonl"), folder.join("00000009-0000-4000-8000-000000000000.jsonl")).unwrap();
+        let page = home.join("map").join("index.html");
+        assert_eq!(map_line(&s, yes, 0, wait), Some(format!("Your Fewer map: {} (fewer analyze shows it again)", page.display())));
+        let text = fs::read_to_string(&page).unwrap();
+        assert!(text.contains("<script type=\"application/json\" id=\"fewer-map-data\">{\"v\":1,") && text.contains("\"chats\":10,"), "{}", &text[..200]);
+        // after an uninstall (savers.on left empty): not set up, so no line and no page
+        fs::remove_file(&page).unwrap();
+        assert_eq!(talk(uninstall, &s, yes, false, "").0, 0);
+        assert_eq!(config::get(&config::read(&home), "savers.on"), Some(""));
+        assert_eq!(map_line(&s, yes, 0, wait), None, "after an uninstall");
+        assert!(!page.exists());
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
     fn the_plugin_is_not_offered_when_claude_code_has_it() {
         // (the person added it: at user scope, turned off, in another project, or from a
         // marketplace of their own; or the plugin's /fewer-install runs this install, with
@@ -3528,7 +3590,7 @@ mod tests {
                 stub_put(&d, "marketplace-fewer", "scope=user\nrepo=hazemdawahi/fewer\n");
                 stub_put(&d, file, state);
                 let (code, out, _) = talk(install, &s, o, asks, "y\ny\n");
-                assert!(code == 0 && out.matches("[y/N]").count() == usize::from(asks) && !says_plugin(&out) && out.ends_with(&format!("in a chat (/fewer-tokens, /fewer-off, /fewer-on, /fewer-memory).\n{USE_LINE}\n")), "{file}: {out}");
+                assert!(code == 0 && out.matches("[y/N]").count() == usize::from(asks) && !says_plugin(&out) && out.ends_with(&format!("in a chat (/fewer-tokens, /fewer-analyze, /fewer-off, /fewer-on, /fewer-memory).\n{USE_LINE}\n")), "{file}: {out}");
                 assert_eq!(plugin_record(&d), (None, None), "{file}");
                 let (code, out, _) = talk(uninstall, &s, Opts { yes: true, ..Opts::default() }, false, "");
                 assert!(code == 0 && !says_plugin(&out), "{file}: {out}");

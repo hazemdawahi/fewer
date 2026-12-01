@@ -32,6 +32,8 @@
 Fewer makes Claude Code use **86% fewer tokens**, with the same answers. Your Claude usage lasts
 longer. It's free.
 
+Fewer itself is built with Fewer on.
+
 ## How it works
 
 <p align="center">
@@ -127,10 +129,11 @@ Use Claude Code as usual, in any project: it uses Fewer by itself. These are for
 | Command | What it does |
 |---|---|
 | `fewer tokens` | Your own savings, per message you send |
+| `fewer analyze` | The Fewer map: where your tokens go, what Fewer saved, what could save more |
 | `fewer memory` | What Fewer saved, its size, and delete what you want |
 | `fewer off` / `fewer on` | Turn Fewer off or on |
 
-In a Claude Code chat: `/fewer-tokens`, `/fewer-memory`, `/fewer-off`, `/fewer-on`.
+In a Claude Code chat: `/fewer-tokens`, `/fewer-analyze`, `/fewer-memory`, `/fewer-off`, `/fewer-on`.
 
 When you switch tasks, type `/clear`: Fewer carries over where you were, and the new chat costs
 far less than a long one.

@@ -3,48 +3,977 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
 <title>Fewer map</title>
-<!--
-  A placeholder for the Fewer map's page (the real page takes its place). `fewer analyze` puts the
-  map's data (CONTRACT.md: numbers, ids and booleans) between the tags of the one JSON script
-  element whose id is fewer-map-data, in place of what is there; nothing else in this page comes
-  from anyone's chats. One file: no network, no outside files.
--->
 <style>
-  :root { color-scheme: light dark; }
-  body { font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; margin: 2rem auto; max-width: 46rem; padding: 0 1rem; color: #1d1d1f; background: #fff; }
-  table { border-collapse: collapse; width: 100%; margin: 1rem 0; }
-  th, td { text-align: right; padding: .3rem .5rem; border-bottom: 1px solid #ddd; }
-  th:first-child, td:first-child { text-align: left; }
-  @media (prefers-color-scheme: dark) { body { color: #eee; background: #161618; } th, td { border-color: #333; } }
+:root{--bg:#F6F6FB;--card:#FFFFFF;--line:#E4E4EF;--ink:#1E1B4B;--text:#1F2937;--muted:#5B6474;--brand:#4F46E5;--save:#0F766E;--mark:#1E1B4B}
+@media (prefers-color-scheme: dark){:root{--bg:#0B0A1A;--card:#15142E;--line:#2A2850;--ink:#EEF2FF;--text:#E5E7EB;--muted:#A3ACC2;--brand:#A5B4FC;--save:#2DD4BF;--mark:#312E81}}
+*,*::before,*::after{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{margin:0;background:var(--bg)}
+body{color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;font-variant-numeric:tabular-nums;-webkit-text-size-adjust:100%}
+button{font:inherit}
+@keyframes tmPop{from{opacity:0;transform:scale(.2)}to{opacity:1;transform:scale(1)}}
+@keyframes tmFade{from{opacity:0}to{opacity:1}}
+@keyframes tmRise{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+@keyframes tmDrop{from{opacity:0;transform:translateY(-8px)}to{opacity:1;transform:none}}
+@keyframes tmDraw{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}
+@keyframes tmFlow16{to{stroke-dashoffset:-16}}
+@keyframes tmBreathe{0%,100%{transform:scale(.9);opacity:.75}50%{transform:scale(1.12);opacity:.3}}
+@keyframes tmPulse{from{transform:scale(.96);opacity:.85}to{transform:scale(1.32);opacity:0}}
+.page{min-height:100vh;padding:28px 16px 56px}
+.wrap{max-width:1320px;margin:0 auto;display:flex;flex-direction:column;gap:22px;min-width:0}
+.head{display:flex;flex-wrap:wrap;align-items:center;gap:14px 18px;animation:tmRise .5s ease-out backwards}
+.head svg{flex:none}
+.head-text{flex:1 1 320px;min-width:0;display:flex;flex-direction:column;gap:3px}
+h1{margin:0;font-size:30px;line-height:1.15;letter-spacing:-0.02em;color:var(--ink)}
+.head-text p{margin:0;font-size:15px;line-height:1.45;color:var(--muted)}
+.pills{display:flex;flex-wrap:wrap;gap:8px}
+.pill{font-size:13px;font-weight:600;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:999px;padding:6px 12px}
+.totals{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr));gap:12px}
+.total{min-width:0;background:var(--card);border:1px solid var(--line);border-radius:18px;padding:18px 20px;display:flex;flex-direction:column;gap:4px;animation:tmRise .5s ease-out backwards}
+.total-l{font-size:13px;font-weight:600;color:var(--muted)}
+.total-v{font-size:36px;line-height:1.1;font-weight:800;letter-spacing:-0.02em}
+.total-n{font-size:13px;line-height:1.4;color:var(--muted)}
+.about{font-size:.5em;font-weight:700;letter-spacing:0;opacity:.8}
+.mapcard{background:#100E27;background-image:radial-gradient(ellipse at 38% 45%,rgba(79,70,229,.22),rgba(16,14,39,0) 62%);color:#E0E7FF;border:1px solid #262352;border-radius:24px;overflow:hidden;display:flex;flex-wrap:wrap;box-shadow:0 28px 70px -30px rgba(30,27,75,.6)}
+.mapcol{flex:999 1 640px;min-width:0;display:flex;flex-direction:column}
+.maphead{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px 16px;padding:20px 22px 6px;min-height:58px}
+.maphead-text{flex:1 1 280px;min-width:0;display:flex;flex-direction:column;gap:3px}
+.maphead h2{margin:0;font-size:18px;line-height:1.3;color:#FFFFFF}
+.maphead p{margin:0;font-size:13px;line-height:1.45;color:#A5B4FC}
+h2:focus:not(:focus-visible){outline:none}
+.endbtn{display:flex;align-items:center;gap:8px;min-height:40px;padding:0 14px;border-radius:10px;border:1px solid rgba(165,180,252,.4);background:rgba(255,255,255,.06);color:#E0E7FF;font-size:13px;font-weight:700;cursor:pointer;animation:tmFade .3s ease-out backwards}
+.endbtn:hover,.backbtn:hover{background:rgba(255,255,255,.1)}
+.endbtn:focus-visible,.backbtn:focus-visible{outline:2px solid #FFFFFF;outline-offset:2px}
+.banner{margin:6px 22px 0;padding:12px 16px;border-radius:14px;border:1px solid;display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px;animation:tmDrop .35s ease-out backwards}
+.banner.less{background:rgba(45,212,191,.12);border-color:rgba(45,212,191,.45);color:#5EEAD4}
+.banner.more{background:rgba(239,68,68,.14);border-color:rgba(239,68,68,.5);color:#FCA5A5}
+.banner-k{font-size:12px;font-weight:800;letter-spacing:.08em;text-transform:uppercase}
+.banner-m{font-size:16px;font-weight:800;color:#FFFFFF}
+.banner-d{font-size:16px;font-weight:800}
+.banner-w{flex-basis:100%;font-size:13px;line-height:1.45;color:#C7D2FE}
+.mapscroll{overflow-x:auto;padding:6px 10px 16px}
+.mapbox{position:relative;width:100%;min-width:700px;aspect-ratio:1000/700;container-type:inline-size;background-image:radial-gradient(rgba(165,180,252,.12) 1px,transparent 1.5px);background-size:22px 22px}
+.lines{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none}
+.rings{animation:tmFade 1.4s ease-out backwards}
+.edge{transition:opacity .4s ease}
+.e-base{fill:none;stroke-linecap:round;stroke-dasharray:1 1;animation:tmDraw .8s cubic-bezier(.4,0,.2,1) both;transition:stroke-width .7s cubic-bezier(.2,.8,.2,1),stroke .5s ease}
+.e-dots{fill:none;stroke-linecap:round;stroke-dasharray:0.01 16;animation:tmFade .8s ease-out 1.6s both,tmFlow16 .8s linear infinite;transition:stroke-width .7s cubic-bezier(.2,.8,.2,1),stroke .5s ease}
+.you-glow{position:absolute;left:50%;top:50%;width:22cqw;height:22cqw;margin:-11cqw 0 0 -11cqw;border-radius:50%;background:radial-gradient(circle,rgba(99,102,241,.5) 0%,rgba(99,102,241,.14) 45%,rgba(99,102,241,0) 70%);pointer-events:none;animation:tmBreathe 5s ease-in-out 1s infinite}
+.node{-webkit-appearance:none;appearance:none;position:absolute;padding:0;border:0;border-radius:50%;color:#FFFFFF;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.node:hover{filter:brightness(1.12)}
+.node:focus-visible{outline:2px solid #FFFFFF;outline-offset:4px}
+.you{left:50%;top:50%;width:11.6cqw;height:11.6cqw;margin:-5.8cqw 0 0 -5.8cqw;background:radial-gradient(circle at 34% 30%,#A5B4FC 0%,#6366F1 40%,#3730A3 100%);box-shadow:inset 0 0 0 1px rgba(255,255,255,.28),0 0 0 6px rgba(99,102,241,.16),0 18px 40px rgba(4,3,20,.6);display:flex;flex-direction:column;align-items:center;justify-content:center;animation:tmPop .7s cubic-bezier(.2,.9,.25,1.2) 0s backwards}
+.you[aria-pressed="true"]{box-shadow:inset 0 0 0 1px rgba(255,255,255,.28),0 0 0 6px rgba(99,102,241,.3),0 18px 40px rgba(4,3,20,.6)}
+.you-k{font-size:clamp(10px,1.2cqw,13px);font-weight:600;opacity:.9}
+.you-v{font-size:clamp(16px,2.3cqw,24px);font-weight:800;letter-spacing:-0.02em;line-height:1.1}
+.you-s{font-size:clamp(10px,1.15cqw,12px);font-weight:800;color:#C7D2FE}
+.you-s.less{color:#5EEAD4}
+.you-s.more{color:#FCA5A5}
+.act{background-image:radial-gradient(circle at 34% 28%,rgba(255,255,255,.55) 0%,rgba(255,255,255,0) 55%);transition:left .7s cubic-bezier(.2,.8,.2,1),top .7s cubic-bezier(.2,.8,.2,1),width .7s cubic-bezier(.2,.8,.2,1),height .7s cubic-bezier(.2,.8,.2,1),background-color .6s ease,box-shadow .4s ease,opacity .35s ease,filter .2s ease;animation:tmPop .6s cubic-bezier(.2,.9,.25,1.25) backwards}
+.pulse{display:none;position:absolute;inset:-7px;border-radius:50%;border:2px solid;pointer-events:none;animation:tmPulse 2.6s ease-out infinite}
+.act.hot .pulse{display:block}
+.lbl{position:absolute;display:flex;flex-direction:column;gap:2px;padding:5px 9px;border-radius:9px;background:rgba(16,14,39,.86);white-space:nowrap}
+.lbl-below{top:calc(100% + 12px);left:50%;transform:translateX(-50%);align-items:center}
+.lbl-above{bottom:calc(100% + 12px);left:50%;transform:translateX(-50%);align-items:center}
+.lbl-right{top:50%;left:calc(100% + 12px);transform:translateY(-50%);align-items:flex-start}
+.lbl-left{top:50%;right:calc(100% + 12px);transform:translateY(-50%);align-items:flex-end}
+.lbl-n{font-size:clamp(12px,1.45cqw,15px);font-weight:800;line-height:1.25;color:#FFFFFF}
+.lbl-t{font-size:clamp(12px,1.4cqw,15px);font-weight:700;line-height:1.25;color:#E0E7FF}
+.lbl-a{font-size:clamp(11px,1.2cqw,13px);font-weight:700;line-height:1.25;color:#C7D2FE}
+.tag{padding:1px 7px;border-radius:999px;font-size:clamp(11px,1.25cqw,13px);font-weight:800;animation:tmFade .3s ease-out backwards}
+.tag.less{color:#042F2E;background:#2DD4BF}
+.tag.more{color:#FFFFFF;background:#DC2626}
+.ghost{position:absolute;border-radius:50%;border:2px dashed rgba(224,231,255,.55);opacity:0;transition:opacity .4s ease;pointer-events:none}
+.ghost.on{opacity:1}
+.agent{display:none;position:absolute;border-radius:50%;background-color:#6366F1;background-image:radial-gradient(circle at 34% 28%,rgba(255,255,255,.55) 0%,rgba(255,255,255,0) 55%);box-shadow:inset 0 0 0 1px rgba(255,255,255,.35),0 0 18px rgba(99,102,241,.6);pointer-events:none;transition:left .7s cubic-bezier(.2,.8,.2,1),top .7s cubic-bezier(.2,.8,.2,1);animation:tmPop .5s cubic-bezier(.2,.9,.25,1.25) backwards}
+.mapbox.agents-on .agent{display:block}
+.ag-lines{display:none}
+.mapbox.agents-on .ag-lines{display:inline;animation:tmFade .5s ease-out backwards}
+.ag-line{fill:none;stroke:rgba(165,180,252,.5);stroke-width:1.5;stroke-dasharray:2 5;stroke-linecap:round}
+.agent .lbl{padding:3px 8px;gap:1px}
+.agent .lbl-top{display:flex;align-items:baseline;gap:6px}
+.agent .lbl-left{right:calc(100% + 8px)}
+.agent .lbl-right{left:calc(100% + 8px)}
+.agent .lbl-above{bottom:calc(100% + 8px)}
+.agent .lbl-n,.agent .lbl-t{font-size:clamp(11px,1.2cqw,13px)}
+.agent .tag{font-size:clamp(10px,1.1cqw,12px);line-height:1.2}
+.bars{display:flex;flex-direction:column;gap:8px;padding:14px 22px 4px}
+.bar{display:flex;align-items:center;gap:12px}
+.bar-l{width:92px;flex:none;font-size:12px;font-weight:800}
+.bar-t{flex:1;min-width:0;height:28px;border-radius:8px;background:rgba(255,255,255,.04);display:flex;overflow:hidden}
+.seg{flex:none;box-shadow:inset -2px 0 0 #100E27;display:flex;align-items:center;overflow:hidden;white-space:nowrap;font-size:11px;font-weight:800;transition:width .7s cubic-bezier(.2,.8,.2,1),background-color .6s ease}
+.seg.named{padding-left:8px}
+.seg.cut{background:repeating-linear-gradient(135deg,rgba(45,212,191,.55) 0 6px,rgba(45,212,191,.18) 6px 12px);color:#CCFBF1}
+.bar-v{width:70px;flex:none;text-align:right;font-size:14px;font-weight:800}
+.legend{display:flex;flex-wrap:wrap;align-items:center;gap:10px 20px;padding:12px 22px 20px;font-size:13px;color:#C7D2FE}
+.legend>span{display:flex;align-items:center;gap:7px}
+.dot{width:12px;height:12px;border-radius:50%;flex:none}
+.legend .note{font-size:12px;color:#A5B4FC}
+.panel{flex:1 1 340px;min-width:0;padding:22px 20px 26px;background:rgba(25,23,60,.92);box-shadow:inset 1px 0 0 rgba(165,180,252,.14);display:flex;flex-direction:column;gap:16px}
+.pn-top{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:36px}
+.eyebrow{font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#A5B4FC}
+.backbtn{display:flex;align-items:center;gap:6px;min-height:36px;padding:0 12px;border-radius:999px;border:1px solid rgba(165,180,252,.32);background:transparent;color:#E0E7FF;font-size:13px;font-weight:600;cursor:pointer}
+.pn-head{display:flex;flex-direction:column;gap:6px}
+.pn-head h2{margin:0;font-size:24px;line-height:1.2;color:#FFFFFF}
+.pn-head p{margin:0;font-size:14px;line-height:1.5;color:#C7D2FE}
+.stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.stat{min-width:0;padding:12px 14px;border-radius:14px;background:rgba(255,255,255,.05);display:flex;flex-direction:column;gap:2px}
+.stat-l{font-size:12px;font-weight:600;color:#A5B4FC}
+.stat-v{font-size:26px;line-height:1.15;font-weight:800;color:#FFFFFF}
+.stat-n{font-size:12px;font-weight:700;color:#A5B4FC}
+.stat-n.was{color:#FDE68A}
+.stat.save{background:rgba(45,212,191,.1)}
+.stat.save .stat-l,.stat.save .stat-v{color:#5EEAD4}
+.stat.save .stat-n{color:#99F6E4;font-weight:600}
+.group{display:flex;flex-direction:column;gap:8px}
+.group-h{display:flex;align-items:baseline;justify-content:space-between;gap:10px}
+.group-h h3{margin:0;font-size:15px;color:#FFFFFF}
+.group-n{font-size:12px;font-weight:700;color:#C7D2FE}
+.group-n.save{color:#5EEAD4}
+.row{display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:12px;background:rgba(255,255,255,.035);border:1px solid rgba(165,180,252,.12);transition:background .3s ease,border-color .3s ease}
+.row.changed{background:rgba(253,230,138,.08);border-color:rgba(253,230,138,.55)}
+.row-b{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.row-t{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px}
+.row-name{font-size:14px;font-weight:700;color:#FFFFFF}
+.chip{padding:1px 7px;border-radius:999px;font-size:11px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;color:#1E1B4B;background:#FDE68A}
+.row-what{font-size:12px;line-height:1.4;color:#A5B4FC}
+.row-how{font-size:12px;line-height:1.4;color:#C7D2FE}
+.row-amt{font-size:13px;font-weight:800;color:#C7D2FE}
+.row-amt.save{color:#5EEAD4}
+.row-amt.cost{color:#FCA5A5}
+.sw{-webkit-appearance:none;appearance:none;flex:none;display:flex;align-items:center;gap:8px;min-height:44px;padding:0 2px;border:0;background:transparent;color:#A5B4FC;font-size:12px;font-weight:800;cursor:pointer}
+.sw[aria-checked="true"]{color:#5EEAD4}
+.sw:focus-visible{outline:2px solid #FFFFFF;outline-offset:2px;border-radius:8px}
+.sw-word{min-width:24px;text-align:right}
+.track{position:relative;display:block;width:46px;height:26px;border-radius:999px;background:rgba(255,255,255,.18);transition:background .25s ease}
+.sw[aria-checked="true"] .track{background:#14B8A6}
+.knob{position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#FFFFFF;box-shadow:0 1px 3px rgba(0,0,0,.45);transition:transform .25s cubic-bezier(.2,.8,.2,1)}
+.sw[aria-checked="true"] .knob{transform:translateX(20px)}
+.empty{margin:0;padding:10px 12px;border-radius:12px;background:rgba(255,255,255,.03);font-size:13px;color:#A5B4FC}
+.kind{display:flex;flex-direction:column;gap:2px;padding:9px 12px;border-radius:12px;background:rgba(255,255,255,.035);border:1px solid rgba(165,180,252,.12)}
+.kind.zero{opacity:.55}
+.kind-r{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:2px 10px}
+.kind-name{font-size:14px;font-weight:700;color:#FFFFFF}
+.kind-tok{font-size:14px;font-weight:800;color:#FFFFFF}
+.kind-c{font-size:12px;color:#A5B4FC}
+.kind-s{font-size:12px;font-weight:800;color:#5EEAD4}
+.kind.zero .kind-s{color:#A5B4FC}
+.pn-foot{margin:0;font-size:12px;line-height:1.5;color:#A5B4FC}
+.foot{display:flex;flex-wrap:wrap;justify-content:center;gap:6px 14px;font-size:13px;line-height:1.5;color:var(--muted);text-align:center}
+.none{max-width:640px;margin:48px auto;padding:0 16px;font-size:16px;line-height:1.5;color:var(--text)}
+@media (prefers-reduced-motion: reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
 </head>
 <body>
+<div class="page" id="fm-app" hidden>
+<div class="wrap">
+
+<header class="head">
+<svg width="48" height="48" viewBox="8 8 144 144" aria-hidden="true"><rect x="8" y="8" width="144" height="144" rx="34" style="fill:var(--mark)"></rect><path d="M40 46 H120" style="fill:none;stroke:#6366F1;stroke-width:12;stroke-linecap:round"></path><path d="M40 70 H104" style="fill:none;stroke:#818CF8;stroke-width:12;stroke-linecap:round"></path><path d="M40 94 H84" style="fill:none;stroke:#A5B4FC;stroke-width:12;stroke-linecap:round"></path><path d="M40 118 H60" style="fill:none;stroke:#2DD4BF;stroke-width:12;stroke-linecap:round"></path></svg>
+<div class="head-text">
 <h1>Fewer map</h1>
-<p id="what"></p>
-<table id="activities"><thead><tr><th>Activity</th><th>Tokens</th><th>Count</th><th>Saved</th></tr></thead><tbody></tbody></table>
-<table id="switches"><thead><tr><th>Switch</th><th>On</th><th>By</th><th>Tokens by activity</th></tr></thead><tbody></tbody></table>
-<script type="application/json" id="fewer-map-data">{}</script>
-<script>
-(function () {
-  var d = {};
-  try { d = JSON.parse(document.getElementById("fewer-map-data").textContent) || {}; } catch (e) { d = {}; }
-  function num(n) { return typeof n === "number" ? n.toLocaleString("en-US") : "-"; }
-  function row(body, cells) {
-    var tr = document.createElement("tr");
-    cells.forEach(function (c) { var td = document.createElement("td"); td.textContent = String(c); tr.appendChild(td); });
-    body.appendChild(tr);
+<p>Where your Claude Code tokens go, and how to use fewer.</p>
+</div>
+<div class="pills" id="fm-pills"></div>
+</header>
+
+<section class="totals" id="fm-totals" aria-label="Totals"></section>
+
+<section class="mapcard" id="fm-map" aria-label="Fewer map">
+<div class="mapcol">
+<div class="maphead">
+<div class="maphead-text">
+<h2 id="fm-map-title" tabindex="-1">Where your tokens go</h2>
+<p>Each circle is what Claude was doing. Bigger and redder means more tokens. Click one.</p>
+</div>
+<button type="button" class="endbtn" id="fm-end" hidden><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M3 7 A4 4 0 1 0 4.4 4 M3 2.5 V5 H5.5" style="fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round"></path></svg>End the preview</button>
+</div>
+<div id="fm-banner" role="status" aria-live="polite">
+<div class="banner less" id="fm-banner-box" hidden>
+<span class="banner-k">Preview</span>
+<span class="banner-m" id="fm-banner-main"></span>
+<span class="banner-d" id="fm-banner-diff"></span>
+<span class="banner-w" id="fm-banner-what"></span>
+</div>
+</div>
+<div class="mapscroll" id="fm-scroll">
+<div class="mapbox" id="fm-box">
+<svg class="lines rings" viewBox="0 0 1000 700" preserveAspectRatio="none" aria-hidden="true"><ellipse cx="500" cy="350" rx="290" ry="215" style="fill:none;stroke:rgba(165,180,252,.14);stroke-width:1;stroke-dasharray:2 6"></ellipse><ellipse cx="500" cy="350" rx="140" ry="104" style="fill:none;stroke:rgba(165,180,252,.08);stroke-width:1;stroke-dasharray:2 6"></ellipse></svg>
+<svg class="lines" viewBox="0 0 1000 700" preserveAspectRatio="none" aria-hidden="true">
+<g class="edge" id="fm-e-test"><path class="e-base" id="fm-eb-test" pathLength="1"></path><path class="e-dots" id="fm-ed-test"></path></g>
+<g class="edge" id="fm-e-fix"><path class="e-base" id="fm-eb-fix" pathLength="1"></path><path class="e-dots" id="fm-ed-fix"></path></g>
+<g class="edge" id="fm-e-read"><path class="e-base" id="fm-eb-read" pathLength="1"></path><path class="e-dots" id="fm-ed-read"></path></g>
+<g class="edge" id="fm-e-chat"><path class="e-base" id="fm-eb-chat" pathLength="1"></path><path class="e-dots" id="fm-ed-chat"></path></g>
+<g class="edge" id="fm-e-search"><path class="e-base" id="fm-eb-search" pathLength="1"></path><path class="e-dots" id="fm-ed-search"></path></g>
+<g class="edge" id="fm-e-build"><path class="e-base" id="fm-eb-build" pathLength="1"></path><path class="e-dots" id="fm-ed-build"></path></g>
+<g class="edge" id="fm-e-help"><path class="e-base" id="fm-eb-help" pathLength="1"></path><path class="e-dots" id="fm-ed-help"></path></g>
+<g class="edge" id="fm-e-web"><path class="e-base" id="fm-eb-web" pathLength="1"></path><path class="e-dots" id="fm-ed-web"></path></g>
+<g class="ag-lines"><path class="ag-line" id="fm-agl-0"></path><path class="ag-line" id="fm-agl-1"></path><path class="ag-line" id="fm-agl-2"></path><path class="ag-line" id="fm-agl-3"></path></g>
+</svg>
+<div class="you-glow" aria-hidden="true"></div>
+</div>
+</div>
+<div class="bars" id="fm-bars"></div>
+<div class="legend">
+<span><span class="dot" aria-hidden="true" style="background:#EF4444;box-shadow:0 0 8px rgba(239,68,68,.7)"></span>A lot: 30M or more</span>
+<span><span class="dot" aria-hidden="true" style="background:#F97316"></span>20M to 30M</span>
+<span><span class="dot" aria-hidden="true" style="background:#EAB308"></span>10M to 20M</span>
+<span><span class="dot" aria-hidden="true" style="background:#3B82F6"></span>Under 10M</span>
+<span><span class="dot" aria-hidden="true" style="border:2px dashed rgba(224,231,255,.8)"></span>Size before the preview</span>
+<span class="note">Every reply also re-reads the whole chat; each circle includes that.</span>
+</div>
+</div>
+
+<aside class="panel" id="fm-panel" aria-label="Fewer for you">
+<div class="pn-top">
+<span class="eyebrow" id="fm-eyebrow"></span>
+<button type="button" class="backbtn" id="fm-back" hidden><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M8.5 3 L4.5 7 L8.5 11" style="fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round"></path></svg>All of it</button>
+</div>
+<div class="pn-head">
+<h2 id="fm-ptitle" tabindex="-1"></h2>
+<p id="fm-psub"></p>
+</div>
+<div class="stats">
+<div class="stat"><span class="stat-l" id="fm-al"></span><span class="stat-v" id="fm-av"></span><span class="stat-n" id="fm-an"></span></div>
+<div class="stat save"><span class="stat-l" id="fm-bl"></span><span class="stat-v" id="fm-bv"></span><span class="stat-n" id="fm-bn"></span></div>
+</div>
+<div class="group" id="fm-kinds" hidden></div>
+<div class="group" id="fm-groups"></div>
+<p class="pn-foot" id="fm-pfoot"></p>
+</aside>
+</section>
+
+<footer class="foot">
+<span>Made from your own chats on this computer. Nothing is sent anywhere.</span>
+<span id="fm-made" hidden></span>
+</footer>
+
+</div>
+</div>
+<p class="none" id="fm-none" hidden>There is no map data in this page. Run fewer analyze to make it again.</p>
+<noscript><p class="none">This map needs JavaScript, which is off in this browser.</p></noscript>
+
+<script type="application/json" id="fewer-map-data">
+{
+  "v": 1,
+  "made": "2026-12-01T19:50:00Z",
+  "days": 30,
+  "tokens": 153600000,
+  "chats": 12,
+  "messages": 337,
+  "replies": 2190,
+  "fewerSince": "2026-11-28T15:09:00Z",
+  "activities": [
+    { "id": "test",   "tokens": 38400000, "count": 412, "saved": 18900000 },
+    { "id": "fix",    "tokens": 30200000, "count": 318, "saved": 8200000 },
+    { "id": "read",   "tokens": 27500000, "count": 1036, "saved": 14100000 },
+    { "id": "chat",   "tokens": 22100000, "count": 480, "saved": 3600000 },
+    { "id": "search", "tokens": 11600000, "count": 392, "saved": 0 },
+    { "id": "build",  "tokens": 11000000, "count": 131, "saved": 5200000 },
+    { "id": "help",   "tokens": 7600000,  "count": 7,   "saved": 3200000 },
+    { "id": "web",    "tokens": 5200000,  "count": 18,  "saved": 5200000 }
+  ],
+  "switches": [
+    { "id": "short-output",   "on": true,  "by": "fewer",  "effect": { "test": 18900000, "build": 5200000 } },
+    { "id": "whole-files",    "on": true,  "by": "fewer",  "effect": { "read": 10200000, "fix": 3400000 } },
+    { "id": "read-ahead",     "on": true,  "by": "fewer",  "effect": { "fix": 4100000, "read": 3300000, "chat": 2400000 } },
+    { "id": "web-short",      "on": true,  "by": "fewer",  "effect": { "web": 5200000 } },
+    { "id": "lean-helpers",   "on": true,  "by": "fewer",  "effect": { "help": 3200000 } },
+    { "id": "carry-over",     "on": true,  "by": "fewer",  "effect": { "chat": 1200000, "fix": 700000, "read": 600000 } },
+    { "id": "clear-reminder", "on": false, "by": "fewer",  "effect": { "test": 9600000, "fix": 8100000, "read": 7000000, "chat": 5400000, "search": 2600000, "build": 2600000 } },
+    { "id": "smaller-start",  "on": false, "by": "fewer",  "effect": { "test": 700000, "fix": 600000, "read": 500000, "chat": 500000, "search": 200000, "build": 200000, "help": 100000 } }
+  ],
+  "estimate": true,
+  "agents": {
+    "peak": 6,
+    "kinds": [
+      { "id": "main",     "tokens": 146000000, "count": 12, "saved": 55200000 },
+      { "id": "workflow", "tokens": 4600000,   "count": 20, "saved": 2100000 },
+      { "id": "explore",  "tokens": 1900000,   "count": 4,  "saved": 700000 },
+      { "id": "review",   "tokens": 1100000,   "count": 2,  "saved": 400000 },
+      { "id": "general",  "tokens": 0,         "count": 0,  "saved": 0 },
+      { "id": "fewer",    "tokens": 0,         "count": 0,  "saved": 0 },
+      { "id": "own",      "tokens": 0,         "count": 0,  "saved": 0 }
+    ]
   }
-  document.getElementById("what").textContent = num(d.tokens) + " tokens in the last " + num(d.days) + " days: " +
-    num(d.chats) + " chats, " + num(d.messages) + " messages, " + num(d.replies) + " replies" + (d.estimate ? " (what was saved is about)" : "");
-  var acts = document.querySelector("#activities tbody");
-  (d.activities || []).forEach(function (a) { row(acts, [a.id, num(a.tokens), num(a.count), num(a.saved)]); });
-  var sw = document.querySelector("#switches tbody");
-  (d.switches || []).forEach(function (s) {
-    var e = s.effect || {};
-    row(sw, [s.id, s.on ? "on" : "off", s.by, Object.keys(e).map(function (k) { return k + " " + num(e[k]); }).join(", ")]);
-  });
-})();
+}
+</script>
+
+<script>
+(function (root) {
+  "use strict";
+
+  // ---- Fixed text, keyed by id. No text from the data is ever shown. ----
+  const ACT_IDS = ["test", "fix", "read", "chat", "search", "build", "help", "web"];
+  const ACT = {
+    test: { name: "Testing", short: "Testing", what: "Running tests and reading what failed", one: "test run", many: "test runs", ang: 200, side: "left" },
+    fix: { name: "Fixing code", short: "Fixing", what: "Changing files and checking the change", one: "edit", many: "edits", ang: 245, side: "above" },
+    read: { name: "Reading code", short: "Reading", what: "Opening files to understand them", one: "file read", many: "file reads", ang: 295, side: "above" },
+    chat: { name: "Chat replies", short: "Chat", what: "Claude answering you in words", one: "reply", many: "replies", ang: 340, side: "right" },
+    search: { name: "Searching", short: "Search", what: "Finding where things are", one: "search", many: "searches", ang: 25, side: "right" },
+    build: { name: "Builds and logs", short: "Builds", what: "Builds, servers, logs and other commands", one: "run", many: "runs", ang: 70, side: "below" },
+    help: { name: "Helpers and workflows", short: "Helpers", what: "Agents Claude started to work beside it", one: "run", many: "runs", ang: 115, side: "below" },
+    web: { name: "Web", short: "Web", what: "Pages and searches online", one: "page", many: "pages", ang: 158, side: "left" }
+  };
+  const WITH_FEWER = "It comes with Fewer: run fewer on in a terminal.";
+  const SW_IDS = ["short-output", "whole-files", "read-ahead", "web-short", "lean-helpers", "carry-over", "clear-reminder", "smaller-start"];
+  const SW = {
+    "short-output": { name: "Short command output", what: "Claude sees the failures, errors and the end; the rest is kept", how: WITH_FEWER },
+    "whole-files": { name: "Whole files in one read", what: "No reading a file piece by piece", how: WITH_FEWER },
+    "read-ahead": { name: "Read-ahead", what: "What you ask for is ready in one step", how: WITH_FEWER },
+    "web-short": { name: "Web pages in short", what: "Only the part that answers", how: WITH_FEWER },
+    "lean-helpers": { name: "Lean helpers", what: "Short rules for every agent", how: WITH_FEWER },
+    "carry-over": { name: "Carry-over after /clear", what: "A fresh chat that still knows where you were", how: WITH_FEWER },
+    "clear-reminder": { name: "/clear reminder", what: "Tells you when a chat gets long, so you start fresh", how: "Run fewer analyze in a terminal and say yes: it shows the two lines to type in Claude Code." },
+    "smaller-start": { name: "Smaller start", what: "Your skills listed by name only; each still works", how: "Run fewer analyze in a terminal and say yes. fewer off takes it back." }
+  };
+  const BY_CLAUDE = "A Claude Code setting; Fewer only suggests it.";
+  const KIND_IDS = ["main", "workflow", "explore", "review", "general", "fewer", "own"];
+  const KIND = {
+    main: { name: "Your chats", short: "Your chats", one: "chat", many: "chats" },
+    workflow: { name: "Workflow agents", short: "Workflows", one: "agent", many: "agents" },
+    explore: { name: "Explore agents", short: "Explore", one: "agent", many: "agents" },
+    review: { name: "Review agents", short: "Review", one: "agent", many: "agents" },
+    general: { name: "Other Claude Code helpers", short: "General", one: "agent", many: "agents" },
+    fewer: { name: "Fewer's helpers", short: "Fewer", one: "agent", many: "agents" },
+    own: { name: "Your own agents", short: "Your own", one: "agent", many: "agents" }
+  };
+  const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const HEAT = [
+    { min: 30e6, c: "#EF4444", dot: "#FCA5A5", line: "rgba(239,68,68,.5)", glow: "rgba(239,68,68,.55)", hot: true },
+    { min: 20e6, c: "#F97316", dot: "#FDBA74", line: "rgba(249,115,22,.48)", glow: "rgba(249,115,22,.45)", hot: false },
+    { min: 10e6, c: "#EAB308", dot: "#FDE047", line: "rgba(234,179,8,.45)", glow: "rgba(234,179,8,.38)", hot: false },
+    { min: -1, c: "#3B82F6", dot: "#93C5FD", line: "rgba(59,130,246,.5)", glow: "rgba(59,130,246,.45)", hot: false }
+  ];
+  const CX = 500, CY = 350, RX = 290, RY = 215;
+  // The agents' small circles (map units): at most 4, in a column left of the help circle that
+  // leans left as it goes down, away from the help circle's label. It starts below the Web circle
+  // at its biggest, and its rows are far enough apart for each two-line label at 700px wide.
+  const AG_MAX = 4, AG_X = 228, AG_DX = 6, AG_Y0 = 514, AG_STEP = 53, AG_DMIN = 16, AG_DMAX = 40;
+
+  // ---- Plain functions: checks, formatting, heat, sums, preview, bars, agents ----
+  const hasOwn = Object.prototype.hasOwnProperty;
+  function isObj(o) { return o !== null && typeof o === "object" && !Array.isArray(o); }
+  function own(o, k) { return isObj(o) && hasOwn.call(o, k); }
+  function num(x) { return typeof x === "number" && isFinite(x) && x >= 0 ? x : 0; }
+
+  function fmtTok(t) {
+    const x = num(t);
+    if (x >= 999.95e6) return (Math.round(x / 1e8) / 10).toFixed(1) + "B";
+    if (x >= 995000) return (Math.round(x / 1e5) / 10).toFixed(1) + "M";
+    if (x >= 1000) return Math.round(x / 1000) + "K";
+    return String(Math.round(x));
+  }
+  function aboutTok(t, est) { return (est ? "about " : "") + fmtTok(t); }
+  function fmtCount(n) { return String(Math.round(num(n))).replace(/\B(?=(\d{3})+(?!\d))/g, ","); }
+  function plural(n, one, many) { return fmtCount(n) + " " + (Math.round(num(n)) === 1 ? one : many); }
+  function pct(a, b) {
+    if (!(b > 0)) return "0%";
+    const r = Math.round((a / b) * 100);
+    return r === 0 && a > 0 ? "under 1%" : r + "%";
+  }
+  function cap(s) { return s.charAt(0).toUpperCase() + s.slice(1); }
+  function period(days) {
+    if (days === 30 || days === 31) return "last month";
+    if (days === 7) return "last week";
+    if (days === 1) return "the last day";
+    return days > 0 ? "the last " + fmtCount(days) + " days" : "this time";
+  }
+  function parseDate(s) {
+    if (typeof s !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/.test(s)) return null;
+    const t = Date.parse(s);
+    return isFinite(t) ? t : null;
+  }
+  function fmtDate(t, year) {
+    const d = new Date(t);
+    return MONTHS[d.getMonth()] + " " + d.getDate() + (year ? ", " + d.getFullYear() : "");
+  }
+  function heat(t) {
+    for (let i = 0; i < HEAT.length; i++) if (t >= HEAT[i].min) return HEAT[i];
+    return HEAT[HEAT.length - 1];
+  }
+
+  // The data element's text to a checked model, or null when it is missing or broken.
+  function parseData(text) {
+    let o;
+    if (typeof text !== "string") return null;
+    try { o = JSON.parse(text); } catch (e) { return null; }
+    if (!isObj(o) || !Array.isArray(o.activities)) return null;
+    const acts = ACT_IDS.map(function (id) {
+      const a = o.activities.filter(function (x) { return isObj(x) && x.id === id; })[0];
+      return { id: id, tokens: a ? num(a.tokens) : 0, count: a ? num(a.count) : 0, saved: a ? num(a.saved) : 0 };
+    });
+    const switches = [], seen = [];
+    (Array.isArray(o.switches) ? o.switches : []).forEach(function (s) {
+      if (!isObj(s) || typeof s.id !== "string" || !own(SW, s.id) || seen.indexOf(s.id) >= 0) return;
+      seen.push(s.id);
+      const effect = {};
+      ACT_IDS.forEach(function (aid) { effect[aid] = own(s.effect, aid) ? num(s.effect[aid]) : 0; });
+      switches.push({ id: s.id, on: s.on === true, by: s.by === "claude" ? "claude" : "fewer", effect: effect });
+    });
+    let agents = null;
+    if (isObj(o.agents) && Array.isArray(o.agents.kinds)) {
+      const kinds = [], kseen = [];
+      o.agents.kinds.forEach(function (k) {
+        if (!isObj(k) || typeof k.id !== "string" || !own(KIND, k.id) || kseen.indexOf(k.id) >= 0) return;
+        kseen.push(k.id);
+        kinds.push({ id: k.id, tokens: num(k.tokens), count: num(k.count), saved: num(k.saved) });
+      });
+      if (kinds.length) agents = { peak: num(o.agents.peak), kinds: kinds };
+    }
+    return {
+      days: Math.round(num(o.days)), chats: num(o.chats), messages: num(o.messages), replies: num(o.replies),
+      made: parseDate(o.made), since: parseDate(o.fewerSince), estimate: o.estimate === true,
+      acts: acts, switches: switches, agents: agents
+    };
+  }
+
+  function actOf(d, id) { return d.acts.filter(function (a) { return a.id === id; })[0]; }
+  function effTotal(sw) { return ACT_IDS.reduce(function (s, id) { return s + sw.effect[id]; }, 0); }
+  function isOn(sw, over) { return own(over, sw.id) ? over[sw.id] === true : sw.on; }
+
+  // Totals that do not change with a preview.
+  function sums(d) {
+    let total = 0, saved = 0, could = 0;
+    d.acts.forEach(function (a) { total += a.tokens; saved += a.saved; });
+    d.switches.forEach(function (sw) { if (!sw.on) could += effTotal(sw); });
+    return { total: total, saved: saved, could: could };
+  }
+
+  // What the map shows with the switches in "over" flipped: a switch that is on, previewed off,
+  // adds its effect back; one that is off, previewed on, takes its effect off.
+  function preview(d, over) {
+    const delta = {}, cur = {}, change = {}, flipped = [];
+    let totalBase = 0, totalCur = 0;
+    ACT_IDS.forEach(function (id) { delta[id] = 0; });
+    d.switches.forEach(function (sw) {
+      if (isOn(sw, over || {}) === sw.on) return;
+      flipped.push(sw.id);
+      ACT_IDS.forEach(function (id) { delta[id] += sw.on ? sw.effect[id] : -sw.effect[id]; });
+    });
+    d.acts.forEach(function (a) {
+      cur[a.id] = Math.max(0, a.tokens + delta[a.id]);
+      change[a.id] = cur[a.id] - a.tokens;
+      totalBase += a.tokens;
+      totalCur += cur[a.id];
+    });
+    return { cur: cur, change: change, flipped: flipped, previewing: flipped.length > 0, totalBase: totalBase, totalCur: totalCur, diff: totalCur - totalBase };
+  }
+
+  function bannerView(d, p, over) {
+    const names = p.flipped.map(function (id) {
+      const sw = d.switches.filter(function (s) { return s.id === id; })[0];
+      return SW[id].name + (isOn(sw, over) ? " on" : " off");
+    });
+    return {
+      less: p.diff <= 0,
+      main: aboutTok(p.totalCur, d.estimate) + " instead of " + fmtTok(p.totalBase),
+      diff: p.diff < 0 ? "· " + fmtTok(-p.diff) + " less" : p.diff > 0 ? "· " + fmtTok(p.diff) + " more" : "· no change",
+      what: cap(period(d.days)) + ", with " + names.join(", ") + ". The circles show it too; the dashed rings show their size before."
+    };
+  }
+
+  function bars(d, p) {
+    const maxT = Math.max(p.totalBase, p.totalCur);
+    const segs = function (val) {
+      return d.acts.map(function (a) {
+        const t = val(a), h = heat(t), w = maxT > 0 ? (t / maxT) * 100 : 0;
+        return { id: a.id, w: w, bg: h.c, fg: h.c === "#EAB308" ? "#1E1B4B" : "#FFFFFF", label: w >= 9 ? ACT[a.id].short : "", title: ACT[a.id].name + ": " + fmtTok(t) };
+      });
+    };
+    const out = { before: { segs: segs(function (a) { return a.tokens; }), total: p.totalBase }, after: null };
+    if (p.previewing) {
+      out.after = { segs: segs(function (a) { return p.cur[a.id]; }), total: p.totalCur, cut: null };
+      if (p.diff < 0 && maxT > 0) out.after.cut = { w: (-p.diff / maxT) * 100, label: fmtTok(-p.diff) + " less", title: fmtTok(-p.diff) + " fewer tokens" };
+    }
+    return out;
+  }
+
+  function rowView(sw, aid, over, est) {
+    const on = isOn(sw, over), amt = aid ? sw.effect[aid] : effTotal(sw);
+    let text, tone;
+    if (!(amt > 0)) {
+      text = on !== sw.on ? "No change" : sw.on ? "Nothing saved yet" : "Nothing to save yet";
+      tone = "";
+    } else if (sw.on) {
+      text = on ? "Saves you " + aboutTok(amt, est) : "Without it: " + aboutTok(amt, est) + " more";
+      tone = on ? "save" : "cost";
+    } else {
+      text = on ? "With it: " + aboutTok(amt, est) + " less" : "Could save " + aboutTok(amt, est);
+      tone = on ? "save" : "";
+    }
+    return { on: on, changed: on !== sw.on, text: text, tone: tone, word: on ? "On" : "Off" };
+  }
+
+  function agentsInfo(d) {
+    if (!d.agents) return null;
+    const kinds = d.agents.kinds;
+    const main = kinds.filter(function (k) { return k.id === "main"; });
+    const others = kinds.filter(function (k) { return k.id !== "main"; }).sort(function (a, b) {
+      return b.tokens - a.tokens || KIND_IDS.indexOf(a.id) - KIND_IDS.indexOf(b.id);
+    });
+    const runs = others.reduce(function (s, k) { return s + k.count; }, 0);
+    return { list: main.concat(others), others: others, runs: runs, peak: d.agents.peak };
+  }
+  function agentsLine(info) {
+    if (Math.round(info.runs) < 1) return "No agents";
+    return plural(info.runs, "agent", "agents") + (Math.round(info.peak) > 1 ? " · up to " + fmtCount(info.peak) + " at once" : "");
+  }
+
+  function at(ang) {
+    const r = (ang * Math.PI) / 180;
+    return { x: CX + RX * Math.cos(r), y: CY + RY * Math.sin(r) };
+  }
+  function sizeScale(d) {
+    const mx = Math.max.apply(null, d.acts.map(function (a) { return a.tokens; }));
+    return mx > 40e6 ? Math.sqrt(40e6 / mx) : 1;
+  }
+  function dOf(t, k) { return 40 + 13 * Math.sqrt(num(t) / 1e6) * k; }
+  function curve(x0, y0, x1, y1, bend) {
+    const dx = x1 - x0, dy = y1 - y0;
+    const qx = (x0 + x1) / 2 - dy * bend, qy = (y0 + y1) / 2 + dx * bend;
+    return "M " + x0.toFixed(1) + " " + y0.toFixed(1) + " Q " + qx.toFixed(1) + " " + qy.toFixed(1) + " " + x1.toFixed(1) + " " + y1.toFixed(1);
+  }
+  // The agent kinds other than main that did work, as small circles beside the help circle,
+  // biggest first, each sized by its tokens next to the biggest's (in the map's 1000 x 700 units).
+  // With more than 4 kinds, the 4th circle stands for the rest ("2 more"); the panel lists them all.
+  function agentSpots(info) {
+    if (!info) return [];
+    let list = info.others.filter(function (x) { return x.tokens > 0; });
+    if (list.length > AG_MAX) {
+      const rest = list.slice(AG_MAX - 1);
+      list = list.slice(0, AG_MAX - 1).concat([{
+        id: "more", n: rest.length,
+        tokens: rest.reduce(function (s, x) { return s + x.tokens; }, 0),
+        saved: rest.reduce(function (s, x) { return s + x.saved; }, 0)
+      }]);
+    }
+    const top = list.reduce(function (m, x) { return Math.max(m, x.tokens); }, 0);
+    return list.map(function (x, i) {
+      const f = x.tokens / top;
+      return { id: x.id, n: x.n || 0, x: AG_X - i * AG_DX, y: AG_Y0 + i * AG_STEP, d: AG_DMIN + (AG_DMAX - AG_DMIN) * (isFinite(f) ? Math.sqrt(f) : 1), tokens: x.tokens, saved: x.saved };
+    });
+  }
+
+  function panelView(d, p, sel, info) {
+    const s = sums(d), est = d.estimate, per = period(d.days);
+    if (sel !== "you") {
+      const id = sel.slice(2), a = actOf(d, id), t = ACT[id], c = p.cur[id], ch = p.change[id];
+      const mine = d.switches.filter(function (sw) { return sw.on && sw.effect[id] > 0; });
+      const more = d.switches.filter(function (sw) { return !sw.on && sw.effect[id] > 0; });
+      const moreTotal = more.reduce(function (x, sw) { return x + sw.effect[id]; }, 0);
+      return {
+        back: true, eyebrow: "What Claude was doing", title: t.name, sub: t.what + " · " + plural(a.count, t.one, t.many),
+        aLabel: "Tokens", aVal: fmtTok(c), aAbout: est && c > 0, aNote: ch !== 0 ? per + ": " + fmtTok(a.tokens) : pct(c, p.totalCur) + " of all", aWas: ch !== 0,
+        bLabel: "Fewer saves you here", bVal: a.saved > 0 ? fmtTok(a.saved) : "Nothing yet", bAbout: est && a.saved > 0, bNote: a.saved > 0 ? "Without Fewer: " + aboutTok(a.tokens + a.saved, est) : "",
+        groups: [
+          { title: "On now", note: a.saved > 0 ? "saves you " + aboutTok(a.saved, est) : "", save: true, rows: mine, aid: id, empty: "Fewer has nothing for this yet." },
+          { title: "Try these", note: moreTotal > 0 ? "up to " + aboutTok(moreTotal, est) + " less" : "", save: false, rows: more, aid: id, empty: "Nothing more to try here." }
+        ],
+        kinds: id === "help" && info ? info : null
+      };
+    }
+    return {
+      back: false, eyebrow: "Made for you", title: "Fewer for you", sub: "Flip a switch to preview what it changes on the map.",
+      aLabel: "Your tokens", aVal: fmtTok(p.totalCur), aAbout: est && p.totalCur > 0,
+      aNote: p.previewing ? per + ": " + fmtTok(p.totalBase) : plural(d.chats, "chat", "chats") + " · " + plural(d.messages, "message", "messages"), aWas: p.previewing,
+      bLabel: "Fewer saves you", bVal: s.saved > 0 ? fmtTok(s.saved) : "Nothing yet", bAbout: est && s.saved > 0, bNote: s.saved > 0 ? "Without Fewer: " + aboutTok(s.total + s.saved, est) : "",
+      groups: [
+        { title: "On now", note: s.saved > 0 ? "saves you " + aboutTok(s.saved, est) : "", save: true, rows: d.switches.filter(function (sw) { return sw.on; }), aid: "", empty: "Fewer has nothing on yet." },
+        { title: "Try these", note: s.could > 0 ? "up to " + aboutTok(s.could, est) + " less" : "", save: false, rows: d.switches.filter(function (sw) { return !sw.on; }), aid: "", empty: "Nothing more to try now." }
+      ],
+      kinds: null
+    };
+  }
+
+  // ---- The page: built with createElement and textContent only ----
+  function clear(el) { while (el.firstChild) el.removeChild(el.firstChild); }
+
+  function place(el, x, y, d) {
+    const r = (d / 20).toFixed(2);
+    el.style.left = "calc(" + (x / 10).toFixed(2) + "% - " + r + "cqw)";
+    el.style.top = "calc(" + (y / 7).toFixed(2) + "% - " + r + "cqw)";
+    el.style.width = (d / 10).toFixed(2) + "cqw";
+    el.style.height = (d / 10).toFixed(2) + "cqw";
+  }
+
+  function setBig(ui, el, text, about) {
+    clear(el);
+    if (about) el.appendChild(ui.E("span", "about", "about "));
+    el.appendChild(ui.doc.createTextNode(text));
+  }
+
+  function build(doc, d) {
+    const E = function (tag, cls, text) {
+      const e = doc.createElement(tag);
+      if (cls) e.className = cls;
+      if (text !== undefined) e.textContent = text;
+      return e;
+    };
+    const byId = function (id) {
+      const e = doc.getElementById(id);
+      if (!e) throw new Error("page part missing: " + id);
+      return e;
+    };
+    const ui = { doc: doc, d: d, E: E, byId: byId, sel: "you", over: {}, k: sizeScale(d), info: agentsInfo(d), panelKey: null, rows: [] };
+    const s = sums(d), est = d.estimate;
+
+    const pills = byId("fm-pills");
+    if (d.days > 0) pills.appendChild(E("span", "pill", d.days === 1 ? "Last day" : "Last " + fmtCount(d.days) + " days"));
+    if (d.since !== null) pills.appendChild(E("span", "pill", "Fewer on since " + fmtDate(d.since, false)));
+
+    const totals = [
+      { label: d.days > 0 ? "Your tokens, " + (d.days === 1 ? "last day" : "last " + fmtCount(d.days) + " days") : "Your tokens", v: s.total, note: plural(d.chats, "chat", "chats") + " · " + plural(d.messages, "message", "messages") + " · " + plural(d.replies, "reply", "replies"), color: "var(--ink)" },
+      { label: "Fewer saved you", v: s.saved, note: "Without Fewer: " + aboutTok(s.total + s.saved, est), color: "var(--save)" },
+      { label: "You could save more", v: s.could, note: s.could > 0 ? "Try the switches beside the map" : "Nothing more to try now", color: "var(--brand)" }
+    ];
+    const tw = byId("fm-totals");
+    totals.forEach(function (t, i) {
+      const card = E("div", "total");
+      card.style.animationDelay = (0.05 + i * 0.05).toFixed(2) + "s";
+      card.appendChild(E("span", "total-l", t.label));
+      const v = E("span", "total-v");
+      v.style.color = t.color;
+      setBig(ui, v, fmtTok(t.v), est && t.v > 0);
+      card.appendChild(v);
+      card.appendChild(E("span", "total-n", t.note));
+      tw.appendChild(card);
+    });
+
+    if (d.made !== null) {
+      const made = byId("fm-made");
+      made.textContent = "Numbers from " + fmtDate(d.made, true) + ".";
+      made.hidden = false;
+    }
+    byId("fm-pfoot").textContent = "A switch only previews: it shows what " + period(d.days) + " would have cost. Nothing changes until you choose it.";
+
+    // The map: You in the middle, the activities around it.
+    const box = byId("fm-box");
+    ACT_IDS.forEach(function (id, i) {
+      const p = at(ACT[id].ang);
+      byId("fm-eb-" + id).setAttribute("d", curve(CX, CY, p.x, p.y, 0.05));
+      byId("fm-ed-" + id).setAttribute("d", curve(CX, CY, p.x, p.y, 0.05));
+      byId("fm-eb-" + id).style.animationDelay = (0.2 + i * 0.07).toFixed(2) + "s";
+    });
+    const you = E("button", "node you");
+    you.type = "button";
+    you.appendChild(E("span", "you-k", "You"));
+    ui.youV = you.appendChild(E("span", "you-v"));
+    ui.youS = you.appendChild(E("span", "you-s"));
+    you.addEventListener("click", function () { select(ui, "you"); });
+    box.appendChild(you);
+    ui.you = you;
+
+    ui.nodes = {};
+    ACT_IDS.forEach(function (id) {
+      const g = E("div", "ghost");
+      g.setAttribute("aria-hidden", "true");
+      const p = at(ACT[id].ang);
+      place(g, p.x, p.y, dOf(actOf(d, id).tokens, ui.k));
+      box.appendChild(g);
+      ui.nodes[id] = { ghost: g };
+    });
+
+    ACT_IDS.forEach(function (id, i) {
+      const t = ACT[id], n = ui.nodes[id];
+      const b = E("button", "node act");
+      b.type = "button";
+      b.style.animationDelay = (0.55 + i * 0.08).toFixed(2) + "s";
+      n.pulse = b.appendChild(E("span", "pulse"));
+      n.pulse.setAttribute("aria-hidden", "true");
+      const lbl = b.appendChild(E("span", "lbl lbl-" + t.side));
+      lbl.appendChild(E("span", "lbl-n", t.name));
+      n.tok = lbl.appendChild(E("span", "lbl-t"));
+      n.tag = lbl.appendChild(E("span", "tag"));
+      n.tag.hidden = true;
+      if (id === "help" && ui.info) lbl.appendChild(E("span", "lbl-a", agentsLine(ui.info)));
+      b.addEventListener("click", function () { select(ui, "a:" + id); });
+      box.appendChild(b);
+      n.b = b;
+    });
+
+    // The agents' small circles, after the activities so a dimmed circle never covers them.
+    ui.agentEls = {};
+    const hp = at(ACT.help.ang);
+    agentSpots(ui.info).forEach(function (spot, i) {
+      const c = E("div", "agent");
+      c.setAttribute("aria-hidden", "true");
+      c.style.animationDelay = (i * 0.06).toFixed(2) + "s";
+      place(c, spot.x, spot.y, spot.d);
+      const lbl = c.appendChild(E("span", "lbl lbl-left"));
+      const top = lbl.appendChild(E("span", "lbl-top"));
+      top.appendChild(E("span", "lbl-n", spot.id === "more" ? fmtCount(spot.n) + " more" : KIND[spot.id].short));
+      top.appendChild(E("span", "lbl-t", fmtTok(spot.tokens)));
+      if (spot.saved > 0) lbl.appendChild(E("span", "tag less", "saved " + fmtTok(spot.saved)));
+      box.appendChild(c);
+      byId("fm-agl-" + i).setAttribute("d", "M " + hp.x.toFixed(1) + " " + hp.y.toFixed(1) + " L " + spot.x.toFixed(1) + " " + spot.y.toFixed(1));
+      ui.agentEls[spot.id] = c;
+    });
+
+    // Before and after bars.
+    const bw = byId("fm-bars");
+    const mkBar = function () {
+      const row = E("div", "bar"), l = E("span", "bar-l"), track = E("div", "bar-t"), v = E("span", "bar-v");
+      row.appendChild(l);
+      row.appendChild(track);
+      row.appendChild(v);
+      const segs = ACT_IDS.map(function () { return track.appendChild(E("div", "seg")); });
+      bw.appendChild(row);
+      return { row: row, l: l, track: track, v: v, segs: segs };
+    };
+    ui.bar1 = mkBar();
+    ui.bar2 = mkBar();
+    ui.bar2.cut = ui.bar2.track.appendChild(E("div", "seg cut named"));
+
+    byId("fm-end").addEventListener("click", function () {
+      ui.over = {};
+      render(ui);
+      byId("fm-map-title").focus();
+    });
+    byId("fm-back").addEventListener("click", function () {
+      select(ui, "you");
+      byId("fm-ptitle").focus();
+    });
+    doc.addEventListener("keydown", function (e) {
+      if (e.key !== "Escape" || ui.sel === "you") return;
+      // The panel is rebuilt, so focus in it would be lost: it moves to the panel's title.
+      const panel = byId("fm-panel");
+      let inPanel = false;
+      for (let n = doc.activeElement; n; n = n.parentNode) if (n === panel) inPanel = true;
+      select(ui, "you");
+      if (inPanel) byId("fm-ptitle").focus();
+    });
+    return ui;
+  }
+
+  function select(ui, sel) {
+    ui.sel = sel;
+    render(ui);
+  }
+
+  function flip(ui, sw) {
+    const next = {};
+    Object.keys(ui.over).forEach(function (k) { next[k] = ui.over[k]; });
+    next[sw.id] = !isOn(sw, ui.over);
+    ui.over = next;
+    render(ui);
+  }
+
+  function render(ui) {
+    const d = ui.d, p = preview(d, ui.over), every = ui.sel === "you";
+
+    ACT_IDS.forEach(function (id) {
+      const c = p.cur[id], h = heat(c), w = 1.6 + 1.1 * Math.sqrt(c / 1e6) * ui.k;
+      const base = ui.byId("fm-eb-" + id), dots = ui.byId("fm-ed-" + id);
+      ui.byId("fm-e-" + id).style.opacity = every || ui.sel === "a:" + id ? "1" : "0.12";
+      base.style.stroke = h.line;
+      base.style.strokeWidth = w.toFixed(2);
+      dots.style.stroke = h.dot;
+      dots.style.strokeWidth = Math.max(2.4, w * 0.58).toFixed(2);
+    });
+
+    ui.youV.textContent = fmtTok(p.totalCur);
+    ui.youS.textContent = !p.previewing ? "tokens" : p.diff < 0 ? "−" + fmtTok(-p.diff) : p.diff > 0 ? "+" + fmtTok(p.diff) : "no change";
+    ui.youS.className = "you-s" + (!p.previewing ? "" : p.diff <= 0 ? " less" : " more");
+    ui.you.setAttribute("aria-pressed", every ? "true" : "false");
+
+    ACT_IDS.forEach(function (id) {
+      const n = ui.nodes[id], c = p.cur[id], ch = p.change[id], h = heat(c), pos = at(ACT[id].ang);
+      const picked = ui.sel === "a:" + id, glow = "0 0 34px " + h.glow;
+      place(n.b, pos.x, pos.y, dOf(c, ui.k));
+      n.b.className = "node act" + (h.hot ? " hot" : "");
+      n.b.style.backgroundColor = h.c;
+      n.b.style.boxShadow = picked ? "inset 0 0 0 1px rgba(255,255,255,.35), 0 0 0 4px #100E27, 0 0 0 7px #FFFFFF, " + glow : "inset 0 0 0 1px rgba(255,255,255,.35), " + glow;
+      n.b.style.opacity = every || picked ? "1" : "0.3";
+      n.b.setAttribute("aria-pressed", picked ? "true" : "false");
+      n.pulse.style.borderColor = h.c;
+      n.tok.textContent = fmtTok(c);
+      n.tag.hidden = ch === 0;
+      n.tag.className = "tag " + (ch < 0 ? "less" : "more");
+      n.tag.textContent = ch === 0 ? "" : (ch < 0 ? "−" : "+") + fmtTok(Math.abs(ch));
+      n.ghost.className = "ghost" + (ch !== 0 ? " on" : "");
+    });
+
+    const showAgents = ui.sel === "a:help" && ui.info !== null;
+    ui.byId("fm-box").className = "mapbox" + (showAgents ? " agents-on" : "");
+
+    const b = bars(d, p);
+    const fill = function (bar, data, label, labelColor, totalColor, op) {
+      bar.l.textContent = label;
+      bar.l.style.color = labelColor;
+      bar.track.style.opacity = op;
+      bar.v.textContent = fmtTok(data.total);
+      bar.v.style.color = totalColor;
+      data.segs.forEach(function (sg, i) {
+        const el = bar.segs[i];
+        el.style.width = sg.w.toFixed(2) + "%";
+        el.style.backgroundColor = sg.bg;
+        el.style.color = sg.fg;
+        el.className = "seg" + (sg.label ? " named" : "");
+        el.textContent = sg.label;
+        el.setAttribute("title", sg.title);
+      });
+    };
+    fill(ui.bar1, b.before, p.previewing ? cap(period(d.days)) : "All your tokens", "#A5B4FC", "#FFFFFF", p.previewing ? "0.55" : "1");
+    ui.bar2.row.hidden = !p.previewing;
+    if (b.after) {
+      fill(ui.bar2, b.after, "With the preview", "#FDE68A", p.diff < 0 ? "#5EEAD4" : p.diff > 0 ? "#FCA5A5" : "#FFFFFF", "1");
+      const cut = b.after.cut;
+      ui.bar2.cut.hidden = !cut;
+      ui.bar2.cut.style.width = cut ? cut.w.toFixed(2) + "%" : "0%";
+      ui.bar2.cut.textContent = cut ? cut.label : "";
+      ui.bar2.cut.setAttribute("title", cut ? cut.title : "");
+    }
+
+    const bb = ui.byId("fm-banner-box");
+    bb.hidden = !p.previewing;
+    ui.byId("fm-end").hidden = !p.previewing;
+    if (p.previewing) {
+      const v = bannerView(d, p, ui.over);
+      bb.className = "banner " + (v.less ? "less" : "more");
+      ui.byId("fm-banner-main").textContent = v.main;
+      ui.byId("fm-banner-diff").textContent = v.diff;
+      ui.byId("fm-banner-what").textContent = v.what;
+    }
+
+    renderPanel(ui, p);
+  }
+
+  function renderPanel(ui, p) {
+    const d = ui.d, E = ui.E, est = d.estimate;
+    const v = panelView(d, p, ui.sel, ui.info);
+    if (ui.panelKey !== ui.sel) {
+      ui.panelKey = ui.sel;
+      ui.byId("fm-eyebrow").textContent = v.eyebrow;
+      ui.byId("fm-back").hidden = !v.back;
+      ui.byId("fm-ptitle").textContent = v.title;
+      ui.byId("fm-psub").textContent = v.sub;
+      ui.byId("fm-al").textContent = v.aLabel;
+      ui.byId("fm-bl").textContent = v.bLabel;
+      setBig(ui, ui.byId("fm-bv"), v.bVal, v.bAbout);
+      ui.byId("fm-bn").textContent = v.bNote;
+      ui.byId("fm-bn").hidden = !v.bNote;
+
+      const kw = ui.byId("fm-kinds");
+      clear(kw);
+      kw.hidden = !v.kinds;
+      if (v.kinds) {
+        const head = kw.appendChild(E("div", "group-h"));
+        head.appendChild(E("h3", "", "Agents"));
+        head.appendChild(E("span", "group-n", agentsLine(v.kinds)));
+        v.kinds.list.forEach(function (k) {
+          const t = KIND[k.id];
+          const row = kw.appendChild(E("div", "kind" + (k.tokens > 0 || k.count > 0 ? "" : " zero")));
+          const r1 = row.appendChild(E("div", "kind-r"));
+          r1.appendChild(E("span", "kind-name", t.name));
+          r1.appendChild(E("span", "kind-tok", fmtTok(k.tokens)));
+          const r2 = row.appendChild(E("div", "kind-r"));
+          r2.appendChild(E("span", "kind-c", plural(k.count, t.one, t.many)));
+          r2.appendChild(E("span", "kind-s", k.saved > 0 ? "Fewer saved " + aboutTok(k.saved, est) : "Nothing saved"));
+        });
+      }
+
+      const gw = ui.byId("fm-groups");
+      clear(gw);
+      ui.rows = [];
+      v.groups.forEach(function (g) {
+        const box = gw.appendChild(E("div", "group"));
+        const h = box.appendChild(E("div", "group-h"));
+        h.appendChild(E("h3", "", g.title));
+        h.appendChild(E("span", "group-n" + (g.save ? " save" : ""), g.note));
+        g.rows.forEach(function (sw) { ui.rows.push(buildRow(ui, box, sw, g.aid)); });
+        if (!g.rows.length) box.appendChild(E("p", "empty", g.empty));
+      });
+    }
+    setBig(ui, ui.byId("fm-av"), v.aVal, v.aAbout);
+    const an = ui.byId("fm-an");
+    an.textContent = v.aNote;
+    an.className = "stat-n" + (v.aWas ? " was" : "");
+    ui.rows.forEach(function (r) {
+      const rv = rowView(r.sw, r.aid, ui.over, est);
+      r.row.className = "row" + (rv.changed ? " changed" : "");
+      r.chip.hidden = !rv.changed;
+      r.amt.textContent = rv.text;
+      r.amt.className = "row-amt" + (rv.tone ? " " + rv.tone : "");
+      r.btn.setAttribute("aria-checked", rv.on ? "true" : "false");
+      r.word.textContent = rv.word;
+    });
+  }
+
+  function buildRow(ui, parent, sw, aid) {
+    const E = ui.E, t = SW[sw.id];
+    const row = parent.appendChild(E("div", "row"));
+    const body = row.appendChild(E("div", "row-b"));
+    const top = body.appendChild(E("div", "row-t"));
+    top.appendChild(E("span", "row-name", t.name));
+    const chip = top.appendChild(E("span", "chip", "Preview"));
+    chip.hidden = true;
+    body.appendChild(E("span", "row-what", t.what));
+    if (!sw.on) body.appendChild(E("span", "row-how", t.how));
+    if (sw.by === "claude") body.appendChild(E("span", "row-how", BY_CLAUDE));
+    const amt = body.appendChild(E("span", "row-amt"));
+    const btn = row.appendChild(E("button", "sw"));
+    btn.type = "button";
+    btn.setAttribute("role", "switch");
+    btn.setAttribute("aria-label", t.name);
+    const word = btn.appendChild(E("span", "sw-word"));
+    const track = btn.appendChild(E("span", "track"));
+    track.setAttribute("aria-hidden", "true");
+    track.appendChild(E("span", "knob"));
+    btn.addEventListener("click", function () { flip(ui, sw); });
+    return { sw: sw, aid: aid, row: row, chip: chip, amt: amt, btn: btn, word: word };
+  }
+
+  // On a narrow screen the map scrolls in its own box (it is never narrower than 700px): it
+  // starts with You in the middle of that box, not at the map's left edge. A wide screen has
+  // nothing to scroll and is left as it is.
+  function centerOnYou(doc) {
+    const sc = doc.getElementById("fm-scroll"), box = doc.getElementById("fm-box");
+    if (!sc || !box || typeof sc.getBoundingClientRect !== "function" || typeof box.getBoundingClientRect !== "function") return;
+    const room = sc.scrollWidth - sc.clientWidth;
+    if (!(room > 0)) return;
+    const b = box.getBoundingClientRect(), s = sc.getBoundingClientRect();
+    const x = b.left - s.left + sc.scrollLeft + (b.width * CX) / 1000;
+    sc.scrollLeft = Math.round(Math.max(0, Math.min(room, x - sc.clientWidth / 2)));
+  }
+
+  // Draw the map from the data element, or one plain line when it is missing or broken.
+  function start(doc) {
+    const app = doc.getElementById("fm-app"), none = doc.getElementById("fm-none");
+    const src = doc.getElementById("fewer-map-data");
+    const fail = function (err) {
+      if (err && root.console) root.console.error(err);
+      if (app) app.hidden = true;
+      if (none) none.hidden = false;
+      return null;
+    };
+    const d = src ? parseData(src.textContent) : null;
+    if (!d || !app) return fail(null);
+    try {
+      const ui = build(doc, d);
+      render(ui);
+      app.hidden = false;
+      if (none) none.hidden = true;
+      centerOnYou(doc);
+      return ui;
+    } catch (err) {
+      return fail(err);
+    }
+  }
+
+  const api = {
+    ACT_IDS: ACT_IDS, SW_IDS: SW_IDS, KIND_IDS: KIND_IDS, ACT: ACT, SW: SW, KIND: KIND, HEAT: HEAT,
+    num: num, fmtTok: fmtTok, fmtCount: fmtCount, plural: plural, period: period, heat: heat, parseData: parseData,
+    sums: sums, preview: preview, bannerView: bannerView, bars: bars, rowView: rowView, agentsInfo: agentsInfo,
+    agentsLine: agentsLine, agentSpots: agentSpots, panelView: panelView, at: at, dOf: dOf, sizeScale: sizeScale,
+    centerOnYou: centerOnYou, start: start, render: render
+  };
+  root.FewerMap = api;
+  if (root.document) api.ui = start(root.document);
+})(typeof window !== "undefined" ? window : this);
 </script>
 </body>
 </html>

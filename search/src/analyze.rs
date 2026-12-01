@@ -39,6 +39,18 @@
 //! its replies re-read past LONG; a smaller start, while Fewer is on (`fewer on` brings it), when
 //! Claude Code's folder has skills not listed by name only: their descriptions' tokens, once every
 //! reply.
+//!
+//! Who did the work (the map's agents, 2026-12-01): the same tokens split by agent kind. The chats
+//! themselves (main); a workflow's agents (`<session>/subagents/workflows/<run>/`, or a .meta.json
+//! saying `inWorkflowRun` or agentType workflow-subagent); a helper of the Agent or Task tool by its
+//! type: the .meta.json beside its file, else the subagent_type of the call that started it (its
+//! result names the helper's agentId), else the type its lines name: Explore, code review agents
+//! (review), Claude Code's general-purpose and its other own types, plugins' and Fewer's lean
+//! helper type `fewer-worker` (general), any other type the person made (own: never named, only counted);
+//! fewer's own runs (helpers.jsonl, and a chat Claude Code kept of one: fewer). Each kind's agents
+//! run (chats for main), and what Fewer's short outputs kept out of its replies. The most at once:
+//! each agent's stretches of work from its replies' times (a new one after a pause of more than
+//! PAUSE, or when the person sent a message), the most of them at one moment.
 
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
@@ -59,7 +71,9 @@ const ABOUT: &str = "The Fewer map: where your Claude Code tokens went in the la
 counted on this computer from your own chats (token counts only, never a chat's words), by what
 Claude was doing: running tests, changing files, reading files, answering in words, finding
 things, other commands, helpers and workflows, the web. With what Fewer saved in each, and what
-could save more. It prints a short summary, writes the map in Fewer's store (map/index.html: one
+could save more. The same tokens by who did the work too: your chats, workflows' agents, Claude
+Code's helpers, Fewer's own helpers and your own agents (counted, never named), and the most that
+worked at once. It prints a short summary, writes the map in Fewer's store (map/index.html: one
 page, nothing is sent anywhere) and opens it in your browser (--no-open: not); --json prints only
 the map's numbers. In a terminal it then asks before turning on each of Fewer's switches that
 could save more.";
@@ -75,8 +89,24 @@ const BUILD: usize = 5;
 const HELP: usize = 6;
 const WEB: usize = 7;
 
+/// The agent kinds, in the map's order (who did the work): an agent kind's number is its place in
+/// each array here.
+pub const KINDS: [&str; 7] = ["main", "workflow", "explore", "review", "general", "fewer", "own"];
+const MAIN: usize = 0;
+const WORKFLOW: usize = 1;
+const EXPLORE: usize = 2;
+const REVIEW: usize = 3;
+const GENERAL: usize = 4;
+const FEWER: usize = 5;
+const OWN: usize = 6;
+/// Claude Code's own helper types that are no Explore and no review (general-purpose when a call
+/// names none), lowercase.
+const CLAUDE_TYPES: [&str; 8] = ["", "general-purpose", "plan", "statusline-setup", "output-style-setup", "claude-code-guide", "fork", "worker"];
+/// An agent's replies further apart than this (seconds) are two stretches of work, not one.
+const PAUSE: i64 = 600;
+
 /// Each activity as the summary says it.
-const WORDS: [&str; 8] = ["running tests", "changing files", "reading files", "answering in words", "finding things", "other commands", "helpers and workflows", "the web"];
+const WORDS: [&str; 8] =["running tests", "changing files", "reading files", "answering in words", "finding things", "other commands", "helpers and workflows", "the web"];
 
 /// The days looked back without --days, and the most --days takes.
 const DAYS: u64 = 30;
@@ -126,6 +156,13 @@ pub struct Totals {
     /// the chats with a reply past LONG, and the outputs Fewer shortened that kept something out
     pub long_chats: u64,
     pub shortened: u64,
+    /// by agent kind (KINDS): its tokens (they add up to the total too), its agents run (chats for
+    /// main), and what Fewer's short outputs kept out of its replies
+    pub agent_tokens: [u64; 7],
+    pub agent_count: [u64; 7],
+    pub agent_short: [f64; 7],
+    /// every agent's stretches of work, from and until (seconds), for the most at once
+    pub spans: Vec<(i64, i64)>,
 }
 
 impl Totals {
@@ -137,6 +174,12 @@ impl Totals {
             self.short[k] += o.short[k];
             self.long[k] += o.long[k];
         }
+        for k in 0..7 {
+            self.agent_tokens[k] += o.agent_tokens[k];
+            self.agent_count[k] += o.agent_count[k];
+            self.agent_short[k] += o.agent_short[k];
+        }
+        self.spans.extend_from_slice(&o.spans);
         self.chats += o.chats;
         self.messages += o.messages;
         self.replies += o.replies;
@@ -150,12 +193,16 @@ impl Totals {
 }
 
 /// One reply as its lines say it: whether a helper's, its time, its usage (input, cache writes,
-/// cache reads, output: its first line's) and its tool calls' activities.
+/// cache reads, output: its first line's) and its tool calls' activities; whether it is the first
+/// of its thread after a message the person sent; a helper's reply in a chat's own file: the
+/// helper's agentId and the type its line names (attributionAgent).
 struct Reply {
     side: bool,
     ts: String,
     tok: [u64; 4],
     kinds: Vec<usize>,
+    turn: bool,
+    agent: Option<(String, String)>,
 }
 
 /// A reply added to the totals: a helper's all to help; else its tokens split evenly among its
@@ -285,23 +332,49 @@ struct FileRead {
     /// a message the person sent in the window that no reply answered yet, and those answered
     asked: bool,
     messages: u64,
+    /// a message the person sent (in the window or not) since the thread's last reply
+    turn: bool,
+    /// a helper's file: the type its lines name (attributionAgent, the first)
+    attribution: Option<String>,
+    /// a chat's own file: its Agent and Task calls (id: the subagent_type they name, "" for none),
+    /// the helpers their results name (agentId: the call's id), and whether it ran a workflow
+    calls: HashMap<String, String>,
+    launched: HashMap<String, String>,
+    workflow: bool,
 }
 
 impl FileRead {
     fn new(helper: bool) -> FileRead {
-        FileRead { helper, order: Vec::new(), replies: HashMap::new(), tools: HashMap::new(), waiting: [0.0; 8], short: [0.0; 8], shortened: 0, asked: false, messages: 0 }
+        FileRead {
+            helper,
+            order: Vec::new(),
+            replies: HashMap::new(),
+            tools: HashMap::new(),
+            waiting: [0.0; 8],
+            short: [0.0; 8],
+            shortened: 0,
+            asked: false,
+            messages: 0,
+            turn: false,
+            attribution: None,
+            calls: HashMap::new(),
+            launched: HashMap::new(),
+            workflow: false,
+        }
     }
 
     /// One line. Only a line that can matter is parsed: a reply (with usage), a tool's result that
-    /// names a saved run, a user line that is no tool's result, the first naming a folder.
+    /// names a saved run or a helper started (its agentId), a user line that is no tool's result,
+    /// the first naming a folder.
     fn line(&mut self, l: &[u8], since: &str, runs: &Runs, cwd: &mut String) {
         let Ok(s) = std::str::from_utf8(l) else { return };
         let reply = s.contains("\"usage\"");
         let result = s.contains("\"tool_result\"") && s.contains(" saved as ");
+        let started = !self.helper && s.contains("\"tool_result\"") && s.contains("\"agentId\"");
         // (JSON with spaces after its colons too: "type": "user")
         let user = s.contains("\"user\"") && !s.contains("\"tool_result\"");
         let folder = cwd.is_empty() && s.contains("\"cwd\"");
-        if !(reply || result || user || folder) {
+        if !(reply || result || started || user || folder) {
             return;
         }
         let Ok(o) = json::parse(l.trim_ascii()) else { return };
@@ -317,11 +390,17 @@ impl FileRead {
                 let Some(m) = o.get("message") else { return };
                 let Some(id) = m.get("id").and_then(Json::str) else { return };
                 let side = self.helper || o.get("isSidechain").and_then(Json::bool) == Some(true);
+                let named = |k: &str| o.get(k).and_then(Json::str).unwrap_or("").to_string();
+                if self.helper && self.attribution.is_none() {
+                    self.attribution = o.get("attributionAgent").and_then(Json::str).map(str::to_string);
+                }
                 if !self.replies.contains_key(id) {
                     let u = m.get("usage");
                     let n = |k: &str| u.and_then(|u| u.get(k)).and_then(Json::int).unwrap_or(0).max(0) as u64;
                     let tok = [n("input_tokens"), n("cache_creation_input_tokens"), n("cache_read_input_tokens"), n("output_tokens")];
-                    self.replies.insert(id.to_string(), Reply { side, ts: ts.to_string(), tok, kinds: Vec::new() });
+                    let turn = !side && std::mem::take(&mut self.turn);
+                    let agent = (side && !self.helper).then(|| (named("agentId"), named("attributionAgent")));
+                    self.replies.insert(id.to_string(), Reply { side, ts: ts.to_string(), tok, kinds: Vec::new(), turn, agent });
                     self.order.push(id.to_string());
                     // (a reply of this file's own thread reads again all that came before it)
                     if inside && side == self.helper {
@@ -334,12 +413,18 @@ impl FileRead {
                 }
                 let Some(Json::Arr(content)) = m.get("content") else { return };
                 for p in content.iter().filter(|p| p.get("type").and_then(Json::str) == Some("tool_use")) {
-                    let k = tool_kind(p.get("name").and_then(Json::str).unwrap_or(""), p.get("input"));
+                    let name = p.get("name").and_then(Json::str).unwrap_or("");
+                    let k = tool_kind(name, p.get("input"));
                     if let Some(r) = self.replies.get_mut(id) {
                         r.kinds.push(k);
                     }
                     if let Some(t) = p.get("id").and_then(Json::str) {
                         self.tools.insert(t.to_string(), if side { HELP } else { k });
+                        if !side && matches!(name, "Agent" | "Task") {
+                            let ty = p.get("input").and_then(|i| i.get("subagent_type")).and_then(Json::str).unwrap_or("");
+                            self.calls.insert(t.to_string(), ty.to_string());
+                        }
+                        self.workflow |= !side && name == "Workflow";
                     }
                 }
             }
@@ -348,6 +433,14 @@ impl FileRead {
                     // (a compaction: what came before it is not read again)
                     self.close();
                     return;
+                }
+                // (an Agent or Task call's result names the helper it started: its agentId)
+                if started
+                    && let Some(agent) = o.get("toolUseResult").and_then(|r| r.get("agentId")).and_then(Json::str)
+                    && let Some(Json::Arr(parts)) = o.get("message").and_then(|m| m.get("content"))
+                    && let Some(call) = parts.iter().find_map(|p| p.get("tool_use_id").and_then(Json::str))
+                {
+                    self.launched.insert(agent.to_string(), call.to_string());
                 }
                 if result {
                     let Some(Json::Arr(parts)) = o.get("message").and_then(|m| m.get("content")) else { return };
@@ -371,8 +464,9 @@ impl FileRead {
                     }
                     return;
                 }
-                if !self.helper && inside && crate::tokens::sent(&o) {
-                    self.asked = true;
+                if !self.helper && crate::tokens::sent(&o) {
+                    self.turn = true;
+                    self.asked |= inside;
                 }
             }
             _ => {}
@@ -404,28 +498,194 @@ impl FileRead {
 /// What gives a file's lines: it calls the function it gets with each line.
 type Feed<'f> = dyn FnMut(&mut dyn FnMut(&[u8])) + 'f;
 
-/// One chat being counted, a file at a time; each reply once by its message id.
+/// A helper's own file (`<session>/subagents/[workflows/<run>/]agent-<id>.jsonl`): whether a
+/// workflow's agent, its id, and what the .meta.json beside it says (its type, whether Claude
+/// Code's own, the call that started it).
+#[derive(Debug, Default, PartialEq)]
+struct Helper {
+    workflow: bool,
+    id: String,
+    ty: Option<String>,
+    built_in: Option<bool>,
+    call: Option<String>,
+}
+
+impl Helper {
+    fn of(p: &Path) -> Helper {
+        let parts: Vec<String> = p.components().map(|c| c.as_os_str().to_string_lossy().to_ascii_lowercase()).collect();
+        let stem = p.file_stem().and_then(|s| s.to_str()).unwrap_or("");
+        let meta = std::fs::read(p.with_extension("meta.json")).ok().and_then(|t| json::parse(&t).ok());
+        let field = |k: &str| meta.as_ref().and_then(|m| m.get(k)).and_then(Json::str).map(str::to_string);
+        Helper {
+            workflow: parts.windows(2).any(|w| w[0] == "subagents" && w[1] == "workflows") || meta.as_ref().and_then(|m| m.get("inWorkflowRun")).and_then(Json::bool) == Some(true),
+            id: stem.strip_prefix("agent-").unwrap_or(stem).to_string(),
+            ty: field("agentType"),
+            built_in: meta.as_ref().and_then(|m| m.get("isBuiltIn")).and_then(Json::bool),
+            call: field("toolUseId"),
+        }
+    }
+
+    /// Its kind: a workflow's agent; else by its type, from its .meta.json, else the call that
+    /// started it (`calls`: by the call's id; `launched`: the call's id by the helper's agentId),
+    /// else what its lines name.
+    fn kind(&self, calls: &HashMap<String, String>, launched: &HashMap<String, String>, attribution: Option<&str>) -> usize {
+        if self.workflow {
+            return WORKFLOW;
+        }
+        let call = self.call.as_ref().or_else(|| launched.get(&self.id)).and_then(|c| calls.get(c));
+        let ty = self.ty.as_deref().or(call.map(String::as_str)).or(attribution).unwrap_or("");
+        agent_kind(ty, self.built_in)
+    }
+}
+
+/// An agent type's kind: workflow-subagent a workflow's; Explore; Claude Code's own types,
+/// plugins' (`plugin:name`) and Fewer's lean helper types (`fewer-...`: the type Fewer's rules
+/// give every Claude Code helper; Fewer's own runs are its helpers.jsonl's): review when its name
+/// says so, else general (general-purpose when none is named); a type the person made: own
+/// (`built_in`: the .meta.json's word on it; without one, a name with "review" is taken for a
+/// review agent).
+fn agent_kind(ty: &str, built_in: Option<bool>) -> usize {
+    let t = ty.trim().to_ascii_lowercase();
+    let (plugin, name) = match t.rsplit_once(':') {
+        Some((_, n)) => (true, n),
+        None => (false, t.as_str()),
+    };
+    let review = name.contains("review");
+    if t == "workflow-subagent" {
+        WORKFLOW
+    } else if name == "explore" {
+        EXPLORE
+    } else if built_in == Some(true) || plugin || CLAUDE_TYPES.contains(&name) || name.starts_with("fewer-") || (built_in.is_none() && review) {
+        if review { REVIEW } else { GENERAL }
+    } else {
+        OWN
+    }
+}
+
+/// A UTC time as transcripts and helpers.jsonl write it ("2026-11-25T10:00:05.123Z",
+/// "2026-11-25T10:00:05") in seconds since 1970; None for anything else.
+fn seconds(ts: &str) -> Option<i64> {
+    let b = ts.as_bytes();
+    if b.len() < 19 || b[4] != b'-' || b[7] != b'-' || b[10] != b'T' || b[13] != b':' || b[16] != b':' {
+        return None;
+    }
+    let n = |r: std::ops::Range<usize>| -> Option<u32> { ts.get(r)?.parse().ok() };
+    let (y, mo, d, h, mi, s) = (n(0..4)?, n(5..7)?, n(8..10)?, n(11..13)?, n(14..16)?, n(17..19)?);
+    Some(crate::times::days_from_civil(y as i32, mo, d) * 86_400 + i64::from(h * 3600 + mi * 60 + s))
+}
+
+/// An agent's stretches of work from its replies' times (seconds; whether the reply is the first
+/// after a message the person sent): a new one after a pause of more than PAUSE, or at a message.
+/// One agent's stretches never touch (at_once would count it twice): a reply in the second its
+/// stretch ends goes on with it, the first after a message too.
+fn stretches(mut times: Vec<(i64, bool)>, out: &mut Vec<(i64, i64)>) {
+    times.sort_by_key(|&(t, _)| t);
+    let mut cur: Option<(i64, i64)> = None;
+    for (t, turn) in times {
+        cur = match cur {
+            Some((a, b)) if (!turn || t == b) && t - b <= PAUSE => Some((a, b.max(t))),
+            Some(s) => {
+                out.push(s);
+                Some((t, t))
+            }
+            None => Some((t, t)),
+        };
+    }
+    out.extend(cur);
+}
+
+/// The most stretches of work at one moment (one ending as another begins: both).
+pub fn at_once(spans: &[(i64, i64)]) -> u64 {
+    let mut ev: Vec<(i64, i64)> = spans.iter().flat_map(|&(a, b)| [(a, -1), (b.max(a), 1)]).collect();
+    ev.sort_unstable();
+    let (mut n, mut most) = (0i64, 0i64);
+    for (_, d) in ev {
+        n -= d;
+        most = most.max(n);
+    }
+    most.max(0) as u64
+}
+
+/// Whole numbers in proportion to `parts` that add up to `total` exactly (each part rounded down,
+/// the rest one each to the biggest remainders); all 0 when the parts are.
+fn whole_parts(parts: &[f64; 7], total: u64) -> [u64; 7] {
+    let sum: f64 = parts.iter().map(|x| x.max(0.0)).sum();
+    let mut out = [0u64; 7];
+    if sum <= 0.0 || total == 0 {
+        return out;
+    }
+    let exact: Vec<f64> = parts.iter().map(|x| x.max(0.0) / sum * total as f64).collect();
+    for k in 0..7 {
+        out[k] = exact[k].floor() as u64;
+    }
+    let mut order: Vec<usize> = (0..7).collect();
+    order.sort_by(|&a, &b| (exact[b] - exact[b].floor()).total_cmp(&(exact[a] - exact[a].floor())).then(a.cmp(&b)));
+    let mut left = total.saturating_sub(out.iter().sum());
+    for k in order.into_iter().cycle().take(7 * 2) {
+        if left == 0 {
+            break;
+        }
+        if parts[k] > 0.0 {
+            out[k] += 1;
+            left -= 1;
+        }
+    }
+    out
+}
+
+/// One chat being counted, a file at a time; each reply once by its message id. A chat Claude Code
+/// kept of one of fewer's own runs (`own`) is Fewer's agents' work, not the person's chat.
 struct ChatCount<'a> {
     since: &'a str,
     runs: &'a Runs,
+    own: bool,
     t: Totals,
     seen: HashSet<String>,
     cwd: String,
     any: bool,
     long: bool,
+    calls: HashMap<String, String>,
+    launched: HashMap<String, String>,
+    workflow: bool,
 }
 
 impl<'a> ChatCount<'a> {
-    fn new(since: &'a str, runs: &'a Runs) -> ChatCount<'a> {
-        ChatCount { since, runs, t: Totals::default(), seen: HashSet::new(), cwd: String::new(), any: false, long: false }
+    fn new(since: &'a str, runs: &'a Runs, own: bool) -> ChatCount<'a> {
+        ChatCount { since, runs, own, t: Totals::default(), seen: HashSet::new(), cwd: String::new(), any: false, long: false, calls: HashMap::new(), launched: HashMap::new(), workflow: false }
     }
 
-    /// One file's lines, as `feed` gives them (a helper's file: `helper`).
-    fn file(&mut self, helper: bool, feed: &mut Feed<'_>) {
-        let mut fr = FileRead::new(helper);
+    /// The kind of a helper whose replies a chat's own file holds (fewer's saved copy of a chat
+    /// holds them all), by its agentId and the type its lines name: the call that started it,
+    /// else a workflow's agent when the chat ran one, else that type.
+    fn side_kind(&self, agent: &str, ty: &str) -> usize {
+        match self.launched.get(agent).and_then(|c| self.calls.get(c)) {
+            _ if self.own => FEWER,
+            Some(called) => agent_kind(called, None),
+            None if self.workflow && !agent.is_empty() => WORKFLOW,
+            None => agent_kind(ty, None),
+        }
+    }
+
+    /// One file's lines, as `feed` gives them (a helper's own file: `helper`).
+    fn file(&mut self, helper: Option<&Helper>, feed: &mut Feed<'_>) {
+        let mut fr = FileRead::new(helper.is_some());
         let (since, runs, cwd) = (self.since, self.runs, &mut self.cwd);
         feed(&mut |l| fr.line(l, since, runs, cwd));
         fr.close();
+        if helper.is_none() {
+            self.calls.extend(std::mem::take(&mut fr.calls));
+            self.launched.extend(std::mem::take(&mut fr.launched));
+            self.workflow |= fr.workflow;
+        }
+        // (whose work: the file's own thread, and in a chat's own file the helpers' replies it
+        // holds, each helper by its agentId)
+        let kind = match helper {
+            _ if self.own => FEWER,
+            None => MAIN,
+            Some(h) => h.kind(&self.calls, &self.launched, fr.attribution.as_deref()),
+        };
+        let (mut times, mut got) = (Vec::new(), false);
+        let mut sides: HashMap<String, (usize, Vec<(i64, bool)>)> = HashMap::new();
         for id in &fr.order {
             if !self.seen.insert(id.clone()) {
                 continue;
@@ -436,11 +696,36 @@ impl<'a> ChatCount<'a> {
             }
             self.any = true;
             self.long |= add_reply(&mut self.t, r);
+            let at = seconds(&r.ts);
+            match &r.agent {
+                Some((agent, ty)) => {
+                    let k = self.side_kind(agent, ty);
+                    self.t.agent_tokens[k] += r.tok.iter().sum::<u64>();
+                    let e = sides.entry(agent.clone()).or_insert((k, Vec::new()));
+                    e.1.extend(at.map(|s| (s, false)));
+                }
+                None => {
+                    self.t.agent_tokens[kind] += r.tok.iter().sum::<u64>();
+                    times.extend(at.map(|s| (s, r.turn)));
+                    got = true;
+                }
+            }
+        }
+        // (an agent run: a helper's file with a reply in the window, a helper in the chat's own
+        // file; the chat itself is counted once, at its end; a run of fewer's, in helpers.jsonl)
+        if helper.is_some() && got && !self.own {
+            self.t.agent_count[kind] += 1;
+        }
+        stretches(times, &mut self.t.spans);
+        for (_, (k, at)) in sides {
+            self.t.agent_count[k] += u64::from(!self.own);
+            stretches(at, &mut self.t.spans);
         }
         self.t.messages += fr.messages;
         self.t.shortened += fr.shortened;
         for k in 0..8 {
             self.t.short[k] += fr.short[k];
+            self.t.agent_short[kind] += fr.short[k];
         }
     }
 
@@ -448,6 +733,7 @@ impl<'a> ChatCount<'a> {
     fn done(mut self) -> Option<Totals> {
         self.any.then(|| {
             self.t.chats = 1;
+            self.t.agent_count[MAIN] += u64::from(!self.own);
             self.t.long_chats = u64::from(self.long);
             self.t
         })
@@ -455,12 +741,13 @@ impl<'a> ChatCount<'a> {
 }
 
 /// One chat counted from Claude Code's files (its own transcript first: without it, none). A chat
-/// none of whose files changed since the window began (`cutoff`) is not read.
-fn read_chat(files: &[PathBuf], since: &str, cutoff: SystemTime, runs: &Runs) -> Option<Totals> {
+/// none of whose files changed since the window began (`cutoff`) is not read. `own`: a chat Claude
+/// Code kept of one of fewer's own runs.
+fn read_chat(files: &[PathBuf], since: &str, cutoff: SystemTime, runs: &Runs, own: bool) -> Option<Totals> {
     if !files.iter().any(|p| std::fs::metadata(p).and_then(|m| m.modified()).is_ok_and(|t| t >= cutoff)) {
         return None;
     }
-    let mut c = ChatCount::new(since, runs);
+    let mut c = ChatCount::new(since, runs, own);
     for (k, p) in files.iter().enumerate() {
         let Ok(mut f) = std::fs::File::open(p) else {
             if k == 0 {
@@ -470,7 +757,8 @@ fn read_chat(files: &[PathBuf], since: &str, cutoff: SystemTime, runs: &Runs) ->
         };
         let len = f.metadata().map(|m| m.len()).unwrap_or(0);
         let mut failed = false;
-        c.file(k > 0, &mut |line| match crate::sessions::each_line(&mut f, len, &mut |l| {
+        let helper = (k > 0).then(|| Helper::of(p));
+        c.file(helper.as_ref(), &mut |line| match crate::sessions::each_line(&mut f, len, &mut |l| {
             line(l);
             Ok(())
         }) {
@@ -488,8 +776,9 @@ fn read_chat(files: &[PathBuf], since: &str, cutoff: SystemTime, runs: &Runs) ->
 /// The chats only fewer's store holds (Claude Code no longer has them: not in `skip`), each from
 /// its saved pieces in order, as the token card reads them (its helpers' lines among them, each
 /// marked as a helper's); a chat whose pieces were all saved before the window (`cutoff_ms`) is
-/// not read. Their totals, added, and every chat the store holds (by id).
-fn store_chats(home: &Path, skip: &HashSet<String>, since: &str, cutoff_ms: i64, runs: &Runs) -> (Totals, HashSet<String>) {
+/// not read. Their totals, added, and every chat the store holds (by id). `own`: the chats Claude
+/// Code kept of fewer's own runs.
+fn store_chats(home: &Path, skip: &HashSet<String>, since: &str, cutoff_ms: i64, runs: &Runs, own: &HashSet<String>) -> (Totals, HashSet<String>) {
     let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
     let (mut total, mut ids) = (Totals::default(), HashSet::new());
     for p in crate::store::list_projects(home) {
@@ -503,8 +792,8 @@ fn store_chats(home: &Path, skip: &HashSet<String>, since: &str, cutoff_ms: i64,
                 continue;
             }
             pieces.sort_by_key(|r| r.id());
-            let mut c = ChatCount::new(since, runs);
-            c.file(false, &mut |line| {
+            let mut c = ChatCount::new(since, runs, own.contains(&id));
+            c.file(None, &mut |line| {
                 for r in &pieces {
                     let n = r.i("lines").unwrap_or(0).max(0) as u64;
                     if n > 0
@@ -525,8 +814,8 @@ fn store_chats(home: &Path, skip: &HashSet<String>, since: &str, cutoff_ms: i64,
 }
 
 /// The chats counted on all cores; their totals added in the chats' order (the same sums on
-/// every run).
-fn count_chats(chats: &[(String, Vec<PathBuf>)], since: &str, cutoff: SystemTime, runs: &Runs) -> Totals {
+/// every run). `own`: the chats Claude Code kept of fewer's own runs.
+fn count_chats(chats: &[(String, Vec<PathBuf>)], since: &str, cutoff: SystemTime, runs: &Runs, own: &HashSet<String>) -> Totals {
     let threads = std::thread::available_parallelism().map_or(1, |n| n.get()).clamp(1, 16);
     let next = AtomicUsize::new(0);
     let mut each: Vec<Option<Totals>> = vec![None; chats.len()];
@@ -537,8 +826,8 @@ fn count_chats(chats: &[(String, Vec<PathBuf>)], since: &str, cutoff: SystemTime
                     let mut got = Vec::new();
                     loop {
                         let i = next.fetch_add(1, Ordering::Relaxed);
-                        let Some((_, files)) = chats.get(i) else { break };
-                        if let Some(t) = read_chat(files, since, cutoff, runs) {
+                        let Some((id, files)) = chats.get(i) else { break };
+                        if let Some(t) = read_chat(files, since, cutoff, runs, own.contains(id)) {
                             got.push((i, t));
                         }
                     }
@@ -559,14 +848,33 @@ fn count_chats(chats: &[(String, Vec<PathBuf>)], since: &str, cutoff: SystemTime
     total
 }
 
+/// The sessions of fewer's own runs (helpers.jsonl's `session`): a chat Claude Code kept of one
+/// is Fewer's agents' work.
+fn own_sessions(text: &[u8]) -> HashSet<String> {
+    let mut out = HashSet::new();
+    for l in text.split(|&c| c == b'\n').filter(|l| !l.trim_ascii().is_empty()) {
+        if let Ok(o) = json::parse(l)
+            && let Some(s) = o.get("session").and_then(Json::str).filter(|s| !s.is_empty())
+        {
+            out.insert(s.to_string());
+        }
+    }
+    out
+}
+
 /// fewer's own runs in the window (helpers.jsonl): helper and workflow runs to help, web to web,
-/// look to read; their tokens (input and output) and turns. A run Claude Code kept as a chat of
-/// its own (one of `ids`) is that chat.
+/// look to read; their tokens (input and output) and turns; each one agent run of Fewer's, working
+/// at its time. A run Claude Code kept as a chat of its own (one of `ids`) is that chat (its
+/// tokens and its stretches of work counted there, as Fewer's).
 fn own_runs(text: &[u8], since: &str, ids: &HashSet<String>, t: &mut Totals) {
     for l in text.split(|&c| c == b'\n').filter(|l| !l.trim_ascii().is_empty()) {
         let Ok(o) = json::parse(l) else { continue };
         let Some(time) = o.get("time").and_then(Json::str) else { continue };
-        if time < since || o.get("session").and_then(Json::str).is_some_and(|s| !s.is_empty() && ids.contains(s)) {
+        if time < since {
+            continue;
+        }
+        t.agent_count[FEWER] += 1;
+        if o.get("session").and_then(Json::str).is_some_and(|s| !s.is_empty() && ids.contains(s)) {
             continue;
         }
         let n = |k: &str| o.get(k).and_then(Json::int).unwrap_or(0).max(0) as u64;
@@ -576,7 +884,9 @@ fn own_runs(text: &[u8], since: &str, ids: &HashSet<String>, t: &mut Totals) {
             _ => HELP,
         };
         t.tokens[k] += n("tokens") + n("output");
+        t.agent_tokens[FEWER] += n("tokens") + n("output");
         t.replies += n("turns");
+        t.spans.extend(seconds(time).map(|s| (s, s)));
     }
 }
 
@@ -1245,7 +1555,19 @@ impl Map {
             ("switches", Json::Arr(switches)),
             // (every switch's tokens are estimates: bytes/4, or what would have been)
             ("estimate", Json::Bool(!self.switches.is_empty())),
+            ("agents", self.agents_json(saved.iter().sum())),
         ])
+    }
+
+    /// The agents block: the most at once, and each kind (all of them, in KINDS' order) with its
+    /// tokens, its agents run and what Fewer saved in its replies (`saved`, Fewer's savings in
+    /// all, split by what its short outputs kept out of each kind's replies).
+    fn agents_json(&self, saved: u64) -> Json {
+        let by_kind = whole_parts(&self.t.agent_short, saved);
+        let kinds = (0..7)
+            .map(|k| Json::o(vec![("id", KINDS[k].into()), ("tokens", Json::from(self.t.agent_tokens[k])), ("count", Json::from(self.t.agent_count[k])), ("saved", Json::from(by_kind[k]))]))
+            .collect();
+        Json::o(vec![("peak", Json::from(at_once(&self.t.spans))), ("kinds", Json::Arr(kinds))])
     }
 
     /// The summary in the terminal: the total, the biggest activities with their share, what
@@ -1360,15 +1682,16 @@ pub fn analyze(home: &Path, places: &Places, days: u64, now_secs: i64) -> Map {
     let chats = if reading { crate::sessions::claude_chats(places) } else { Vec::new() };
     let runs = Runs::read(home);
     let cutoff = UNIX_EPOCH + Duration::from_secs(start.max(0) as u64);
-    let mut t = count_chats(&chats, &since, cutoff, &runs);
+    // (fewer's own runs, and the chats Claude Code kept of them: Fewer's agents' work)
+    let own_text = std::fs::read(home.join("helpers.jsonl")).unwrap_or_default();
+    let own = own_sessions(&own_text);
+    let mut t = count_chats(&chats, &since, cutoff, &runs, &own);
     // (the chats only fewer's store holds, as the token card counts them)
     let mut ids: HashSet<String> = chats.iter().map(|(id, _)| id.clone()).collect();
-    let (stored, more) = store_chats(home, &ids, &since, start * 1000, &runs);
+    let (stored, more) = store_chats(home, &ids, &since, start * 1000, &runs, &own);
     t.add(&stored);
     ids.extend(more);
-    if let Ok(text) = std::fs::read(home.join("helpers.jsonl")) {
-        own_runs(&text, &since, &ids, &mut t);
-    }
+    own_runs(&own_text, &since, &ids, &mut t);
     let mut switches = Vec::new();
     let short = rounded(&t.short);
     // (what Fewer's short outputs kept out, a switch on now; while Fewer is off, what it saved
@@ -1419,6 +1742,34 @@ fn write_page(home: &Path, data: &str) -> Result<PathBuf, String> {
     let p = dir.join("index.html");
     crate::store::write_atomic(&p, page_text(data).as_bytes()).map_err(|e| format!("{}: {e}", p.display()))?;
     Ok(p)
+}
+
+/// The line `fewer install` ends with (install::map_line): the map of the last DAYS days, made in a
+/// thread of its own and waited for `wait` at most. Done in time with MIN_CHATS chats or more: its
+/// page written and named; fewer chats: how many so far; not done in time: the command alone.
+/// Nothing is opened and nothing asked.
+pub fn install_line(home: &Path, places: &Places, wait: Duration) -> String {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let (home, places) = (home.to_path_buf(), places.clone());
+    let now = crate::times::now_ms().div_euclid(1000);
+    std::thread::spawn(move || {
+        let map = analyze(&home, &places, DAYS, now);
+        let page = (map.t.chats >= MIN_CHATS).then(|| write_page(&home, &map.json().to_string()));
+        let _ = tx.send((map.t.chats, page));
+    });
+    install_words(rx.recv_timeout(wait).ok())
+}
+
+/// The install line's words: the chats counted in time and the page written (None: fewer than
+/// MIN_CHATS chats, no page); None: not done in time.
+fn install_words(done: Option<(u64, Option<Result<PathBuf, String>>)>) -> String {
+    match done {
+        Some((_, Some(Ok(p)))) => format!("Your Fewer map: {} (fewer analyze shows it again)", p.display()),
+        Some((n, None)) => format!("Your Fewer map: fewer analyze (after {MIN_CHATS} chats; {n} so far)"),
+        // (the page could not be written: fewer analyze says why)
+        Some((_, Some(Err(_)))) => "Your Fewer map: fewer analyze".to_string(),
+        None => format!("Your Fewer map: fewer analyze (after {MIN_CHATS} chats)"),
+    }
 }
 
 /// Whether there is a screen to open a page on: not over SSH (unless Linux names a display), on
@@ -1633,7 +1984,7 @@ mod tests {
             std::fs::write(&p, text).unwrap();
             p
         }).collect();
-        let t = read_chat(&paths, since, UNIX_EPOCH, runs).unwrap_or_default();
+        let t = read_chat(&paths, since, UNIX_EPOCH, runs, false).unwrap_or_default();
         std::fs::remove_dir_all(&d).unwrap();
         t
     }
@@ -1808,6 +2159,8 @@ mod tests {
         assert!((t.short[TEST] - (kept * 2.0 + 5_000.0)).abs() < 1e-6, "{:?}", t.short);
         assert!((t.short.iter().sum::<f64>() - (kept * 2.0 + 5_000.0)).abs() < 1e-6, "{:?}", t.short);
         assert_eq!(t.shortened, 1);
+        // (kept out of the chat's own replies: the main agent's)
+        assert!((t.agent_short[MAIN] - (kept * 2.0 + 5_000.0)).abs() < 1e-6 && t.agent_short[1..].iter().all(|&x| x == 0.0), "{:?}", t.agent_short);
         // (a chat past 200K: a window of 1M)
         let big = [
             reply("b1", "2026-11-25T10:00:05Z", false, [1, 10, 300_000, 1], vec![bash("t1", "fewer run --short -- cargo test")]),
@@ -1885,7 +2238,10 @@ mod tests {
     fn the_data_is_the_contracts() {
         let j = sample().json();
         let keys: Vec<&str> = j.obj().unwrap().iter().map(|(k, _)| k.as_str()).collect();
-        assert_eq!(keys, ["v", "made", "days", "tokens", "chats", "messages", "replies", "fewerSince", "activities", "switches", "estimate"]);
+        assert_eq!(keys, ["v", "made", "days", "tokens", "chats", "messages", "replies", "fewerSince", "activities", "switches", "estimate", "agents"]);
+        let agents = j.get("agents").unwrap();
+        assert_eq!(agents.obj().unwrap().iter().map(|(k, _)| k.as_str()).collect::<Vec<_>>(), ["peak", "kinds"]);
+        assert_eq!(agents.get("kinds").and_then(Json::arr).unwrap().iter().map(|k| k.get("id").and_then(Json::str).unwrap()).collect::<Vec<_>>(), KINDS);
         let acts = j.get("activities").and_then(Json::arr).unwrap();
         assert_eq!(acts.iter().map(|a| a.get("id").and_then(Json::str).unwrap()).collect::<Vec<_>>(), IDS);
         let sum: i64 = acts.iter().map(|a| a.get("tokens").and_then(Json::int).unwrap()).sum();
@@ -1937,6 +2293,190 @@ mod tests {
 
     fn ids(m: &Map) -> Vec<&str> {
         m.switches.iter().map(|s| s.id).collect()
+    }
+
+    /// An Agent or Task call's result as Claude Code writes it: it names the helper started.
+    fn started(ts: &str, tool: &str, agent: &str) -> String {
+        let part = Json::o(vec![("type", "tool_result".into()), ("tool_use_id", tool.into()), ("content", "done".into())]);
+        line(Json::o(vec![
+            ("type", "user".into()),
+            ("timestamp", ts.into()),
+            ("message", Json::o(vec![("role", "user".into()), ("content", Json::Arr(vec![part]))])),
+            ("toolUseResult", Json::o(vec![("status", "completed".into()), ("agentId", agent.into())])),
+        ]))
+    }
+
+    fn agent_call(id: &str, tool: &str, ty: Option<&str>) -> Json {
+        let mut input = vec![("prompt", Json::from("look"))];
+        input.extend(ty.map(|t| ("subagent_type", Json::from(t))));
+        call(id, tool, Json::o(input))
+    }
+
+    #[test]
+    fn agents_by_kind_and_at_once() {
+        // made-up chats in Claude Code's own layout (2.1.332: <session>/subagents/agent-<id>.jsonl
+        // and .meta.json beside it, a workflow's under subagents/workflows/<run>/)
+        let now = crate::times::days_from_civil(2026, 12, 1) * 86_400 + 12 * 3600;
+        let d = tmp("agents");
+        let (home, claude) = (d.join("store"), d.join("claude"));
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::write(home.join("config"), "sessions = on\nsavers.on = 2026-11-20T10:00:00\n").unwrap();
+        let folder = claude.join("projects").join("-w-proj");
+        let (sid, sid2, sid3) = ("11111111-2222-4333-8444-555555555555", "22222222-2222-4333-8444-555555555555", "33333333-2222-4333-8444-555555555555");
+        let put = |rel: &str, text: &str| {
+            let p = folder.join(rel);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, text).unwrap();
+        };
+        let at = |hms: &str| format!("2026-11-25T{hms}.000Z");
+        // the chat: six helpers started, a workflow, then words; a new message an hour later
+        let calls = vec![agent_call("a1", "Agent", Some("Explore")), agent_call("a2", "Agent", Some("code-reviewer")), agent_call("a4", "Task", Some("my-deployer")), agent_call("a5", "Agent", Some("fewer-worker")), agent_call("a6", "Agent", None), call("wf", "Workflow", Json::o(vec![("script", "x".into())]))];
+        let main = [
+            said(&at("10:00:00"), "go"),
+            reply("m1", &at("10:00:05"), false, [1, 100, 1000, 10], calls),
+            started(&at("10:01:01"), "a2", "r2"),
+            started(&at("10:01:02"), "a4", "o4"),
+            started(&at("10:01:03"), "a5", "f5"),
+            reply("m2", &at("10:03:00"), false, [1, 100, 2000, 10], vec![]),
+            said(&at("11:00:00"), "again"),
+            reply("m3", &at("11:00:05"), false, [1, 100, 3000, 10], vec![]),
+        ]
+        .concat();
+        put(&format!("{sid}.jsonl"), &main);
+        let sub = |name: &str| format!("{sid}/subagents/{name}");
+        // Explore by its .meta.json; a code reviewer and a fewer-worker by the call that started
+        // them (no .meta.json); the person's own type by its .meta.json; a helper no call names,
+        // by the type its lines name
+        put(&sub("agent-e1.jsonl"), &[reply("e1a", &at("10:00:10"), true, [5, 0, 500, 5], vec![]), reply("e1b", &at("10:01:00"), true, [5, 0, 600, 5], vec![])].concat());
+        put(&sub("agent-e1.meta.json"), r#"{"agentType":"Explore","isBuiltIn":true,"toolUseId":"a1"}"#);
+        put(&sub("agent-r2.jsonl"), &reply("r2a", &at("10:00:20"), true, [7, 0, 700, 7], vec![]));
+        put(&sub("agent-o4.jsonl"), &reply("o4a", &at("10:00:30"), true, [3, 0, 300, 3], vec![]));
+        put(&sub("agent-o4.meta.json"), r#"{"agentType":"my-deployer","isBuiltIn":false}"#);
+        put(&sub("agent-f5.jsonl"), &reply("f5a", &at("10:00:40"), true, [4, 0, 400, 4], vec![]));
+        put(&sub("agent-g6.jsonl"), &reply("g6a", &at("10:00:50"), true, [6, 0, 600, 6], vec![]).replace(r#""isSidechain":true"#, r#""isSidechain":true,"attributionAgent":"general-purpose""#));
+        // a workflow's two agents (one of Fewer's lean type: a workflow's all the same), at once
+        put(&sub("workflows/wf_1/agent-w1.jsonl"), &[reply("w1a", &at("10:01:00"), true, [8, 0, 800, 8], vec![]), reply("w1b", &at("10:02:00"), true, [8, 0, 900, 8], vec![])].concat());
+        put(&sub("workflows/wf_1/agent-w1.meta.json"), r#"{"agentType":"workflow-subagent","inWorkflowRun":true}"#);
+        put(&sub("workflows/wf_1/agent-w2.jsonl"), &reply("w2a", &at("10:01:45"), true, [9, 0, 900, 9], vec![]));
+        put(&sub("workflows/wf_1/agent-w2.meta.json"), r#"{"agentType":"fewer-worker","inWorkflowRun":true}"#);
+        // another chat at the same time; a chat Claude Code kept of a fewer helper run (Fewer's)
+        put(&format!("{sid2}.jsonl"), &[said(&at("10:01:40"), "and this"), reply("n1", &at("10:01:45"), false, [2, 200, 2000, 20], vec![])].concat());
+        put(&format!("{sid3}.jsonl"), &[said(&at("09:00:00"), "the helper's job"), reply("s1", &at("09:00:05"), false, [9, 0, 900, 9], vec![])].concat());
+        let own = [
+            format!(r#"{{"time":"2026-11-25T09:00:30","kind":"helper","turns":1,"tokens":918,"output":9,"session":"{sid3}","parent":"{sid}"}}"#),
+            r#"{"time":"2026-11-25T10:01:45","kind":"web","turns":1,"tokens":1000,"output":10}"#.to_string(),
+        ];
+        std::fs::write(home.join("helpers.jsonl"), own.join("\n")).unwrap();
+        let c = claude.clone();
+        let places = Places::with(&move |k: &str| (k == "FEWER_CLAUDE_DIR").then(|| OsString::from(&c)));
+        let m = analyze(&home, &places, 30, now);
+        let main = 1111 + 2111 + 3111 + 2222;
+        // (the fewer-worker a Claude Code helper: general; Fewer's own, its helpers.jsonl runs)
+        assert_eq!(m.t.agent_tokens, [main, 816 + 916 + 918, 510 + 610, 714, 612 + 408, 918 + 1010, 306]);
+        assert_eq!(m.t.agent_tokens.iter().sum::<u64>(), m.t.total());
+        assert_eq!(m.t.agent_count, [2, 2, 1, 1, 2, 2, 1]);
+        // at 10:01:45: the chat (10:00:05 to 10:03:00), the workflow's two agents, the other chat
+        // and the web run
+        assert_eq!(at_once(&m.t.spans), 5);
+        assert_eq!(
+            m.json().get("agents").unwrap().to_string(),
+            r#"{"peak":5,"kinds":[{"id":"main","tokens":8555,"count":2,"saved":0},{"id":"workflow","tokens":2650,"count":2,"saved":0},{"id":"explore","tokens":1120,"count":1,"saved":0},{"id":"review","tokens":714,"count":1,"saved":0},{"id":"general","tokens":1020,"count":2,"saved":0},{"id":"fewer","tokens":1928,"count":2,"saved":0},{"id":"own","tokens":306,"count":1,"saved":0}]}"#
+        );
+        // nothing the person named reaches the data
+        assert!(!m.json().to_string().contains("my-deployer"));
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn helpers_replies_in_a_chats_own_file() {
+        // (as fewer's saved copy of a chat holds them: each helper's lines marked isSidechain,
+        // with its agentId and the type it names)
+        let since = "2026-11-01T00:00:00";
+        let side = |id: &str, ts: &str, agent: &str, ty: &str| reply(id, ts, true, [1, 0, 99, 0], vec![]).replace(r#""isSidechain":true"#, &format!(r#""isSidechain":true,"agentId":"{agent}","attributionAgent":"{ty}""#));
+        let with_flow = [
+            said("2026-11-25T10:00:00Z", "go"),
+            reply("m1", "2026-11-25T10:00:05Z", false, [1, 0, 99, 0], vec![agent_call("a1", "Agent", Some("Explore")), call("wf", "Workflow", Json::o(vec![]))]),
+            side("x1", "2026-11-25T10:00:06Z", "e1", "general-purpose"),
+            side("x2", "2026-11-25T10:00:07Z", "w1", "fewer-worker"),
+            side("x3", "2026-11-25T10:00:08Z", "w1", "fewer-worker"),
+            started("2026-11-25T10:00:09Z", "a1", "e1"),
+            reply("m2", "2026-11-25T10:00:10Z", false, [1, 0, 99, 0], vec![]),
+        ]
+        .concat();
+        // the helper by the call that started it; the agent no call started: the workflow's; the
+        // chat (10:00:05 to 10:00:10) at work with each of them
+        let t = count("side", &[with_flow], since, &Runs::default());
+        assert_eq!((t.agent_tokens, t.agent_count), ([200, 200, 100, 0, 0, 0, 0], [1, 1, 1, 0, 0, 0, 0]));
+        assert_eq!(at_once(&t.spans), 2);
+        // no workflow: by the type its lines name
+        let plain = [said("2026-11-25T10:00:00Z", "go"), reply("m1", "2026-11-25T10:00:05Z", false, [1, 0, 99, 0], vec![]), side("x2", "2026-11-25T10:00:07Z", "f1", "fewer-worker")].concat();
+        let t = count("side-plain", &[plain], since, &Runs::default());
+        assert_eq!((t.agent_tokens, t.agent_count), ([100, 0, 0, 0, 100, 0, 0], [1, 0, 0, 0, 1, 0, 0]));
+    }
+
+    #[test]
+    fn the_install_line() {
+        assert_eq!(install_words(Some((12, Some(Ok(PathBuf::from("/s/map/index.html")))))), "Your Fewer map: /s/map/index.html (fewer analyze shows it again)");
+        assert_eq!(install_words(Some((3, None))), "Your Fewer map: fewer analyze (after 10 chats; 3 so far)");
+        assert_eq!(install_words(None), "Your Fewer map: fewer analyze (after 10 chats)");
+        assert_eq!(install_words(Some((12, Some(Err("no room".into()))))), "Your Fewer map: fewer analyze");
+        // (nothing to wait for: the command alone, never a wait past it)
+        let d = tmp("install-line");
+        let started = std::time::Instant::now();
+        let places = Places::with(&|_: &str| None);
+        let line = install_line(&d, &places, Duration::ZERO);
+        assert!(line.starts_with("Your Fewer map: fewer analyze (after 10 chats") && started.elapsed() < Duration::from_secs(2), "{line}");
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn agent_types_and_their_kinds() {
+        let cases: &[(&str, Option<bool>, usize)] = &[
+            ("workflow-subagent", None, WORKFLOW),
+            ("Explore", Some(true), EXPLORE),
+            ("general-purpose", None, GENERAL),
+            ("", None, GENERAL),
+            ("Plan", Some(true), GENERAL),
+            ("code-reviewer", None, REVIEW),
+            ("pr-review-toolkit:code-reviewer", Some(false), REVIEW),
+            ("feature-dev:code-explorer", Some(false), GENERAL),
+            ("fewer-worker", Some(false), GENERAL),
+            ("my-deployer", Some(false), OWN),
+            ("my-deployer", None, OWN),
+            ("my-reviewer", Some(false), OWN),
+        ];
+        for &(ty, built_in, want) in cases {
+            assert_eq!(KINDS[agent_kind(ty, built_in)], KINDS[want], "{ty} {built_in:?}");
+        }
+        // a workflow's agent by its folder, whatever its type
+        let h = Helper { workflow: true, ty: Some("fewer-worker".into()), ..Helper::default() };
+        assert_eq!(h.kind(&HashMap::new(), &HashMap::new(), None), WORKFLOW);
+        assert!(Helper::of(Path::new("/c/projects/-w/s/subagents/workflows/wf_1/agent-a1.jsonl")).workflow);
+        assert_eq!(Helper::of(Path::new("/c/projects/-w/s/subagents/agent-a9.jsonl")), Helper { id: "a9".into(), ..Helper::default() });
+    }
+
+    #[test]
+    fn stretches_of_work_and_the_most_at_once() {
+        assert_eq!(seconds("2026-11-25T10:00:05.123Z"), Some(crate::times::days_from_civil(2026, 11, 25) * 86_400 + 36_005));
+        assert_eq!(seconds("2026-11-25T10:00:05"), seconds("2026-11-25T10:00:05Z"));
+        assert_eq!(seconds("yesterday"), None);
+        let mut s = Vec::new();
+        // a pause of more than PAUSE, and a message the person sent: new stretches
+        stretches(vec![(100, true), (160, false), (100 + 60 + PAUSE + 1, false), (2000, true), (2001, false)], &mut s);
+        assert_eq!(s, [(100, 160), (761, 761), (2000, 2001)]);
+        // one agent, replies in one second (the first after a message, or a message in the
+        // second its last reply came): one stretch, one at once
+        for times in [vec![(5, true), (5, false)], vec![(5, false), (5, true)], vec![(0, true), (5, false), (5, true), (9, false)]] {
+            let mut s = Vec::new();
+            stretches(times, &mut s);
+            assert_eq!((s.len(), at_once(&s)), (1, 1), "{s:?}");
+        }
+        let quick = [said("2026-11-25T10:00:00.000Z", "go"), reply("q1", "2026-11-25T10:00:05.100Z", false, [1, 0, 99, 0], vec![]), reply("q2", "2026-11-25T10:00:05.900Z", false, [1, 0, 99, 0], vec![])].concat();
+        assert_eq!(at_once(&count("same-second", &[quick], "2026-11-01T00:00:00", &Runs::default()).spans), 1);
+        assert_eq!(at_once(&[(0, 10), (5, 20), (10, 12), (21, 30)]), 3);
+        assert_eq!(at_once(&[]), 0);
+        assert_eq!(whole_parts(&[1.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0], 10), [4, 3, 3, 0, 0, 0, 0]);
+        assert_eq!(whole_parts(&[0.0; 7], 10), [0; 7]);
     }
 
     #[test]

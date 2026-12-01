@@ -13,10 +13,16 @@ it saved before in the summary only, no smaller start asked). Then the summary i
 (fewer than 10 chats: how many so far; then 10), the page (the template with the data and nothing
 else: a chat holding "</script><b>x</b>" does not change it), --json, --no-open and the opener, no
 question without a terminal, --days, the help, and a chat Claude Code no longer has counted from
-fewer's saved copy (`sessions sync`, fewer-pack: PACK). Every process gets a made-up HOME and agents'
-folders (safe_env.py); WORK is a new scratch folder.
+fewer's saved copy (`sessions sync`, fewer-pack: PACK). The agents (Claude Code's own layout:
+<session>/subagents/agent-<id>.jsonl, a workflow's under subagents/workflows/<run>/ with its
+.meta.json): the same tokens by who did the work (the chats, an Explore helper by the Agent call that
+started it, a workflow's agent, fewer's own runs and a chat Claude Code kept of one), each kind's
+agents run and what Fewer saved in its replies, and the most at once, against Python's own count;
+the data's keys are the page's sample's (map_page/sample.json). Then the page's own tests
+(map_page/run.js) with node or bun when one is found (passed over, and said, when neither is).
+Every process gets a made-up HOME and agents' folders (safe_env.py); WORK is a new scratch folder.
 """
-import datetime, importlib.util, json, os, pty, re, select, subprocess, sys, time
+import datetime, importlib.util, json, math, os, pty, re, select, shutil, subprocess, sys, time
 
 if len(sys.argv) != 4:
     raise SystemExit(__doc__)
@@ -90,6 +96,11 @@ class Chat:
         self.lines.append({"type": "user", "cwd": PROJ, "sessionId": self.sid, "timestamp": t, "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": tid, "content": text}]}})
         self.events.append(("result", t, text))
 
+    def started(self, t, tid, agent):
+        """An Agent call's result as Claude Code 2.1.332 writes it: it names the helper (agentId)."""
+        self.lines.append({"type": "user", "cwd": PROJ, "sessionId": self.sid, "timestamp": t, "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": tid, "content": [{"type": "text", "text": "found it"}]}]},
+                           "toolUseResult": {"status": "completed", "agentId": agent, "content": [{"type": "text", "text": "found it"}]}})
+
     def write(self, rel=None, mtime=None):
         p = os.path.join(FOLDER, rel or self.sid + ".jsonl")
         os.makedirs(os.path.dirname(p), exist_ok=True)
@@ -99,13 +110,16 @@ class Chat:
             os.utime(p, (mtime, mtime))
 
 
-def helper_file(sid, rel, replies):
+def helper_file(sid, rel, replies, meta=None):
     p = os.path.join(FOLDER, sid, rel)
     os.makedirs(os.path.dirname(p), exist_ok=True)
     with open(p, "w") as f:
         for mid, t, u, blocks in replies:
             for b in blocks or [{"type": "text", "text": "x"}]:
                 f.write(json.dumps({"type": "assistant", "cwd": PROJ, "sessionId": sid, "isSidechain": True, "timestamp": t, "message": {"id": mid, "content": [b], "usage": {"input_tokens": u[0], "cache_creation_input_tokens": u[1], "cache_read_input_tokens": u[2], "output_tokens": u[3]}}}) + "\n")
+    if meta is not None:
+        with open(p[:-len(".jsonl")] + ".meta.json", "w") as f:
+            json.dump(meta, f)
     return [(t, u) for _, t, u, _ in replies]
 
 
@@ -123,15 +137,19 @@ a.reply("a4", when(3, 70), (1, 200, 22500, 100))
 a.said(when(3, 80), "now add the file")
 a.reply("a5", when(3, 90), (1, 300, 23000, 200), [bash("t5", "mkdir -p src && cat > src/new.py <<'EOF'\nprint('</script>')\ncargo test\nEOF", "fix")])
 a.reply("a6", when(3, 100), (1, 300, 23500, 50), [bash("t6", "sed -n '1,5p' src/a.py && wc -l src/a.py", "read")])
-a.reply("a7", when(3, 110), (1, 400, 24000, 80), [tool("t7", "Agent", "help", prompt="look")])
+a.reply("a7", when(3, 110), (1, 400, 24000, 80), [tool("t7", "Agent", "help", prompt="look", subagent_type="Explore")])
+a.started(when(3, 114), "t7", "h1")
 a.reply("a8", when(3, 120), (1, 100, 24500, 60), [bash("t8", r"C:\Users\me\.local\bin\fewer.exe read C:\proj\src\main.rs", "read"), bash("t9", r'"C:\Program Files\nodejs\npm.cmd" test', "test"), bash("t10", r"dir C:\proj\src 2> NUL", "search")])
 a.reply("a9", when(3, 130), (1, 100, 25000, 40), [tool("t11", "WebFetch", "web", url="https://example.com"), bash("t12", 'fewer web "what changed"', "web"), tool("t13", "Grep", "search", pattern="x"), bash("t14", "grep -rn foo src | head", "search")])
 a.reply("a10", when(3, 140), (1, 1000, 180000, 70), [bash("t15", "git status && git diff", "build")])
 a.reply("a11", when(3, 150), (5, 5, 5, 5), [tool("t16", "TodoWrite", "chat", todos=[])], talk=True)
 a.write()
-# (the Agent tool's helper and a workflow's agent: all their replies are help, whatever they ran)
-helpers = helper_file(SID_A, "subagents/agent-h1.jsonl", [("h1", when(3, 112), (5, 2000, 0, 50), [{"type": "tool_use", "id": "x1", "name": "Bash", "input": {"command": "cargo test"}}, {"type": "tool_use", "id": "x2", "name": "Edit", "input": {}}]), ("h2", when(3, 113), (1, 100, 2000, 20), None)])
-helpers += helper_file(SID_A, "workflows/r1/agents/agent-w1.jsonl", [("w1", when(3, 115), (7, 3000, 100, 70), None)])
+# (the Agent tool's helper and a workflow's agent: all their replies are help, whatever they ran;
+# the helper an Explore agent by the call that started it (its file has no .meta.json), the
+# workflow's agent by its folder and its .meta.json)
+helpers = [("explore", helper_file(SID_A, "subagents/agent-h1.jsonl", [("h1", when(3, 112), (5, 2000, 0, 50), [{"type": "tool_use", "id": "x1", "name": "Bash", "input": {"command": "cargo test"}}, {"type": "tool_use", "id": "x2", "name": "Edit", "input": {}}]), ("h2", when(3, 113), (1, 100, 2000, 20), None)]))]
+helpers.append(("workflow", helper_file(SID_A, "subagents/workflows/wf_r1/agent-w1.jsonl", [("w1", when(3, 115), (7, 3000, 100, 70), None)],
+                                        meta={"agentType": "workflow-subagent", "description": "w", "workflowPhase": "Build", "spawnDepth": 1, "inWorkflowRun": True})))
 
 b = Chat(SID_B)
 b.said(when(2), "run the unit tests")
@@ -168,19 +186,70 @@ def rround(x):
     return int(x + 0.5)
 
 
+KINDS = ["main", "workflow", "explore", "review", "general", "fewer", "own"]
+PAUSE = 600
+
+
+def secs(t):
+    return int(datetime.datetime.strptime(t[:19], "%Y-%m-%dT%H:%M:%S").replace(tzinfo=datetime.timezone.utc).timestamp())
+
+
+def stretches(times):
+    """An agent's stretches of work: its replies' times (seconds, whether the first after a message
+    the person sent), a new stretch after a pause of more than PAUSE or at a message; one agent's
+    stretches never touch (a reply in the second its stretch ends goes on with it)."""
+    out, cur = [], None
+    for t, turn in sorted(times, key=lambda x: x[0]):
+        if cur is not None and (not turn or t == cur[1]) and t - cur[1] <= PAUSE:
+            cur = (cur[0], max(cur[1], t))
+        else:
+            if cur is not None:
+                out.append(cur)
+            cur = (t, t)
+    return out + ([cur] if cur is not None else [])
+
+
+def at_once(spans):
+    n = most = 0
+    for _, d in sorted([(a, -1) for a, b in spans] + [(b, 1) for a, b in spans]):
+        n -= d
+        most = max(most, n)
+    return most
+
+
+def whole_parts(parts, total):
+    """Whole numbers in proportion to parts that add up to total (the biggest remainders first)."""
+    s = sum(max(0.0, x) for x in parts)
+    if s <= 0 or total == 0:
+        return [0] * len(parts)
+    exact = [max(0.0, x) / s * total for x in parts]
+    out = [int(math.floor(x)) for x in exact]
+    left = total - sum(out)
+    for k in sorted(range(len(parts)), key=lambda k: (-(exact[k] - math.floor(exact[k])), k)) * 2:
+        if left > 0 and parts[k] > 0:
+            out[k], left = out[k] + 1, left - 1
+    return out
+
+
 def expected(chats, days=30):
     """The map's data as Python counts it from the made-up replies."""
     since = when(days, z=False)
     tokens, count, share, longp, short = [0] * 8, [0] * 8, [0.0] * 8, [0.0] * 8, [0.0] * 8
     n_chats = messages = replies = 0
+    # (by agent kind; the chats Claude Code kept of fewer's own runs are Fewer's)
+    ag_tokens, ag_count, ag_short, spans = [0] * 7, [0] * 7, [0.0] * 7, []
+    own = set(x["session"] for x in RUNS if x.get("session"))
     for ch, extra in chats:
         inside = [r for r in ch.replies if r["t"] >= since]
-        side = [(t, u) for t, u in extra if t >= since]
-        if not inside and not side:
+        groups = [(kind, [(t, u) for t, u in reps if t >= since]) for kind, reps in extra]
+        if not inside and not any(g for _, g in groups):
             continue
         n_chats += 1
+        mine = KINDS.index("fewer" if ch.sid in own else "main")
+        ag_count[0] += 0 if ch.sid in own else 1
         for r in inside:
             total = sum(r["u"])
+            ag_tokens[mine] += total
             kinds = r["kinds"] or ["chat"]
             n = len(kinds)
             replies += 1
@@ -191,18 +260,28 @@ def expected(chats, days=30):
                     count[j] += 1
                 share[j] += 1.0 / n
                 longp[j] += max(0, sum(r["u"][:3]) - LONG) / n
-        for t, u in side:
-            replies += 1
-            tokens[IDS.index("help")] += sum(u)
-            share[IDS.index("help")] += 1.0
+        for kind, got in groups:
+            k = mine if ch.sid in own else KINDS.index(kind)
+            for t, u in got:
+                replies += 1
+                tokens[IDS.index("help")] += sum(u)
+                share[IDS.index("help")] += 1.0
+                ag_tokens[k] += sum(u)
+            ag_count[k] += 1 if got and ch.sid not in own else 0
+            spans += stretches([(secs(t), False) for t, u in got])
         # (a message the person sent, answered by a reply in the window; a short view kept out of
-        # every later reply)
-        asked = False
+        # every later reply; the chat's own stretches of work, a new one at each message)
+        asked = turn = False
+        times = []
         for k, e in enumerate(ch.events):
-            if e[0] == "said" and e[1] >= since:
-                asked = True
-            elif e[0] == "reply" and e[1] >= since and asked:
-                messages, asked = messages + 1, False
+            if e[0] == "said":
+                asked, turn = asked or e[1] >= since, True
+            elif e[0] == "reply":
+                if e[1] >= since:
+                    times.append((secs(e[1]), turn))
+                    if asked:
+                        messages, asked = messages + 1, False
+                turn = False
             elif e[0] == "result" and e[1] >= since and e[2] == VIEW:
                 # (Claude Code keeps 30,000 characters of an output; a reply re-reads no more than
                 # its window (200K, 1M past it) has room for)
@@ -210,12 +289,19 @@ def expected(chats, days=30):
                 for x in ch.events[k + 1:]:
                     if x[0] == "reply" and x[1] >= since:
                         ctx = sum(x[2][:3])
-                        short[IDS.index("test")] += min(kept, max(0, (1000000 if ctx > 200000 else 200000) - ctx))
+                        part = min(kept, max(0, (1000000 if ctx > 200000 else 200000) - ctx))
+                        short[IDS.index("test")] += part
+                        ag_short[mine] += part
+        spans += stretches(times)
     for x in RUNS:
+        if x["time"] >= since:
+            ag_count[KINDS.index("fewer")] += 1
         if x["time"] >= since and x.get("session") not in (SID_A, SID_B) + tuple(d.sid for d in more):
             k = {"web": "web", "look": "read"}.get(x["kind"], "help")
             tokens[IDS.index(k)] += x["tokens"] + x["output"]
+            ag_tokens[KINDS.index("fewer")] += x["tokens"] + x["output"]
             replies += x["turns"]
+            spans.append((secs(x["time"]), secs(x["time"])))
     switches = []
     if any(rround(s) for s in short):
         switches.append({"id": "short-output", "on": True, "by": "fewer", "effect": {IDS[k]: rround(short[k]) for k in range(8) if rround(short[k])}})
@@ -224,8 +310,10 @@ def expected(chats, days=30):
     if replies:
         switches.append({"id": "smaller-start", "on": False, "by": "fewer", "effect": {IDS[k]: rround(share[k] * 100) for k in range(8) if rround(share[k] * 100)}})
     saved = [switches[0]["effect"].get(i, 0) if switches and switches[0]["on"] else 0 for i in IDS]
+    by_kind = whole_parts(ag_short, sum(saved))
+    agents = {"peak": at_once(spans), "kinds": [{"id": KINDS[k], "tokens": ag_tokens[k], "count": ag_count[k], "saved": by_kind[k]} for k in range(7)]}
     return {"v": 1, "days": days, "tokens": sum(tokens), "chats": n_chats, "messages": messages, "replies": replies, "fewerSince": ON + "Z",
-            "activities": [{"id": IDS[k], "tokens": tokens[k], "count": count[k], "saved": saved[k]} for k in range(8)], "switches": switches, "estimate": bool(switches)}
+            "activities": [{"id": IDS[k], "tokens": tokens[k], "count": count[k], "saved": saved[k]} for k in range(8)], "switches": switches, "estimate": bool(switches), "agents": agents}
 
 
 more = []
@@ -265,9 +353,19 @@ want = expected([(a, helpers), (b, []), (c, [])])
 ok(re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", got.get("made", "")) is not None, "made: %r" % got.get("made"))
 for k in want:
     ok(got.get(k) == want[k], "%s: %r, want %r" % (k, got.get(k), want[k]))
-ok(list(got) == ["v", "made", "days", "tokens", "chats", "messages", "replies", "fewerSince", "activities", "switches", "estimate"], "the data's keys: %r" % list(got))
+# (the keys the page's own sample has, in its order: map_page/sample.json, which the page's tests
+# read)
+SAMPLE = json.load(open(os.path.join(HERE, "map_page", "sample.json")))
+ok(list(got) == list(SAMPLE) == ["v", "made", "days", "tokens", "chats", "messages", "replies", "fewerSince", "activities", "switches", "estimate", "agents"], "the data's keys: %r" % list(got))
+ag = got.get("agents") or {}
+ok(list(ag) == list(SAMPLE["agents"]) and [k["id"] for k in ag.get("kinds", [])] == [k["id"] for k in SAMPLE["agents"]["kinds"]] == KINDS, "the agents' keys and kinds: %r" % ag)
 acts = got.get("activities", [])
 ok(sum(x["tokens"] for x in acts) == got.get("tokens"), "the activities add up to the total")
+ok(sum(k["tokens"] for k in ag.get("kinds", [])) == got.get("tokens") and sum(k["saved"] for k in ag.get("kinds", [])) == sum(x["saved"] for x in acts), "the agent kinds add up to the total and to what was saved")
+# (the made-up chats: chat A with its Explore helper and the workflow's agent, at most two at once;
+# chat B is a fewer helper run's own session (RUNS): Fewer's, with fewer's other three runs)
+kinds = dict((k["id"], (k["tokens"], k["count"])) for k in ag.get("kinds", []))
+ok(ag.get("peak") == 2 and kinds.get("main", (0, 0))[1] == 1 and kinds.get("explore", (0, 0))[1] == 1 and kinds.get("workflow", (0, 0))[1] == 1 and kinds.get("fewer", (0, 0))[1] == 4, "the agents: %r" % ag)
 print("the data: %s" % json.dumps(got))
 
 # 2. the summary: fewer than 10 chats, what was saved, what could save more, the page
@@ -427,6 +525,17 @@ code, out, err = run("--no-open")
 ok(code == 0 and "fewer memory sessions on" in out and out.endswith("Your Fewer map: %s\n" % page_path), "sessions off:\n%s" % out)
 # (the chats it saved before still counted, from its copies)
 ok("tokens Claude read and wrote: 10 chats, 11 messages, %s replies" % want_replies in out, "sessions off: the saved chats:\n%s" % out)
+
+# 8. the page's own tests (map_page/run.js: the page this fewer writes, run in a fake DOM), with node
+# or bun when one is found on the caller's PATH
+runner = shutil.which("node", path=safe.caller.get("PATH", "")) or shutil.which("bun", path=safe.caller.get("PATH", ""))
+if runner:
+    r = subprocess.run([runner, os.path.join(HERE, "map_page", "run.js")], env=safe.env(FEWER_HOME=HOME), capture_output=True, text=True, timeout=300)
+    last = (r.stdout.strip().splitlines() or ["no output"])[-1]
+    print("the page's tests, with %s: %s" % (os.path.basename(runner), last))
+    ok(r.returncode == 0 and re.fullmatch(r"\d+ passed, 0 failed", last) is not None, "the page's tests (%s): exit %d\n%s%s" % (runner, r.returncode, r.stdout[-4000:], r.stderr[-2000:]))
+else:
+    print("the page's tests: passed over, as neither node nor bun is on PATH (map_page/run.js runs with either)")
 
 print("FAILED: %d" % len(fails) if fails else "ALL PASSED")
 sys.exit(1 if fails else 0)

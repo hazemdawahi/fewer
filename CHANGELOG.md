@@ -8,8 +8,12 @@
   web), what Fewer saved in each, and what could save more: the reminder to /clear a long chat,
   or a smaller start. It prints a short summary, writes the map as one page in Fewer's store and
   opens it in your browser (`--no-open`: not; `--json`: its numbers only), and in a terminal asks
-  before turning on what could save more. Only numbers go into the page: nothing of your chats,
-  and nothing is sent anywhere.
+  before turning on what could save more. The map also shows who did the work: your chats,
+  workflows' agents, Explore, review and other Claude Code helpers, Fewer's own helpers and your
+  own agents (counted, never named), with what Fewer saved in each and the most that worked at
+  once. Only numbers go into the page: nothing of your chats, and nothing is sent anywhere.
+  `fewer install` (and an update) now ends with one line for the map: its page once you have 10
+  chats, else how many so far. It never opens a browser or asks anything.
 - `fewer install` now offers Fewer's Claude Code plugin with one more question, after its own: a
   yes adds it with Claude Code's own plugin commands, and new chats show what Fewer saved in one
   line above the prompt. Updates and `fewer on` do not ask again (an install after

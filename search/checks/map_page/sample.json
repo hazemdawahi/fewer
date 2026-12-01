@@ -1,0 +1,43 @@
+{
+  "v": 1,
+  "made": "2026-12-01T19:50:00Z",
+  "days": 30,
+  "tokens": 153600000,
+  "chats": 12,
+  "messages": 337,
+  "replies": 2190,
+  "fewerSince": "2026-11-28T15:09:00Z",
+  "activities": [
+    { "id": "test",   "tokens": 38400000, "count": 412, "saved": 18900000 },
+    { "id": "fix",    "tokens": 30200000, "count": 318, "saved": 8200000 },
+    { "id": "read",   "tokens": 27500000, "count": 1036, "saved": 14100000 },
+    { "id": "chat",   "tokens": 22100000, "count": 480, "saved": 3600000 },
+    { "id": "search", "tokens": 11600000, "count": 392, "saved": 0 },
+    { "id": "build",  "tokens": 11000000, "count": 131, "saved": 5200000 },
+    { "id": "help",   "tokens": 7600000,  "count": 7,   "saved": 3200000 },
+    { "id": "web",    "tokens": 5200000,  "count": 18,  "saved": 5200000 }
+  ],
+  "switches": [
+    { "id": "short-output",   "on": true,  "by": "fewer",  "effect": { "test": 18900000, "build": 5200000 } },
+    { "id": "whole-files",    "on": true,  "by": "fewer",  "effect": { "read": 10200000, "fix": 3400000 } },
+    { "id": "read-ahead",     "on": true,  "by": "fewer",  "effect": { "fix": 4100000, "read": 3300000, "chat": 2400000 } },
+    { "id": "web-short",      "on": true,  "by": "fewer",  "effect": { "web": 5200000 } },
+    { "id": "lean-helpers",   "on": true,  "by": "fewer",  "effect": { "help": 3200000 } },
+    { "id": "carry-over",     "on": true,  "by": "fewer",  "effect": { "chat": 1200000, "fix": 700000, "read": 600000 } },
+    { "id": "clear-reminder", "on": false, "by": "fewer",  "effect": { "test": 9600000, "fix": 8100000, "read": 7000000, "chat": 5400000, "search": 2600000, "build": 2600000 } },
+    { "id": "smaller-start",  "on": false, "by": "fewer",  "effect": { "test": 700000, "fix": 600000, "read": 500000, "chat": 500000, "search": 200000, "build": 200000, "help": 100000 } }
+  ],
+  "estimate": true,
+  "agents": {
+    "peak": 6,
+    "kinds": [
+      { "id": "main",     "tokens": 146000000, "count": 12, "saved": 55200000 },
+      { "id": "workflow", "tokens": 4600000,   "count": 20, "saved": 2100000 },
+      { "id": "explore",  "tokens": 1900000,   "count": 4,  "saved": 700000 },
+      { "id": "review",   "tokens": 1100000,   "count": 2,  "saved": 400000 },
+      { "id": "general",  "tokens": 0,         "count": 0,  "saved": 0 },
+      { "id": "fewer",    "tokens": 0,         "count": 0,  "saved": 0 },
+      { "id": "own",      "tokens": 0,         "count": 0,  "saved": 0 }
+    ]
+  }
+}
