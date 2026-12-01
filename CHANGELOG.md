@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.2.5 (2026-11-30)
+
+- `fewer tokens` compares fairly. Every reply re-reads the chat so far, so a long chat costs
+  more per reply with or without Fewer. The card now compares replies at the same point in a
+  chat, and gives a percent only when it has at least 10 chats from before Fewer and 10 with
+  it. Until then it says so, shows the chats and replies since, and gives the benchmark's
+  result (the same tasks with and without Fewer). Before, a few long chats on one side could
+  make the card say Fewer used more tokens, or far fewer, than it really did. The table under
+  the card is the same.
+- The card names a long chat that re-reads 200,000 tokens or more every reply: a new chat for
+  each new task saves the most.
+- The first `fewer tokens` after the update counts your saved chats again once.
+
 ## 1.2.4 (2026-11-30)
 
 - Read-ahead now has up to 120 seconds, enough for all of its own time limits. Before, Claude
