@@ -6,8 +6,10 @@ time given, and for every project; every number checked against Python's own cou
 lines (1.2.7: per message the person sends, each reply once by its message id, helpers' replies
 and fewer's own runs (helpers.jsonl) with the message they ran in, a run without a parent by its
 time); the card on top (too few chats to compare: why, the chats and messages since, the
-benchmark) and the table (chats, messages, replies, tokens per message, a chat's first reply), in
-plain words: no UTC, no API prices. The counts kept in the store: the same card again; counted
+benchmark; the model each side's chat ran on, as Python's own count of its own replies'
+message.model has it, its helpers' Haiku not counted: Opus before, Sonnet since) and the table (chats, messages, replies, tokens per message, a chat's
+first reply), in plain words: no UTC, no API prices. The counts kept in the store: the same card
+again (its models' line too); counted
 anew after new lines, other periods or a broken file; a chat Claude Code deleted, from its kept
 counts, and with none kept, from fewer's saved copy; a chat whose saved copy was forgotten, still
 counted from Claude Code's own file; 1.2.6's file deleted. Then `memory --total` in plain words,
@@ -65,12 +67,18 @@ def ok(cond, what):
 SID = "7a0e5c11-0000-4000-8000-0000000070c3"
 
 
-def reply(mid, ts, side, i, w, r, out, workflow=False, sid=SID):
+def reply(mid, ts, side, i, w, r, out, workflow=False, sid=SID, model=None):
     content = [{"type": "text", "text": "ok"}]
     if workflow:
         content.append({"type": "tool_use", "id": "w" + mid, "name": "Workflow", "input": {"script": "x"}})
-    return {"type": "assistant", "cwd": PROJ, "sessionId": sid, "isSidechain": side, "timestamp": ts, "uuid": "u" + mid,
-            "message": {"id": mid, "role": "assistant", "content": content, "usage": {"input_tokens": i, "cache_creation_input_tokens": w, "cache_read_input_tokens": r, "output_tokens": out}}}
+    o = {"type": "assistant", "cwd": PROJ, "sessionId": sid, "isSidechain": side, "timestamp": ts, "uuid": "u" + mid,
+         "message": {"id": mid, "role": "assistant", "content": content, "usage": {"input_tokens": i, "cache_creation_input_tokens": w, "cache_read_input_tokens": r, "output_tokens": out}}}
+    if model:
+        o["message"]["model"] = model
+    return o
+
+
+OPUS, SONNET, HAIKU = "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"
 
 
 def user(ts, text, extra=None, sid=SID):
@@ -79,18 +87,20 @@ def user(ts, text, extra=None, sid=SID):
     return o
 
 
+# (before fewer the chat ran on Opus, its helper on Haiku; with fewer on Sonnet, a workflow's agent
+# on Haiku: the card names the chat's own model on each side, never its helpers')
 main = [user("2026-11-22T10:00:00Z", "start"),
-        reply("m1", "2026-11-22T10:00:05Z", False, 3, 47000, 0, 900, workflow=True),
-        reply("m1", "2026-11-22T10:00:05Z", False, 3, 47000, 0, 900),  # the same message again: once
+        reply("m1", "2026-11-22T10:00:05Z", False, 3, 47000, 0, 900, workflow=True, model=OPUS),
+        reply("m1", "2026-11-22T10:00:05Z", False, 3, 47000, 0, 900, model=OPUS),  # the same message again: once
         user("2026-11-22T10:00:20Z", [{"tool_use_id": "t1", "type": "tool_result", "content": "ok"}]),  # a tool's result: no message
-        reply("m2", "2026-11-22T10:01:00Z", False, 2, 3000, 47003, 400),
+        reply("m2", "2026-11-22T10:01:00Z", False, 2, 3000, 47003, 400, model=OPUS),
         # resumed with fewer on: Claude Code names the agent the session runs with from here
         {"type": "agent-setting", "agentSetting": "fewer-lean", "sessionId": SID},
         user("2026-11-23T19:00:00Z", "summary", {"isCompactSummary": True}),
-        reply("m3", "2026-11-23T19:00:10Z", False, 1, 20000, 26000, 300),
-        reply("m4", "2026-11-23T19:01:00Z", False, 1, 1500, 46001, 200)]
-helper = [reply("h1", "2026-11-22T10:00:30Z", True, 4, 36000, 0, 700), reply("h2", "2026-11-22T10:00:40Z", True, 1, 2000, 36004, 300)]
-flow = [reply("f1", "2026-11-23T19:00:30Z", True, 2, 30000, 0, 500)]
+        reply("m3", "2026-11-23T19:00:10Z", False, 1, 20000, 26000, 300, model=SONNET),
+        reply("m4", "2026-11-23T19:01:00Z", False, 1, 1500, 46001, 200, model=SONNET)]
+helper = [reply("h1", "2026-11-22T10:00:30Z", True, 4, 36000, 0, 700, model=HAIKU), reply("h2", "2026-11-22T10:00:40Z", True, 1, 2000, 36004, 300, model=HAIKU)]
+flow = [reply("f1", "2026-11-23T19:00:30Z", True, 2, 30000, 0, 500, model=HAIKU)]
 claude = env["FEWER_CLAUDE_DIR"]
 folder = os.path.join(claude, "projects", "-made-up-proj")
 for rel, ls in ((SID + ".jsonl", main), (SID + "/subagents/agent-a1.jsonl", helper), (SID + "/workflows/r1/agents/agent-f1.jsonl", flow)):
@@ -126,7 +136,13 @@ def count(sessions, split=None, periods=None, here=False, by_mode=False):
     naming fewer's agent on, with fewer: from the time of the first line after it; a chat naming
     none, by when it began, in fewer's `periods`), else each by its own time (from `split` on, or
     in `periods`)."""
-    sides = [dict(sessions=0, messages=0, replies=0, helpers=0, tokens=0, starts=[], compactions=0, workflows=0) for _ in range(2)]
+    sides = [dict(sessions=0, messages=0, replies=0, helpers=0, tokens=0, starts=[], compactions=0, workflows=0, models=dict()) for _ in range(2)]
+
+    def add_model(t, m, tok):
+        # (each of the chat's own replies' tokens by its message.model; "<synthetic>" and none
+        # left out; helpers' replies are not the chat's model: not counted)
+        if m.get("model") and not m["model"].startswith("<"):
+            t["models"][m["model"]] = t["models"].get(m["model"], 0) + tok
 
     def in_time(ts):
         if periods is not None:
@@ -211,6 +227,7 @@ def count(sessions, split=None, periods=None, here=False, by_mode=False):
             msgs[-1][3] += 1
             sides[k]["replies"] += 1
             sides[k]["tokens"] += tok
+            add_model(sides[k], m, tok)
             if not started:
                 started = True
                 sides[k]["starts"].append(tok)
@@ -268,6 +285,41 @@ def table(text):
     return rows
 
 
+def model_words(mid):
+    """A model's name as the card says it: claude-opus-5-5 is Opus 5.5 (a date, a provider's
+    version and what comes before "claude-" left out); another name as it is."""
+    low = mid.lower()
+    k = low.find("claude-")
+    if k < 0:
+        return mid
+    parts = [p for p in low[k + len("claude-"):].split("-") if not (len(p) == 8 and p.isdigit()) and not (p.startswith("v") and p[1:2].isdigit())]
+    word = lambda p: p != "" and p.isascii() and p.isalpha()
+    names, numbers = [p for p in parts if word(p)], [p for p in parts if not word(p)]
+    if len(names) == 1 and numbers and all(len(n) <= 2 and n.isdigit() for n in numbers):
+        return names[0][:1].upper() + names[0][1:] + " " + ".".join(numbers)
+    return mid
+
+
+def models_line(sides):
+    """The card's line when the two sides' main models differ: each one's share of its side's
+    own replies' tokens counted by model, in whole percent rounded down (the names that read the
+    same are one; of two alike, the first by name); None when they do not, or a side names none."""
+    mains = []
+    for s in sides:
+        by = dict()
+        for m, n in s["models"].items():
+            by[model_words(m)] = by.get(model_words(m), 0) + n
+        total = sum(by.values())
+        if not total:
+            return None
+        top = max(sorted(by), key=lambda w: by[w])
+        mains.append((top, by[top] * 100 // total))
+    (b, bp), (a, ap) = mains
+    if a == b:
+        return None
+    return "  your chats' model changed too: %s now (%d%% of their own replies' tokens), %s before (%d%%); some of the difference is the model's, not fewer's" % (a, ap, b, bp)
+
+
 def g(n):
     return "{:,}".format(n)
 
@@ -306,6 +358,11 @@ for args, split, label in ((["tokens", "--here"], "2026-11-23T18:00:00", "split 
        and lines[2].startswith("  since ") and lines[2].endswith(since) and lines[3] == "  same tasks with and without fewer, on clean machines: 86% fewer (github.com/hazemdawahi/fewer#benchmark)"
        and " tokens per message you send since " not in r.stdout and "UTC" not in r.stdout and "API" not in r.stdout
        and r.stdout.rstrip("\n").endswith("Counted on this computer, from your own Claude Code chats."), "%s: the card: %r" % (label, r.stdout[:600]))
+    # the chat ran on Opus before and on Sonnet since (with the split given, Opus's m2 since too):
+    # said under the benchmark's line, as Python's count has them; its helpers' Haiku (most of the
+    # tokens before the split given) is not the chat's model
+    said = models_line(want)
+    ok(said is not None and lines[4] == said and lines[5] == "" and "Haiku" not in r.stdout, "%s: the models' line %r, want %r" % (label, lines[4], said))
 # the journal is not a transcript: not saved; the helpers' transcripts are pieces of the session
 runs = [json.loads(l) for d in os.listdir(HOME + "/projects") for l in open(os.path.join(HOME, "projects", d, "runs.jsonl"))]
 sessions = [x for x in runs if x.get("kind") == "session"]
@@ -344,8 +401,19 @@ with open(BEFORE, "w") as f:
 first = card_now()
 ok(not os.path.exists(BEFORE), "1.2.6's counts of the chats from before fewer are deleted")
 ok(first[0] == 0 and first == card_now() and first == from_nothing(), "the card from the counts kept is the card counted from nothing: %r" % (first,))
+# counts kept by a fewer from before the card named models (no "bm" and "am"): a chat whose files
+# are there is counted again, so the card still names them
+kept_lines = open(CHATS).read().splitlines()
+with open(CHATS, "w") as f:
+    for i, l in enumerate(kept_lines):
+        o = json.loads(l)
+        if i:
+            o.pop("bm", None)
+            o.pop("am", None)
+        f.write(json.dumps(o, separators=(",", ":")) + "\n")
+ok(card_now() == first and all("bm" in json.loads(l) and "am" in json.loads(l) for l in open(CHATS).read().splitlines()[1:]), "counts kept without models: counted again, the same card: %r" % open(CHATS).read()[:400])
 with open(os.path.join(folder, SID + ".jsonl"), "a") as f:
-    f.write(json.dumps(reply("m5", "2026-11-24T10:00:00Z", False, 2, 1000, 47000, 100)) + "\n")
+    f.write(json.dumps(reply("m5", "2026-11-24T10:00:00Z", False, 2, 1000, 47000, 100, model=SONNET)) + "\n")
 subprocess.run([SEARCH, "sessions", "sync"], cwd=PROJ, env=env, capture_output=True)
 subprocess.run([SEARCH, "pack-pending", "--wait"], cwd=PROJ, env=env, capture_output=True)
 again = card_now()
@@ -377,7 +445,7 @@ ok(card_now() == off, "back on disk: counted from Claude Code's own files again"
 # a chat whose saved copy fewer was told to forget (memory forget, or an uninstall that deleted
 # what fewer saved, then an install again): still counted, from Claude Code's own file, once
 SID2 = "7a0e5c11-0000-4000-8000-0000000070c4"
-old = [user("2026-11-21T09:00:00Z", "start", sid=SID2), reply("o1", "2026-11-21T09:00:05Z", False, 2, 30000, 0, 100, sid=SID2), reply("o2", "2026-11-21T09:01:00Z", False, 1, 1000, 30002, 50, sid=SID2)]
+old = [user("2026-11-21T09:00:00Z", "start", sid=SID2), reply("o1", "2026-11-21T09:00:05Z", False, 2, 30000, 0, 100, sid=SID2, model=OPUS), reply("o2", "2026-11-21T09:01:00Z", False, 1, 1000, 30002, 50, sid=SID2, model=OPUS)]
 with open(os.path.join(folder, SID2 + ".jsonl"), "w") as f:
     f.write("".join(json.dumps(o) + "\n" for o in old))
 

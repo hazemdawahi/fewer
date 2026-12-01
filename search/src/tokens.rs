@@ -12,8 +12,11 @@
 //! the other side of a switch starts a message of its own. The card compares messages at the
 //! same point in a chat (message n since the chat began or was last compacted: every reply
 //! re-reads the chat so far, so a long chat costs more with or without fewer); the table shows
-//! chats, messages, replies, tokens per message and a chat's first reply. Tokens: input + cache
-//! writes + cache reads; each reply once, by its message id.
+//! chats, messages, replies, tokens per message and a chat's first reply. When the chats ran
+//! mostly on one model before fewer and another since (their own replies' `message.model`: not
+//! their helpers', which run on models of their own), the card names each side's model and its
+//! share of those replies' tokens, so that a change of model is not read as fewer's doing.
+//! Tokens: input + cache writes + cache reads; each reply once, by its message id.
 //!
 //! Where the counts come from (1.2.7): each chat from Claude Code's own files (its transcript,
 //! then its helpers': sessions::claude_chats) while its chats are being saved (`sessions = on`),
@@ -67,6 +70,11 @@ pub struct Totals {
     pub heaviest: u64,
     /// the first message's time ("": none): the card's day for fewer's side
     pub since: String,
+    /// the tokens of the chats' own replies (their main threads') by the model that answered
+    /// (`message.model`; a reply naming none not in it): the card names each side's main model
+    /// when they differ. Not their helpers': Claude Code's own run on models of their own (its
+    /// Explore on Haiku), fewer's runs name none, and neither is the model the person chose.
+    pub models: BTreeMap<String, u64>,
 }
 
 /// How many spots `Totals::at` has (the last holds every message from about 55,000 on).
@@ -124,6 +132,9 @@ impl Totals {
         self.heaviest = self.heaviest.max(o.heaviest);
         if !o.since.is_empty() && (self.since.is_empty() || o.since < self.since) {
             self.since = o.since.clone();
+        }
+        for (m, n) in &o.models {
+            *self.models.entry(m.clone()).or_default() += n;
         }
     }
 
@@ -377,7 +388,8 @@ enum Ev {
     Sent(String),
     Compaction(String),
     Workflows(String, u64),
-    Reply(String, String, [u64; 4]),
+    /// a reply: its time, message id, (input, cache writes, cache reads, output) and model
+    Reply(String, String, [u64; 4], Option<String>),
 }
 
 impl Chat {
@@ -432,7 +444,9 @@ impl Chat {
                 if helper {
                     self.helpers.push((ts, id.to_string(), c));
                 } else {
-                    self.main.push(Ev::Reply(ts, id.to_string(), c));
+                    // (the model that answered; "<synthetic>": Claude Code's own row)
+                    let model = m.get("model").and_then(Json::str).filter(|x| !x.is_empty() && !x.starts_with('<')).map(str::to_string);
+                    self.main.push(Ev::Reply(ts, id.to_string(), c, model));
                 }
             }
             _ => {}
@@ -479,7 +493,7 @@ impl Chat {
                     n = 0;
                 }
                 Ev::Workflows(ts, k) => side(mode.with_at(&ts, periods), before, after).workflows += k,
-                Ev::Reply(ts, id, c) => {
+                Ev::Reply(ts, id, c, model) => {
                     // (each reply once by its message id: one line a content block)
                     if !seen.insert(id) {
                         continue;
@@ -502,6 +516,9 @@ impl Chat {
                     t.cache_write += c[1];
                     t.cache_read += c[2];
                     t.output += c[3];
+                    if let Some(m) = model {
+                        *t.models.entry(m).or_default() += tok;
+                    }
                     if !started {
                         started = true;
                         t.starts.push(tok);
@@ -640,13 +657,55 @@ pub fn split_time(s: &str) -> Option<String> {
     (date && rest_ok).then_some(t)
 }
 
+/// A model's name as people read it: "claude-opus-5-5" is "Opus 5.5", "claude-sonnet-4-5-20250929"
+/// "Sonnet 4.5", "claude-3-5-haiku-20241022" "Haiku 3.5" (a provider's or gateway's parts around
+/// it left out: "us.anthropic.claude-sonnet-4-5-20250929-v1:0" is "Sonnet 4.5"); any other name
+/// as it is.
+fn model_words(id: &str) -> String {
+    let low = id.to_ascii_lowercase();
+    let Some(k) = low.find("claude-") else { return id.to_string() };
+    // (its parts past "claude-", but a date and a provider's version: 20250929, v1:0)
+    let digits = |p: &str| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit());
+    let parts: Vec<&str> = low[k + "claude-".len()..].split('-').filter(|p| !(p.len() == 8 && digits(p)) && !(p.starts_with('v') && p[1..].starts_with(|c: char| c.is_ascii_digit()))).collect();
+    let (names, numbers): (Vec<&str>, Vec<&str>) = parts.iter().partition(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_alphabetic()));
+    match names.as_slice() {
+        [name] if !numbers.is_empty() && numbers.iter().all(|n| n.len() <= 2 && digits(n)) => format!("{}{} {}", name[..1].to_uppercase(), &name[1..], numbers.join(".")),
+        _ => id.to_string(),
+    }
+}
+
+/// A side's main model as people read it (model_words: the names that read the same are one):
+/// the one most of its chats' own replies' tokens ran on (Totals::models), and its share of them
+/// in whole percent (never 100 while another has some); None when no reply named its model.
+fn main_model(t: &Totals) -> Option<(String, u64)> {
+    let mut by: BTreeMap<String, u64> = BTreeMap::new();
+    for (m, n) in &t.models {
+        *by.entry(model_words(m)).or_default() += n;
+    }
+    let total: u64 = by.values().sum();
+    // (the most tokens; of two alike, the first by name)
+    let (name, top) = by.into_iter().fold(None, |best: Option<(String, u64)>, (m, n)| if best.as_ref().is_some_and(|(_, b)| *b >= n) { best } else { Some((m, n)) })?;
+    (total > 0).then(|| (name, top * 100 / total))
+}
+
+/// The card's line when the chats ran mostly on one model before fewer and another since (Opus
+/// before, Sonnet since): each side's main model and its share of the chats' own replies' tokens,
+/// so that the model's change is never read as fewer's doing (each model reads, answers and counts
+/// tokens its own way). (Their helpers are left out: a helper's model is not the one the person
+/// chose, and fewer's helpers run on the chat's.)
+fn models_line(before: &Totals, after: &Totals) -> Option<String> {
+    let ((b, bp), (a, ap)) = (main_model(before)?, main_model(after)?);
+    (a != b).then(|| format!("  your chats' model changed too: {a} now ({ap}% of their own replies' tokens), {b} before ({bp}%); some of the difference is the model's, not fewer's\n"))
+}
+
 /// The token card: a few lines on top of the table, for people (and for a screenshot): how many
 /// fewer tokens a message costs since fewer went on, at the same point in a chat, how many replies
 /// Claude takes to answer one, and about how many tokens that saved (the messages compared, times
 /// what each costs less); only when each side has MIN_CHATS chats and those spots hold most
-/// messages since. Else why not yet, what is known so far and the benchmark's result. A chat with
-/// fewer that re-reads HEAVY tokens a reply is named. `saving`: whether Claude Code's chats are
-/// being saved now (when not, the card says so: it does not grow).
+/// messages since. Else why not yet, what is known so far and the benchmark's result. When the two
+/// sides ran mostly different models, each one's (models_line). A chat with fewer that re-reads
+/// HEAVY tokens a reply is named. `saving`: whether Claude Code's chats are being saved now (when
+/// not, the card says so: it does not grow).
 pub fn card(scope: &str, periods: &[(String, Option<String>)], before: &Totals, after: &Totals, saving: bool) -> String {
     let mut out = format!("fewer: your Claude Code tokens, {scope}\n");
     match periods.first().map(|(s, _)| s.as_str()) {
@@ -671,6 +730,9 @@ pub fn card(scope: &str, periods: &[(String, Option<String>)], before: &Totals, 
                     out.push_str(&format!("  since {day}: {}, {}{start}\n", chats_word(after.sessions), messages_word(after.messages)));
                 }
                 out.push_str(&format!("  {BENCH_LINE}\n"));
+            }
+            if let Some(l) = models_line(before, after) {
+                out.push_str(&l);
             }
             if after.heaviest >= HEAVY {
                 out.push_str(&format!("  your longest chats re-read about {} tokens every reply: a new chat for each new task saves the most\n", human(after.heaviest)));
@@ -913,7 +975,9 @@ const CHATS_V: i64 = 1;
 pub const BEFORE: &str = "tokens-before.jsonl";
 
 /// One chat's counts as kept: its sources then (`sig`), the folder it began in ("" for one from
-/// the store), its counts on each side, its Mode.
+/// the store), its counts on each side, its Mode, and whether they hold each side's models (a
+/// line kept before the card named them has none: its chat is counted again while its files are
+/// there; its other counts still hold when they are not).
 #[derive(Clone, Debug, PartialEq)]
 struct Kept {
     sig: String,
@@ -921,6 +985,7 @@ struct Kept {
     before: Totals,
     after: Totals,
     mode: Mode,
+    models: bool,
 }
 
 /// fewer's periods as one line: the kept counts hold only for the same periods.
@@ -964,7 +1029,19 @@ fn totals_of(j: &Json) -> Option<Totals> {
             .collect::<Option<Vec<_>>>()?,
         heaviest: n(heaviest)?,
         since: since.str()?.to_string(),
+        // (kept beside the counts: read_kept)
+        models: BTreeMap::new(),
     })
+}
+
+/// A side's tokens by model as kept: {"model": tokens}. (Beside the counts, not in them: a fewer
+/// from before reads its own counts from a line that has them.)
+fn models_json(m: &BTreeMap<String, u64>) -> Json {
+    Json::Obj(m.iter().map(|(k, n)| (k.clone(), Json::from(*n))).collect())
+}
+
+fn models_of(j: &Json) -> Option<BTreeMap<String, u64>> {
+    j.obj()?.iter().map(|(k, n)| Some((k.clone(), n.int().filter(|&i| i >= 0)? as u64))).collect()
 }
 
 fn mode_json(m: &Mode) -> Option<Json> {
@@ -1006,8 +1083,16 @@ fn read_kept(home: &Path, name: &str, v: i64, periods: &[(String, Option<String>
         let Ok(o) = json::parse(l) else { continue };
         let (Some(k), Some(sig)) = (o.get("k").and_then(Json::str), o.get("sig").and_then(Json::str)) else { continue };
         let cwd = o.get("cwd").and_then(Json::str).unwrap_or("").to_string();
-        let (Some(before), Some(after), Some(mode)) = (o.get("b").and_then(totals_of), o.get("a").and_then(totals_of), o.get("m").and_then(mode_of)) else { continue };
-        out.insert(k.to_string(), Kept { sig: sig.to_string(), cwd, before, after, mode });
+        let (Some(mut before), Some(mut after), Some(mode)) = (o.get("b").and_then(totals_of), o.get("a").and_then(totals_of), o.get("m").and_then(mode_of)) else { continue };
+        // (each side's models; none in a line kept before the card named them)
+        let models = match (o.get("bm").and_then(models_of), o.get("am").and_then(models_of)) {
+            (Some(b), Some(a)) => {
+                (before.models, after.models) = (b, a);
+                true
+            }
+            _ => false,
+        };
+        out.insert(k.to_string(), Kept { sig: sig.to_string(), cwd, before, after, mode, models });
     }
     out
 }
@@ -1022,7 +1107,11 @@ fn write_kept(home: &Path, name: &str, v: i64, periods: &[(String, Option<String
     for k in keys {
         let e = &kept[k];
         let Some(m) = mode_json(&e.mode) else { continue };
-        text.push_str(&Json::o(vec![("k", k.as_str().into()), ("sig", e.sig.as_str().into()), ("cwd", e.cwd.as_str().into()), ("b", totals_json(&e.before)), ("a", totals_json(&e.after)), ("m", m)]).to_string());
+        let mut line: Vec<(&str, Json)> = vec![("k", k.as_str().into()), ("sig", e.sig.as_str().into()), ("cwd", e.cwd.as_str().into()), ("b", totals_json(&e.before)), ("a", totals_json(&e.after)), ("m", m)];
+        if e.models {
+            line.extend([("bm", models_json(&e.before.models)), ("am", models_json(&e.after.models))]);
+        }
+        text.push_str(&Json::o(line).to_string());
         text.push('\n');
     }
     let _ = store::write_atomic(&home.join(name), text.as_bytes());
@@ -1061,7 +1150,7 @@ fn gather(sessions: &[(Project, String, Vec<RunRec>)], periods: &[(String, Optio
         let sig = pieces.iter().map(|r| format!("{}:{}:{}:{}", r.id(), r.i("lines").unwrap_or(0), r.i("bytes").unwrap_or(0), r.i("end").unwrap_or(0))).collect::<Vec<_>>().join(",") + "|" + &runs_sig(chat_runs);
         let key = format!("{}/{name}", p.pid);
         seen.insert(key.clone());
-        if let Some(k) = kept.as_deref().and_then(|k| k.get(&key)).filter(|k| k.sig == sig) {
+        if let Some(k) = kept.as_deref().and_then(|k| k.get(&key)).filter(|k| k.sig == sig && k.models) {
             before.add(&k.before);
             after.add(&k.after);
             continue;
@@ -1090,7 +1179,7 @@ fn gather(sessions: &[(Project, String, Vec<RunRec>)], periods: &[(String, Optio
         // (a piece that could not be read: counted without it, as before, and not kept)
         if let Some(k) = kept.as_deref_mut() {
             if whole {
-                k.insert(key, Kept { sig, cwd: String::new(), before: b, after: a, mode });
+                k.insert(key, Kept { sig, cwd: String::new(), before: b, after: a, mode, models: true });
             } else {
                 k.remove(&key);
             }
@@ -1193,11 +1282,11 @@ pub fn cmd_tokens(args: Vec<OsString>) -> i32 {
     let stored = store_sessions(&if here { store::list_projects(&home) } else { projects.clone() });
     let ids: HashSet<String> = claude.iter().map(|(id, _)| id.clone()).chain(chats.keys().cloned()).chain(stored.iter().map(|(_, id, _)| id.clone())).collect();
     let runs = std::fs::read(home.join("helpers.jsonl")).map(|t| runs_of(&t, &ids)).unwrap_or_default();
-    // (1) each chat from Claude Code's own files, unless kept as it is
+    // (1) each chat from Claude Code's own files, unless kept as it is (with its models)
     let mut todo: Vec<(&String, &Vec<PathBuf>, String)> = Vec::new();
     for (id, files) in &claude {
         let sig = files_sig(files) + "|" + &runs_sig(runs.by_chat.get(id).map_or(&[][..], Vec::as_slice));
-        if chats.get(id).is_none_or(|k| k.sig != sig) {
+        if chats.get(id).is_none_or(|k| k.sig != sig || !k.models) {
             todo.push((id, files, sig));
         }
     }
@@ -1210,7 +1299,7 @@ pub fn cmd_tokens(args: Vec<OsString>) -> i32 {
         let cwd = c.cwd.clone().unwrap_or_default();
         let (mut b, mut a) = (Totals::default(), Totals::default());
         let mode = c.count(&periods, by_mode, runs.by_chat.get(id).map_or(&[][..], Vec::as_slice), &mut b, &mut a);
-        chats.insert(id.clone(), Kept { sig, cwd, before: b, after: a, mode });
+        chats.insert(id.clone(), Kept { sig, cwd, before: b, after: a, mode, models: true });
     }
     if by_mode && saving {
         if changed {
@@ -1329,7 +1418,7 @@ mod tests {
         // (the message: m1, m2 and the helper's h1 that ran in it)
         assert_eq!(
             b,
-            Totals { sessions: 1, messages: 1, replies: 3, helper_replies: 1, input: 16, cache_write: 70_500, cache_read: 40_010, output: 600, helper_tokens: 30_005, starts: vec![40_010], compactions: 0, workflows: 1, at: vec![(1, 110_526, 2)], heaviest: 0, since: "2026-11-20T10:00:00Z".into() }
+            Totals { sessions: 1, messages: 1, replies: 3, helper_replies: 1, input: 16, cache_write: 70_500, cache_read: 40_010, output: 600, helper_tokens: 30_005, starts: vec![40_010], compactions: 0, workflows: 1, at: vec![(1, 110_526, 2)], heaviest: 0, since: "2026-11-20T10:00:00Z".into(), models: BTreeMap::new() }
         );
         // (on the other side of the split, m3 is a message of its own; the compaction started
         // the count again: message 1)
@@ -1474,6 +1563,86 @@ mod tests {
         assert!(card("all projects", &on, &before, &early, true).contains(&format!(" tokens per message you send since {}, ", day_words("2026-11-20T08:00:00"))));
         // the counts kept in the store come back the same
         assert_eq!(totals_of(&totals_json(&early)), Some(early.clone()));
+    }
+
+    #[test]
+    fn the_card_names_each_sides_model_when_they_differ() {
+        // the names as people read them (a provider's or gateway's parts left out), others as
+        // they are
+        for (id, words) in [
+            ("claude-opus-5-5", "Opus 5.5"),
+            ("claude-sonnet-4-5-20250929", "Sonnet 4.5"),
+            ("claude-3-5-haiku-20241022", "Haiku 3.5"),
+            ("us.anthropic.claude-sonnet-4-5-20250929-v1:0", "Sonnet 4.5"),
+            ("gw-served-claude-fable-5-2", "Fable 5.2"),
+            ("claude-opus-4", "Opus 4"),
+            ("gpt-5", "gpt-5"),
+            ("claude-opus-4-5[1m]", "claude-opus-4-5[1m]"),
+            ("claude-2.1", "claude-2.1"),
+        ] {
+            assert_eq!(model_words(id), words, "{id}");
+        }
+        // the tokens of the chat's own replies by the model that answered (`message.model`), on
+        // the side of the message they answer; Claude Code's own "<synthetic>" and a reply that
+        // names none left out, and so are its helpers' replies (Claude Code's own helper on Haiku
+        // here, most of the tokens before): a helper's model is not the chat's
+        let m = |id: &str, ts: &str, side: bool, model: &str, w: u64| reply(id, ts, side, 0, w, 0, 1, false).replacen(r#""message":{"#, &format!(r#""message":{{"model":"{model}","#), 1);
+        let lines = [
+            user("2026-11-20T10:00:00Z"),
+            m("o1", "2026-11-20T10:00:01Z", false, "claude-opus-5-5", 90_000),
+            m("h1", "2026-11-20T10:00:02Z", true, "claude-haiku-5-5", 200_000),
+            m("x1", "2026-11-20T10:00:03Z", false, "<synthetic>", 5),
+            reply("n1", "2026-11-20T10:00:04Z", false, 0, 7, 0, 1, false),
+            m("q1", "2026-11-20T10:00:05Z", false, "claude-haiku-5-5", 10_000),
+            user("2026-11-24T10:00:00Z"),
+            m("s1", "2026-11-24T10:00:01Z", false, "claude-sonnet-5-5", 60_000),
+            m("s2", "2026-11-24T10:00:02Z", false, "claude-sonnet-5-5-20261101", 20_000),
+            m("o2", "2026-11-24T10:00:03Z", false, "claude-opus-5-5", 20_000),
+        ]
+        .join("\n");
+        let on = vec![("2026-11-23".to_string(), None)];
+        let (mut b, mut a) = (Totals::default(), Totals::default());
+        add_session(lines.as_bytes(), &on, false, &[], &mut b, &mut a);
+        assert_eq!(b.models, BTreeMap::from([("claude-haiku-5-5".to_string(), 10_000), ("claude-opus-5-5".to_string(), 90_000)]));
+        assert_eq!((b.tokens(), b.helper_tokens, a.models.values().sum::<u64>()), (300_012, 200_000, 100_000));
+        // (a dated name and the plain one are one model: Sonnet 5.5, 80% of the tokens since)
+        assert_eq!((main_model(&b), main_model(&a)), (Some(("Opus 5.5".to_string(), 90)), Some(("Sonnet 5.5".to_string(), 80))));
+        let day = day_words("2026-11-23");
+        let said = "  your chats' model changed too: Sonnet 5.5 now (80% of their own replies' tokens), Opus 5.5 before (90%); some of the difference is the model's, not fewer's\n";
+        assert_eq!(card("all projects", &on, &b, &a, true), format!("fewer: your Claude Code tokens, all projects\n  too few chats before {day} to compare yet (1; it needs 10)\n  since {day}: 1 chat, 1 message\n  {BENCH_LINE}\n{said}"));
+        // with the comparison: under its lines, its numbers as they were
+        let mut before = chats(12, 20, 40_000, 1_000, 5);
+        before.models = BTreeMap::from([("claude-opus-5-5".to_string(), before.tokens() - 100), ("claude-haiku-5-5".to_string(), 100)]);
+        let mut after = chats(10, 20, 32_000, 800, 2);
+        after.models = BTreeMap::from([("claude-sonnet-5-5".to_string(), after.tokens())]);
+        let c = card("all projects", &on, &before, &after, true);
+        let plain = card("all projects", &on, &chats(12, 20, 40_000, 1_000, 5), &chats(10, 20, 32_000, 800, 2), true);
+        assert_eq!(c, format!("{plain}  your chats' model changed too: Sonnet 5.5 now (100% of their own replies' tokens), Opus 5.5 before (99%); some of the difference is the model's, not fewer's\n"), "{c}");
+        assert!(plain.lines().nth(1).is_some_and(|l| l.contains(" tokens per message you send since ")) && plain.lines().count() == 4, "{plain}");
+        // the line above the prompt stays as it was
+        assert_eq!(line(&on, &before, &after, true), line(&on, &chats(12, 20, 40_000, 1_000, 5), &chats(10, 20, 32_000, 800, 2), true));
+        // the same model on both sides (a dated name of it too), or a side whose replies name none
+        // (an older Claude Code's): no line
+        after.models = BTreeMap::from([("claude-opus-5-5-20261101".to_string(), 5)]);
+        assert!(!card("all projects", &on, &before, &after, true).contains("model changed"));
+        after.models.clear();
+        assert!(!card("all projects", &on, &before, &after, true).contains("model changed"));
+        // never on: one side, no line
+        assert!(!card("all projects", &[], &before, &Totals::default(), true).contains("model changed"));
+        // the chat on Opus on both sides, Claude Code's own helper on Haiku before (most of that
+        // side's tokens): the chat's model did not change, no line
+        let same = [
+            user("2026-11-20T10:00:00Z"),
+            m("o1", "2026-11-20T10:00:01Z", false, "claude-opus-5-5", 30_000),
+            m("h1", "2026-11-20T10:00:02Z", true, "claude-haiku-5-5", 70_000),
+            user("2026-11-24T10:00:00Z"),
+            m("o2", "2026-11-24T10:00:01Z", false, "claude-opus-5-5", 30_000),
+        ]
+        .join("\n");
+        let (mut b, mut a) = (Totals::default(), Totals::default());
+        add_session(same.as_bytes(), &on, false, &[], &mut b, &mut a);
+        assert_eq!((models_line(&b, &a), b.helper_tokens), (None, 70_000), "{b:?}");
+        assert!(!card("all projects", &on, &b, &a, true).contains("model changed"));
     }
 
     #[test]
@@ -1726,11 +1895,14 @@ mod tests {
         let d = std::env::temp_dir().join(format!("fewer-kept-{}-{}", std::process::id(), crate::times::now_ms()));
         std::fs::create_dir_all(&d).unwrap();
         let periods = vec![("2026-11-23T18:00:00".to_string(), None)];
-        let t = Totals { sessions: 1, messages: 2, replies: 3, helper_replies: 1, input: 16, cache_write: 70_500, cache_read: 40_010, output: 600, helper_tokens: 30_005, starts: vec![40_010], compactions: 2, workflows: 1, at: vec![(1, 40_010, 1), (0, 0, 0), (1, 40_511, 2)], heaviest: 250_000, since: "2026-11-23T19:00:00Z".into() };
+        let models = BTreeMap::from([("claude-opus-5-5".to_string(), 80_521), ("claude-haiku-5-5".to_string(), 30_005)]);
+        let t = Totals { sessions: 1, messages: 2, replies: 3, helper_replies: 1, input: 16, cache_write: 70_500, cache_read: 40_010, output: 600, helper_tokens: 30_005, starts: vec![40_010], compactions: 2, workflows: 1, at: vec![(1, 40_010, 1), (0, 0, 0), (1, 40_511, 2)], heaviest: 250_000, since: "2026-11-23T19:00:00Z".into(), models };
         let mut kept = HashMap::new();
-        kept.insert("proj-1a2b/s1".to_string(), Kept { sig: "1:10:900:5".into(), cwd: String::new(), before: t.clone(), after: Totals::default(), mode: Mode::Switches(vec![("2026-11-23T19:00:00Z".into(), true), ("2026-11-24T08:00:00Z".into(), false)]) });
-        kept.insert("proj-1a2b/s2".to_string(), Kept { sig: "2:4:100:6,7:1:20:9|0::0".into(), cwd: "/p".into(), before: Totals::default(), after: t.clone(), mode: Mode::Start(true) });
-        kept.insert("other-9f9f/?".to_string(), Kept { sig: "3:0:0:0".into(), cwd: String::new(), before: Totals::default(), after: Totals::default(), mode: Mode::Start(false) });
+        kept.insert("proj-1a2b/s1".to_string(), Kept { sig: "1:10:900:5".into(), cwd: String::new(), before: t.clone(), after: Totals::default(), mode: Mode::Switches(vec![("2026-11-23T19:00:00Z".into(), true), ("2026-11-24T08:00:00Z".into(), false)]), models: true });
+        kept.insert("proj-1a2b/s2".to_string(), Kept { sig: "2:4:100:6,7:1:20:9|0::0".into(), cwd: "/p".into(), before: Totals::default(), after: t.clone(), mode: Mode::Start(true), models: true });
+        kept.insert("other-9f9f/?".to_string(), Kept { sig: "3:0:0:0".into(), cwd: String::new(), before: Totals::default(), after: Totals::default(), mode: Mode::Start(false), models: true });
+        // (a chat kept before the card named models, Claude Code's files gone since: kept as it was)
+        kept.insert("proj-1a2b/s0".to_string(), Kept { sig: "0:1:2:3".into(), cwd: String::new(), before: Totals { messages: 4, ..Totals::default() }, after: Totals::default(), mode: Mode::Start(false), models: false });
         for (name, v) in [(CACHE, CACHE_V), (CHATS, CHATS_V)] {
             write_kept(&d, name, v, &periods, &kept);
             assert_eq!(read_kept(&d, name, v, &periods), kept);

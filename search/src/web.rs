@@ -14,7 +14,8 @@
 //! session that cannot ask), an organization's managed settings still apply, and Claude Code's own
 //! checks run in it; fewer never calls a tool around them. The process gets a clean environment
 //! (fewer's switches and the session's own markers left out; a proxy, the config folder and the
-//! user's own choices of login kept).
+//! user's own choices of login and model kept). It runs on the chat's model (ondemand.rs
+//! helper_model).
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
@@ -27,11 +28,13 @@ use crate::json::{self, Json};
 const JOB_TIME: Duration = Duration::from_secs(300);
 
 /// What a child process keeps of the environment.
-/// (CLAUDE_CODE_OAUTH_TOKEN: a login made with `claude setup-token`, as on a CI machine)
-const KEEP: [&str; 26] = [
+/// (CLAUDE_CODE_OAUTH_TOKEN: a login made with `claude setup-token`, as on a CI machine;
+/// ANTHROPIC_MODEL: the user's model, which comes before the settings, for a helper given no
+/// --model)
+const KEEP: [&str; 27] = [
     "HOME", "USER", "LOGNAME", "PATH", "TMPDIR", "LANG", "LC_ALL", "SHELL", "TERM", "CLAUDE_CONFIG_DIR", "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY", "https_proxy", "http_proxy", "no_proxy",
     "NODE_EXTRA_CA_CERTS", "CLAUDE_CODE_SIMPLE", "CLAUDE_CODE_SAFE_MODE", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX",
-    "MAX_MCP_OUTPUT_TOKENS", "CLAUDE_CODE_OAUTH_TOKEN",
+    "MAX_MCP_OUTPUT_TOKENS", "CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_MODEL",
 ];
 /// The limit on a tool's answer given to the one-step helper (tokens): its model never reads the
 /// answer (it stops after the call), fewer keeps it whole and shows the part that is needed.
@@ -2009,12 +2012,9 @@ fn run_helper(spec: &Spec) -> Result<Stream, String> {
         cmd.arg("--disallowedTools").arg(spec.denied.join(","));
     }
     cmd.arg("--strict-mcp-config");
-    // the model the user chose (the settings files are left out)
-    if let Some(model) = crate::defaults::setting("FEWER_CLAUDE_DIR")
-        .and_then(|d| std::fs::read(Path::new(&d).join("settings.json")).ok())
-        .and_then(|b| json::parse(&b).ok())
-        .and_then(|j| j.get("model").and_then(Json::str).map(str::to_string))
-    {
+    // the chat's model, or the one chosen for helpers; else, as the settings files are left out,
+    // the user's settings.json's, unless ANTHROPIC_MODEL (kept for it: KEEP) comes first
+    if let Some(model) = crate::ondemand::helper_model().or_else(crate::ondemand::settings_model) {
         cmd.args(["--model", &model]);
     }
     // (the job last, after "--": a job that starts with "--" is no option)
@@ -2940,7 +2940,8 @@ thing gets Wikipedia's article on it, its part that answers; else a short list o
 (Wikipedia, DuckDuckGo's instant answers) with their addresses, to read one the same way. (Not
 Stack Exchange: Anthropic's domain check, which WebFetch asks, refuses it.) With --search,
 or when those give nothing, a Claude Code session of one step with its own WebSearch searches the
-question; its answer comes back as it came, or a long one in the parts the question is about. Its tokens
+question, on your chat's model (or CLAUDE_CODE_SUBAGENT_MODEL, when you set it to a model); its
+answer comes back as it came, or a long one in the parts the question is about. Its tokens
 are added to helpers.jsonl in the store (FEWER_HOME). claude is FEWER_CLAUDE_BIN, else the claude
 on PATH, else the one that comes with the Claude Code extension of VS Code, Cursor, Windsurf or
 VSCodium; your rules are read from Claude Code's folder (FEWER_CLAUDE_DIR, default ~/.claude).";

@@ -30,6 +30,20 @@ To measure another Claude model, use a new folder and add `--model`:
 python3 bench/bench.py run ~/fewer-bench-sonnet --model claude-sonnet-5-5
 ```
 
+The main page's numbers are for Claude Code 2.1.332. Another version changes Claude Code's own
+token use, so each version's runs go in a folder of their own: `run` stops when the folder's runs
+were made with another version (or model), and `report` adds up several folders only when their
+runs were made with the same version. To measure another version, install it, then use a new
+folder and add `--claude-code`, which stops before anything runs if the `claude` on your PATH is
+another version:
+
+```sh
+python3 bench/bench.py run ~/fewer-bench-2.1.340 --claude-code 2.1.340
+```
+
+On GitHub, the benchmark workflow takes the version too (`-f claude_code=2.1.340`), and names its
+results for it.
+
 To measure a chat that began before Fewer was on and is reopened with it, use a new folder and
 add `--setups claude,fewer-old`.
 

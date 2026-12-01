@@ -20,7 +20,8 @@ fewer look FILE... \"QUESTION\" - pictures or documents, answered in words
 Gives the files (pictures: png, jpg, gif, webp; documents: pdf) to a Claude Code session of one
 step with no tools and no add-ons, which answers the question from what they show: the words and
 numbers as shown, and what cannot be read said plainly. The files come first, then the question.
-Its tokens are added to helpers.jsonl in the store (FEWER_HOME). claude is FEWER_CLAUDE_BIN,
+It runs on your chat's model (or CLAUDE_CODE_SUBAGENT_MODEL, when you set it to a model). Its
+tokens are added to helpers.jsonl in the store (FEWER_HOME). claude is FEWER_CLAUDE_BIN,
 else the claude on PATH, else the one that comes with the Claude Code extension of VS Code,
 Cursor, Windsurf or VSCodium.";
 
@@ -79,13 +80,6 @@ fn message(files: &[PathBuf], question: &str) -> Result<Json, String> {
     Ok(Json::o(vec![("type", "user".into()), ("message", Json::o(vec![("role", "user".into()), ("content", Json::Arr(content))]))]))
 }
 
-/// The model the user chose (Claude Code's settings file in FEWER_CLAUDE_DIR), if any.
-fn user_model() -> Option<String> {
-    let d = crate::defaults::setting("FEWER_CLAUDE_DIR")?;
-    let j = json::parse(&std::fs::read(Path::new(&d).join("settings.json")).ok()?).ok()?;
-    j.get("model").and_then(Json::str).map(str::to_string)
-}
-
 /// The answer, from one step of a session that sees the files.
 fn look(files: &[PathBuf], question: &str) -> Result<String, String> {
     let msg = message(files, question)?;
@@ -93,7 +87,9 @@ fn look(files: &[PathBuf], question: &str) -> Result<String, String> {
     let mut cmd = Command::new(&claude);
     cmd.args(["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--max-turns", "1", "--setting-sources", "", "--no-session-persistence"]);
     cmd.args(["--tools", "", "--strict-mcp-config", "--system-prompt", PROMPT]);
-    if let Some(m) = user_model() {
+    // (the chat's model, or the one chosen for helpers; else, as the settings files are left out,
+    // the user's settings.json's, unless ANTHROPIC_MODEL, which it gets, comes first)
+    if let Some(m) = crate::ondemand::helper_model().or_else(crate::ondemand::settings_model) {
         cmd.args(["--model", &m]);
     }
     cmd.envs(crate::ondemand::SESSION_ENV).envs(crate::ondemand::HELPER_ENV);

@@ -8,7 +8,9 @@ WebSearch or `fewer web`), not one given from memory. The only difference betwee
 is Fewer.
 
   python3 bench/bench.py run WORK [--tasks T1,T3] [--runs 3] [--setups claude,fewer] [--model M]
-  python3 bench/bench.py report WORK [WORK...]   (several: their runs together, and each one's)
+                                  [--claude-code VERSION]
+  python3 bench/bench.py report WORK [WORK...]   (several of one Claude Code version: their runs
+                                                 together, and each one's)
 
 --setups claude,fewer-old measures a chat begun before Fewer was on, then reopened with it
 (not the main page's numbers).
@@ -19,7 +21,10 @@ connectors): Claude Code runs from an empty folder of its own inside WORK, logge
 CLAUDE_CODE_OAUTH_TOKEN (make one with `claude setup-token`) or ANTHROPIC_API_KEY. Without
 either, your own login is used and your own CLAUDE.md and skills are loaded too (both setups
 alike); the report then says so, as your numbers may differ more. The report also names the
-Claude Code version, as a different version changes Claude Code's own token use.
+Claude Code version, as a different version changes Claude Code's own token use: each version's
+runs go in a folder of their own. `run` stops when WORK's runs were made with another version
+(or model), and with --claude-code VERSION, before anything is made, when the claude on PATH is
+another version; `report` adds up several folders only when they were made with one version.
 
 WORK is a new folder for the made-up project, the runs and the results; `run` again goes on
 where it stopped. Fewer must be installed (`fewer` on PATH), or name it with FEWER_BIN. Each run
@@ -663,7 +668,9 @@ def setup_of(work, claude, model):
     p = os.path.join(work, "setup.json")
     if os.path.exists(p):
         was = json.load(open(p))
-        if (was.get("model"), was.get("clean")) != (now["model"], now["clean"]) or was.get("claude_code") != now["claude_code"]:
+        if was.get("claude_code") != now["claude_code"]:
+            die("the runs in %s were made with Claude Code %s, and this is %s: each Claude Code version's runs go in a folder of their own (use a new folder)" % (work, was.get("claude_code"), now["claude_code"]))
+        if (was.get("model"), was.get("clean")) != (now["model"], now["clean"]):
             die("the runs in %s were made another way (%s); these would not compare: use a new folder" % (work, json.dumps(was)))
     else:
         with open(p, "w") as f:
@@ -672,7 +679,7 @@ def setup_of(work, claude, model):
 
 
 def run(work, argv):
-    tasks, runs, setups, model = list(TASKS), 3, list(SETUPS), MODEL
+    tasks, runs, setups, model, version = list(TASKS), 3, list(SETUPS), MODEL, None
     it = iter(argv)
     for a in it:
         if a == "--tasks":
@@ -683,6 +690,8 @@ def run(work, argv):
             setups = next(it, "").split(",")
         elif a == "--model":
             model = next(it, MODEL)
+        elif a == "--claude-code":
+            version = next(it, "") or die("--claude-code takes a version: 2.1.332")
         else:
             die("unknown argument %s" % a)
     if bad := [t for t in tasks if t not in TASKS and t not in LONG] + [s for s in setups if s not in SETUPS + OLD_SETUPS + SHORT_SETUPS + CLEAR_SETUPS]:
@@ -691,6 +700,9 @@ def run(work, argv):
         die("fewer-clear is for the workday only: --tasks L3")
     long = any(t in LONG for t in tasks)
     claude = shutil.which("claude") or die("Claude Code (claude) is not on PATH")
+    # (the version asked for, before anything is made: runs of another would go under its name)
+    if version and (have := claude_version(claude)) != version:
+        die("the claude on PATH is Claude Code %s, not the %s asked for (--claude-code): install that version first" % (have, version))
     fewer = os.environ.get("FEWER_BIN") or shutil.which("fewer")
     if any(s.startswith("fewer") for s in setups) and not fewer:
         die("Fewer (fewer) is not on PATH: install it, or name it with FEWER_BIN")
@@ -999,7 +1011,16 @@ def long_chats(got):
 def report(*works):
     """Each task's median tokens with Claude Code alone and with Fewer, the dollars, and how many
     answers were right; given several WORK folders (rounds, systems), all their runs together,
-    and each folder's own result (the range)."""
+    and each folder's own result (the range). Folders made with different Claude Code versions
+    are not added together: each version's runs are reported on their own."""
+    versions = dict()
+    for w in works:
+        sp = os.path.join(w, "setup.json")
+        if os.path.exists(sp):
+            versions.setdefault(json.load(open(sp)).get("claude_code"), []).append(os.path.basename(os.path.normpath(w)))
+    if len(versions) > 1:
+        die("the runs in these folders were made with different Claude Code versions (%s): each version's runs are reported on their own, so report one version's folders at a time"
+            % "; ".join("%s: %s" % (v, ", ".join(ws)) for v, ws in versions.items()))
     each = [(w, load(w)) for w in works]
     got = {}
     for _, g in each:

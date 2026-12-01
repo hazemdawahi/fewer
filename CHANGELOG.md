@@ -19,6 +19,24 @@
   until the hook's 120 seconds.
 - The checks: checks/sessions_check.py hides sqlite3 the same way on Linux as on a Mac, and
   checks/safe_default_check.py runs on Linux too.
+- Fewer's helpers now run on your chat's model. `fewer helper`, `fewer workflow`, `fewer look`
+  and `fewer web` used the model in your settings.json, or none, so after `/model`, `--model` or
+  `ANTHROPIC_MODEL` a helper could run on another model than your chat. Fewer now reads the
+  chat's model from the chat's own transcript: the reply whose command started the helper.
+  `CLAUDE_CODE_SUBAGENT_MODEL`, when you set it to a model, comes first for helpers, `look` and
+  `web`, as it does for Claude Code's own helpers. When the chat's model cannot be known (its
+  transcript is not kept), helpers and workflows run as before, and `look` and `web` use your
+  settings.json's model, or `ANTHROPIC_MODEL` when it is set.
+- The token card says when your chats' model changed: when they ran mostly on one model before
+  Fewer and on another since (Opus before, Sonnet since), it names each side's model and its share
+  of the chats' own replies' tokens (helpers, which run on models of their own, are left out), so
+  that the model's part of the difference is not read as Fewer's. The first `fewer tokens` after
+  the update counts your chats again, once.
+- The benchmark takes a Claude Code version: `bench.py run WORK --claude-code 2.1.340` stops
+  before any run when the `claude` on your PATH is another version, and each version's runs stay
+  in a folder of their own (a folder holding another version's runs is refused, as before, and
+  `bench.py report` no longer adds up folders of different versions). The GitHub workflow has a
+  `claude_code` input (2.1.332 by default) and names its results for it.
 
 ## 1.2.12 (2026-12-01)
 

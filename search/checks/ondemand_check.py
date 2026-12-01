@@ -8,6 +8,12 @@ skills and a claude stub; every process with a made-up HOME and agents' folders 
   subfolder), a workflow refused without its agent's file, else its own agent with its
   Workflow tool turned on and allowed; outside development with no claude set or on PATH, a
   helper runs the claude of a made-up VS Code extension, as install finds it;
+- the model each one is given (--model), from a made-up chat's transcript (the reply whose call
+  has no result yet: Sonnet, while settings.json says opus): `helper`, `workflow`, `look` and
+  `web` run on the chat's model; CLAUDE_CODE_SUBAGENT_MODEL comes first for all but a workflow's
+  session ("inherit" names none); with no transcript, `helper` and `workflow` get no --model, and
+  `look` and `web` settings.json's model, or none when ANTHROPIC_MODEL is set (`web` keeps it in
+  its helper's clean environment), and the reply's found at once with a big row after it;
 - `on` and `off` through a made-up Claude Code folder: off leaves the settings as they were, and
   says that chats begun with Fewer keep its rules when reopened;
   on and off, again and again, keep a copy of each different file the settings passed through,
@@ -103,9 +109,13 @@ ok(code == 1 and "type /claude-api in Claude Code" in err, "a built-in skill: %r
 # ---------------------------------------------------------------------------- helpers and workflows
 STUB = r'''#!/usr/bin/python3
 import json, os, sys, time
-log = os.environ["STUB_LOG"]
+# (`web` gives its helper a clean environment: then the log in WORK/state, the stub being in WORK/bin)
+log = os.environ.get("STUB_LOG") or os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "state", "stub-calls")
 with open(log, "a") as f:
     f.write(json.dumps(sys.argv[1:]) + "\n")
+# (the model settings it got from its environment)
+with open(log + ".env", "a") as f:
+    f.write(json.dumps(dict((k, os.environ.get(k)) for k in ("ANTHROPIC_MODEL", "CLAUDE_CODE_SUBAGENT_MODEL"))) + "\n")
 # (the job after "--", last, as fewer passes it now; before, right after -p)
 job = sys.argv[sys.argv.index("--") + 1] if "--" in sys.argv else sys.argv[sys.argv.index("-p") + 1]
 time.sleep(1.0)
@@ -165,6 +175,103 @@ put(WORK + "/bin/no-open", "#!/bin/sh\nexit 1\n", 0o755)
 n_calls = len(open(stub_log).readlines())
 code, out, err = run(["helper", "find the retry limit"], e=safe.env(HOME=ehome, FEWER_CLAUDE_BIN=None, FEWER_DEV=None, FEWER_OPEN_BIN=WORK + "/bin/no-open", FEWER_HOME=store, STUB_LOG=stub_log))
 ok((code, out) == (0, "answer to: find the retry limit\n") and len(open(stub_log).readlines()) == n_calls + 1, "a helper with only an editor's claude: %d %r %r" % (code, out, err))
+
+# ---------------------------------------------------------------------------- the chat's model
+# a made-up chat (Claude Code 2.1.332's rows, cut to what counts): begun on Opus, then switched to
+# Sonnet (/model), whose reply's call is the command running now (no result yet); a helper's own
+# row on Haiku after it; settings.json still says opus
+SESSION, NO_FILE = "5e55a0de-0000-4000-8000-00000000c4a7", "5e55a0de-0000-4000-8000-00000000dead"
+
+
+def asked(model, call, side=False):
+    return {"type": "assistant", "isSidechain": side, "requestedModel": model, "message": {"model": model, "content": [{"type": "tool_use", "id": call, "name": "Bash", "input": {"command": "x"}}]}}
+
+
+def answered(call):
+    return {"type": "user", "isSidechain": False, "message": {"content": [{"type": "tool_result", "tool_use_id": call, "content": "ok"}]}}
+
+
+chat_rows = [{"type": "user", "isSidechain": False, "message": {"role": "user", "content": "find the retry limit"}},
+             {"type": "api-request", "querySource": "sdk", "params": {"model": "claude-opus-5-5"}}, asked("claude-opus-5-5", "toolu_1"), answered("toolu_1"),
+             {"type": "api-request", "querySource": "sdk", "params": {"model": "claude-sonnet-5-5"}}, asked("claude-sonnet-5-5", "toolu_2"),
+             asked("claude-haiku-5-5", "toolu_h", side=True)]
+chat_file = claude_dir + "/projects/-made-up-proj/" + SESSION + ".jsonl"
+put(chat_file, "".join(json.dumps(r) + "\n" for r in chat_rows) + "not json\n")
+settings_before = open(claude_dir + "/settings.json").read()
+put(claude_dir + "/settings.json", json.dumps({"model": "opus", "enabledMcpjsonServers": ["approved"]}))
+pic = WORK + "/pic.png"
+with open(pic, "wb") as f:
+    f.write(b"\x89PNG\r\n\x1a\n")
+# (`web` from under a made-up claude: fewer reads its session's command line from the claude above
+# it, and this one has nothing of the developer's)
+fake = WORK + "/fakeparent"
+put(fake + "/claude", '#!/bin/sh\n"$FEWER_WEB_BIN" web --search "$FEWER_WEB_Q"\n', 0o755)
+
+
+def last(suffix=""):
+    return json.loads(open(stub_log + suffix).read().splitlines()[-1])
+
+
+def model_given(args):
+    """The --model a call was given; None: none."""
+    return args[args.index("--model") + 1] if "--model" in args else None
+
+
+def started(what, e):
+    """`what` (helper, workflow, look or web) run once with environment `e`: its claude's
+    arguments, the model settings in its environment, the seconds it took."""
+    n = len(open(stub_log).readlines())
+    t0 = time.time()
+    if what == "web":
+        r = subprocess.run(["/bin/sh", fake + "/claude"], cwd=sub, env=dict(e, FEWER_WEB_BIN=SEARCH, FEWER_WEB_Q="what is the tallest mountain on earth"), capture_output=True, text=True, timeout=60)
+    else:
+        args = {"helper": ["helper", "find the retry limit"], "workflow": ["workflow", "review everything with a workflow"], "look": ["look", pic, "what does it say"]}[what]
+        r = subprocess.run([SEARCH, *args], cwd=sub, env=e, capture_output=True, text=True, timeout=60)
+    took = time.time() - t0
+    if len(open(stub_log).readlines()) != n + 1:
+        return None, None, took, r.stderr
+    return last(), last(".env"), took, r.stderr
+
+
+menv = dict(henv, CLAUDE_CODE_SESSION_ID=SESSION)
+for what in ("helper", "workflow", "look", "web"):
+    args, env_seen, took, err = started(what, menv)
+    ok(args is not None and model_given(args) == "claude-sonnet-5-5", "%s: the chat's model (Sonnet, not settings.json's opus, nor its helper's Haiku): %r %r" % (what, args, err[-300:]))
+    if what == "helper":
+        # (found at once: the stub takes 1 s, the helper no more)
+        ok(args is not None and args[4:10] == ["--agent", "fewer-worker", "--strict-mcp-config", "--model", "claude-sonnet-5-5", "--settings"] and took < 1.9, "the helper: the model after its agent, before its settings, without a wait: %r %.2f s" % (args, took))
+    if what == "workflow":
+        ok(args is not None and args[4:11] == ["--agent", "fewer-lean-workflow", "--allowedTools", "Workflow", "--strict-mcp-config", "--model", "claude-sonnet-5-5"], "the workflow's arguments: %r" % args)
+# the user's model for Claude Code's helpers: before the chat's, but for a workflow's own session
+for what, want in (("helper", "haiku"), ("look", "haiku"), ("web", "haiku"), ("workflow", "claude-sonnet-5-5")):
+    args, env_seen, took, err = started(what, dict(menv, CLAUDE_CODE_SUBAGENT_MODEL="haiku"))
+    ok(args is not None and model_given(args) == want, "CLAUDE_CODE_SUBAGENT_MODEL=haiku, %s: %r, want %r: %r" % (what, model_given(args or []), want, err[-300:]))
+for value in ("inherit", "Default", " "):
+    args, env_seen, took, err = started("helper", dict(menv, CLAUDE_CODE_SUBAGENT_MODEL=value))
+    ok(args is not None and model_given(args) == "claude-sonnet-5-5", "CLAUDE_CODE_SUBAGENT_MODEL=%r names no model: the chat's: %r" % (value, args))
+# no transcript (--no-session-persistence, another config folder): helper and workflow as before,
+# with no --model; look and web settings.json's; with ANTHROPIC_MODEL set, none (it comes first,
+# and web's helper keeps it)
+nenv = dict(henv, CLAUDE_CODE_SESSION_ID=NO_FILE)
+for what, want in (("helper", None), ("workflow", None), ("look", "opus"), ("web", "opus")):
+    args, env_seen, took, err = started(what, nenv)
+    ok(args is not None and model_given(args) == want and took < 4, "no transcript, %s: %r, want %r (%.2f s): %r" % (what, model_given(args or []), want, took, err[-300:]))
+for what in ("look", "web", "helper"):
+    args, env_seen, took, err = started(what, dict(nenv, ANTHROPIC_MODEL="claude-fable-5-2"))
+    ok(args is not None and model_given(args) is None and env_seen.get("ANTHROPIC_MODEL") == "claude-fable-5-2", "no transcript, ANTHROPIC_MODEL set, %s: no --model, the variable kept: %r %r" % (what, args, env_seen))
+args, env_seen, took, err = started("look", safe_env.without(henv, "CLAUDE_CODE_SESSION_ID"))
+ok(args is not None and model_given(args) == "opus" and took < 1.9, "outside a session: settings.json's model, no wait: %r %.2f s" % (args, took))
+# every call answered (a command in the background, a `!` command): the newest reply's model
+put(chat_file, "".join(json.dumps(r) + "\n" for r in chat_rows + [answered("toolu_2")]))
+args, env_seen, took, err = started("helper", menv)
+ok(args is not None and model_given(args) == "claude-sonnet-5-5", "every call answered: the newest reply's model: %r" % args)
+# the reply whose call runs now, then a row bigger than the end of the transcript read first (a
+# parallel call's result, such as an image it read): its model all the same, at once
+big = {"type": "user", "isSidechain": False, "message": {"content": [{"type": "tool_result", "tool_use_id": "toolu_img", "content": "z" * (700 * 1024)}]}}
+put(chat_file, "".join(json.dumps(r) + "\n" for r in chat_rows + [big]))
+args, env_seen, took, err = started("helper", menv)
+ok(args is not None and model_given(args) == "claude-sonnet-5-5" and took < 1.9, "a big row after the reply: its model at once: %r %.2f s" % (args, took))
+put(claude_dir + "/settings.json", settings_before)
 
 # ---------------------------------------------------------------------------- on and off
 tenv = safe.env(FEWER_HOME=store)

@@ -18,11 +18,15 @@
 //! helpers.jsonl in the store, one line a run, when a store is set: Claude Code does not save a
 //! session started from inside one of its own (read from its code, 2.1.287:
 //! CLAUDE_CODE_CHILD_SESSION), so this is where a report finds them.
+//! A helper, a workflow's session, `look` and `web` run on the chat's model (chat_model: from the
+//! chat's transcript), or on CLAUDE_CODE_SUBAGENT_MODEL when it names one (helper_model).
 
+use std::collections::HashSet;
 use std::ffi::OsString;
-use std::io::{Read, Write};
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
 
 use crate::json::{self, Json};
 
@@ -142,10 +146,11 @@ their answers in order (under a heading each when there are several). Each argum
 when every one holds a space; otherwise all the words are one job. With fewer on each helper is
 fewer's worker (--agent fewer-worker: the lean rules for one job). A helper starts without your
 CLAUDE.md files (each step stays small): the job is all it gets, so write any rule it must keep
-into the job. Their tokens are added to helpers.jsonl in
-the store (FEWER_HOME), for the tokens report. FEWER_HELPER_SETTINGS (a file or JSON) is given
-to each as --settings. claude is FEWER_CLAUDE_BIN, else the claude on PATH, else the one that
-comes with the Claude Code extension of VS Code, Cursor, Windsurf or VSCodium.";
+into the job. Each runs on your chat's model (or CLAUDE_CODE_SUBAGENT_MODEL, when you set it to
+a model). Their tokens are added to helpers.jsonl in the store (FEWER_HOME), for the tokens
+report. FEWER_HELPER_SETTINGS (a file or JSON) is given to each as --settings. claude is
+FEWER_CLAUDE_BIN, else the claude on PATH, else the one that comes with the Claude Code
+extension of VS Code, Cursor, Windsurf or VSCodium.";
 
 pub const WORKFLOW_HELP: &str = "\
 fewer workflow \"JOB\" - a workflow, every agent of it lean
@@ -155,8 +160,8 @@ the Workflow tool, turned on and allowed for this session alone: your yes to thi
 the yes to the workflow, and its agents' own steps still go through your permission rules)
 that writes and runs one workflow for JOB, giving every workflow agent fewer's lean type, and
 prints its answer. The workflow's session and its agents start without your CLAUDE.md files (each
-step stays small): the job is all they get. Its tokens, its workflow agents' included, are added
-to helpers.jsonl in the store (FEWER_HOME). claude is
+step stays small): the job is all they get. Its session runs on your chat's model. Its tokens,
+its workflow agents' included, are added to helpers.jsonl in the store (FEWER_HOME). claude is
 FEWER_CLAUDE_BIN, else the claude on PATH, else the one that comes with the Claude Code
 extension of VS Code, Cursor, Windsurf or VSCodium.";
 
@@ -306,6 +311,247 @@ pub fn parent_session() -> String {
     std::env::var("CLAUDE_CODE_SESSION_ID").ok().filter(|i| !i.is_empty() && i.len() <= 100 && i.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')).unwrap_or_default()
 }
 
+// ---------------------------------------------------------------------------- the chat's model
+
+/// How long the chat's transcript is looked at for the reply that ran this command, and how often
+/// (Claude Code writes it a few ms after the command starts: 1-49 ms in every call measured on
+/// 2.1.332).
+const CHAT_MODEL_WAIT: Duration = Duration::from_millis(1_000);
+const CHAT_MODEL_EVERY: Duration = Duration::from_millis(10);
+/// How much of a transcript's end is read first (bytes): its newest rows; and the most, when that
+/// holds no reply of the main thread (one followed by big rows, such as the results of parallel
+/// calls that read an image or a long file): four times as much each time, up to CHAT_TAIL_MOST.
+const CHAT_TAIL: u64 = 512 * 1024;
+const CHAT_TAIL_MOST: u64 = 32 * 1024 * 1024;
+
+/// The model of the chat whose command started this run, as its transcript says it: nothing in a
+/// command's environment names it, and settings.json's model is not the chat's once /model,
+/// --model or ANTHROPIC_MODEL chose another (measured on Claude Code 2.1.332: settings.json was
+/// right in 4 of 16 calls, the transcript in all). The transcript is projects/*/SESSION.jsonl in
+/// Claude Code's folder (FEWER_CLAUDE_DIR), SESSION this command's CLAUDE_CODE_SESSION_ID; the
+/// model is the one of the newest main-thread reply holding a tool call no result answers yet (the
+/// command that runs this one), looked for every CHAT_MODEL_EVERY for CHAT_MODEL_WAIT; with none by
+/// then (a command in the background, a `!` command), the newest main-thread reply's, or the
+/// model of a request still being answered (Claude Code writes each request before its reply). A
+/// reply's model: the one Claude Code asked for (`requestedModel`), else the one that answered
+/// (`message.model`: a gateway may give it a name of its own); "<synthetic>" is Claude Code's own
+/// row, a side-chain row a helper's. None when it cannot be known: no session, no transcript
+/// (--no-session-persistence, CLAUDE_CODE_SKIP_PROMPT_HISTORY, another config folder).
+pub fn chat_model() -> Option<String> {
+    let id = parent_session();
+    if id.is_empty() {
+        return None;
+    }
+    let dir = PathBuf::from(crate::defaults::setting("FEWER_CLAUDE_DIR")?);
+    model_in_transcript(&dir, &id, CHAT_MODEL_WAIT)
+}
+
+/// CLAUDE_CODE_SUBAGENT_MODEL, when it names a model: the one the user chose for Claude Code's own
+/// helpers (an alias such as haiku, or a full name; "inherit" and "default" name none).
+fn subagent_model() -> Option<String> {
+    let v = std::env::var("CLAUDE_CODE_SUBAGENT_MODEL").ok()?;
+    let m = v.trim();
+    (model_name_ok(m) && !m.eq_ignore_ascii_case("inherit") && !m.eq_ignore_ascii_case("default")).then(|| m.to_string())
+}
+
+/// The model a helper runs on (`helper`, `look`, `web`): CLAUDE_CODE_SUBAGENT_MODEL when it names
+/// one, else the chat's (chat_model); None when neither is known.
+pub fn helper_model() -> Option<String> {
+    subagent_model().or_else(chat_model)
+}
+
+/// For a helper started without the settings files (`look`, `web`) when helper_model knows no
+/// model: the model in Claude Code's settings.json (FEWER_CLAUDE_DIR), but none when
+/// ANTHROPIC_MODEL is set (it comes before the settings for the chat, and the helper gets it too).
+pub fn settings_model() -> Option<String> {
+    if std::env::var_os("ANTHROPIC_MODEL").is_some_and(|v| !v.is_empty()) {
+        return None;
+    }
+    let d = crate::defaults::setting("FEWER_CLAUDE_DIR")?;
+    let j = json::parse(&std::fs::read(Path::new(&d).join("settings.json")).ok()?).ok()?;
+    j.get("model").and_then(Json::str).map(str::to_string)
+}
+
+/// Whether a model's name can be given to claude: no space or control character, not an option,
+/// not one of Claude Code's own marks ("<synthetic>").
+fn model_name_ok(m: &str) -> bool {
+    !m.is_empty() && m.len() <= 200 && !m.starts_with(['-', '<']) && !m.chars().any(|c| c.is_whitespace() || c.is_control())
+}
+
+/// A main-thread row of a transcript that says something of the chat's model.
+#[derive(Debug, PartialEq)]
+enum ModelRow {
+    /// a reply: its model (None: none it can be given by) and the ids of its tool calls
+    Reply(Option<String>, Vec<String>),
+    /// the ids of the calls a user row's results answer
+    Results(Vec<String>),
+    /// a request sent to the model from the main thread: its model
+    Request(String),
+}
+
+/// A transcript's line as a ModelRow; None for a line that says nothing of it (a helper's too).
+fn model_row(line: &[u8]) -> Option<ModelRow> {
+    let s = std::str::from_utf8(line).ok()?;
+    // (only a line that can matter is parsed)
+    if !["\"assistant\"", "\"tool_result\"", "\"api-request\""].iter().any(|k| s.contains(k)) {
+        return None;
+    }
+    let o = json::parse(s.trim().as_bytes()).ok()?;
+    if o.get("isSidechain").and_then(Json::bool) == Some(true) {
+        return None;
+    }
+    let ids = |kind: &str, key: &str| -> Vec<String> {
+        let blocks = o.get("message").and_then(|m| m.get("content")).and_then(Json::arr).unwrap_or(&[]);
+        blocks.iter().filter(|b| b.get("type").and_then(Json::str) == Some(kind)).filter_map(|b| b.get(key).and_then(Json::str)).map(str::to_string).collect()
+    };
+    let usable = |v: Option<&Json>| v.and_then(Json::str).filter(|m| model_name_ok(m)).map(str::to_string);
+    match o.get("type").and_then(Json::str)? {
+        "assistant" => Some(ModelRow::Reply(usable(o.get("requestedModel")).or_else(|| usable(o.get("message").and_then(|m| m.get("model")))), ids("tool_use", "id"))),
+        "user" => Some(ModelRow::Results(ids("tool_result", "tool_use_id"))).filter(|r| !matches!(r, ModelRow::Results(v) if v.is_empty())),
+        // (the main thread's requests: `claude -p` and the SDK's, an interactive session's)
+        "api-request" => {
+            let from = o.get("querySource").and_then(Json::str).unwrap_or("");
+            if from == "sdk" || from.starts_with("repl_main_thread") { usable(o.get("params").and_then(|p| p.get("model"))).map(ModelRow::Request) } else { None }
+        }
+        _ => None,
+    }
+}
+
+/// The model of the newest reply with a tool call no result answers yet.
+fn pending_model(rows: &[ModelRow]) -> Option<&str> {
+    let mut answered: HashSet<&str> = HashSet::new();
+    for r in rows.iter().rev() {
+        match r {
+            ModelRow::Results(ids) => answered.extend(ids.iter().map(String::as_str)),
+            ModelRow::Reply(Some(m), calls) if calls.iter().any(|c| !answered.contains(c.as_str())) => return Some(m.as_str()),
+            _ => {}
+        }
+    }
+    None
+}
+
+/// The model of the newest reply, or of a request still being answered (newer than any reply).
+fn newest_model(rows: &[ModelRow]) -> Option<&str> {
+    rows.iter().rev().find_map(|r| match r {
+        ModelRow::Reply(Some(m), _) | ModelRow::Request(m) => Some(m.as_str()),
+        _ => None,
+    })
+}
+
+/// The chat's transcript in Claude Code's folder: projects/*/ID.jsonl (the newest, should there be
+/// two).
+fn transcript(claude_dir: &Path, id: &str) -> Option<PathBuf> {
+    let name = format!("{id}.jsonl");
+    let rd = std::fs::read_dir(claude_dir.join("projects")).ok()?;
+    let found = rd.flatten().map(|e| e.path().join(&name)).filter_map(|p| {
+        let m = std::fs::metadata(&p).ok().filter(std::fs::Metadata::is_file)?;
+        Some((m.modified().unwrap_or(std::time::UNIX_EPOCH), p))
+    });
+    found.max().map(|(_, p)| p)
+}
+
+/// A transcript read as it grows: the rows of its end that say something of the chat's model.
+#[derive(Default)]
+struct Tail {
+    path: Option<PathBuf>,
+    /// whether its end was read (from then on, only what is added to it); how far it is read; the
+    /// start of a line not ended yet; whether the line read into is cut at its start (passed over
+    /// up to its end)
+    begun: bool,
+    at: u64,
+    part: Vec<u8>,
+    skip: bool,
+    rows: Vec<ModelRow>,
+}
+
+impl Tail {
+    /// The lines added since the last look, the rows read before kept. The first time (or when the
+    /// file was written anew, or grew by more than CHAT_TAIL_MOST at once): its end, from the first
+    /// line that starts in its last CHAT_TAIL bytes, or in more of them while those hold no reply
+    /// of the main thread.
+    fn read_on(&mut self) {
+        let Some(p) = &self.path else { return };
+        let Ok(mut f) = std::fs::File::open(p) else { return };
+        let len = f.metadata().map(|m| m.len()).unwrap_or(0);
+        if self.begun && (len < self.at || len - self.at > CHAT_TAIL_MOST) {
+            (self.begun, self.part, self.skip, self.rows) = (false, Vec::new(), false, Vec::new());
+        }
+        if self.begun {
+            let Some(buf) = read_part(&mut f, self.at, len) else { return };
+            self.at += buf.len() as u64;
+            let mut data = &buf[..];
+            if self.skip {
+                let Some(k) = data.iter().position(|&b| b == b'\n') else { return };
+                data = &data[k + 1..];
+                self.skip = false;
+            }
+            self.rows.extend(lines_in(&mut self.part, data));
+            return;
+        }
+        let mut size = CHAT_TAIL;
+        loop {
+            // (from the byte before the end's start: a line that starts right there is read whole,
+            // one it cuts passed over up to its end)
+            let from = len.saturating_sub(size).saturating_sub(1);
+            let Some(buf) = read_part(&mut f, from, len) else { return };
+            let (mut part, mut data, mut skip) = (Vec::new(), &buf[..], false);
+            if from > 0 {
+                match buf.iter().position(|&b| b == b'\n') {
+                    Some(k) => data = &buf[k + 1..],
+                    None => (data, skip) = (&[], true),
+                }
+            }
+            let rows = lines_in(&mut part, data);
+            if from == 0 || size >= CHAT_TAIL_MOST || rows.iter().any(|r| matches!(r, ModelRow::Reply(Some(_), _))) {
+                *self = Tail { path: self.path.take(), begun: true, at: from + buf.len() as u64, part, skip, rows };
+                return;
+            }
+            size *= 4;
+        }
+    }
+}
+
+/// A file's bytes from `from` to `to`; None when they cannot be read.
+fn read_part(f: &mut std::fs::File, from: u64, to: u64) -> Option<Vec<u8>> {
+    let mut buf = Vec::new();
+    f.seek(SeekFrom::Start(from)).ok()?;
+    f.take(to.saturating_sub(from)).read_to_end(&mut buf).ok()?;
+    Some(buf)
+}
+
+/// The rows of the lines `data` ends, `part` holding the start of the first (and then the end of
+/// `data` after its last line: a line not ended yet).
+fn lines_in(part: &mut Vec<u8>, data: &[u8]) -> Vec<ModelRow> {
+    part.extend_from_slice(data);
+    let mut rows = Vec::new();
+    let mut start = 0;
+    while let Some(k) = part[start..].iter().position(|&b| b == b'\n') {
+        rows.extend(model_row(&part[start..start + k]));
+        start += k + 1;
+    }
+    part.drain(..start);
+    rows
+}
+
+/// The chat's model from its transcript in `claude_dir` (chat_model), looked for during `wait`.
+fn model_in_transcript(claude_dir: &Path, id: &str, wait: Duration) -> Option<String> {
+    let start = Instant::now();
+    let mut tail = Tail::default();
+    loop {
+        if tail.path.is_none() {
+            tail.path = transcript(claude_dir, id);
+        }
+        tail.read_on();
+        if let Some(m) = pending_model(&tail.rows) {
+            return Some(m.to_string());
+        }
+        if start.elapsed() >= wait {
+            return newest_model(&tail.rows).map(str::to_string);
+        }
+        std::thread::sleep(CHAT_MODEL_EVERY);
+    }
+}
+
 /// The line helpers.jsonl gets for one run (the token card counts it: tokens.rs). The input's
 /// split by kind, the run's own session and the session that started it (`parent`) came last
 /// (2026-11-26): older lines have `tokens` alone. (A run started outside Claude Code is saved by
@@ -452,9 +698,10 @@ fn run_one(kind: &str, claude: &Path, job: &str, extra: &[&str], settings: Optio
     Done { ok: !failed, answer, why }
 }
 
-/// Run the jobs, one session each, all at once; print their answers in order (each under a
-/// heading when there are several); the exit status (0 when every one did its job).
-fn run(kind: &str, jobs: &[String], extra: &[&str], more: Option<&Json>) -> i32 {
+/// Run the jobs, one session each, all at once, on the model `model` gives (none: claude's own
+/// choice, as before); print their answers in order (each under a heading when there are
+/// several); the exit status (0 when every one did its job).
+fn run(kind: &str, jobs: &[String], extra: &[&str], more: Option<&Json>, model: fn() -> Option<String>) -> i32 {
     let claude = match claude() {
         Ok(c) => c,
         Err(e) => {
@@ -469,8 +716,14 @@ fn run(kind: &str, jobs: &[String], extra: &[&str], more: Option<&Json>) -> i32 
             return 1;
         }
     };
+    // (looked for once for all the jobs, now that they can start)
+    let model = model();
+    let mut extra = extra.to_vec();
+    if let Some(m) = &model {
+        extra.extend(["--model", m.as_str()]);
+    }
     let done: Vec<Done> = std::thread::scope(|sc| {
-        let handles: Vec<_> = jobs.iter().map(|job| sc.spawn(|| run_one(kind, &claude, job, extra, settings.as_ref()))).collect();
+        let handles: Vec<_> = jobs.iter().map(|job| sc.spawn(|| run_one(kind, &claude, job, &extra, settings.as_ref()))).collect();
         handles.into_iter().map(|h| h.join().unwrap_or(Done { ok: false, answer: String::new(), why: Some("it stopped".into()) })).collect()
     });
     let several = jobs.len() > 1;
@@ -536,7 +789,7 @@ pub fn cmd_helper(args: Vec<OsString>) -> i32 {
         Ok(words) => {
             let worker = agent_found(crate::savers::WORKER_AGENT);
             let extra: &[&str] = if worker { &["--agent", crate::savers::WORKER_AGENT, "--strict-mcp-config"] } else { &[] };
-            run("helper", &jobs_of(&words), extra, None)
+            run("helper", &jobs_of(&words), extra, None, helper_model)
         }
         Err(code) => code,
     }
@@ -556,7 +809,9 @@ pub fn cmd_workflow(args: Vec<OsString>) -> i32 {
             // for review, and the yes to `fewer workflow` is the yes to the workflow (its
             // agents' own steps still go through the developer's permission rules)
             // (no add-ons in a workflow's session either: its agents are fewer's workers)
-            run("workflow", &[words.join(" ")], &["--agent", crate::savers::WORKFLOW_AGENT, "--allowedTools", "Workflow", "--strict-mcp-config"], Some(&on))
+            // (its session on the chat's model; its agents get CLAUDE_CODE_SUBAGENT_MODEL from
+            // Claude Code itself)
+            run("workflow", &[words.join(" ")], &["--agent", crate::savers::WORKFLOW_AGENT, "--allowedTools", "Workflow", "--strict-mcp-config"], Some(&on), chat_model)
         }
         Err(code) => code,
     }
@@ -690,5 +945,118 @@ mod tests {
         // the input by kind, over every model, at the end of the line (904 + 2,000 + 5,000), and the
         // run's session
         assert!(line.ends_with(r#","input":904,"cache_write":2000,"cache_read":5000,"session":"s-1","parent":"p-1"}"#), "{line}");
+    }
+
+    // (a made-up transcript's rows, as Claude Code 2.1.332 writes them, cut to what counts)
+    fn said(text: &str) -> String {
+        format!(r#"{{"type":"user","isSidechain":false,"message":{{"role":"user","content":"{text}"}}}}"#)
+    }
+
+    /// A reply: the model asked for (requestedModel) and the one that answered, its calls' ids.
+    fn reply(asked: Option<&str>, served: &str, calls: &[&str], side: bool) -> String {
+        let blocks: Vec<String> = std::iter::once(r#"{"type":"text","text":"x"}"#.to_string()).chain(calls.iter().map(|c| format!(r#"{{"type":"tool_use","id":"{c}","name":"Bash","input":{{"command":"fewer helper \"x\""}}}}"#))).collect();
+        let asked = asked.map(|a| format!(r#""requestedModel":"{a}","#)).unwrap_or_default();
+        format!(r#"{{"type":"assistant","isSidechain":{side},{asked}"message":{{"model":"{served}","content":[{}]}}}}"#, blocks.join(","))
+    }
+
+    fn result(call: &str, side: bool) -> String {
+        format!(r#"{{"type":"user","isSidechain":{side},"message":{{"content":[{{"type":"tool_result","tool_use_id":"{call}","content":"ok"}}]}}}}"#)
+    }
+
+    fn request(model: &str, from: &str) -> String {
+        format!(r#"{{"type":"api-request","querySource":"{from}","params":{{"model":"{model}"}}}}"#)
+    }
+
+    #[test]
+    fn the_chats_model_by_its_rows() {
+        let rows = |lines: &[String]| lines.iter().filter_map(|l| model_row(l.as_bytes())).collect::<Vec<_>>();
+        // the reply whose call has no result yet: its model, the one asked for before the one that
+        // answered (a gateway's own name)
+        let chat = [said("go"), reply(Some("claude-opus-5-5"), "claude-opus-5-5", &["t1"], false), result("t1", false), reply(Some("claude-sonnet-5-5"), "gw-claude-sonnet-5-5", &["t2"], false), "not json".into()];
+        assert_eq!(pending_model(&rows(&chat)), Some("claude-sonnet-5-5"));
+        assert_eq!(pending_model(&rows(&[reply(None, "claude-fable-5-2", &["t1"], false)])), Some("claude-fable-5-2"));
+        // a helper's rows (side chain) passed over: its pending call, and a result of its own for
+        // an id the main thread's call has
+        let side = [reply(Some("claude-opus-5-5"), "claude-opus-5-5", &["t1"], false), reply(Some("claude-haiku-5-5"), "claude-haiku-5-5", &["h1"], true), result("t1", true)];
+        assert_eq!(pending_model(&rows(&side)), Some("claude-opus-5-5"));
+        // every call answered (a command in the background, a `!` command): none pending; the
+        // newest reply's model, past Claude Code's own "<synthetic>"; a request still being
+        // answered when it is newer (the main thread's: not a compaction's)
+        let done = [reply(None, "claude-haiku-5-5", &["t1"], false), result("t1", false), reply(None, "<synthetic>", &[], false)];
+        assert_eq!((pending_model(&rows(&done)), newest_model(&rows(&done))), (None, Some("claude-haiku-5-5")));
+        let asking = [done.to_vec(), vec![request("claude-fable-5-2", "sdk"), request("claude-haiku-5-5", "compact")]].concat();
+        assert_eq!(newest_model(&rows(&asking)), Some("claude-fable-5-2"));
+        assert_eq!(newest_model(&rows(&[request("claude-opus-5-5", "repl_main_thread:outputStyle:x")])), Some("claude-opus-5-5"));
+        // a "<synthetic>" row with a call, and names no command line can take: no model
+        assert_eq!(pending_model(&rows(&[reply(None, "<synthetic>", &["s1"], false), reply(Some("-x"), "two words", &["s2"], false)])), None);
+        assert_eq!(newest_model(&rows(&[said("go")])), None);
+    }
+
+    #[test]
+    fn the_chats_model_as_its_transcript_is_written() {
+        let d = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target").join("test-tmp").join(format!("{}-chat-model", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let proj = d.join("projects").join("-w-app");
+        std::fs::create_dir_all(&proj).unwrap();
+        let file = |id: &str| proj.join(format!("{id}.jsonl"));
+        let write = |id: &str, lines: &[String]| std::fs::write(file(id), lines.join("\n") + "\n").unwrap();
+        let wait = Duration::from_millis(300);
+        // a call with no result yet: found at once
+        write("s1", &[said("go"), reply(Some("claude-opus-5-5"), "claude-opus-5-5", &["t1"], false)]);
+        let t = Instant::now();
+        assert_eq!(model_in_transcript(&d, "s1", wait).as_deref(), Some("claude-opus-5-5"));
+        assert!(t.elapsed() < wait, "{:?}", t.elapsed());
+        // no transcript (none kept, another config folder): none, after the wait
+        let t = Instant::now();
+        assert_eq!(model_in_transcript(&d, "s0", wait), None);
+        assert!(t.elapsed() >= wait);
+        assert_eq!(model_in_transcript(&d.join("elsewhere"), "s1", Duration::ZERO), None);
+        // every call answered (a command in the background): the newest reply's, after the wait
+        write("s2", &[said("go"), reply(None, "claude-haiku-5-5", &["t1"], false), result("t1", false), reply(None, "<synthetic>", &[], false)]);
+        assert_eq!(model_in_transcript(&d, "s2", wait).as_deref(), Some("claude-haiku-5-5"));
+        // none yet, then one: no file when the command starts (a chat's first), the reply written
+        // a little later, its line in two writes
+        let late = file("s3");
+        let writer = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(60));
+            let mut f = std::fs::OpenOptions::new().create(true).append(true).open(&late).unwrap();
+            f.write_all(format!("{}\n", said("go")).as_bytes()).unwrap();
+            let r = reply(Some("claude-sonnet-5-5"), "claude-sonnet-5-5", &["t1"], false);
+            f.write_all(&r.as_bytes()[..30]).unwrap();
+            f.flush().unwrap();
+            std::thread::sleep(Duration::from_millis(40));
+            f.write_all(format!("{}\n", &r[30..]).as_bytes()).unwrap();
+        });
+        let t = Instant::now();
+        assert_eq!(model_in_transcript(&d, "s3", Duration::from_secs(5)).as_deref(), Some("claude-sonnet-5-5"));
+        assert!(t.elapsed() < Duration::from_secs(2), "{:?}", t.elapsed());
+        writer.join().unwrap();
+        // a long transcript: only its end read, from a line's start (a call left without a result
+        // far back is not this command's); then a reply added with a call: found
+        let mut long = vec![reply(None, "claude-haiku-5-5", &["old"], false)];
+        long.extend((0..4_000).flat_map(|k| [reply(None, "claude-opus-5-5", &[&format!("c{k}")], false), result(&format!("c{k}"), false)]));
+        write("s4", &long);
+        assert!(std::fs::metadata(file("s4")).unwrap().len() > 2 * CHAT_TAIL);
+        assert_eq!(model_in_transcript(&d, "s4", wait).as_deref(), Some("claude-opus-5-5"));
+        long.push(reply(None, "claude-fable-5-2", &["now"], false));
+        write("s4", &long);
+        assert_eq!(model_in_transcript(&d, "s4", wait).as_deref(), Some("claude-fable-5-2"));
+        // the reply followed by more than CHAT_TAIL (a parallel call's big result, such as an image
+        // it read): more of the end read, the reply found at once; and the same written all at
+        // once while the transcript is looked at (the rows read before kept)
+        let big = format!(r#"{{"type":"user","isSidechain":false,"message":{{"content":[{{"type":"tool_result","tool_use_id":"img","content":"{}"}}]}}}}"#, "z".repeat(CHAT_TAIL as usize + 100_000));
+        write("s5", &[said("go"), reply(Some("claude-sonnet-5-5"), "claude-sonnet-5-5", &["img", "t1"], false), big.clone()]);
+        let t = Instant::now();
+        assert_eq!(model_in_transcript(&d, "s5", wait).as_deref(), Some("claude-sonnet-5-5"));
+        assert!(t.elapsed() < wait, "{:?}", t.elapsed());
+        write("s6", &[said("go"), reply(None, "claude-haiku-5-5", &["t1"], false), result("t1", false)]);
+        let (grows, more) = (file("s6"), [reply(Some("claude-sonnet-5-5"), "claude-sonnet-5-5", &["img", "t2"], false), big].join("\n") + "\n");
+        let writer = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(60));
+            std::fs::OpenOptions::new().append(true).open(&grows).unwrap().write_all(more.as_bytes()).unwrap();
+        });
+        assert_eq!(model_in_transcript(&d, "s6", Duration::from_secs(5)).as_deref(), Some("claude-sonnet-5-5"));
+        writer.join().unwrap();
+        std::fs::remove_dir_all(&d).unwrap();
     }
 }
