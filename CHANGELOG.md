@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.2.12 (2026-12-01)
 
 - The plugin's line above the prompt now tells you when a chat is long, with the same count as
   Fewer's hint: from 100,000 tokens a reply it shows the chat's size (`Fewer: this chat re-reads
