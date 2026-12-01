@@ -3,16 +3,18 @@ project with its helpers' transcripts (the Agent tool's under subagents/, a work
 folders down, a workflow journal beside them), saved by `sessions sync`; then the report for the
 project, split at the time in the store's config (`savers.on`, as install sets it) and at a
 time given, and for every project; every number checked against Python's own count of the same
-lines (each reply once by its message id), and fewer's own runs (helpers.jsonl: helpers of the
-side their time falls in, counted with the session that started them); the card on top (the
-percent, the day, about what it saved) and the table (chats, replies, tokens per reply, a chat's
-first reply), in plain words: no UTC, no API prices; the counts kept in the store (the same card
-again, and the card counted from nothing after new lines, other periods or a broken file). Then
-`memory --total` in plain words, and
-`memory clear`. Every process gets a made-up HOME and agents' folders
-(safe_env.py); WORK is a new scratch folder.
+lines (1.2.7: per message the person sends, each reply once by its message id, helpers' replies
+and fewer's own runs (helpers.jsonl) with the message they ran in, a run without a parent by its
+time); the card on top (too few chats to compare: why, the chats and messages since, the
+benchmark) and the table (chats, messages, replies, tokens per message, a chat's first reply), in
+plain words: no UTC, no API prices. The counts kept in the store: the same card again; counted
+anew after new lines, other periods or a broken file; a chat Claude Code deleted, from its kept
+counts, and with none kept, from fewer's saved copy; a chat whose saved copy was forgotten, still
+counted from Claude Code's own file; 1.2.6's file deleted. Then `memory --total` in plain words,
+and `memory clear`. Every process gets a made-up HOME and agents' folders (safe_env.py); WORK is a
+new scratch folder.
 """
-import math, importlib.util, json, os, re, subprocess, sys
+import importlib.util, json, os, re, subprocess, sys
 
 if len(sys.argv) != 4:
     raise SystemExit(__doc__)
@@ -32,9 +34,9 @@ os.makedirs(HOME)
 with open(HOME + "/config", "w") as f:
     f.write("dna = off\nsessions = on\nsavers.on = 2026-11-23T18:00:00\n")
 # fewer's own runs (helper, workflow, look, web: Claude Code saves no session of them), one line
-# a run in the store's helpers.jsonl: counted as helpers of the side their time falls in, together
-# with the session that started them (`parent`, up through a run started from a run); a line
-# without a parent (an older one) by its folder's git root with --here
+# a run in the store's helpers.jsonl: counted with the chat that started them (`parent`, up
+# through a run started from a run), with the message they ran in; a line without a parent (an
+# older one) by its time, and with --here by its folder's git root
 MAIN = "7a0e5c11-0000-4000-8000-0000000070c3"  # the made-up session SID below, which is saved
 RUNS = [
     {"time": "2026-11-22T11:00:00", "kind": "web", "ok": True, "turns": 2, "tokens": 9000, "output": 300, "cost_usd": 0.02, "cwd": PROJ, "input": 1000, "cache_write": 3000, "cache_read": 5000, "session": "w-1", "parent": MAIN},
@@ -42,9 +44,9 @@ RUNS = [
     {"time": "2026-11-24T09:42:00", "kind": "helper", "ok": True, "turns": 1, "tokens": 4000, "output": 50, "cwd": PROJ + "/sub", "session": "h-inner", "parent": "h-outer"},
     {"time": "2026-11-24T09:45:00", "kind": "workflow", "ok": True, "turns": 1, "tokens": 20000, "output": 800, "cwd": PROJ},
     {"time": "2026-11-24T09:50:00", "kind": "look", "ok": False, "turns": 2, "tokens": 7000, "output": 200, "cwd": WORK + "/elsewhere"},
-    # started from a session that is not saved: not counted
+    # started from a session that is not a chat fewer knows: not counted
     {"time": "2026-11-24T09:52:00", "kind": "helper", "ok": True, "turns": 4, "tokens": 8000, "output": 90, "cwd": PROJ, "session": "h-2", "parent": "never-saved"},
-    # a run Claude Code saved as a session of its own (started outside it): counted once, as that
+    # a run Claude Code saved as a session of its own (started outside it): that chat, not a run
     {"time": "2026-11-24T09:55:00", "kind": "helper", "ok": True, "turns": 5, "tokens": 99999, "output": 1, "cwd": PROJ, "session": MAIN},
 ]
 with open(HOME + "/helpers.jsonl", "w") as f:
@@ -52,22 +54,6 @@ with open(HOME + "/helpers.jsonl", "w") as f:
 # (git looks no higher than WORK: a run's project is found by its folder's git root)
 env = safe.env(FEWER_HOME=HOME, FEWER_PROJECT=PROJ, FEWER_TEST_NO_PACK="1", FEWER_PACK_BIN=PACK, GIT_CEILING_DIRECTORIES=WORK)
 fails = []
-
-
-def pct_number(before, now):
-    """fewer's percent of how much smaller `now` is (tokens.rs percent_number): whole percent, one
-    decimal near 100 (never 100 while something is left), the size of the growth when it grew."""
-    if before <= 0:
-        return "0"
-    p = 100.0 * (1.0 - now / before)
-    if p < 0:
-        return "%.0f" % -p
-    whole = math.floor(p + 0.5)
-    return "%.1f" % min(p, 99.9) if whole >= 100 and now > 0 else "%d" % whole
-
-
-def pct_fewer(before, now):
-    return "%s%% %s" % (pct_number(before, now), "more" if now > before > 0 else "fewer")
 
 
 def ok(cond, what):
@@ -79,16 +65,16 @@ def ok(cond, what):
 SID = "7a0e5c11-0000-4000-8000-0000000070c3"
 
 
-def reply(mid, ts, side, i, w, r, out, workflow=False):
+def reply(mid, ts, side, i, w, r, out, workflow=False, sid=SID):
     content = [{"type": "text", "text": "ok"}]
     if workflow:
         content.append({"type": "tool_use", "id": "w" + mid, "name": "Workflow", "input": {"script": "x"}})
-    return {"type": "assistant", "cwd": PROJ, "sessionId": SID, "isSidechain": side, "timestamp": ts, "uuid": "u" + mid,
+    return {"type": "assistant", "cwd": PROJ, "sessionId": sid, "isSidechain": side, "timestamp": ts, "uuid": "u" + mid,
             "message": {"id": mid, "role": "assistant", "content": content, "usage": {"input_tokens": i, "cache_creation_input_tokens": w, "cache_read_input_tokens": r, "output_tokens": out}}}
 
 
-def user(ts, text, extra=None):
-    o = {"type": "user", "cwd": PROJ, "sessionId": SID, "timestamp": ts, "uuid": "q" + ts, "message": {"role": "user", "content": text}}
+def user(ts, text, extra=None, sid=SID):
+    o = {"type": "user", "cwd": PROJ, "sessionId": sid, "timestamp": ts, "uuid": "q" + ts, "message": {"role": "user", "content": text}}
     o.update(extra or {})
     return o
 
@@ -96,6 +82,7 @@ def user(ts, text, extra=None):
 main = [user("2026-11-22T10:00:00Z", "start"),
         reply("m1", "2026-11-22T10:00:05Z", False, 3, 47000, 0, 900, workflow=True),
         reply("m1", "2026-11-22T10:00:05Z", False, 3, 47000, 0, 900),  # the same message again: once
+        user("2026-11-22T10:00:20Z", [{"tool_use_id": "t1", "type": "tool_result", "content": "ok"}]),  # a tool's result: no message
         reply("m2", "2026-11-22T10:01:00Z", False, 2, 3000, 47003, 400),
         # resumed with fewer on: Claude Code names the agent the session runs with from here
         {"type": "agent-setting", "agentSetting": "fewer-lean", "sessionId": SID},
@@ -118,14 +105,28 @@ ok(r.returncode == 0, "sessions sync: %r" % r.stderr[:300])
 subprocess.run([SEARCH, "pack-pending", "--wait"], cwd=PROJ, env=env, capture_output=True)
 
 
+def sent(o):
+    """A message the person sent (these made-up lines: a main-thread user line that is not
+    Claude Code's own and not a tool's result)."""
+    c = o["message"]["content"]
+    if o["type"] != "user" or o.get("isMeta") or o.get("isCompactSummary") or o.get("isSidechain"):
+        return False
+    return bool(c) if isinstance(c, str) else not any(p.get("type") == "tool_result" for p in c)
+
+
 def count(sessions, split=None, periods=None, here=False, by_mode=False):
-    """Python's own count: [before, after], each {replies, helpers, tokens, output, starts, compactions, workflows,
-    sessions}; `sessions`: each saved session's lines. `by_mode`: by how each session ran (from an agent-setting
-    line naming fewer's agent on, with fewer: from the time of the first line after it; a session naming none,
-    by when it started, in fewer's `periods`), else each line by its own time (from `split` on, or in `periods`).
-    fewer's own runs (RUNS) too, as helpers with the session that started them (`parent`, up through a run started
-    from a run), on its side at the run's time; one without a parent by its own time; `here`: only those under PROJ."""
-    sides = [dict(replies=0, helpers=0, tokens=0, output=0, starts=[], compactions=0, workflows=0, sessions=0) for _ in range(2)]
+    """Python's own count: [before, after], each {sessions, messages, replies, helpers, tokens,
+    starts, compactions, workflows}; `sessions`: each chat's lines (its transcript's, then its
+    helpers'). A message: sent(); a reply with no message before it, or on the other side of a
+    switch, a message of its own; a message nothing answered is none. Helpers' replies and fewer's
+    runs (RUNS, with the chat that started them, up through a run started from a run; none whose
+    own session is a chat) go with the message they ran in (the last one sent at or before their
+    time; the first one for one before it), on its side; a run without a parent by its own time
+    (`here`: only those in PROJ). `by_mode`: by how each chat ran (from an agent-setting line
+    naming fewer's agent on, with fewer: from the time of the first line after it; a chat naming
+    none, by when it began, in fewer's `periods`), else each by its own time (from `split` on, or
+    in `periods`)."""
+    sides = [dict(sessions=0, messages=0, replies=0, helpers=0, tokens=0, starts=[], compactions=0, workflows=0) for _ in range(2)]
 
     def in_time(ts):
         if periods is not None:
@@ -159,61 +160,96 @@ def count(sessions, split=None, periods=None, here=False, by_mode=False):
             return 1 if on else 0
         return 1 if start is not None and in_time(start) else 0
 
-    modes = {}
-    for sess in sessions:
-        mode = mode_of(sess)
-        modes[next(o["sessionId"] for o in sess if o.get("sessionId"))] = mode
-        seen, started, used = set(), False, [False, False]
-        for o in sess:
-            if o["type"] == "agent-setting":
-                continue
-            t = sides[side_at(mode, o.get("timestamp", ""))]
-            k = 0 if t is sides[0] else 1
-            if o["type"] == "user" and o.get("isCompactSummary"):
-                t["compactions"] += 1
-            if o["type"] != "assistant":
-                continue
-            m = o["message"]
-            if not o["isSidechain"]:
-                t["workflows"] += sum(1 for p in m["content"] if p.get("type") == "tool_use" and p.get("name") == "Workflow")
-            if m["id"] in seen:
-                continue
-            seen.add(m["id"])
-            u = m["usage"]
-            tok = u["input_tokens"] + u["cache_creation_input_tokens"] + u["cache_read_input_tokens"]
-            t["replies"] += 1
-            t["tokens"] += tok
-            t["output"] += u["output_tokens"]
-            if o["isSidechain"]:
-                t["helpers"] += 1
-            elif not started:
-                started = True
-                t["starts"].append(tok)
-            used[k] = True
-        for k in (0, 1):
-            sides[k]["sessions"] += int(used[k])
-    up = {x["session"]: x.get("parent", "") for x in RUNS if x.get("session")}
+    ids = set(next(o["sessionId"] for o in s if o.get("sessionId")) for s in sessions)
+    up = dict((x["session"], x.get("parent", "")) for x in RUNS if x.get("session"))
+    by_chat, loose = dict(), []
     for x in RUNS:
-        if x.get("session") in modes:
+        if x.get("session") in ids:
             continue
         p = x.get("parent", "")
-        while up.get(p):
-            p = up[p]
+        for _ in range(16):
+            if up.get(p) and up[p] != p:
+                p = up[p]
+            else:
+                break
         if p:
-            if p not in modes:
-                continue
-            k = side_at(modes[p], x["time"])
+            by_chat.setdefault(p, []).append(x)
         else:
-            # (no parent: by the git root of its folder; these made-up folders are no repositories)
-            if here and x["cwd"] != PROJ:
-                continue
-            k = 1 if in_time(x["time"]) else 0
-        t = sides[k]
+            loose.append(x)
+
+    def add_run(t, x):
         t["replies"] += x["turns"]
         t["helpers"] += x["turns"]
         t["tokens"] += x["tokens"]
-        t["output"] += x["output"]
         t["workflows"] += 1 if x["kind"] == "workflow" else 0
+
+    for sess in sessions:
+        sid = next(o["sessionId"] for o in sess if o.get("sessionId"))
+        mode = mode_of(sess)
+        msgs, seen, started, used = [], set(), False, [False, False]  # msgs: [time, side, tokens, replies]
+        for o in sess:
+            if o["type"] == "agent-setting" or (o["type"] == "assistant" and o["isSidechain"]):
+                continue
+            ts = o.get("timestamp", "")
+            k = side_at(mode, ts)
+            if o["type"] == "user":
+                if o.get("isCompactSummary"):
+                    sides[k]["compactions"] += 1
+                elif sent(o):
+                    msgs.append([ts, k, 0, 0])
+                continue
+            m = o["message"]
+            sides[k]["workflows"] += sum(1 for p in m["content"] if p.get("type") == "tool_use" and p.get("name") == "Workflow")
+            if m["id"] in seen:
+                continue
+            seen.add(m["id"])
+            if not msgs or msgs[-1][1] != k:
+                msgs.append([ts, k, 0, 0])
+            u = m["usage"]
+            tok = u["input_tokens"] + u["cache_creation_input_tokens"] + u["cache_read_input_tokens"]
+            msgs[-1][2] += tok
+            msgs[-1][3] += 1
+            sides[k]["replies"] += 1
+            sides[k]["tokens"] += tok
+            if not started:
+                started = True
+                sides[k]["starts"].append(tok)
+            used[k] = True
+
+        def place(t):
+            return max(sum(1 for x in msgs if x[0] <= t) - 1, 0) if msgs else None
+
+        for o in sess:
+            if o["type"] != "assistant" or not o["isSidechain"] or o["message"]["id"] in seen:
+                continue
+            seen.add(o["message"]["id"])
+            u = o["message"]["usage"]
+            tok = u["input_tokens"] + u["cache_creation_input_tokens"] + u["cache_read_input_tokens"]
+            at = place(o["timestamp"])
+            k = side_at(mode, o["timestamp"]) if at is None else msgs[at][1]
+            if at is not None:
+                msgs[at][2] += tok
+            sides[k]["replies"] += 1
+            sides[k]["helpers"] += 1
+            sides[k]["tokens"] += tok
+            used[k] = True
+        for x in by_chat.get(sid, []):
+            at = place(x["time"])
+            k = side_at(mode, x["time"]) if at is None else msgs[at][1]
+            if at is not None:
+                msgs[at][2] += x["tokens"]
+            add_run(sides[k], x)
+        for x in msgs:
+            if x[2] > 0 or x[3] > 0:
+                sides[x[1]]["messages"] += 1
+                used[x[1]] = True
+        for k in (0, 1):
+            sides[k]["sessions"] += int(used[k])
+    for x in loose:
+        # (no parent: by the git root of its folder; these made-up folders are no repositories)
+        if here and x["cwd"] != PROJ:
+            continue
+        add_run(sides[1 if in_time(x["time"]) else 0], x)
     return sides
 
 
@@ -241,19 +277,6 @@ def rround(x):
     return int(x + 0.5) if x >= 0 else -int(-x + 0.5)
 
 
-def human(n):
-    def one(v, unit):
-        s = "%.1f" % v
-        return (s[:-2] if s.endswith(".0") else s) + unit
-    if n < 10_000:
-        return g(n)
-    if n < 999_500:
-        return "%dK" % rround(n / 1e3)
-    if n < 999_950_000:
-        return one(n / 1e6, "M")
-    return one(n / 1e9, "B")
-
-
 every = main + helper + flow
 for args, split, label in ((["tokens", "--here"], "2026-11-23T18:00:00", "split at savers.on"), (["tokens", "--here", "--split", "2026-11-22 10:00:35"], "2026-11-22T10:00:35", "split given"), (["tokens"], "2026-11-23T18:00:00", "everything")):
     r = subprocess.run([SEARCH] + args, cwd=PROJ, env=env, capture_output=True, text=True)
@@ -265,22 +288,23 @@ for args, split, label in ((["tokens", "--here"], "2026-11-23T18:00:00", "split 
     got = lambda name, k: rows.get(name, [[]])[0][k] if rows.get(name) else None
     for k in (0, 1):
         w = want[k]
-        ok(got("chats", k) == g(w["sessions"]), "%s: chats %s, want %s" % (label, got("chats", k), w["sessions"]))
-        ok(got("replies", k) == g(w["replies"]), "%s: replies %s, want %s" % (label, got("replies", k), w["replies"]))
-        ok(got("tokens per reply", k) == g(rround(w["tokens"] / max(w["replies"], 1))), "%s: tokens per reply %s, want %s" % (label, got("tokens per reply", k), w["tokens"] / max(w["replies"], 1)))
+        for name, key in (("chats", "sessions"), ("messages", "messages"), ("replies", "replies")):
+            ok(got(name, k) == g(w[key]), "%s: %s %s, want %s" % (label, name, got(name, k), w[key]))
+        ok(got("tokens per message", k) == g(rround(w["tokens"] / max(w["messages"], 1))), "%s: tokens per message %s, want %s" % (label, got("tokens per message", k), w["tokens"] / max(w["messages"], 1)))
         starts = sorted(w["starts"])
         ok(rows.get("a chat's first reply", [[]])[0][k] == (g(starts[len(starts) // 2]) if starts else "-"), "%s: first reply %r, want %s" % (label, rows.get("a chat's first reply"), starts))
     b, a = want
-    # the card on top (1.2.5): one chat a side is too few to compare (it takes 10 a side, at the
+    ok(b["messages"] >= 1 and a["messages"] >= 1, "%s: a message on each side: %r" % (label, want))
+    # the card on top (1.2.7): one chat a side is too few to compare (it takes 10 a side, at the
     # same point in a chat: tokens.rs card_compares_the_same_point_in_a_chat), so no percent; why,
-    # the chats, replies and a new chat's start since, and the benchmark's result
+    # the chats, messages and a new chat's start since, and the benchmark's result
     starts = sorted(a["starts"])
-    since = "%s, %s%s\n" % ("1 chat" if a["sessions"] == 1 else g(a["sessions"]) + " chats", "1 reply" if a["replies"] == 1 else g(a["replies"]) + " replies",
-                            "; a new chat starts at %s tokens" % g(starts[len(starts) // 2]) if starts else "")
+    since = "%s, %s%s" % ("1 chat" if a["sessions"] == 1 else g(a["sessions"]) + " chats", "1 message" if a["messages"] == 1 else g(a["messages"]) + " messages",
+                          "; a new chat starts at %s tokens" % g(starts[len(starts) // 2]) if starts else "")
     lines = r.stdout.split("\n")
     ok(r.stdout.startswith("fewer: your Claude Code tokens, ") and lines[1].startswith("  too few chats before ") and lines[1].endswith(" to compare yet (%d; it needs 10)" % b["sessions"])
-       and lines[2].startswith("  since ") and lines[2].endswith(since.rstrip("\n")) and lines[3] == "  same tasks with and without fewer, on clean machines: 86% fewer (github.com/hazemdawahi/fewer#benchmark)"
-       and " tokens per reply since " not in r.stdout and "UTC" not in r.stdout and "API" not in r.stdout
+       and lines[2].startswith("  since ") and lines[2].endswith(since) and lines[3] == "  same tasks with and without fewer, on clean machines: 86% fewer (github.com/hazemdawahi/fewer#benchmark)"
+       and " tokens per message you send since " not in r.stdout and "UTC" not in r.stdout and "API" not in r.stdout
        and r.stdout.rstrip("\n").endswith("Counted on this computer, from your own Claude Code chats."), "%s: the card: %r" % (label, r.stdout[:600]))
 # the journal is not a transcript: not saved; the helpers' transcripts are pieces of the session
 runs = [json.loads(l) for d in os.listdir(HOME + "/projects") for l in open(os.path.join(HOME, "projects", d, "runs.jsonl"))]
@@ -294,10 +318,12 @@ ok(r.returncode == 0 and "no saved Claude Code chat" in r.stdout, "an empty proj
 r = subprocess.run([SEARCH, "tokens", "--split", "yesterday"], cwd=PROJ, env=env, capture_output=True, text=True)
 ok(r.returncode == 2 and "--split takes a UTC time" in r.stderr, "a bad --split is a usage error")
 
-# the counts kept in the store (tokens-cache.jsonl, 1.2.2): the card again is the same; after a
-# session's new lines, fewer's periods changed or a broken file, the same as counting everything
-# from nothing; --split keeps nothing
+# the counts kept in the store (tokens-chats.jsonl from Claude Code's files, 1.2.7; tokens-cache.jsonl
+# from the store's pieces): the card again is the same; after a chat's new lines, fewer's periods
+# changed or a broken file, the same as counting everything from nothing; --split keeps nothing
+CHATS = HOME + "/tokens-chats.jsonl"
 KEPT = HOME + "/tokens-cache.jsonl"
+BEFORE = HOME + "/tokens-before.jsonl"
 
 
 def card_now(args=("tokens",)):
@@ -306,68 +332,74 @@ def card_now(args=("tokens",)):
 
 
 def from_nothing(args=("tokens",)):
-    if os.path.exists(KEPT):
-        os.remove(KEPT)
+    for p in (CHATS, KEPT):
+        if os.path.exists(p):
+            os.remove(p)
     return card_now(args)
 
 
-ok(os.path.exists(KEPT), "the counts are kept in the store")
+ok(os.path.exists(CHATS), "each chat's counts are kept in the store")
+with open(BEFORE, "w") as f:
+    f.write('{"v":1,"until":"2026-11-23T18:00:00"}\n')
 first = card_now()
+ok(not os.path.exists(BEFORE), "1.2.6's counts of the chats from before fewer are deleted")
 ok(first[0] == 0 and first == card_now() and first == from_nothing(), "the card from the counts kept is the card counted from nothing: %r" % (first,))
 with open(os.path.join(folder, SID + ".jsonl"), "a") as f:
     f.write(json.dumps(reply("m5", "2026-11-24T10:00:00Z", False, 2, 1000, 47000, 100)) + "\n")
 subprocess.run([SEARCH, "sessions", "sync"], cwd=PROJ, env=env, capture_output=True)
 subprocess.run([SEARCH, "pack-pending", "--wait"], cwd=PROJ, env=env, capture_output=True)
 again = card_now()
-ok(again[0] == 0 and again != first and again == from_nothing(), "a session with new lines is counted again: %r" % (again,))
+ok(again[0] == 0 and again != first and again == from_nothing(), "a chat with new lines is counted again: %r" % (again,))
 with open(HOME + "/config", "a") as f:
     f.write("savers.off = 2026-11-24T09:59:00\n")
 off = card_now()
 ok(off[0] == 0 and off != again and off == from_nothing(), "fewer's periods changed: all counted again: %r" % (off,))
-with open(KEPT, "w") as f:
+with open(CHATS, "w") as f:
     f.write("not json\n")
 ok(card_now() == off, "a broken file of kept counts: all counted again")
-os.remove(KEPT)
+os.remove(CHATS)
 r = subprocess.run([SEARCH, "tokens", "--split", "2026-11-22"], cwd=PROJ, env=env, capture_output=True, text=True)
-ok(r.returncode == 0 and not os.path.exists(KEPT), "--split counts in full and keeps nothing: %r" % r.stdout[-200:])
-ok(card_now() == off and os.path.exists(KEPT), "the counts are kept again")
+ok(r.returncode == 0 and not os.path.exists(CHATS), "--split counts in full and keeps nothing: %r" % r.stdout[-200:])
+ok(card_now() == off and os.path.exists(CHATS), "the counts are kept again")
+# a chat Claude Code deleted: counted from what was kept; with nothing kept, from fewer's saved
+# copy of it (the store's pieces)
+away = WORK + "/away-proj"
+os.rename(folder, away)
+ok(card_now() == off, "a chat Claude Code deleted: from its kept counts")
+for p in (CHATS, KEPT):
+    if os.path.exists(p):
+        os.remove(p)
+gone = card_now()
+ok(gone == off and os.path.exists(KEPT), "a chat Claude Code deleted, nothing kept: from fewer's saved copy, the same: %r %r" % (gone[1][:700], off[1][:700]))
+os.rename(away, folder)
+ok(card_now() == off, "back on disk: counted from Claude Code's own files again")
 
-# the chats from before fewer (1.2.6): counted once from Claude Code's own files (token counts
-# only) and kept (tokens-before.jsonl), so a chat whose saved copy was forgotten (memory forget,
-# or an uninstall that deleted what fewer saved) still counts before fewer; a chat the store
-# holds is not counted twice
-BEFORE = HOME + "/tokens-before.jsonl"
-ok(os.path.exists(BEFORE), "the chats from before fewer are kept in the store")
+# a chat whose saved copy fewer was told to forget (memory forget, or an uninstall that deleted
+# what fewer saved, then an install again): still counted, from Claude Code's own file, once
 SID2 = "7a0e5c11-0000-4000-8000-0000000070c4"
-old = [user("2026-11-21T09:00:00Z", "start"), reply("o1", "2026-11-21T09:00:05Z", False, 2, 30000, 0, 100), reply("o2", "2026-11-21T09:01:00Z", False, 1, 1000, 30002, 50)]
-for o in old:
-    o["sessionId"] = SID2
+old = [user("2026-11-21T09:00:00Z", "start", sid=SID2), reply("o1", "2026-11-21T09:00:05Z", False, 2, 30000, 0, 100, sid=SID2), reply("o2", "2026-11-21T09:01:00Z", False, 1, 1000, 30002, 50, sid=SID2)]
 with open(os.path.join(folder, SID2 + ".jsonl"), "w") as f:
     f.write("".join(json.dumps(o) + "\n" for o in old))
 
 
 def before_column(out):
     rows = table(out)
-    return [int(rows[n][0][0].replace(",", "")) for n in ("chats", "replies")]
+    return [int(rows[n][0][0].replace(",", "")) for n in ("chats", "messages", "replies")]
 
 
-held = card_now()  # (the card saves the new chat first, and counts it from the store)
-ok(held[0] == 0 and before_column(held[1]) == [a + b for a, b in zip(before_column(off[1]), [1, 2])], "a new chat from before fewer, saved: counted once: %r" % (held[1][:900],))
+held = card_now()  # (the card saves the new chat first)
+ok(held[0] == 0 and before_column(held[1]) == [a + b for a, b in zip(before_column(off[1]), [1, 1, 2])], "a new chat from before fewer: counted once: %r" % (held[1][:900],))
 r = subprocess.run([SEARCH, "memory", "forget", "--session", SID2, "--yes"], cwd=PROJ, env=env, capture_output=True, text=True)
 ok(r.returncode == 0, "memory forget --session: %r" % (r.stdout[-300:] + r.stderr[-300:]))
-os.remove(BEFORE)  # (as at the first card after an update from 1.2.5)
-forgot = subprocess.run([SEARCH, "tokens"], cwd=PROJ, env=env, capture_output=True, text=True)
-ok((forgot.returncode, forgot.stdout) == held and "counting your chats from before fewer, once" in forgot.stderr and os.path.exists(BEFORE),
-   "its saved copy forgotten: still counted before fewer, from Claude Code's own file: %r %r" % (forgot.stdout[:900], forgot.stderr[-300:]))
-again = subprocess.run([SEARCH, "tokens"], cwd=PROJ, env=env, capture_output=True, text=True)
-ok((again.returncode, again.stdout) == held and "counting your chats" not in again.stderr, "the chats from before fewer are counted once, then read as kept: %r" % again.stderr[-300:])
+ok(card_now() == held, "its saved copy forgotten: still counted, from Claude Code's own file")
+os.remove(CHATS)
+ok(card_now() == held, "counted again from Claude Code's own files: the same")
 
 # the totals alone (/fewer-memory): no project's lines
 r = subprocess.run([SEARCH, "memory", "--total"], cwd=PROJ, env=env, capture_output=True, text=True)
 ok(r.returncode == 0 and r.stdout.startswith("fewer's memory, in ") and " outputs, files and chats, from " in r.stdout and "no size limit: nothing is deleted on its own" in r.stdout and "  1. " not in r.stdout, "memory --total: %r" % r.stdout[-400:])
 r = subprocess.run([SEARCH, "memory", "clear", "--yes"], cwd=PROJ, env=env, capture_output=True, text=True)
 ok(r.returncode == 0, "memory clear: %r" % r.stdout[-300:])
-ok(not os.path.exists(KEPT), "memory clear deletes the kept counts too")
-ok(not os.path.exists(BEFORE), "memory clear deletes the chats from before fewer's counts too (the next card counts them again)")
+ok(not os.path.exists(KEPT) and not os.path.exists(CHATS), "memory clear deletes the kept counts too")
 print("FAILED: %d" % len(fails) if fails else "ALL PASSED")
 sys.exit(1 if fails else 0)

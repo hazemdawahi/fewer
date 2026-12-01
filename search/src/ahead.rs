@@ -182,7 +182,7 @@ const COUNTED_HEADS: [&str; 2] = [" background agent", " background task"];
 /// inside does not end it early; the person's words between two blocks of one tag go with them),
 /// and on to the end of a block that opens inside it and ends past it. An opening tag never closed
 /// is left: words about the tag.
-fn own_words(prompt: &str) -> String {
+pub(crate) fn own_words(prompt: &str) -> String {
     let mut lead = prompt.trim_start();
     while let Some(end) = REMINDERS.iter().find(|t| opens(lead, t, 0)).and_then(|t| block_end(lead, t, 0, false)) {
         lead = lead[end..].trim_start();

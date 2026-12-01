@@ -929,13 +929,14 @@ fn forget(home: &Path, args: &[&str]) -> i32 {
 }
 
 /// What `memory clear` deletes besides the runs: (its name in the store, what it holds).
-const CLEAR_ALSO: [(&str, &str); 7] = [
+const CLEAR_ALSO: [(&str, &str); 8] = [
     ("addons", "web pages and long answers (each kept 7 days)"),
     ("helpers.jsonl", "helpers' and workflows' records: when, tokens, folder"),
     ("sessions-where", "the folder each Claude Code session started in"),
     (crate::tokens::CACHE, "each saved chat's token counts (fewer tokens)"),
-    // (counted again from Claude Code's own files at the next card)
-    (crate::tokens::BEFORE, "the token counts of your chats from before fewer (fewer tokens)"),
+    // (counted again from Claude Code's own files at the next card, while it has them)
+    (crate::tokens::CHATS, "each Claude Code chat's token counts (fewer tokens)"),
+    (crate::tokens::BEFORE, "the token counts of your chats from before fewer (fewer tokens, 1.2.6)"),
     ("web", "web indexes downloaded (DevDocs')"),
     (FORGOTTEN_LOG, "the list of what was forgotten"),
 ];
