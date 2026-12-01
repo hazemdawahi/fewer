@@ -370,21 +370,34 @@ def strings(x):
 
 
 def compactions_of(res, config):
-    """How many times the run's main chat was compacted (its compaction summaries, in the runs'
-    own Claude Code folder); None when the chat is not found."""
+    """The run's main chat's compactions (its compaction summaries, in the runs' own Claude Code
+    folder): how many, the fewest replies between two of them (a compaction that comes back
+    within a few replies is thrashing) and whether Claude Code said it was thrashing; None when
+    the chat is not found."""
     sid = res.get("session_id")
     main = glob.glob(os.path.join(glob.escape(config), "projects", "*", glob.escape(sid) + ".jsonl")) if sid and config else []
     if not main:
         return None
-    n = 0
+    n, gaps, since, seen, thrash = 0, [], None, set(), False
     with open(main[0], encoding="utf-8", errors="replace") as f:
         for line in f:
-            if '"isCompactSummary"' in line:
-                try:
-                    n += bool(json.loads(line).get("isCompactSummary"))
-                except ValueError:
-                    pass
-    return n
+            thrash |= "thrashing" in line.lower() and '"tool_result"' not in line
+            if '"isCompactSummary"' not in line and '"usage"' not in line:
+                continue
+            try:
+                e = json.loads(line)
+            except ValueError:
+                continue
+            if e.get("isCompactSummary"):
+                if since is not None:
+                    gaps.append(since)
+                n, since = n + 1, 0
+            elif e.get("type") == "assistant" and not e.get("isSidechain") and since is not None:
+                mid = (e.get("message") or {}).get("id")
+                if mid not in seen:
+                    seen.add(mid)
+                    since += 1
+    return {"n": n, "min_gap": min(gaps) if gaps else None, "thrash": thrash}
 
 
 def calls_of(res, config):
@@ -761,9 +774,12 @@ def long_chats(got):
                 cells.append("-")
                 continue
             m = statistics.median(x[0] for x in v)
-            comp = [x[4] for x in v if x[4] is not None]
-            cells.append("%s%s; %d of %d right; compacted %s" % ("{:,}".format(int(m)), "" if s == "claude" or not mb else " (**%d%%** fewer)" % round(100 * (1 - m / mb)),
-                                                                 sum(x[1] for x in v), len(v), "%g times" % statistics.median(comp) if comp else "?"))
+            comp = [x[4] for x in v if isinstance(x[4], dict)]
+            gaps = [c["min_gap"] for c in comp if c.get("min_gap") is not None]
+            said = "compacted %g times%s%s" % (statistics.median(c["n"] for c in comp), ", at least %d replies apart" % min(gaps) if gaps else "",
+                                               ", THRASHING" if any(c.get("thrash") or (c.get("min_gap") is not None and c["min_gap"] < 5) for c in comp) else "") if comp else "compactions unknown"
+            cells.append("%s%s; %d of %d right; %s" % ("{:,}".format(int(m)), "" if s == "claude" or not mb else " (**%d%%** fewer)" % round(100 * (1 - m / mb)),
+                                                       sum(x[1] for x in v), len(v), said))
         print("| %s | %s |" % (NAMES[t], " | ".join(cells)))
 
 
