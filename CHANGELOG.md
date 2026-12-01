@@ -37,6 +37,15 @@
   in a folder of their own (a folder holding another version's runs is refused, as before, and
   `bench.py report` no longer adds up folders of different versions). The GitHub workflow has a
   `claude_code` input (2.1.332 by default) and names its results for it.
+- Read-ahead keeps your words between two of Claude Code's notices in one message, so a file you
+  name there is read ahead. This covers the notices whose text Claude Code escapes: a background
+  task's report, and a message from another session, a teammate, an agent or a channel. Other
+  notices and Claude Code's reminders still end at their last closing tag, and nothing a notice
+  names is read or run.
+- Read-ahead now knows the notices that cloud and remote sessions get as plain text, by Claude
+  Code's own wording: a background event's, a scheduled task's fired prompt, a message from
+  another session or the coordinator, activity in a followed conversation. It reads nothing
+  they name (a message from another session used to have its CLAUDE.md read).
 
 ## 1.2.12 (2026-12-01)
 
