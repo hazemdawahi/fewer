@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.2.4 (2026-11-30)
 
 - Read-ahead now has up to 120 seconds, enough for all of its own time limits. Before, Claude
   Code stopped it at 30 seconds and threw away everything it had read for that message.
