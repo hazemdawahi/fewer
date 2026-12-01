@@ -1,0 +1,1985 @@
+//! `fewer analyze [--days N] [--no-open] [--json]` (the Fewer map, 2026-12-01): where the tokens of
+//! the person's own Claude Code chats went in the last N days (30 by default), by what Claude was
+//! doing, what Fewer saved in each, and the switches that could save more; numbers only, never a
+//! chat's words. It prints a short summary, writes the map (one page, nothing from the network:
+//! map/index.html in the store) and opens it in the browser; --json prints only the map's data
+//! (the contract the page reads: scratchpad/fewer-map/CONTRACT.md, version 1).
+//!
+//! What is counted: every reply of the chats in the window, its tokens as Claude read and wrote
+//! them (input + cache writes + cache reads + output, as the map's contract says; the token card
+//! leaves output out), each reply once by its message id (its first line's usage, as the token
+//! card counts it). The chats come from Claude Code's own files as the
+//! token card reads them (sessions::claude_chats: each chat's transcript, then its helpers'), while
+//! Fewer reads them (`sessions = on`, as for the token card); a chat Claude Code no longer has from
+//! the copy fewer's store saved of it (its pieces, as the token card reads them); and fewer's own
+//! runs (helpers.jsonl: helper, workflow, look and web, of which Claude Code keeps no transcript).
+//!
+//! What a reply did (its activity), from its tool calls on all its lines: none, Claude answering
+//! in words (chat); several, its tokens split evenly among them. Read: reading files; Edit, Write,
+//! MultiEdit, NotebookEdit and commands that write files: fix; Grep, Glob and commands that find
+//! things: search; WebFetch, WebSearch and `fewer web`: web; Agent, Task and Workflow (and `fewer
+//! helper`, `fewer workflow`): help, which also gets every reply of a helper's or a workflow's
+//! agents; any other command by what it runs (command_kind: tests, files written, files read,
+//! things found, else build: builds, servers, logs, git, ...).
+//!
+//! What Fewer saved, by its own records: a command's output it shortened (`fewer run --short`,
+//! `fewer test`, the post-bash hook) is a run in the store with its full size (runs.jsonl's
+//! `bytes`), and Claude saw its short view, the tool's result in the transcript, which names the
+//! run ("307 lines saved as r12"): the difference in tokens (bytes/4: an estimate) between what
+//! Claude Code would have kept of the output (its first 30,000 characters at most: CC_KEEPS) and
+//! the view, kept out of the chat once for every later reply of it in the window that would have
+//! read it again (until the chat was compacted), each reply's part no more than the room its
+//! context window had left. Fewer keeps no record of what read-ahead, `fewer read`, `fewer web`,
+//! its helpers or the carry-over after /clear saved: those are left out, never guessed. While
+//! Fewer is off, what it saved before is said in the summary only: the map's switches are the
+//! ones on now (an off switch's tokens are what it would save, and those Fewer cannot know).
+//!
+//! What more could save (estimates): the reminder to /clear a long chat (the line of Fewer's
+//! plugin), when the plugin is not installed and a chat re-read more than LONG tokens a reply: what
+//! its replies re-read past LONG; a smaller start, while Fewer is on (`fewer on` brings it), when
+//! Claude Code's folder has skills not listed by name only: their descriptions' tokens, once every
+//! reply.
+
+use std::collections::{HashMap, HashSet};
+use std::ffi::OsString;
+use std::io::{BufRead, IsTerminal, Write};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use crate::answer::group;
+use crate::config;
+use crate::json::{self, Json};
+use crate::sessions::Places;
+use crate::tokens::human;
+
+const USAGE: &str = "usage: fewer analyze [--days N] [--no-open] [--json]";
+
+const ABOUT: &str = "The Fewer map: where your Claude Code tokens went in the last N days (30 by default),
+counted on this computer from your own chats (token counts only, never a chat's words), by what
+Claude was doing: running tests, changing files, reading files, answering in words, finding
+things, other commands, helpers and workflows, the web. With what Fewer saved in each, and what
+could save more. It prints a short summary, writes the map in Fewer's store (map/index.html: one
+page, nothing is sent anywhere) and opens it in your browser (--no-open: not); --json prints only
+the map's numbers. In a terminal it then asks before turning on each of Fewer's switches that
+could save more.";
+
+/// The activities, in the map's order: an activity's number is its place in each array here.
+pub const IDS: [&str; 8] = ["test", "fix", "read", "chat", "search", "build", "help", "web"];
+const TEST: usize = 0;
+const FIX: usize = 1;
+const READ: usize = 2;
+const CHAT: usize = 3;
+const SEARCH: usize = 4;
+const BUILD: usize = 5;
+const HELP: usize = 6;
+const WEB: usize = 7;
+
+/// Each activity as the summary says it.
+const WORDS: [&str; 8] = ["running tests", "changing files", "reading files", "answering in words", "finding things", "other commands", "helpers and workflows", "the web"];
+
+/// The days looked back without --days, and the most --days takes.
+const DAYS: u64 = 30;
+const MAX_DAYS: u64 = 3650;
+/// The map says more from this many chats: with fewer, how many so far (the page is written all the same).
+const MIN_CHATS: u64 = 10;
+/// A reply that re-reads more than this is one the reminder to /clear is for (the handoff's
+/// first hint, handoff::NUDGE).
+const LONG: u64 = crate::handoff::NUDGE[0];
+/// What Claude Code keeps of a command's output, in characters (hook.rs, read.rs): without Fewer,
+/// Claude would have read no more of a long output than this.
+const CC_KEEPS: u64 = 30_000;
+/// A chat's context window in tokens: 200K, or 1M for a chat whose reply read more than 200K.
+const WINDOW: u64 = 200_000;
+const WINDOW_1M: u64 = 1_000_000;
+
+/// The map's page in the store, and the page it is made from: the data goes between the tags of
+/// its one element DATA_OPEN ... DATA_CLOSE, in place of what is there.
+pub const PAGE_DIR: &str = "map";
+const TEMPLATE: &str = include_str!("map_page.html");
+const DATA_OPEN: &str = "<script type=\"application/json\" id=\"fewer-map-data\">";
+const DATA_CLOSE: &str = "</script>";
+
+/// The plugin's two commands, typed in a Claude Code chat (README.md).
+const PLUGIN_ADD: [&str; 2] = ["/plugin marketplace add hazemdawahi/fewer", "/plugin install fewer@fewer"];
+
+// ---------------------------------------------------------------------------- the counts
+
+/// What the chats of the window add up to, by activity.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Totals {
+    /// each activity's tokens (they add up to the total exactly)
+    pub tokens: [u64; 8],
+    /// how many of it: tool calls of that kind, replies with no tool call for chat, calls that
+    /// started a helper for help
+    pub count: [u64; 8],
+    /// the replies by activity, a reply of n calls 1/n to each (a smaller start saves per reply)
+    pub share: [f64; 8],
+    /// the tokens Fewer's short outputs kept out, by activity (each once for every reply that
+    /// would have read it)
+    pub short: [f64; 8],
+    /// what main-thread replies re-read past LONG, by activity
+    pub long: [f64; 8],
+    pub chats: u64,
+    pub messages: u64,
+    pub replies: u64,
+    /// the chats with a reply past LONG, and the outputs Fewer shortened that kept something out
+    pub long_chats: u64,
+    pub shortened: u64,
+}
+
+impl Totals {
+    fn add(&mut self, o: &Totals) {
+        for k in 0..8 {
+            self.tokens[k] += o.tokens[k];
+            self.count[k] += o.count[k];
+            self.share[k] += o.share[k];
+            self.short[k] += o.short[k];
+            self.long[k] += o.long[k];
+        }
+        self.chats += o.chats;
+        self.messages += o.messages;
+        self.replies += o.replies;
+        self.long_chats += o.long_chats;
+        self.shortened += o.shortened;
+    }
+
+    pub fn total(&self) -> u64 {
+        self.tokens.iter().sum()
+    }
+}
+
+/// One reply as its lines say it: whether a helper's, its time, its usage (input, cache writes,
+/// cache reads, output: its first line's) and its tool calls' activities.
+struct Reply {
+    side: bool,
+    ts: String,
+    tok: [u64; 4],
+    kinds: Vec<usize>,
+}
+
+/// A reply added to the totals: a helper's all to help; else its tokens split evenly among its
+/// tool calls (none: chat), a call to a tool that only plans or asks counted as chat's tokens but
+/// not as a reply with no tool call. Whether it re-read more than LONG.
+fn add_reply(t: &mut Totals, r: &Reply) -> bool {
+    let total: u64 = r.tok.iter().sum();
+    t.replies += 1;
+    if r.side {
+        t.tokens[HELP] += total;
+        t.share[HELP] += 1.0;
+        return false;
+    }
+    let kinds: &[usize] = if r.kinds.is_empty() { &[CHAT] } else { &r.kinds };
+    let n = kinds.len() as u64;
+    let context = r.tok[0] + r.tok[1] + r.tok[2];
+    let past = context.saturating_sub(LONG) as f64;
+    for (i, &k) in kinds.iter().enumerate() {
+        t.tokens[k] += total / n + u64::from((i as u64) < total % n);
+        if k != CHAT || r.kinds.is_empty() {
+            t.count[k] += 1;
+        }
+        t.share[k] += 1.0 / n as f64;
+        t.long[k] += past / n as f64;
+    }
+    context > LONG
+}
+
+/// A project's runs by id: each one's full size in bytes, and its lines.
+type Sizes = HashMap<u64, (u64, Option<u64>)>;
+
+/// The runs whose output Fewer saved, as its records say them: each project's id, root and runs.
+#[derive(Default)]
+pub struct Runs {
+    projects: Vec<(String, String, Sizes)>,
+}
+
+impl Runs {
+    pub fn read(home: &Path) -> Runs {
+        let mut out = Runs::default();
+        for p in crate::store::list_projects(home) {
+            let mut m = HashMap::new();
+            for r in crate::store::read_runs(&p.dir) {
+                if r.kind() == "run"
+                    && let Some(b) = r.i("bytes")
+                {
+                    m.insert(r.id(), (b.max(0) as u64, r.i("lines").map(|l| l.max(0) as u64)));
+                }
+            }
+            if !m.is_empty() {
+                out.projects.push((p.pid, p.root, m));
+            }
+        }
+        out
+    }
+
+    /// A run's full size: in the project the view names (`fewer-3fa2/r7`), else in the one whose
+    /// root holds the chat's folder (the deepest); only when its lines are the view's.
+    fn bytes(&self, pid: Option<&str>, id: u64, lines: u64, cwd: &str) -> Option<u64> {
+        let p = match pid {
+            Some(pid) => self.projects.iter().find(|(p, _, _)| p == pid),
+            None => self.projects.iter().filter(|(_, root, _)| within(cwd, root)).max_by_key(|(_, root, _)| root.len()),
+        }?;
+        let &(bytes, l) = p.2.get(&id)?;
+        l.is_none_or(|l| l == lines).then_some(bytes)
+    }
+}
+
+/// Whether folder `cwd` is `root` or inside it ('/' and '\\' alike; a Windows path's case not
+/// minded, as Windows does not).
+fn within(cwd: &str, root: &str) -> bool {
+    let norm = |s: &str| {
+        let windows = s.contains('\\') || s.as_bytes().get(1) == Some(&b':');
+        let t = s.replace('\\', "/").trim_end_matches('/').to_string();
+        if windows { t.to_lowercase() } else { t }
+    };
+    let (c, r) = (norm(cwd), norm(root));
+    !r.is_empty() && (c == r || c.starts_with(&format!("{r}/")))
+}
+
+/// The runs a command's result names as Fewer's short views, one a line ("cargo test: exit 101
+/// after 41 s; 307 lines saved as r12", "...; 4 lines saved as fewer-3fa2/r7, all shown:"): each
+/// one's project when named, id and lines.
+fn views(text: &str) -> Vec<(Option<String>, u64, u64)> {
+    let mut v = Vec::new();
+    for l in text.lines() {
+        let Some(at) = l.rfind(" saved as ") else { continue };
+        let rest = l[at + " saved as ".len()..].trim_end();
+        let rest = rest.strip_suffix(", all shown:").unwrap_or(rest);
+        let (pid, r) = match rest.rsplit_once('/') {
+            Some((p, r)) => (Some(p.to_string()), r),
+            None => (None, rest),
+        };
+        let Some(id) = r.strip_prefix('r').filter(|d| !d.is_empty() && d.bytes().all(|b| b.is_ascii_digit())).and_then(|d| d.parse::<u64>().ok()) else { continue };
+        if pid.as_deref().is_some_and(|p| p.is_empty() || !p.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-')) {
+            continue;
+        }
+        let Some((_, n)) = l[..at].rsplit_once("; ") else { continue };
+        let Some(lines) = n.strip_suffix(" lines").or_else(|| n.strip_suffix(" line")).and_then(|d| d.replace(',', "").parse::<u64>().ok()) else { continue };
+        v.push((pid, id, lines));
+    }
+    v
+}
+
+/// A tool result's text: its content as a string, or its text parts.
+fn result_text(c: Option<&Json>) -> String {
+    match c {
+        Some(Json::Str(s)) => s.clone(),
+        Some(Json::Arr(parts)) => parts.iter().filter_map(|p| p.get("text").and_then(Json::str)).collect::<Vec<_>>().join("\n"),
+        _ => String::new(),
+    }
+}
+
+/// One file of a chat as it is read: its replies, the activities of its tool calls by their ids,
+/// and what Fewer's short views kept out of it.
+struct FileRead {
+    /// a helper's or a workflow agent's own transcript: every reply in it is a helper's
+    helper: bool,
+    order: Vec<String>,
+    replies: HashMap<String, Reply>,
+    tools: HashMap<String, usize>,
+    /// what the outputs Fewer shortened in this part of the thread (since it began or was
+    /// compacted) kept out, by activity: each later reply of the thread would have read it again
+    waiting: [f64; 8],
+    short: [f64; 8],
+    shortened: u64,
+    /// a message the person sent in the window that no reply answered yet, and those answered
+    asked: bool,
+    messages: u64,
+}
+
+impl FileRead {
+    fn new(helper: bool) -> FileRead {
+        FileRead { helper, order: Vec::new(), replies: HashMap::new(), tools: HashMap::new(), waiting: [0.0; 8], short: [0.0; 8], shortened: 0, asked: false, messages: 0 }
+    }
+
+    /// One line. Only a line that can matter is parsed: a reply (with usage), a tool's result that
+    /// names a saved run, a user line that is no tool's result, the first naming a folder.
+    fn line(&mut self, l: &[u8], since: &str, runs: &Runs, cwd: &mut String) {
+        let Ok(s) = std::str::from_utf8(l) else { return };
+        let reply = s.contains("\"usage\"");
+        let result = s.contains("\"tool_result\"") && s.contains(" saved as ");
+        // (JSON with spaces after its colons too: "type": "user")
+        let user = s.contains("\"user\"") && !s.contains("\"tool_result\"");
+        let folder = cwd.is_empty() && s.contains("\"cwd\"");
+        if !(reply || result || user || folder) {
+            return;
+        }
+        let Ok(o) = json::parse(l.trim_ascii()) else { return };
+        if cwd.is_empty()
+            && let Some(c) = o.get("cwd").and_then(Json::str)
+        {
+            *cwd = c.to_string();
+        }
+        let ts = o.get("timestamp").and_then(Json::str).unwrap_or("");
+        let inside = !ts.is_empty() && ts >= since;
+        match o.get("type").and_then(Json::str) {
+            Some("assistant") => {
+                let Some(m) = o.get("message") else { return };
+                let Some(id) = m.get("id").and_then(Json::str) else { return };
+                let side = self.helper || o.get("isSidechain").and_then(Json::bool) == Some(true);
+                if !self.replies.contains_key(id) {
+                    let u = m.get("usage");
+                    let n = |k: &str| u.and_then(|u| u.get(k)).and_then(Json::int).unwrap_or(0).max(0) as u64;
+                    let tok = [n("input_tokens"), n("cache_creation_input_tokens"), n("cache_read_input_tokens"), n("output_tokens")];
+                    self.replies.insert(id.to_string(), Reply { side, ts: ts.to_string(), tok, kinds: Vec::new() });
+                    self.order.push(id.to_string());
+                    // (a reply of this file's own thread reads again all that came before it)
+                    if inside && side == self.helper {
+                        self.read_again(tok[0] + tok[1] + tok[2]);
+                        if !side && self.asked {
+                            self.messages += 1;
+                            self.asked = false;
+                        }
+                    }
+                }
+                let Some(Json::Arr(content)) = m.get("content") else { return };
+                for p in content.iter().filter(|p| p.get("type").and_then(Json::str) == Some("tool_use")) {
+                    let k = tool_kind(p.get("name").and_then(Json::str).unwrap_or(""), p.get("input"));
+                    if let Some(r) = self.replies.get_mut(id) {
+                        r.kinds.push(k);
+                    }
+                    if let Some(t) = p.get("id").and_then(Json::str) {
+                        self.tools.insert(t.to_string(), if side { HELP } else { k });
+                    }
+                }
+            }
+            Some("user") => {
+                if o.get("isCompactSummary").and_then(Json::bool) == Some(true) {
+                    // (a compaction: what came before it is not read again)
+                    self.close();
+                    return;
+                }
+                if result {
+                    let Some(Json::Arr(parts)) = o.get("message").and_then(|m| m.get("content")) else { return };
+                    for p in parts.iter().filter(|p| p.get("type").and_then(Json::str) == Some("tool_result")) {
+                        let text = result_text(p.get("content"));
+                        let found = views(&text);
+                        if found.is_empty() || !inside {
+                            continue;
+                        }
+                        let shown = text.len() as u64 / found.len() as u64;
+                        let kind = p.get("tool_use_id").and_then(Json::str).and_then(|t| self.tools.get(t)).copied().unwrap_or(if self.helper { HELP } else { BUILD });
+                        for (pid, id, lines) in found {
+                            // (without Fewer, Claude would have read the output as Claude Code
+                            // keeps it: CC_KEEPS characters at most)
+                            let kept = runs.bytes(pid.as_deref(), id, lines, cwd).map_or(0, |full| full.min(CC_KEEPS).saturating_sub(shown));
+                            if kept > 0 {
+                                self.shortened += 1;
+                                self.waiting[kind] += kept as f64 / 4.0;
+                            }
+                        }
+                    }
+                    return;
+                }
+                if !self.helper && inside && crate::tokens::sent(&o) {
+                    self.asked = true;
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// A reply of the file's own thread that read `context` tokens: it would have read again what
+    /// the outputs Fewer shortened before it kept out, as far as its context window had room.
+    fn read_again(&mut self, context: u64) {
+        let waiting: f64 = self.waiting.iter().sum();
+        if waiting <= 0.0 {
+            return;
+        }
+        let window = if context > WINDOW { WINDOW_1M } else { WINDOW };
+        let room = window.saturating_sub(context) as f64;
+        let part = if waiting > room { room / waiting } else { 1.0 };
+        for k in 0..8 {
+            self.short[k] += self.waiting[k] * part;
+        }
+    }
+
+    /// The end of a part of the thread (a compaction, the file's end): what came before it is not
+    /// read again.
+    fn close(&mut self) {
+        self.waiting = [0.0; 8];
+    }
+}
+
+/// What gives a file's lines: it calls the function it gets with each line.
+type Feed<'f> = dyn FnMut(&mut dyn FnMut(&[u8])) + 'f;
+
+/// One chat being counted, a file at a time; each reply once by its message id.
+struct ChatCount<'a> {
+    since: &'a str,
+    runs: &'a Runs,
+    t: Totals,
+    seen: HashSet<String>,
+    cwd: String,
+    any: bool,
+    long: bool,
+}
+
+impl<'a> ChatCount<'a> {
+    fn new(since: &'a str, runs: &'a Runs) -> ChatCount<'a> {
+        ChatCount { since, runs, t: Totals::default(), seen: HashSet::new(), cwd: String::new(), any: false, long: false }
+    }
+
+    /// One file's lines, as `feed` gives them (a helper's file: `helper`).
+    fn file(&mut self, helper: bool, feed: &mut Feed<'_>) {
+        let mut fr = FileRead::new(helper);
+        let (since, runs, cwd) = (self.since, self.runs, &mut self.cwd);
+        feed(&mut |l| fr.line(l, since, runs, cwd));
+        fr.close();
+        for id in &fr.order {
+            if !self.seen.insert(id.clone()) {
+                continue;
+            }
+            let Some(r) = fr.replies.get(id) else { continue };
+            if r.ts.is_empty() || r.ts.as_str() < since {
+                continue;
+            }
+            self.any = true;
+            self.long |= add_reply(&mut self.t, r);
+        }
+        self.t.messages += fr.messages;
+        self.t.shortened += fr.shortened;
+        for k in 0..8 {
+            self.t.short[k] += fr.short[k];
+        }
+    }
+
+    /// The chat's counts; None when nothing of it is in the window.
+    fn done(mut self) -> Option<Totals> {
+        self.any.then(|| {
+            self.t.chats = 1;
+            self.t.long_chats = u64::from(self.long);
+            self.t
+        })
+    }
+}
+
+/// One chat counted from Claude Code's files (its own transcript first: without it, none). A chat
+/// none of whose files changed since the window began (`cutoff`) is not read.
+fn read_chat(files: &[PathBuf], since: &str, cutoff: SystemTime, runs: &Runs) -> Option<Totals> {
+    if !files.iter().any(|p| std::fs::metadata(p).and_then(|m| m.modified()).is_ok_and(|t| t >= cutoff)) {
+        return None;
+    }
+    let mut c = ChatCount::new(since, runs);
+    for (k, p) in files.iter().enumerate() {
+        let Ok(mut f) = std::fs::File::open(p) else {
+            if k == 0 {
+                return None;
+            }
+            continue;
+        };
+        let len = f.metadata().map(|m| m.len()).unwrap_or(0);
+        let mut failed = false;
+        c.file(k > 0, &mut |line| match crate::sessions::each_line(&mut f, len, &mut |l| {
+            line(l);
+            Ok(())
+        }) {
+            // (a last line without its '\n' yet)
+            Ok(rest) => line(&rest),
+            Err(_) => failed = true,
+        });
+        if failed && k == 0 {
+            return None;
+        }
+    }
+    c.done()
+}
+
+/// The chats only fewer's store holds (Claude Code no longer has them: not in `skip`), each from
+/// its saved pieces in order, as the token card reads them (its helpers' lines among them, each
+/// marked as a helper's); a chat whose pieces were all saved before the window (`cutoff_ms`) is
+/// not read. Their totals, added, and every chat the store holds (by id).
+fn store_chats(home: &Path, skip: &HashSet<String>, since: &str, cutoff_ms: i64, runs: &Runs) -> (Totals, HashSet<String>) {
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
+    let (mut total, mut ids) = (Totals::default(), HashSet::new());
+    for p in crate::store::list_projects(home) {
+        let mut sessions: std::collections::BTreeMap<String, Vec<crate::store::RunRec>> = std::collections::BTreeMap::new();
+        for r in crate::store::read_runs(&p.dir).into_iter().filter(|r| r.kind() == "session" && r.s("agent") == Some("claude") && r.state() == "ready") {
+            sessions.entry(r.s("session").unwrap_or("?").to_string()).or_default().push(r);
+        }
+        for (id, mut pieces) in sessions {
+            ids.insert(id.clone());
+            if skip.contains(&id) || pieces.iter().all(|r| r.i("end").is_some_and(|e| e < cutoff_ms)) {
+                continue;
+            }
+            pieces.sort_by_key(|r| r.id());
+            let mut c = ChatCount::new(since, runs);
+            c.file(false, &mut |line| {
+                for r in &pieces {
+                    let n = r.i("lines").unwrap_or(0).max(0) as u64;
+                    if n > 0
+                        && let Ok(got) = crate::fetch::fetch(&p.dir.join(crate::store::run_file(r.id())), &[(1, n)], threads)
+                    {
+                        for (_, l) in got {
+                            line(&l);
+                        }
+                    }
+                }
+            });
+            if let Some(t) = c.done() {
+                total.add(&t);
+            }
+        }
+    }
+    (total, ids)
+}
+
+/// The chats counted on all cores; their totals added in the chats' order (the same sums on
+/// every run).
+fn count_chats(chats: &[(String, Vec<PathBuf>)], since: &str, cutoff: SystemTime, runs: &Runs) -> Totals {
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get()).clamp(1, 16);
+    let next = AtomicUsize::new(0);
+    let mut each: Vec<Option<Totals>> = vec![None; chats.len()];
+    std::thread::scope(|s| {
+        let hs: Vec<_> = (0..threads)
+            .map(|_| {
+                s.spawn(|| {
+                    let mut got = Vec::new();
+                    loop {
+                        let i = next.fetch_add(1, Ordering::Relaxed);
+                        let Some((_, files)) = chats.get(i) else { break };
+                        if let Some(t) = read_chat(files, since, cutoff, runs) {
+                            got.push((i, t));
+                        }
+                    }
+                    got
+                })
+            })
+            .collect();
+        for h in hs {
+            for (i, t) in h.join().unwrap_or_default() {
+                each[i] = Some(t);
+            }
+        }
+    });
+    let mut total = Totals::default();
+    for t in each.iter().flatten() {
+        total.add(t);
+    }
+    total
+}
+
+/// fewer's own runs in the window (helpers.jsonl): helper and workflow runs to help, web to web,
+/// look to read; their tokens (input and output) and turns. A run Claude Code kept as a chat of
+/// its own (one of `ids`) is that chat.
+fn own_runs(text: &[u8], since: &str, ids: &HashSet<String>, t: &mut Totals) {
+    for l in text.split(|&c| c == b'\n').filter(|l| !l.trim_ascii().is_empty()) {
+        let Ok(o) = json::parse(l) else { continue };
+        let Some(time) = o.get("time").and_then(Json::str) else { continue };
+        if time < since || o.get("session").and_then(Json::str).is_some_and(|s| !s.is_empty() && ids.contains(s)) {
+            continue;
+        }
+        let n = |k: &str| o.get(k).and_then(Json::int).unwrap_or(0).max(0) as u64;
+        let k = match o.get("kind").and_then(Json::str) {
+            Some("web") => WEB,
+            Some("look") => READ,
+            _ => HELP,
+        };
+        t.tokens[k] += n("tokens") + n("output");
+        t.replies += n("turns");
+    }
+}
+
+// ---------------------------------------------------------------------------- what a call does
+
+/// A tool call's activity: by the tool, a command by what it runs, Claude Code's tools that only
+/// plan or ask (TodoWrite, AskUserQuestion, ExitPlanMode, ...) chat.
+pub fn tool_kind(name: &str, input: Option<&Json>) -> usize {
+    let field = |k: &str| input.and_then(|i| i.get(k)).and_then(Json::str).unwrap_or("");
+    match name {
+        "Bash" | "PowerShell" => command_kind(field("command")),
+        "Read" | "NotebookRead" | "Skill" => READ,
+        "Edit" | "MultiEdit" | "Write" | "NotebookEdit" => FIX,
+        "Grep" | "Glob" | "LS" | "ToolSearch" => SEARCH,
+        "WebFetch" | "WebSearch" => WEB,
+        "Agent" | "Task" | "Workflow" => HELP,
+        "BashOutput" | "KillShell" | "KillBash" | "Monitor" => BUILD,
+        n if n.starts_with("mcp__") => {
+            // (fewer's own MCP server: its tools find or read what it saved; another add-on's
+            // tools, other commands)
+            let mut parts = n.split("__").skip(1);
+            match (parts.next(), parts.next()) {
+                (Some("fewer"), Some("lines" | "outline")) => READ,
+                (Some("fewer"), _) => SEARCH,
+                _ => BUILD,
+            }
+        }
+        _ => CHAT,
+    }
+}
+
+/// A command's activity, the highest of its pipelines' (tests, then files written, the web,
+/// helpers, other commands, finding, reading); a command of only `cd`, `echo` and the like: build.
+pub fn command_kind(cmd: &str) -> usize {
+    let rank = |k: usize| [7, 6, 1, 0, 2, 3, 4, 5][k];
+    shell(cmd).iter().filter_map(|p| pipe_kind(p)).max_by_key(|&k| rank(k)).unwrap_or(BUILD)
+}
+
+/// A pipeline's activity: its first stage's that has one (what reads, searches or filters after
+/// a `|` works on that one's output), a test run's even when its output goes to a file; else fix
+/// when a stage changes files (cp, rm, sed -i, ...), when text goes into a file (`>`, tee) from
+/// stages that only make text (echo, cat, a heredoc, sed, jq, ...), or when a program's output
+/// goes into a file named as code or data (out.json, p.diff): a build's or another program's
+/// output kept in a log (build.log, `2> err.txt`) is that command's own activity.
+fn pipe_kind(pipe: &[Stage]) -> Option<usize> {
+    let kinds: Vec<Option<usize>> = pipe.iter().map(|s| stage_kind(&s.words)).collect();
+    let first = kinds.iter().flatten().next().copied();
+    if first == Some(TEST) {
+        return Some(TEST);
+    }
+    let (mut text, mut fix) = (true, false);
+    for (s, k) in pipe.iter().zip(&kinds) {
+        // (a tee writes what the stages before it made)
+        let tee = program(&s.words).filter(|(p, _)| TEES.contains(&p.as_str()));
+        let tee_keeps = tee.as_ref().is_some_and(|(_, rest)| rest.iter().any(|w| !w.starts_with('-') && kept_file(w)));
+        fix |= *k == Some(FIX) && (tee.is_none() || text || tee_keeps);
+        text &= makes_text(&s.words);
+        fix |= (s.writes && text) || s.keeps;
+    }
+    if fix { Some(FIX) } else { first }
+}
+
+/// File types a program's output written into is a file made, not a log.
+const KEPT: [&str; 38] = [
+    "json", "jsonl", "yaml", "yml", "toml", "csv", "tsv", "xml", "html", "css", "md", "py", "rs", "js", "mjs", "ts", "tsx", "jsx", "go", "java", "kt", "c", "h", "cc", "cpp", "hpp", "rb",
+    "php", "sh", "sql", "diff", "patch", "swift", "cs", "proto", "ini", "cfg", "conf",
+];
+
+/// Whether a file's name reads as code or data (src/gen.rs, out.json, p.diff), not as a log
+/// (build.log, out.txt).
+fn kept_file(name: &str) -> bool {
+    let n = name.rsplit(['/', '\\']).next().unwrap_or(name).to_ascii_lowercase();
+    n.rsplit_once('.').is_some_and(|(stem, ext)| !stem.is_empty() && KEPT.contains(&ext))
+}
+
+/// Programs that write what comes in on their input into a file: what a `>` does.
+const TEES: [&str; 4] = ["tee", "out-file", "set-content", "add-content"];
+/// Programs that only make text: what they write into a file is a file written.
+const MAKES_TEXT: [&str; 31] = [
+    "echo", "printf", "cat", "type", "sed", "gsed", "awk", "gawk", "jq", "yq", "sort", "uniq", "cut", "tr", "head", "tail", "tac", "rev", "paste", "column", "fold", "fmt", "envsubst",
+    "base64", "iconv", "nl", ":", "true", "get-content", "gc", "write-output",
+];
+
+/// Whether a stage only makes text: one of MAKES_TEXT or TEES, or no program at all (`> file`
+/// alone, the `}` of a group `{ echo a; echo b; } > file`).
+fn makes_text(words: &[String]) -> bool {
+    program(words).is_none_or(|(p, _)| MAKES_TEXT.contains(&p.as_str()) || TEES.contains(&p.as_str()))
+}
+
+/// One stage of a pipeline: its words, whether a redirection of it writes to a file, and whether
+/// its output goes into a file named as code or data (kept_file).
+#[derive(Debug, Default, PartialEq)]
+struct Stage {
+    words: Vec<String>,
+    writes: bool,
+    keeps: bool,
+}
+
+/// What a backslash outside quotes takes as it is (the shell's own characters); before any other
+/// it is part of a Windows path (C:\Users\me\app), kept.
+const ESCAPED: &str = " \t\n'\"\\$`;&|<>()*?[]#~{}!";
+
+/// Where a redirection sends output when it is to no file: nothing, the terminal, another stream
+/// (Windows' NUL and PowerShell's $null too).
+fn no_file(t: &str) -> bool {
+    let l = t.to_ascii_lowercase();
+    t.is_empty() || t.starts_with('&') || matches!(l.as_str(), "/dev/null" | "/dev/stdout" | "/dev/stderr" | "/dev/tty" | "nul" | "nul:" | "$null" | "con")
+}
+
+/// The words of the stage being read, and what is done.
+#[derive(Default)]
+struct Split {
+    all: Vec<Vec<Stage>>,
+    pipe: Vec<Stage>,
+    st: Stage,
+    word: String,
+    /// a word begun, even an empty one ('')
+    begun: bool,
+    /// the next word is a redirection's file (OUT: the output, ERR: only the errors, IN: none
+    /// written), or a here-string's text (IN)
+    target: Option<u8>,
+    /// inside `[[ ... ]]`, where `<` and `>` compare
+    test: bool,
+}
+
+/// What a redirection sends to its file.
+const IN: u8 = 0;
+const OUT: u8 = 1;
+const ERR: u8 = 2;
+
+impl Split {
+    fn word(&mut self) {
+        if !self.word.is_empty() || self.begun {
+            let w = std::mem::take(&mut self.word);
+            match self.target.take() {
+                Some(to) => {
+                    if to != IN && !no_file(&w) {
+                        self.st.writes = true;
+                        self.st.keeps |= to == OUT && kept_file(&w);
+                    }
+                }
+                None => {
+                    match w.as_str() {
+                        // (a test as the stage's command: `[[`, `if [[`, `! [[`)
+                        "[[" if self.st.words.iter().all(|x| KEYWORDS.contains(&x.as_str())) => self.test = true,
+                        "]]" => self.test = false,
+                        _ => {}
+                    }
+                    self.st.words.push(w);
+                }
+            }
+        }
+        self.begun = false;
+    }
+
+    fn stage(&mut self) {
+        self.word();
+        self.target = None;
+        let st = std::mem::take(&mut self.st);
+        if !st.words.is_empty() || st.writes {
+            self.pipe.push(st);
+        }
+    }
+
+    fn pipeline(&mut self) {
+        self.stage();
+        if !self.pipe.is_empty() {
+            let p = std::mem::take(&mut self.pipe);
+            self.all.push(p);
+        }
+    }
+
+    /// A descriptor's number just before a redirection (`2>`, `&>`) is no word: whether it was
+    /// the errors' (2).
+    fn descriptor(&mut self) -> bool {
+        if !self.begun && (self.word == "&" || (!self.word.is_empty() && self.word.bytes().all(|b| b.is_ascii_digit()))) {
+            let errors = self.word == "2";
+            self.word.clear();
+            errors
+        } else {
+            self.word();
+            false
+        }
+    }
+}
+
+/// `$(...)`, `<(...)` or `>(...)` from `i`, kept whole in `word` (parentheses inside counted);
+/// where it ends.
+fn whole_group(cs: &[char], mut i: usize, word: &mut String) -> usize {
+    let mut depth = 0i32;
+    while i < cs.len() {
+        let d = cs[i];
+        word.push(d);
+        i += 1;
+        if d == '(' {
+            depth += 1;
+        } else if d == ')' {
+            depth -= 1;
+            if depth <= 0 {
+                break;
+            }
+        }
+    }
+    i
+}
+
+/// A command (as sh, bash or zsh read it; PowerShell's and cmd's alike for what matters here) as
+/// pipelines of stages: quotes read as the shell reads them; `;`, `&&`, `||`, `&`, new lines and
+/// parentheses end a pipeline, `|` a stage; a redirection's file is no word, and whether it is
+/// written is kept; the bodies of heredocs and comments are left out; a backslash before a
+/// letter, digit or dot is a Windows path's.
+fn shell(cmd: &str) -> Vec<Vec<Stage>> {
+    let cs: Vec<char> = cmd.chars().collect();
+    let mut s = Split::default();
+    let mut heredocs: Vec<(String, bool)> = Vec::new();
+    let mut i = 0;
+    while i < cs.len() {
+        let c = cs[i];
+        let next = cs.get(i + 1).copied();
+        match c {
+            '\'' => {
+                s.begun = true;
+                i += 1;
+                while i < cs.len() && cs[i] != '\'' {
+                    s.word.push(cs[i]);
+                    i += 1;
+                }
+                i += 1;
+            }
+            '"' => {
+                s.begun = true;
+                i += 1;
+                while i < cs.len() && cs[i] != '"' {
+                    if cs[i] == '\\' && matches!(cs.get(i + 1), Some('"' | '\\' | '$' | '`')) {
+                        i += 1;
+                    }
+                    s.word.push(cs[i]);
+                    i += 1;
+                }
+                i += 1;
+            }
+            '`' => {
+                s.begun = true;
+                s.word.push(c);
+                i += 1;
+                while i < cs.len() && cs[i] != '`' {
+                    s.word.push(cs[i]);
+                    i += 1;
+                }
+                i += 1;
+            }
+            '$' if next == Some('(') => i = whole_group(&cs, i, &mut s.word),
+            // (a comparison inside `[[ ]]`, no redirection)
+            '<' | '>' if s.test => {
+                s.word.push(c);
+                i += 1;
+            }
+            // (`(( n > 3 ))`, `for ((i = 0; i < n; i++))`: arithmetic, no command and no file)
+            '(' if next == Some('(') && s.word.is_empty() && !s.begun => {
+                let mut skipped = String::new();
+                i = whole_group(&cs, i, &mut skipped);
+            }
+            '\\' => match next {
+                Some('\n') => i += 2,
+                Some(d) if ESCAPED.contains(d) => {
+                    s.word.push(d);
+                    i += 2;
+                }
+                _ => {
+                    s.word.push('\\');
+                    i += 1;
+                }
+            },
+            '#' if s.word.is_empty() && !s.begun => {
+                while i < cs.len() && cs[i] != '\n' {
+                    i += 1;
+                }
+            }
+            ' ' | '\t' | '\r' => {
+                s.word();
+                i += 1;
+            }
+            '\n' => {
+                s.pipeline();
+                i += 1;
+                // (the bodies of the line's heredocs: text, not commands)
+                for (delim, tabs) in heredocs.drain(..) {
+                    while i < cs.len() {
+                        let end = cs[i..].iter().position(|&d| d == '\n').map_or(cs.len(), |p| i + p);
+                        let line: String = cs[i..end].iter().collect();
+                        i = end + 1;
+                        let l = line.trim_end_matches('\r');
+                        if (if tabs { l.trim_start_matches('\t') } else { l }) == delim {
+                            break;
+                        }
+                    }
+                }
+            }
+            '<' if next == Some('<') && cs.get(i + 2) == Some(&'<') => {
+                // (a here-string: its text is no command and no file)
+                s.word();
+                s.target = Some(IN);
+                i += 3;
+            }
+            '<' if next == Some('<') => {
+                s.word();
+                i += 2;
+                let tabs = cs.get(i) == Some(&'-');
+                if tabs {
+                    i += 1;
+                }
+                while matches!(cs.get(i), Some(' ' | '\t')) {
+                    i += 1;
+                }
+                let mut delim = String::new();
+                while let Some(&d) = cs.get(i) {
+                    if d.is_whitespace() || ";|&<>()".contains(d) {
+                        break;
+                    }
+                    if !matches!(d, '\'' | '"' | '\\') {
+                        delim.push(d);
+                    }
+                    i += 1;
+                }
+                if !delim.is_empty() {
+                    heredocs.push((delim, tabs));
+                }
+            }
+            '<' | '>' if next == Some('(') => i = whole_group(&cs, i, &mut s.word),
+            '<' => {
+                s.descriptor();
+                i += 1;
+                if cs.get(i) == Some(&'&') {
+                    i += 1;
+                }
+                s.target = Some(IN);
+            }
+            '>' => {
+                let to = if s.descriptor() { ERR } else { OUT };
+                i += 1;
+                if matches!(cs.get(i), Some('>' | '|')) {
+                    i += 1;
+                }
+                if cs.get(i) == Some(&'&') {
+                    // (`>&2`, `2>&1`, `>&-`: another stream; `>& FILE`: both streams to the file)
+                    i += 1;
+                    let at = i;
+                    while cs.get(i).is_some_and(|d| d.is_ascii_digit() || *d == '-') {
+                        i += 1;
+                    }
+                    if i == at {
+                        s.target = Some(to);
+                    }
+                } else {
+                    s.target = Some(to);
+                }
+            }
+            '&' if next == Some('>') => {
+                s.word();
+                i += 2;
+                if cs.get(i) == Some(&'>') {
+                    i += 1;
+                }
+                s.target = Some(OUT);
+            }
+            '|' if next != Some('|') => {
+                s.stage();
+                i += 1;
+                if cs.get(i) == Some(&'&') {
+                    i += 1;
+                }
+            }
+            '&' | '|' | ';' => {
+                s.pipeline();
+                i += if next == Some(c) { 2 } else { 1 };
+            }
+            '(' | ')' if s.word.is_empty() && !s.begun => {
+                s.pipeline();
+                i += 1;
+            }
+            _ => {
+                s.word.push(c);
+                i += 1;
+            }
+        }
+    }
+    s.pipeline();
+    s.all
+}
+
+/// Words before the program itself (with their own flags): `sudo -E`, `time`, `env A=1`,
+/// `timeout 600`, `xargs -I {}`.
+const WRAPPERS: [&str; 12] = ["sudo", "time", "env", "nice", "nohup", "command", "exec", "builtin", "xargs", "timeout", "caffeinate", "stdbuf"];
+/// Their flags that take the next word.
+const WITH_VALUE: [&str; 12] = ["-n", "-I", "-u", "-P", "-L", "-d", "-s", "-k", "-C", "-g", "-p", "-S"];
+/// What a shell reads around a command.
+const KEYWORDS: [&str; 12] = ["if", "then", "else", "elif", "fi", "do", "done", "while", "until", "{", "}", "!"];
+
+/// A program's name as its file is named: the last part of its path ('/' or '\\'), lowercase,
+/// without a Windows program's extension.
+fn base(w: &str) -> String {
+    let name = w.rsplit(['/', '\\']).next().unwrap_or(w).to_ascii_lowercase();
+    for ext in [".exe", ".cmd", ".bat", ".ps1", ".com"] {
+        if let Some(s) = name.strip_suffix(ext).filter(|s| !s.is_empty()) {
+            return s.to_string();
+        }
+    }
+    name
+}
+
+/// A stage's program (base) and the words after it, past settings (A=1), keywords and wrappers;
+/// None for none, and for a loop's or a case's head.
+fn program(words: &[String]) -> Option<(String, &[String])> {
+    let mut i = 0;
+    while i < words.len() {
+        let w = words[i].as_str();
+        let name = base(w);
+        let setting = w.split_once('=').is_some_and(|(k, _)| !k.is_empty() && k.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_'));
+        if setting || KEYWORDS.contains(&w) {
+            i += 1;
+        } else if WRAPPERS.contains(&name.as_str()) {
+            i += 1;
+            while let Some(f) = words.get(i).filter(|f| f.starts_with('-')) {
+                i += 1 + usize::from(WITH_VALUE.contains(&f.as_str()));
+            }
+            if name == "timeout" {
+                i += 1;
+            }
+        } else if matches!(name.as_str(), "for" | "case" | "select" | "function") {
+            return None;
+        } else {
+            return Some((name, &words[i + 1..]));
+        }
+    }
+    None
+}
+
+/// The words past the first ones that are flags.
+fn past_flags(rest: &[String]) -> &[String] {
+    &rest[rest.iter().position(|w| !w.starts_with('-')).unwrap_or(rest.len())..]
+}
+
+/// The first word that is not a flag (lowercase): a program's subcommand.
+fn sub(rest: &[String]) -> String {
+    rest.iter().find(|w| !w.starts_with('-') && !w.starts_with('+')).map(|w| w.to_ascii_lowercase()).unwrap_or_default()
+}
+
+/// Programs that do nothing to count of their own: going to a folder, printing a word, settings.
+const NEUTRAL: [&str; 44] = [
+    "cd", "pushd", "popd", "echo", "printf", "true", "false", ":", "set", "export", "unset", "source", ".", "sleep", "pwd", "clear", "cls", "exit", "return", "wait", "alias", "unalias",
+    "shopt", "trap", "local", "declare", "typeset", "readonly", "ulimit", "umask", "history", "hash", "test", "[", "[[", "let", "date", "read", "shift", "write-host", "write-output",
+    "set-location", "rem", "setlocal",
+];
+/// Programs that find things.
+const SEARCHES: [&str; 26] = [
+    "grep", "egrep", "fgrep", "rg", "ag", "ack", "find", "fd", "fdfind", "locate", "mdfind", "ls", "dir", "tree", "which", "where", "whereis", "get-childitem", "gci", "select-string",
+    "sls", "findstr", "get-command", "gcm", "eza", "exa",
+];
+/// Programs that read files.
+const READS: [&str; 32] = [
+    "cat", "head", "tail", "less", "more", "bat", "batcat", "nl", "wc", "od", "xxd", "hexdump", "strings", "file", "stat", "readlink", "realpath", "diff", "cmp", "sed", "gsed", "awk",
+    "gawk", "jq", "yq", "column", "sort", "uniq", "cut", "type", "get-content", "gc",
+];
+
+/// A stage's activity by its program; None for a program that does nothing to count.
+fn stage_kind(words: &[String]) -> Option<usize> {
+    let (p, rest) = program(words)?;
+    let p = p.as_str();
+    if p == "fewer" {
+        return Some(fewer_kind(rest));
+    }
+    if NEUTRAL.contains(&p) {
+        return None;
+    }
+    if is_test(p, rest) {
+        return Some(TEST);
+    }
+    if writes(p, rest) {
+        return Some(FIX);
+    }
+    Some(match p {
+        "git" => match sub(rest).as_str() {
+            "grep" | "ls-files" | "ls-tree" => SEARCH,
+            "apply" | "restore" | "mv" | "rm" => FIX,
+            "checkout" if rest.iter().any(|w| w == "--") => FIX,
+            _ => BUILD,
+        },
+        _ if SEARCHES.contains(&p) => SEARCH,
+        _ if READS.contains(&p) => READ,
+        _ => BUILD,
+    })
+}
+
+/// A fewer command's activity.
+fn fewer_kind(rest: &[String]) -> usize {
+    let rest = past_flags(rest);
+    let more = rest.get(1..).unwrap_or(&[]);
+    match rest.first().map(|w| w.to_ascii_lowercase()).unwrap_or_default().as_str() {
+        "test" => TEST,
+        "read" | "table" | "look" | "changes" | "skill" => READ,
+        "web" => WEB,
+        "helper" | "workflow" => HELP,
+        // (`fewer run [--short] [--] COMMAND`: the command's)
+        "run" => stage_kind(past_flags(more)).unwrap_or(BUILD),
+        "tool" => match past_flags(more).first().map(String::as_str) {
+            Some("lines" | "outline") => READ,
+            _ => SEARCH,
+        },
+        "grep" | "keys" | "catalog" => SEARCH,
+        _ => BUILD,
+    }
+}
+
+/// Whether a file's name reads as a test's or a check's: test_x.py, x_test.go, x.test.ts,
+/// x.spec.js, run-tests.sh, tokens_check.py.
+fn test_like(name: &str) -> bool {
+    let n = name.to_ascii_lowercase();
+    if n.contains(".test.") || n.contains(".spec.") {
+        return true;
+    }
+    let stem = n.split('.').next().unwrap_or("");
+    matches!(stem, "test" | "tests" | "spec")
+        || ["test_", "test-", "tests_", "tests-"].iter().any(|p| stem.starts_with(p))
+        || ["_test", "-test", "_tests", "-tests", "_spec", "_check", "-check"].iter().any(|p| stem.ends_with(p))
+}
+
+/// Whether the words run tests.
+fn runs_test(words: &[String]) -> bool {
+    program(words).is_some_and(|(p, r)| is_test(&p, r))
+}
+
+/// Whether a program with these words runs tests.
+fn is_test(p: &str, rest: &[String]) -> bool {
+    let s = sub(rest);
+    let any = |ws: &[&str]| rest.iter().any(|w| ws.contains(&w.to_ascii_lowercase().as_str()));
+    // (the words after a word: `uv run pytest`, `bundle exec rspec`)
+    let after = |w: &str| rest.iter().position(|x| x == w).map(|k| &rest[k + 1..]);
+    let script = || rest.iter().find(|w| !w.starts_with('-')).is_some_and(|w| test_like(&base(w)));
+    match p {
+        "pytest" | "py.test" | "tox" | "nox" | "jest" | "vitest" | "mocha" | "rspec" | "phpunit" | "pest" | "ctest" | "nextest" | "karma" | "ava" | "jasmine" | "bats" | "busted" | "prove"
+        | "invoke-pester" | "nose2" => true,
+        "cargo" => matches!(s.as_str(), "test" | "t" | "nextest" | "tarpaulin" | "llvm-cov" | "miri"),
+        "go" | "deno" | "swift" | "dotnet" | "mix" | "flutter" | "dart" | "lein" | "sbt" | "stack" | "cabal" | "bazel" | "bazelisk" | "rails" | "hatch" | "rye" => s == "test",
+        "zig" | "xcodebuild" | "mvn" | "mvnw" => any(&["test", "verify"]) && (p != "zig" || s == "build"),
+        "gradle" | "gradlew" => any(&["test", "check", "connectedcheck"]) || rest.iter().any(|w| w.ends_with(":test")),
+        "make" | "gmake" | "nmake" | "just" | "task" | "rake" | "invoke" => any(&["test", "tests", "check", "spec", "test-all"]),
+        "npm" | "pnpm" | "yarn" | "bun" => {
+            matches!(s.as_str(), "test" | "t" | "tst")
+                || s.starts_with("test:")
+                || s.starts_with("test-")
+                || (matches!(s.as_str(), "run" | "run-script") && past_flags(rest).get(1).is_some_and(|w| w.to_ascii_lowercase().starts_with("test")))
+                || (matches!(s.as_str(), "exec" | "dlx" | "x") && runs_test(past_flags(&past_flags(rest)[1..])))
+                || (p == "bun" && script())
+        }
+        "npx" | "bunx" | "pnpx" | "uvx" => runs_test(past_flags(rest)),
+        "uv" | "poetry" | "pipenv" | "pdm" | "conda" | "pipx" => after("run").is_some_and(|r| runs_test(past_flags(r))),
+        "bundle" => after("exec").is_some_and(runs_test),
+        _ if p.starts_with("python") || p == "py" || p == "pypy" || p == "pypy3" => match after("-m") {
+            Some(m) => m.first().is_some_and(|m| matches!(m.as_str(), "pytest" | "unittest" | "nose2" | "nose" | "tox" | "nox")),
+            None => script(),
+        },
+        "node" | "tsx" | "ts-node" | "ruby" | "php" | "perl" | "bash" | "sh" | "zsh" | "pwsh" | "powershell" => rest.iter().any(|w| w == "--test") || script(),
+        _ => test_like(p),
+    }
+}
+
+/// Whether a program with these words writes files.
+fn writes(p: &str, rest: &[String]) -> bool {
+    let flag = |w: &String, c: char| w.starts_with('-') && !w.starts_with("--") && w[1..].contains(c);
+    match p {
+        "cp" | "mv" | "rm" | "rmdir" | "touch" | "mkdir" | "ln" | "patch" | "truncate" | "rsync" | "unlink" | "copy" | "move" | "del" | "erase" | "ren" | "rename" | "md" | "rd" | "xcopy"
+        | "robocopy" => true,
+        "set-content" | "add-content" | "out-file" | "new-item" | "remove-item" | "copy-item" | "move-item" | "rename-item" | "clear-content" | "ni" | "ri" | "cpi" | "mi" | "rni" | "ac" => true,
+        "sed" | "gsed" => rest.iter().any(|w| flag(w, 'i') || w.starts_with("--in-place")),
+        "perl" => rest.iter().any(|w| flag(w, 'i') && w.len() <= 5 && !w[1..].starts_with(['I', 'M', 'm'])),
+        "tee" => rest.iter().any(|w| !w.starts_with('-') && !no_file(w)),
+        "dd" => rest.iter().any(|w| w.strip_prefix("of=").is_some_and(|f| !no_file(f))),
+        _ => false,
+    }
+}
+
+// ---------------------------------------------------------------------------- the map
+
+/// One switch the map shows: its id, whether it is on now, who turns it ("fewer" or "claude"),
+/// its tokens by activity (on: what it saved; off: what it would have), and a few words for the
+/// summary.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Switch {
+    pub id: &'static str,
+    pub on: bool,
+    pub by: &'static str,
+    pub effect: [u64; 8],
+    pub detail: String,
+}
+
+impl Switch {
+    fn total(&self) -> u64 {
+        self.effect.iter().sum()
+    }
+}
+
+/// Each switch as the summary names it.
+fn switch_name(id: &str) -> &'static str {
+    match id {
+        "short-output" => "shorter command output",
+        "clear-reminder" => "a reminder to /clear a long chat (Fewer's plugin)",
+        "smaller-start" => "a smaller start",
+        _ => "another switch",
+    }
+}
+
+/// The map: what the page shows (the contract), and what the summary says.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Map {
+    pub made: String,
+    pub days: u64,
+    pub t: Totals,
+    pub fewer_since: Option<String>,
+    pub switches: Vec<Switch>,
+    /// why the chats were not read (Fewer reads them only while it saves them)
+    pub not_read: bool,
+    /// Fewer is off now, after it was on: what it saved in the window while it was on (the
+    /// summary says it; the map's switches are the ones on now)
+    pub off_saved: Option<u64>,
+}
+
+/// Tokens by activity, rounded.
+fn rounded(v: &[f64; 8]) -> [u64; 8] {
+    v.map(|x| x.max(0.0).round() as u64)
+}
+
+impl Map {
+    /// What Fewer saved by activity: what its switches that are on saved.
+    pub fn saved(&self) -> [u64; 8] {
+        let mut s = [0u64; 8];
+        for sw in self.switches.iter().filter(|s| s.on) {
+            for k in 0..8 {
+                s[k] += sw.effect[k];
+            }
+        }
+        s
+    }
+
+    /// The map's data, as the contract says it.
+    pub fn json(&self) -> Json {
+        let saved = self.saved();
+        let acts = (0..8).map(|k| Json::o(vec![("id", IDS[k].into()), ("tokens", Json::from(self.t.tokens[k])), ("count", Json::from(self.t.count[k])), ("saved", Json::from(saved[k]))])).collect();
+        let switches = self
+            .switches
+            .iter()
+            .map(|s| {
+                let effect = (0..8).filter(|&k| s.effect[k] > 0).map(|k| (IDS[k].to_string(), Json::from(s.effect[k]))).collect();
+                Json::o(vec![("id", s.id.into()), ("on", Json::Bool(s.on)), ("by", s.by.into()), ("effect", Json::Obj(effect))])
+            })
+            .collect();
+        Json::o(vec![
+            ("v", Json::from(1u64)),
+            ("made", self.made.as_str().into()),
+            ("days", Json::from(self.days)),
+            ("tokens", Json::from(self.t.total())),
+            ("chats", Json::from(self.t.chats)),
+            ("messages", Json::from(self.t.messages)),
+            ("replies", Json::from(self.t.replies)),
+            ("fewerSince", self.fewer_since.as_deref().map_or(Json::Null, Json::from)),
+            ("activities", Json::Arr(acts)),
+            ("switches", Json::Arr(switches)),
+            // (every switch's tokens are estimates: bytes/4, or what would have been)
+            ("estimate", Json::Bool(!self.switches.is_empty())),
+        ])
+    }
+
+    /// The summary in the terminal: the total, the biggest activities with their share, what
+    /// Fewer saved, and each switch that could save more with its tokens.
+    pub fn summary(&self) -> String {
+        let days = if self.days == 1 { "day".to_string() } else { format!("{} days", self.days) };
+        let mut out = format!("Your Claude Code chats of the last {days}, on this computer:\n");
+        if self.not_read {
+            out.push_str("  Fewer is not saving your Claude Code chats now, so only those it saved before are counted (fewer memory sessions on turns it on).\n");
+        } else if self.t.chats < MIN_CHATS {
+            let so_far = if self.t.chats == 1 { "1 chat".to_string() } else { format!("{} chats", self.t.chats) };
+            out.push_str(&format!("  The map says more after {MIN_CHATS} chats: {so_far} so far.\n"));
+        }
+        let total = self.t.total();
+        if total == 0 {
+            out.push_str("  No tokens to count yet.\n");
+            return out;
+        }
+        out.push_str(&format!("  {} tokens Claude read and wrote: {}, {}, {}\n", human(total), words(self.t.chats, "chat"), words(self.t.messages, "message"), words(self.t.replies, "reply")));
+        let mut order: Vec<usize> = (0..8).filter(|&k| self.t.tokens[k] > 0).collect();
+        order.sort_by(|&a, &b| self.t.tokens[b].cmp(&self.t.tokens[a]).then(a.cmp(&b)));
+        let top: Vec<String> = order.iter().take(4).map(|&k| format!("{} {} ({})", WORDS[k], share(self.t.tokens[k], total), human(self.t.tokens[k]))).collect();
+        out.push_str(&format!("  Most went to {}\n", and_list(&top)));
+        let saved: u64 = self.saved().iter().sum();
+        if saved > 0 {
+            let by: Vec<String> = self.switches.iter().filter(|s| s.on && s.total() > 0).map(|s| format!("{} ({})", switch_name(s.id), s.detail)).collect();
+            out.push_str(&format!("  Fewer saved about {} tokens: {}\n", human(saved), and_list(&by)));
+        }
+        match self.off_saved {
+            Some(0) => out.push_str("  Fewer is off now: fewer on turns it on again.\n"),
+            Some(n) => out.push_str(&format!("  Fewer is off now. While it was on, it saved about {} tokens (shorter command output). fewer on turns it on again.\n", human(n))),
+            None => {}
+        }
+        let more: Vec<&Switch> = self.switches.iter().filter(|s| !s.on && s.total() > 0).collect();
+        if !more.is_empty() {
+            out.push_str("  Could save more:\n");
+            for s in more {
+                out.push_str(&format!("    {}: about {} tokens in {days} ({})\n", switch_name(s.id), human(s.total()), s.detail));
+            }
+        }
+        out
+    }
+}
+
+/// "1 chat", "1,204 replies".
+fn words(n: u64, one: &str) -> String {
+    match (n, one) {
+        (1, _) => format!("1 {one}"),
+        (_, "reply") => format!("{} replies", group(n)),
+        _ => format!("{} {one}s", group(n)),
+    }
+}
+
+/// A part of a whole in whole percent ("<1%" for a little).
+fn share(part: u64, whole: u64) -> String {
+    match (part * 100 + whole / 2) / whole.max(1) {
+        0 => "<1%".to_string(),
+        p => format!("{p}%"),
+    }
+}
+
+/// "a, b and c".
+fn and_list(v: &[String]) -> String {
+    match v {
+        [] => String::new(),
+        [one] => one.clone(),
+        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+    }
+}
+
+/// A time in seconds since 1970 as UTC: "2026-12-01T19:50:00".
+fn utc(secs: i64) -> String {
+    let (y, mo, d, h, mi, s) = crate::times::civil(secs);
+    format!("{y:04}-{mo:02}-{d:02}T{h:02}:{mi:02}:{s:02}")
+}
+
+/// A time of fewer's periods (YYYY-MM-DD[THH:MM[:SS]]) with its seconds and its Z.
+fn with_z(t: &str) -> String {
+    match t.len() {
+        10 => format!("{t}T00:00:00Z"),
+        16 => format!("{t}:00Z"),
+        _ => format!("{t}Z"),
+    }
+}
+
+/// Whether Fewer is on now, as the token card reads it from the config (its last period has no end).
+fn fewer_on(cfg: &[(String, String)]) -> bool {
+    crate::tokens::periods_of(cfg).last().is_some_and(|(_, off)| off.is_none())
+}
+
+/// A smaller start not on yet: the skills in Claude Code's folder not listed by name only (none
+/// set for them in settings.json), and their descriptions' tokens (bytes/4); None when there is
+/// nothing to save.
+fn start_left(places: &Places) -> Option<(Vec<String>, u64)> {
+    let file = crate::savers::settings_file(places).ok()?;
+    let (_, now) = crate::savers::read(&file).ok()?;
+    let skills = crate::savers::skills_found(file.parent()?);
+    let names = crate::savers::start_plan(&now, &skills);
+    let tokens = skills.iter().filter(|s| names.contains(&s.name)).map(|s| s.description as u64).sum::<u64>() / 4;
+    (!names.is_empty() && tokens > 0).then_some((names, tokens))
+}
+
+/// The map of the last `days` days: the chats counted, fewer's own runs, the switches.
+pub fn analyze(home: &Path, places: &Places, days: u64, now_secs: i64) -> Map {
+    let start = now_secs - days as i64 * 86_400;
+    let since = utc(start);
+    let cfg = config::read(home);
+    let periods = crate::tokens::periods_of(&cfg);
+    let on = fewer_on(&cfg);
+    // (Claude Code's chats are read while Fewer saves them, as for the token card)
+    let reading = crate::sessions::agents_on(&cfg, &mut Vec::new()).contains(&"claude");
+    let chats = if reading { crate::sessions::claude_chats(places) } else { Vec::new() };
+    let runs = Runs::read(home);
+    let cutoff = UNIX_EPOCH + Duration::from_secs(start.max(0) as u64);
+    let mut t = count_chats(&chats, &since, cutoff, &runs);
+    // (the chats only fewer's store holds, as the token card counts them)
+    let mut ids: HashSet<String> = chats.iter().map(|(id, _)| id.clone()).collect();
+    let (stored, more) = store_chats(home, &ids, &since, start * 1000, &runs);
+    t.add(&stored);
+    ids.extend(more);
+    if let Ok(text) = std::fs::read(home.join("helpers.jsonl")) {
+        own_runs(&text, &since, &ids, &mut t);
+    }
+    let mut switches = Vec::new();
+    let short = rounded(&t.short);
+    // (what Fewer's short outputs kept out, a switch on now; while Fewer is off, what it saved
+    // before is no switch's: an off switch's tokens are what it would save, taken off the tokens
+    // in the map's preview, and these were kept out already. The summary says them)
+    if on && short.iter().any(|&x| x > 0) {
+        switches.push(Switch { id: "short-output", on: true, by: "fewer", effect: short, detail: words(t.shortened, "output") });
+    }
+    let long = rounded(&t.long);
+    if !crate::tokens::plugin_installed(places.claude.as_ref().ok().map(PathBuf::as_path)) && long.iter().any(|&x| x > 0) {
+        let detail = format!("{} re-read over {} tokens a reply", words(t.long_chats, "chat"), human(LONG));
+        switches.push(Switch { id: "clear-reminder", on: false, by: "fewer", effect: long, detail });
+    }
+    // (a smaller start comes with Fewer: while Fewer is off, `fewer on` brings it, and its record
+    // alone would read as Fewer on already to `fewer on` and install)
+    if on
+        && t.replies > 0
+        && let Some((names, tokens)) = start_left(places)
+    {
+        let effect = rounded(&t.share.map(|x| x * tokens as f64));
+        if effect.iter().any(|&x| x > 0) {
+            let detail = format!("{} listed by name only", words(names.len() as u64, "skill"));
+            switches.push(Switch { id: "smaller-start", on: false, by: "fewer", effect, detail });
+        }
+    }
+    let off_saved = (!on && !periods.is_empty()).then(|| short.iter().sum());
+    Map { made: format!("{}Z", utc(now_secs)), days, t, fewer_since: periods.first().map(|(s, _)| with_z(s)), switches, not_read: !reading, off_saved }
+}
+
+// ---------------------------------------------------------------------------- the page
+
+/// The page: the template with the map's data in its one data element. The data is numbers, ids
+/// and times only; a '<' in it is written \u003c all the same, so that nothing in it can ever
+/// end the element.
+pub fn page_text(data: &str) -> String {
+    let data = data.replace('<', "\\u003c");
+    let Some(at) = TEMPLATE.find(DATA_OPEN).map(|a| a + DATA_OPEN.len()) else {
+        return format!("{TEMPLATE}{DATA_OPEN}{data}{DATA_CLOSE}");
+    };
+    let end = TEMPLATE[at..].find(DATA_CLOSE).map_or(TEMPLATE.len(), |e| at + e);
+    format!("{}{data}{}", &TEMPLATE[..at], &TEMPLATE[end..])
+}
+
+/// The page written to the store (map/index.html), whole, then put in place; its path.
+fn write_page(home: &Path, data: &str) -> Result<PathBuf, String> {
+    let dir = home.join(PAGE_DIR);
+    std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    let p = dir.join("index.html");
+    crate::store::write_atomic(&p, page_text(data).as_bytes()).map_err(|e| format!("{}: {e}", p.display()))?;
+    Ok(p)
+}
+
+/// Whether there is a screen to open a page on: not over SSH (unless Linux names a display), on
+/// Linux only with a display.
+fn display() -> bool {
+    let set = |k: &str| std::env::var_os(k).is_some_and(|v| !v.is_empty());
+    let named = set("DISPLAY") || set("WAYLAND_DISPLAY");
+    if cfg!(any(target_os = "macos", windows)) { !(set("SSH_CONNECTION") || set("SSH_TTY")) } else { named }
+}
+
+/// The page opened in the browser: with FEWER_OPEN_BIN when it is set (the checks' own), else the
+/// system's (macOS open, Linux xdg-open, Windows explorer: no shell reads the path, so a '&' or a
+/// '%' in it is only a name), never in development or with no display; whether one was started
+/// (never waited for).
+fn open_page(p: &Path) -> bool {
+    let mut c = match std::env::var_os("FEWER_OPEN_BIN").filter(|v| !v.is_empty()) {
+        Some(bin) => std::process::Command::new(bin),
+        None if crate::defaults::dev() || !display() => return false,
+        None if cfg!(target_os = "macos") => std::process::Command::new("open"),
+        None if cfg!(windows) => std::process::Command::new("explorer"),
+        None => std::process::Command::new("xdg-open"),
+    };
+    c.arg(p).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+    c.spawn().is_ok()
+}
+
+// ---------------------------------------------------------------------------- switches turned on
+
+/// A smaller start turned on as install turns it on (savers.rs): the skills listed by name only
+/// in Claude Code's settings.json (a copy of the file kept first), and what fewer put there
+/// added to its record (savers.start), so `fewer off` takes it back. The skills listed, and the
+/// copy.
+fn smaller_start_on(home: &Path, places: &Places) -> Result<(usize, Option<PathBuf>), String> {
+    // (only while Fewer is on: its record alone would read as Fewer on already to `fewer on` and
+    // install, which bring a smaller start with them)
+    if !fewer_on(&config::read(home)) {
+        return Err("Fewer is off, and fewer on turns it on with it".to_string());
+    }
+    let file = crate::savers::settings_file(places)?;
+    let dir = file.parent().ok_or("Claude Code's settings have no folder")?;
+    let (was, now) = crate::savers::read(&file).map_err(|e| format!("{}: {e}", file.display()))?;
+    let names = crate::savers::start_plan(&now, &crate::savers::skills_found(dir));
+    if names.is_empty() {
+        return Ok((0, None));
+    }
+    let mut after = now.clone();
+    let record = crate::savers::add_start(&mut after, &names).map_err(|e| format!("{}: {e}", file.display()))?;
+    let copy = crate::savers::write(&file, was.as_deref(), &after).map_err(|e| format!("{}: {e}", file.display()))?;
+    let old = config::get(&config::read(home), "savers.start").unwrap_or("").to_string();
+    let merged = if old.is_empty() { record } else { format!("{old},{record}") };
+    config::set(home, "savers.start", &merged).map_err(|e| e.to_string())?;
+    Ok((names.len(), copy))
+}
+
+/// One yes or no, asked in the terminal (no: anything but y or yes).
+fn yes(question: &str) -> bool {
+    print!("{question} [y/N] ");
+    let _ = std::io::stdout().flush();
+    let mut a = String::new();
+    let _ = std::io::stdin().lock().read_line(&mut a);
+    matches!(a.trim().to_ascii_lowercase().as_str(), "y" | "yes")
+}
+
+/// In a terminal, each of Fewer's switches that is off and applies, asked about once and turned
+/// on at yes: the smaller start here; the reminder to /clear by Fewer's plugin, added in a chat.
+/// Whether the map changed.
+fn ask_switches(home: &Path, places: &Places, map: &mut Map) -> bool {
+    let mut changed = false;
+    let ids: Vec<(&'static str, u64, String)> = map.switches.iter().filter(|s| !s.on && s.by == "fewer").map(|s| (s.id, s.total(), s.detail.clone())).collect();
+    for (id, tokens, detail) in ids {
+        match id {
+            "smaller-start" => {
+                if !yes(&format!("Turn on a smaller start? {detail} (each still works), about {} fewer tokens in {} days.", human(tokens), map.days)) {
+                    continue;
+                }
+                match smaller_start_on(home, places) {
+                    Ok((n, copy)) if n > 0 => {
+                        let copy = copy.map(|c| format!(" (a copy of the file before: {})", c.display())).unwrap_or_default();
+                        println!("✓ A smaller start is on for new chats: {} listed by name only{copy}. fewer off takes it back.", words(n as u64, "skill"));
+                        map.switches.retain(|s| s.id != "smaller-start");
+                        changed = true;
+                    }
+                    Ok(_) => println!("A smaller start is on already."),
+                    Err(e) => println!("A smaller start is not on: {e}"),
+                }
+            }
+            "clear-reminder" if yes(&format!("Show you when a long chat should /clear? Fewer's plugin shows it above the prompt, about {} fewer tokens in {} days.", human(tokens), map.days)) => {
+                println!("Type these two in a Claude Code chat:\n  {}\n  {}", PLUGIN_ADD[0], PLUGIN_ADD[1]);
+            }
+            _ => {}
+        }
+    }
+    changed
+}
+
+pub fn cmd_analyze(args: Vec<OsString>) -> i32 {
+    let (mut days, mut open, mut as_json) = (DAYS, true, false);
+    let mut it = args.iter().map(|a| a.to_str());
+    while let Some(a) = it.next() {
+        let given = match a {
+            Some("--days") => it.next().flatten(),
+            Some(d) if d.starts_with("--days=") => d.strip_prefix("--days="),
+            Some("--no-open") => {
+                open = false;
+                continue;
+            }
+            Some("--json") => {
+                as_json = true;
+                continue;
+            }
+            Some("-h" | "--help") => {
+                println!("{USAGE}\n\n{ABOUT}");
+                return 0;
+            }
+            _ => {
+                eprintln!("{USAGE}");
+                return 2;
+            }
+        };
+        match given.and_then(|d| d.parse::<u64>().ok()).filter(|d| (1..=MAX_DAYS).contains(d)) {
+            Some(d) => days = d,
+            None => {
+                eprintln!("fewer analyze: --days takes a number of days, 1 to {MAX_DAYS}\n{USAGE}");
+                return 2;
+            }
+        }
+    }
+    let home = match crate::store::home() {
+        Ok(h) => h,
+        Err(e) => {
+            eprintln!("fewer analyze: {e}");
+            return 2;
+        }
+    };
+    let places = Places::from_env();
+    let mut map = analyze(&home, &places, days, crate::times::now_ms().div_euclid(1000));
+    let data = map.json().to_string();
+    let page = write_page(&home, &data);
+    if as_json {
+        println!("{data}");
+        return 0;
+    }
+    print!("{}", map.summary());
+    let page = match page {
+        Ok(p) => {
+            println!("Your Fewer map: {}", p.display());
+            p
+        }
+        Err(e) => {
+            eprintln!("fewer analyze: the map's page could not be written: {e}");
+            return 1;
+        }
+    };
+    if open {
+        open_page(&page);
+    }
+    if std::io::stdin().is_terminal() && std::io::stdout().is_terminal() && ask_switches(&home, &places, &mut map) {
+        let _ = write_page(&home, &map.json().to_string());
+    }
+    0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tmp(name: &str) -> PathBuf {
+        let d = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target").join("test-tmp").join(format!("{}-analyze-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    fn line(o: Json) -> String {
+        format!("{o}\n")
+    }
+
+    /// A reply as Claude Code writes it: one line a content block, each with the reply's usage.
+    fn reply(id: &str, ts: &str, side: bool, u: [u64; 4], blocks: Vec<Json>) -> String {
+        let usage = Json::o(vec![("input_tokens", Json::from(u[0])), ("cache_creation_input_tokens", Json::from(u[1])), ("cache_read_input_tokens", Json::from(u[2])), ("output_tokens", Json::from(u[3]))]);
+        let blocks = if blocks.is_empty() { vec![Json::o(vec![("type", "text".into()), ("text", "done".into())])] } else { blocks };
+        let one = |b: Json| line(Json::o(vec![("type", "assistant".into()), ("timestamp", ts.into()), ("isSidechain", Json::Bool(side)), ("cwd", "/w/proj/sub".into()), ("message", Json::o(vec![("id", id.into()), ("model", "claude-opus-5-5".into()), ("content", Json::Arr(vec![b])), ("usage", usage.clone())]))]));
+        blocks.into_iter().map(one).collect()
+    }
+
+    fn call(id: &str, name: &str, input: Json) -> Json {
+        Json::o(vec![("type", "tool_use".into()), ("id", id.into()), ("name", name.into()), ("input", input)])
+    }
+
+    fn bash(id: &str, cmd: &str) -> Json {
+        call(id, "Bash", Json::o(vec![("command", cmd.into())]))
+    }
+
+    fn said(ts: &str, text: &str) -> String {
+        line(Json::o(vec![("type", "user".into()), ("timestamp", ts.into()), ("cwd", "/w/proj/sub".into()), ("message", Json::o(vec![("role", "user".into()), ("content", text.into())]))]))
+    }
+
+    fn result(ts: &str, tool: &str, text: &str) -> String {
+        let part = Json::o(vec![("type", "tool_result".into()), ("tool_use_id", tool.into()), ("content", text.into())]);
+        line(Json::o(vec![("type", "user".into()), ("timestamp", ts.into()), ("message", Json::o(vec![("role", "user".into()), ("content", Json::Arr(vec![part]))]))]))
+    }
+
+    fn compacted(ts: &str) -> String {
+        line(Json::o(vec![("type", "user".into()), ("timestamp", ts.into()), ("isCompactSummary", Json::Bool(true)), ("message", Json::o(vec![("role", "user".into()), ("content", "the summary".into())]))]))
+    }
+
+    /// A chat's files written (its own transcript, then its helpers') and counted.
+    fn count(name: &str, files: &[String], since: &str, runs: &Runs) -> Totals {
+        let d = tmp(name);
+        let paths: Vec<PathBuf> = files.iter().enumerate().map(|(k, text)| {
+            let p = d.join(format!("f{k}.jsonl"));
+            std::fs::write(&p, text).unwrap();
+            p
+        }).collect();
+        let t = read_chat(&paths, since, UNIX_EPOCH, runs).unwrap_or_default();
+        std::fs::remove_dir_all(&d).unwrap();
+        t
+    }
+
+    #[test]
+    fn commands_by_what_they_do() {
+        let cases: &[(&str, usize)] = &[
+            // tests, however they are run
+            ("cargo test", TEST),
+            ("cd search && cargo test --release 2>&1 | tail -20", TEST),
+            ("python3 -m pytest -q tests/", TEST),
+            ("npm run test:unit", TEST),
+            ("npx --yes vitest run", TEST),
+            ("uv run pytest -x", TEST),
+            ("python3 search/checks/tokens_check.py a b c", TEST),
+            ("fewer test", TEST),
+            ("fewer run --short -- cargo test", TEST),
+            ("go test ./...", TEST),
+            ("make check", TEST),
+            ("bundle exec rspec spec/a_spec.rb", TEST),
+            ("cargo test > out.txt 2>&1", TEST),
+            // shell commands that write files
+            ("cat > src/a.py <<'EOF'\nimport os\nprint(1) > 2\ncargo test\nEOF", FIX),
+            ("sed -i 's/a/b/' f.txt", FIX),
+            ("echo hi >> notes.md", FIX),
+            ("mkdir -p x && touch x/y", FIX),
+            ("git apply p.diff", FIX),
+            ("cp a b", FIX),
+            ("echo x | tee out.txt", FIX),
+            ("find . -name '*.tmp' | xargs rm -f", FIX),
+            ("perl -pi -e 's/a/b/' f.c", FIX),
+            ("{ echo a; echo b; } > notes.txt", FIX),
+            ("jq '.a = 1' x.json > y.json", FIX),
+            ("cat a b | sort > c", FIX),
+            (": > empty.log", FIX),
+            // a program's output kept in a file: a log of it, its own activity; comparisons
+            ("cargo build --release > /tmp/build.log 2>&1", BUILD),
+            ("./configure > config.log && make", BUILD),
+            ("npm run build 2>&1 | tee build.log", BUILD),
+            ("python3 gen.py | tee out.txt", BUILD),
+            ("cargo build 2>&1 | grep error > errors.txt", BUILD),
+            ("[[ \"$a\" > \"$b\" ]] && echo later", BUILD),
+            ("if (( n > 3 )); then echo big; fi", BUILD),
+            ("for ((i = 0; i < 3; i++)); do echo $i; done", BUILD),
+            ("[[ -f x ]] && echo hi > x", FIX),
+            ("echo '[[' > notes.txt", FIX),
+            ("node build.js 2> err.txt", BUILD),
+            ("node build.js 2> err.json", BUILD),
+            ("ls > files.txt", SEARCH),
+            // a program's output written into a file named as code or data: a file made
+            ("python3 script.py > out.json", FIX),
+            ("git diff > /tmp/patch.diff", FIX),
+            ("python3 gen.py | tee src/gen.rs", FIX),
+            ("curl -s https://example.com/data &> data.csv", FIX),
+            (r"python gen.py > C:\proj\src\gen.py", FIX),
+            // read-only ones: not fix
+            ("sed -n '1,20p' src/a.rs", READ),
+            ("cat src/a.rs", READ),
+            ("head -50 log.txt 2>&1", READ),
+            ("fewer read a.rs b.rs", READ),
+            ("jq . data.json > /dev/null", READ),
+            ("cat <<EOF\ncargo test\nrm -rf x\nEOF", READ),
+            ("ls -la > /dev/null 2>&1", SEARCH),
+            ("grep -rn foo src | head", SEARCH),
+            ("rg -n 'fn main' src", SEARCH),
+            ("git grep TODO", SEARCH),
+            ("# cargo test\nls src", SEARCH),
+            ("echo 'a > b' && grep -n \"x|y\" f", SEARCH),
+            ("cargo build --release 2>&1 >/dev/null", BUILD),
+            ("git status && git diff", BUILD),
+            ("npm install", BUILD),
+            ("curl -s https://example.com", BUILD),
+            ("cd x", BUILD),
+            ("python3 - <<'EOF'\nimport subprocess\nsubprocess.run(['rm', 'x'])\nEOF", BUILD),
+            ("fewer web \"rust 1.90 release notes\"", WEB),
+            ("fewer helper \"find the retry limit\"", HELP),
+            ("fewer tool lines r12:1-40", READ),
+            // Windows paths, read as such
+            (r"C:\Users\me\.local\bin\fewer.exe read C:\proj\src\main.rs", READ),
+            (r#""C:\Program Files\nodejs\npm.cmd" test"#, TEST),
+            (r"python tests\test_api.py", TEST),
+            (r"cd C:\proj && .\gradlew.bat test", TEST),
+            (r"type C:\proj\README.md > C:\temp\out.txt", FIX),
+            (r"dir C:\proj\src 2> NUL", SEARCH),
+            ("Get-Content .\\src\\a.ps1 | Select-String foo", READ),
+            ("echo done > $null", BUILD),
+        ];
+        for (cmd, want) in cases {
+            assert_eq!(IDS[command_kind(cmd)], IDS[*want], "{cmd}");
+        }
+    }
+
+    #[test]
+    fn tools_by_what_they_do() {
+        let input = Json::o(vec![("file_path", r"C:\proj\a.rs".into())]);
+        for (name, want) in [("Read", READ), ("Edit", FIX), ("Write", FIX), ("MultiEdit", FIX), ("NotebookEdit", FIX), ("Grep", SEARCH), ("Glob", SEARCH), ("WebFetch", WEB), ("WebSearch", WEB), ("Agent", HELP), ("Task", HELP), ("Workflow", HELP), ("TodoWrite", CHAT), ("mcp__fewer__lines", READ), ("mcp__fewer__search", SEARCH), ("mcp__other__query", BUILD)] {
+            assert_eq!(IDS[tool_kind(name, Some(&input))], IDS[want], "{name}");
+        }
+    }
+
+    #[test]
+    fn a_reply_with_two_calls_splits_its_tokens() {
+        let since = "2026-11-01T00:00:00";
+        let main = [
+            said("2026-11-25T10:00:00Z", "run the tests and read the parser"),
+            // (one reply, three lines: its text and its two calls; its usage counted once)
+            reply("m1", "2026-11-25T10:00:05Z", false, [3, 1000, 20000, 500], vec![Json::o(vec![("type", "text".into()), ("text", "ok".into())]), bash("t1", "cargo test"), call("t2", "Read", Json::o(vec![("file_path", "/w/proj/src/a.rs".into())]))]),
+            result("2026-11-25T10:00:30Z", "t1", "test result: ok"),
+            result("2026-11-25T10:00:31Z", "t2", "fn main() {}"),
+            reply("m2", "2026-11-25T10:01:00Z", false, [2, 300, 21500, 40], vec![]),
+            // (before the window: left out)
+            reply("m0", "2026-10-01T10:00:00Z", false, [9, 9, 9, 9], vec![bash("t0", "cargo build")]),
+        ]
+        .concat();
+        let t = count("split", &[main], since, &Runs::default());
+        let m1 = 3 + 1000 + 20000 + 500;
+        let m2 = 2 + 300 + 21500 + 40;
+        assert_eq!(t.total(), m1 + m2);
+        assert_eq!((t.tokens[TEST], t.tokens[READ], t.tokens[CHAT], t.tokens[BUILD]), (m1 / 2 + 1, m1 / 2, m2, 0));
+        assert_eq!((t.count[TEST], t.count[READ], t.count[CHAT]), (1, 1, 1));
+        assert_eq!((t.chats, t.messages, t.replies), (1, 1, 2));
+        assert_eq!(t.share[TEST], 0.5);
+    }
+
+    #[test]
+    fn helpers_and_workflows_agents_count_to_help() {
+        let since = "2026-11-01T00:00:00";
+        let main = [said("2026-11-25T10:00:00Z", "look into it"), reply("m1", "2026-11-25T10:00:05Z", false, [1, 100, 0, 10], vec![call("a1", "Agent", Json::o(vec![("prompt", "x".into())])), call("w1", "Workflow", Json::o(vec![("script", "y".into())]))])].concat();
+        // the Agent tool's helper and a workflow's agent: their calls are theirs, all of it help;
+        // a reply the chat's own file has too, once
+        let helper = [reply("h1", "2026-11-25T10:00:10Z", true, [5, 2000, 0, 50], vec![bash("t1", "cargo test"), call("t2", "Edit", Json::o(vec![]))]), reply("m1", "2026-11-25T10:00:05Z", true, [1, 100, 0, 10], vec![])].concat();
+        let flow = reply("f1", "2026-11-25T10:00:20Z", true, [7, 3000, 100, 70], vec![call("t3", "Read", Json::o(vec![]))]);
+        let t = count("help", &[main, helper, flow], since, &Runs::default());
+        assert_eq!(t.tokens[HELP], 111 + 2055 + 3177);
+        assert_eq!(t.total(), 111 + 2055 + 3177);
+        assert_eq!((t.count[HELP], t.count[TEST], t.count[FIX], t.count[READ]), (2, 0, 0, 0));
+        assert_eq!(t.replies, 3);
+    }
+
+    #[test]
+    fn outputs_fewer_shortened_and_what_they_kept_out() {
+        let since = "2026-11-01T00:00:00";
+        let mut m = HashMap::new();
+        m.insert(12u64, (40_000u64, Some(307u64)));
+        m.insert(13u64, (90_000u64, Some(5u64)));
+        m.insert(14u64, (40u64, Some(1u64)));
+        let runs = Runs { projects: vec![("proj-1a2b".to_string(), "/w/proj".to_string(), m)] };
+        let view = "cargo test: exit 101 after 41 s; 307 lines saved as r12\nproblems: 1 line\n  12 error[E0308]: mismatched types";
+        let wrong = "make: exit 2 after 1 s; 9 lines saved as r13";
+        let small = "ls: exit 0 after 0.0 s; 1 line saved as r14, all shown:\nsrc";
+        let main = [
+            said("2026-11-25T10:00:00Z", "fix the test"),
+            reply("m1", "2026-11-25T10:00:05Z", false, [1, 10, 0, 1], vec![bash("t1", "fewer run --short -- cargo test"), bash("t2", "make"), bash("t3", "fewer run --short -- ls")]),
+            result("2026-11-25T10:00:30Z", "t1", view),
+            // (a view whose lines are not the run's: not that run)
+            result("2026-11-25T10:00:31Z", "t2", wrong),
+            // (an output no longer than its view: nothing kept out, not counted)
+            result("2026-11-25T10:00:32Z", "t3", small),
+            reply("m2", "2026-11-25T10:01:00Z", false, [1, 10, 0, 1], vec![]),
+            reply("m3", "2026-11-25T10:02:00Z", false, [1, 10, 0, 1], vec![]),
+            // (a reply 5,000 tokens short of its window: no more than that)
+            reply("m4", "2026-11-25T10:03:00Z", false, [1, 10, 194_989, 1], vec![]),
+            // (compacted: not read again after this)
+            compacted("2026-11-25T10:04:00Z"),
+            reply("m5", "2026-11-25T10:05:00Z", false, [1, 10, 0, 1], vec![]),
+        ]
+        .concat();
+        let t = count("short", &[main], since, &runs);
+        // (of the 40,000 bytes, Claude Code would have kept 30,000 characters)
+        let kept = (30_000 - view.len()) as f64 / 4.0;
+        assert!(kept > 5_000.0);
+        assert!((t.short[TEST] - (kept * 2.0 + 5_000.0)).abs() < 1e-6, "{:?}", t.short);
+        assert!((t.short.iter().sum::<f64>() - (kept * 2.0 + 5_000.0)).abs() < 1e-6, "{:?}", t.short);
+        assert_eq!(t.shortened, 1);
+        // (a chat past 200K: a window of 1M)
+        let big = [
+            reply("b1", "2026-11-25T10:00:05Z", false, [1, 10, 300_000, 1], vec![bash("t1", "fewer run --short -- cargo test")]),
+            result("2026-11-25T10:00:30Z", "t1", view),
+            reply("b2", "2026-11-25T10:01:00Z", false, [1, 10, 310_000, 1], vec![]),
+        ]
+        .concat();
+        assert_eq!(count("short-1m", &[big], since, &runs).short[TEST], kept);
+    }
+
+    #[test]
+    fn views_name_their_runs() {
+        assert_eq!(views("cargo test: exit 101 after 41 s; 307 lines saved as r12\nproblems: 1"), [(None, 12, 307)]);
+        assert_eq!(views("ls: exit 0 after 0.0 s; 2 lines saved as r3, all shown:\na\nb"), [(None, 3, 2)]);
+        assert_eq!(views("x: exit 0; 1 line saved as fewer-3fa2/r7, all shown:"), [(Some("fewer-3fa2".to_string()), 7, 1)]);
+        assert_eq!(views("big: exit 0 after 9 s; 1,234 lines saved as r5"), [(None, 5, 1234)]);
+        assert!(views("the report was saved as r12 yesterday").is_empty());
+        assert!(views("x; 3 lines saved as r1x").is_empty());
+    }
+
+    #[test]
+    fn folders_inside_a_project() {
+        assert!(within("/w/proj/sub", "/w/proj"));
+        assert!(within("/w/proj", "/w/proj/"));
+        assert!(!within("/w/project", "/w/proj"));
+        assert!(within(r"C:\Users\Me\proj\src", r"c:\users\me\proj"));
+        assert!(!within(r"C:\Users\Me\projX", r"C:\Users\Me\proj"));
+        assert!(!within("/w", ""));
+    }
+
+    #[test]
+    fn fewers_own_runs_count_by_kind() {
+        let text = [
+            r#"{"time":"2026-11-25T10:00:00","kind":"helper","turns":3,"tokens":12000,"output":500,"session":"h-1","parent":"p"}"#,
+            r#"{"time":"2026-11-25T10:01:00","kind":"web","turns":2,"tokens":9000,"output":300}"#,
+            r#"{"time":"2026-11-25T10:02:00","kind":"look","turns":1,"tokens":7000,"output":200}"#,
+            r#"{"time":"2026-10-01T10:00:00","kind":"helper","turns":9,"tokens":99999,"output":9}"#,
+            r#"{"time":"2026-11-25T10:03:00","kind":"helper","turns":5,"tokens":5000,"output":1,"session":"chat-1"}"#,
+            "not json",
+        ]
+        .join("\n");
+        let mut t = Totals::default();
+        own_runs(text.as_bytes(), "2026-11-01T00:00:00", &HashSet::from(["chat-1".to_string()]), &mut t);
+        assert_eq!((t.tokens[HELP], t.tokens[WEB], t.tokens[READ], t.replies), (12_500, 9_300, 7_200, 6));
+    }
+
+    #[test]
+    fn the_page_holds_the_data_and_nothing_else() {
+        let data = r#"{"v":1,"tokens":5,"x":"</script><b>x</b><!--"}"#;
+        let page = page_text(data);
+        let at = page.find(DATA_OPEN).unwrap() + DATA_OPEN.len();
+        let end = at + page[at..].find(DATA_CLOSE).unwrap();
+        assert_eq!(&page[at..end], r#"{"v":1,"tokens":5,"x":"\u003c/script>\u003cb>x\u003c/b>\u003c!--"}"#);
+        assert_eq!(json::parse(&page.as_bytes()[at..end]).unwrap(), json::parse(data.as_bytes()).unwrap());
+        // the rest is the template's own
+        let t_at = TEMPLATE.find(DATA_OPEN).unwrap() + DATA_OPEN.len();
+        let t_end = t_at + TEMPLATE[t_at..].find(DATA_CLOSE).unwrap();
+        assert_eq!((&page[..at], &page[end..]), (&TEMPLATE[..t_at], &TEMPLATE[t_end..]));
+        assert_eq!(page.matches("</script>").count(), TEMPLATE.matches("</script>").count());
+        assert_eq!(TEMPLATE.matches(DATA_OPEN).count(), 1);
+    }
+
+    fn sample() -> Map {
+        let mut t = Totals { chats: 12, messages: 337, replies: 2190, ..Totals::default() };
+        t.tokens = [38_400_000, 30_200_000, 27_500_000, 22_100_000, 11_600_000, 11_000_000, 7_600_000, 5_200_000];
+        t.count = [412, 318, 1036, 480, 392, 131, 7, 18];
+        let switches = vec![
+            Switch { id: "short-output", on: true, by: "fewer", effect: [18_900_000, 0, 0, 0, 0, 5_200_000, 0, 0], detail: "41 outputs".into() },
+            Switch { id: "clear-reminder", on: false, by: "fewer", effect: [9_600_000, 8_100_000, 0, 0, 0, 0, 0, 0], detail: "3 chats re-read over 150K tokens a reply".into() },
+        ];
+        Map { made: "2026-12-01T19:50:00Z".into(), days: 30, t, fewer_since: Some("2026-11-28T15:09:00Z".into()), switches, not_read: false, off_saved: None }
+    }
+
+    #[test]
+    fn the_data_is_the_contracts() {
+        let j = sample().json();
+        let keys: Vec<&str> = j.obj().unwrap().iter().map(|(k, _)| k.as_str()).collect();
+        assert_eq!(keys, ["v", "made", "days", "tokens", "chats", "messages", "replies", "fewerSince", "activities", "switches", "estimate"]);
+        let acts = j.get("activities").and_then(Json::arr).unwrap();
+        assert_eq!(acts.iter().map(|a| a.get("id").and_then(Json::str).unwrap()).collect::<Vec<_>>(), IDS);
+        let sum: i64 = acts.iter().map(|a| a.get("tokens").and_then(Json::int).unwrap()).sum();
+        assert_eq!(Some(sum), j.get("tokens").and_then(Json::int));
+        // what was saved: the switches on, by activity
+        assert_eq!(acts[0].get("saved").and_then(Json::int), Some(18_900_000));
+        assert_eq!(acts[1].get("saved").and_then(Json::int), Some(0));
+        assert_eq!(j.get("switches").unwrap().to_string(), r#"[{"id":"short-output","on":true,"by":"fewer","effect":{"test":18900000,"build":5200000}},{"id":"clear-reminder","on":false,"by":"fewer","effect":{"test":9600000,"fix":8100000}}]"#);
+        assert_eq!(j.get("estimate"), Some(&Json::Bool(true)));
+        let none = Map { switches: Vec::new(), fewer_since: None, ..sample() };
+        assert_eq!((none.json().get("estimate"), none.json().get("fewerSince")), (Some(&Json::Bool(false)), Some(&Json::Null)));
+    }
+
+    #[test]
+    fn the_summary_in_plain_words() {
+        let s = sample().summary();
+        assert_eq!(
+            s,
+            "Your Claude Code chats of the last 30 days, on this computer:\n  153.6M tokens Claude read and wrote: 12 chats, 337 messages, 2,190 replies\n  Most went to running tests 25% (38.4M), changing files 20% (30.2M), reading files 18% (27.5M) and answering in words 14% (22.1M)\n  Fewer saved about 24.1M tokens: shorter command output (41 outputs)\n  Could save more:\n    a reminder to /clear a long chat (Fewer's plugin): about 17.7M tokens in 30 days (3 chats re-read over 150K tokens a reply)\n"
+        );
+        let few = Map { t: Totals { chats: 3, ..sample().t }, ..sample() };
+        assert!(few.summary().contains("\n  The map says more after 10 chats: 3 chats so far.\n"), "{}", few.summary());
+        let none = Map { t: Totals::default(), switches: Vec::new(), ..sample() };
+        assert!(none.summary().ends_with("The map says more after 10 chats: 0 chats so far.\n  No tokens to count yet.\n"), "{}", none.summary());
+        // Fewer off now: what it saved while it was on, said once, and how to turn it on
+        let off = Map { switches: sample().switches[1..].to_vec(), off_saved: Some(9_982), ..sample() };
+        let s = off.summary();
+        assert!(!s.contains("Fewer saved") && !s.contains("((") && s.contains("\n  Fewer is off now. While it was on, it saved about 9,982 tokens (shorter command output). fewer on turns it on again.\n"), "{s}");
+        assert!(Map { off_saved: Some(0), ..off }.summary().contains("\n  Fewer is off now: fewer on turns it on again.\n"));
+    }
+
+    /// A made-up Claude Code folder and store, for the map as a whole.
+    fn setup(d: &Path, long: bool) -> (PathBuf, Places) {
+        let (home, claude) = (d.join("store"), d.join("claude"));
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::write(home.join("config"), "sessions = on\nsavers.on = 2026-11-20T10:00:00\n").unwrap();
+        let folder = claude.join("projects").join("-w-proj");
+        std::fs::create_dir_all(&folder).unwrap();
+        let context = if long { [1, 1000, 199_000, 10] } else { [1, 1000, 9_000, 10] };
+        let chat = [said("2026-11-25T10:00:00Z", "go"), reply("m1", "2026-11-25T10:00:05Z", false, context, vec![bash("t1", "cargo test")])].concat();
+        std::fs::write(folder.join("11111111-2222-4333-8444-555555555555.jsonl"), chat).unwrap();
+        let skill = claude.join("skills").join("deploy");
+        std::fs::create_dir_all(&skill).unwrap();
+        std::fs::write(skill.join("SKILL.md"), format!("---\nname: deploy\ndescription: {}\n---\nship it\n", "d".repeat(400))).unwrap();
+        let c = claude.clone();
+        let places = Places::with(&move |k: &str| (k == "FEWER_CLAUDE_DIR").then(|| OsString::from(&c)));
+        (home, places)
+    }
+
+    fn ids(m: &Map) -> Vec<&str> {
+        m.switches.iter().map(|s| s.id).collect()
+    }
+
+    #[test]
+    fn switches_only_where_they_apply() {
+        let now = crate::times::days_from_civil(2026, 12, 1) * 86_400 + 12 * 3600;
+        let d = tmp("switches");
+        let (home, places) = setup(&d, true);
+        let m = analyze(&home, &places, 30, now);
+        assert_eq!((m.t.chats, m.t.replies, m.t.tokens[TEST]), (1, 1, 200_011));
+        assert_eq!(ids(&m), ["clear-reminder", "smaller-start"]);
+        assert_eq!(m.switches[0].effect, [50_001, 0, 0, 0, 0, 0, 0, 0]);
+        assert_eq!(m.switches[1].effect, [100, 0, 0, 0, 0, 0, 0, 0]);
+        assert_eq!((m.made.as_str(), m.fewer_since.as_deref(), m.days), ("2026-12-01T12:00:00Z", Some("2026-11-20T10:00:00Z"), 30));
+        // (a window that ends before the chat: nothing)
+        assert_eq!(analyze(&home, &places, 1, now - 5 * 86_400).t.chats, 0);
+        // the plugin's line installed: no reminder to suggest; the skills listed by name only
+        // (turned on as install does): no smaller start
+        std::fs::create_dir_all(d.join("claude/plugins")).unwrap();
+        std::fs::write(d.join("claude/plugins/installed_plugins.json"), r#"{"plugins":{"fewer@fewer":[{}]}}"#).unwrap();
+        assert_eq!(smaller_start_on(&home, &places).map(|(n, _)| n), Ok(1));
+        let settings = json::parse(&std::fs::read(d.join("claude/settings.json")).unwrap()).unwrap();
+        assert_eq!(settings.get("skillOverrides").and_then(|o| o.get("deploy")).and_then(Json::str), Some("name-only"));
+        assert_eq!(config::get(&config::read(&home), "savers.start"), Some("skill:deploy"));
+        assert!(ids(&analyze(&home, &places, 30, now)).is_empty());
+        // a chat that never re-read 150K: no reminder either; chats not read while Fewer does not
+        // save them
+        let d2 = tmp("switches-short");
+        let (home2, places2) = setup(&d2, false);
+        assert_eq!(ids(&analyze(&home2, &places2, 30, now)), ["smaller-start"]);
+        // Fewer off now, or never on: no smaller start (`fewer on` brings it), and none turned on
+        // (its record would read as Fewer on already)
+        for config in ["sessions = on\nsavers.on = 2026-11-20T10:00:00\nsavers.off = 2026-11-30T10:00:00\n", "sessions = on\n"] {
+            std::fs::write(home2.join("config"), config).unwrap();
+            let m = analyze(&home2, &places2, 30, now);
+            assert!(ids(&m).is_empty() && m.t.chats == 1, "{config}: {:?}", ids(&m));
+            assert_eq!(m.off_saved, config.contains("savers.off").then_some(0), "{config}");
+            assert!(smaller_start_on(&home2, &places2).is_err());
+            assert!(!d2.join("claude/settings.json").exists() && config::get(&config::read(&home2), "savers.start").is_none());
+        }
+        std::fs::write(home2.join("config"), "sessions = off\n").unwrap();
+        let off = analyze(&home2, &places2, 30, now);
+        assert!(off.not_read && off.t.chats == 0 && off.summary().contains("fewer memory sessions on"));
+        std::fs::remove_dir_all(&d).unwrap();
+        std::fs::remove_dir_all(&d2).unwrap();
+    }
+}

@@ -871,7 +871,7 @@ fn claim_line(home: &Path) -> bool {
 /// Whether Fewer's Claude Code plugin is installed: an id `fewer@...` (fewer, from any
 /// marketplace) in Claude Code's list of installed plugins (plugins/installed_plugins.json in its
 /// folder). The start hook counts the line only then: without the plugin no one sees it.
-fn plugin_installed(claude_dir: Option<&Path>) -> bool {
+pub fn plugin_installed(claude_dir: Option<&Path>) -> bool {
     claude_dir.and_then(|d| std::fs::read(d.join("plugins").join("installed_plugins.json")).ok()).is_some_and(|b| b.windows(7).any(|w| w == b"\"fewer@"))
 }
 

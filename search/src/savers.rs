@@ -1326,8 +1326,9 @@ const SLASH_MARK: &str = "<!-- fewer's slash command: fewer uninstall takes it o
 /// words after fewer it runs. Install writes them, uninstall takes them out (off and on keep them,
 /// so /fewer-on is there when fewer is off). Only the person runs them: Claude Code does not
 /// list them to the model (disable-model-invocation), so a chat's start stays the same size.
-pub const SLASH: [(&str, &str, &str); 4] = [
+pub const SLASH: [(&str, &str, &str); 5] = [
     ("fewer-tokens", "fewer: how many tokens you saved", "tokens"),
+    ("fewer-analyze", "fewer: the Fewer map, where your tokens go and what could save more", "analyze --no-open"),
     ("fewer-off", "fewer: turn it off (new chats; open and reopened ones keep Fewer's rules)", "off"),
     ("fewer-on", "fewer: turn it on (new and reopened chats; an open one keeps its setup)", "on"),
     ("fewer-memory", "fewer: what fewer saved, and the room it takes", "memory --total"),
@@ -1659,8 +1660,10 @@ mod lean_tests {
         // Claude shows the answer as it is
         assert_eq!(t, "---\ndescription: fewer: how many tokens you saved\nallowed-tools: Bash('/opt/my tools/fewer' tokens)\ndisable-model-invocation: true\n---\n<!-- fewer's slash command: fewer uninstall takes it out -->\n!`'/opt/my tools/fewer' tokens`\n\nThe lines above are what `fewer tokens` said. Show them to the user as they are, in a code block, and add nothing.\n");
         let names: Vec<String> = fs::read_dir(d.join("commands")).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect::<std::collections::BTreeSet<_>>().into_iter().collect();
-        assert_eq!(names, ["fewer-memory.md", "fewer-off.md", "fewer-on.md", "fewer-tokens.md"]);
+        assert_eq!(names, ["fewer-analyze.md", "fewer-memory.md", "fewer-off.md", "fewer-on.md", "fewer-tokens.md"]);
         assert!(fs::read_to_string(d.join("commands").join("fewer-memory.md")).unwrap().contains("!`'/opt/my tools/fewer' memory --total`"));
+        // the map: its summary and its page's path, never a browser opened from a chat
+        assert!(fs::read_to_string(d.join("commands").join("fewer-analyze.md")).unwrap().contains("!`'/opt/my tools/fewer' analyze --no-open`"));
         // the store named, as a hook's command names it
         write_slash(&d, Some("/w/store"), "/opt/fewer").unwrap();
         assert!(fs::read_to_string(d.join("commands").join("fewer-off.md")).unwrap().contains("allowed-tools: Bash(FEWER_HOME=/w/store /opt/fewer off)\n"));

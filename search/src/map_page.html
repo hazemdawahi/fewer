@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fewer map</title>
+<!--
+  A placeholder for the Fewer map's page (the real page takes its place). `fewer analyze` puts the
+  map's data (CONTRACT.md: numbers, ids and booleans) between the tags of the one JSON script
+  element whose id is fewer-map-data, in place of what is there; nothing else in this page comes
+  from anyone's chats. One file: no network, no outside files.
+-->
+<style>
+  :root { color-scheme: light dark; }
+  body { font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; margin: 2rem auto; max-width: 46rem; padding: 0 1rem; color: #1d1d1f; background: #fff; }
+  table { border-collapse: collapse; width: 100%; margin: 1rem 0; }
+  th, td { text-align: right; padding: .3rem .5rem; border-bottom: 1px solid #ddd; }
+  th:first-child, td:first-child { text-align: left; }
+  @media (prefers-color-scheme: dark) { body { color: #eee; background: #161618; } th, td { border-color: #333; } }
+</style>
+</head>
+<body>
+<h1>Fewer map</h1>
+<p id="what"></p>
+<table id="activities"><thead><tr><th>Activity</th><th>Tokens</th><th>Count</th><th>Saved</th></tr></thead><tbody></tbody></table>
+<table id="switches"><thead><tr><th>Switch</th><th>On</th><th>By</th><th>Tokens by activity</th></tr></thead><tbody></tbody></table>
+<script type="application/json" id="fewer-map-data">{}</script>
+<script>
+(function () {
+  var d = {};
+  try { d = JSON.parse(document.getElementById("fewer-map-data").textContent) || {}; } catch (e) { d = {}; }
+  function num(n) { return typeof n === "number" ? n.toLocaleString("en-US") : "-"; }
+  function row(body, cells) {
+    var tr = document.createElement("tr");
+    cells.forEach(function (c) { var td = document.createElement("td"); td.textContent = String(c); tr.appendChild(td); });
+    body.appendChild(tr);
+  }
+  document.getElementById("what").textContent = num(d.tokens) + " tokens in the last " + num(d.days) + " days: " +
+    num(d.chats) + " chats, " + num(d.messages) + " messages, " + num(d.replies) + " replies" + (d.estimate ? " (what was saved is about)" : "");
+  var acts = document.querySelector("#activities tbody");
+  (d.activities || []).forEach(function (a) { row(acts, [a.id, num(a.tokens), num(a.count), num(a.saved)]); });
+  var sw = document.querySelector("#switches tbody");
+  (d.switches || []).forEach(function (s) {
+    var e = s.effect || {};
+    row(sw, [s.id, s.on ? "on" : "off", s.by, Object.keys(e).map(function (k) { return k + " " + num(e[k]); }).join(", ")]);
+  });
+})();
+</script>
+</body>
+</html>

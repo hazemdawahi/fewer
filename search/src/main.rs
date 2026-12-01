@@ -137,6 +137,7 @@ mod handoff; // the chat before a compaction or a /clear carried over in the sta
 mod ahead; // read-ahead: what a message names, read and run before Claude's first reply (2026-11-26)
 mod savers; // the token savers in Claude Code's settings.json, added and removed (2026-11-23)
 mod tokens; // how many tokens Claude Code spent, from the saved sessions (2026-11-23)
+mod analyze; // `analyze`: the Fewer map, where a person's tokens go and what saves more (2026-12-01)
 mod web; // `web "QUESTION"`: a page or a web question, the part that answers it (2026-11-25)
 mod ondemand; // `skill`, `helper` and `workflow`: fewer's features on demand (2026-11-24)
 mod changes; // `changes [REV]`: what a commit changed, in one call (2026-11-24)
@@ -165,6 +166,8 @@ For you:
                                   deleting what it saved)
   fewer on | off                  turn fewer on or off (install turns it on)
   fewer tokens                    the tokens fewer saved
+  fewer analyze                   the Fewer map: where your tokens go, what fewer saved and
+                                  what could save more (opens it in your browser)
   fewer memory                    what fewer saved, its size, and delete what you want
 
 What Claude runs itself with fewer on (any AI agent with a shell can use them too):
@@ -205,6 +208,10 @@ More commands:
                                   fewer on or off (a copy of the settings is kept, one of each)
   fewer tokens [--here] [--split TIME]
                                   the tokens fewer saved (--here: this project only)
+  fewer analyze [--days N] [--no-open] [--json]
+                                  the Fewer map of your last N days (30): a summary, and its
+                                  page in the store opened in your browser (--no-open: not;
+                                  --json: its numbers only)
   fewer test -- COMMAND           a test command of your own, run and shown as fewer test runs one
   fewer mcp                       fewer's MCP server (Claude Code starts it; stdin/stdout)
   fewer add [--hide-secrets] [--force] PATH...
@@ -446,6 +453,7 @@ fn main() {
         "short-sizes" => dev::short_sizes(rest),
         "hook" => hook::cmd_hook(rest),
         "tokens" => tokens::cmd_tokens(rest),
+        "analyze" => analyze::cmd_analyze(rest),
         // the start card of a fresh session (history with no input), for a SessionStart hook
         "card" => {
             let ctx = tools::Ctx::new();
