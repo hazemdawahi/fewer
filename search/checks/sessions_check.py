@@ -300,7 +300,9 @@ class Ctx:
         self.bin, self.fewer, self.work = binary, fewer, work
         self.n = 0
         self.real_home = pwd.getpwuid(os.getuid()).pw_dir
-        h = subprocess.run([binary, "--help"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env={"PATH": "/usr/bin:/bin"}).stdout
+        # (`fewer --help all` lists `fewer mcp`; `fewer --help` no longer does, so the MCP check
+        # was always skipped: 2026-12-01)
+        h = subprocess.run([binary, "--help", "all"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env={"PATH": "/usr/bin:/bin"}).stdout
         self.has_mcp = b"fewer mcp" in h
         self.real_catalog = None
 

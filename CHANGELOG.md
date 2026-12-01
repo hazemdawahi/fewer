@@ -69,6 +69,19 @@
   Code's own wording: a background event's, a scheduled task's fired prompt, a message from
   another session or the coordinator, activity in a followed conversation. It reads nothing
   they name (a message from another session used to have its CLAUDE.md read).
+- Read-ahead now ends a Claude Code reminder that has an id (`<system-reminder id="...">`, which
+  Claude Code closes with `</system-reminder id="...">`) at its own closing tag. Such a reminder
+  was never closed before, so its text was read ahead as your words.
+- Read-ahead knows more of Claude Code's notices and reads nothing they name: a scheduled task's
+  wake for a comment on a Claude Doc (`<webhook-payload>`), a message framed as coming from a
+  source that is not you or as a voice call's record ("[MESSAGE FROM NON-USER SOURCE - NOT USER
+  INPUT]", "[TALK FROM A VOICE CALL - NOT USER INPUT]"), and ultraplan's notices in plain words
+  (a plan waiting for approval no longer starts a web read of its link). Your own messages that
+  mention these words are read as before.
+- The checks: checks/sessions_check.py runs its MCP check again. It looked for `fewer mcp` in
+  `fewer --help`, which no longer lists it, and so always skipped it; it now looks in
+  `fewer --help all`. A new GitHub workflow, linux-checks (run by hand), builds Fewer on Linux
+  and runs checks/sessions_check.py, checks/safe_default_check.py and checks/hooks_check.py there.
 
 ## 1.2.12 (2026-12-01)
 

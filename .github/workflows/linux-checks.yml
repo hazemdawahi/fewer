@@ -1,0 +1,37 @@
+name: linux-checks
+on:
+  # (run by hand: gh workflow run linux-checks; the checks with Linux paths of their own, which
+  # had not run on Linux before: sessions_check.py, safe_default_check.py, hooks_check.py)
+  workflow_dispatch:
+jobs:
+  checks:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build fewer-pack
+        run: cargo build --release
+      - name: Build fewer
+        run: cargo build --release
+        working-directory: search
+      - name: sqlite3 for sessions_check.py (Cursor's made-up database)
+        run: command -v sqlite3 || (sudo apt-get update && sudo apt-get install -y sqlite3)
+      - name: The programs and the checks' scratch folders, outside the runner's home
+        # (the checks fail on any path of the real home outside WORK in fewer's output, and the
+        # checkout is in the runner's home)
+        run: |
+          mkdir -p /tmp/fewer-checks/bin /tmp/fewer-checks/home
+          cp target/release/fewer-pack search/target/release/fewer /tmp/fewer-checks/bin/
+      # each check builds every process's environment from nothing (safe_env.py: a made-up HOME,
+      # agents' folders and store in its WORK); the check itself starts with a made-up HOME too
+      - name: hooks_check.py
+        if: success() || failure()
+        working-directory: search
+        run: env -i HOME=/tmp/fewer-checks/home PATH=/usr/bin:/bin python3 -I checks/hooks_check.py /tmp/fewer-checks/bin/fewer /tmp/fewer-checks/bin/fewer-pack /tmp/fewer-checks/hooks
+      - name: sessions_check.py
+        if: success() || failure()
+        working-directory: search
+        run: env -i HOME=/tmp/fewer-checks/home PATH=/usr/bin:/bin python3 -I checks/sessions_check.py /tmp/fewer-checks/bin/fewer /tmp/fewer-checks/bin/fewer-pack /tmp/fewer-checks/sessions
+      - name: safe_default_check.py
+        if: success() || failure()
+        working-directory: search
+        run: env -i HOME=/tmp/fewer-checks/home PATH=/usr/bin:/bin python3 -I checks/safe_default_check.py /tmp/fewer-checks/bin/fewer /tmp/fewer-checks/bin/fewer-pack /tmp/fewer-checks/safe-default
