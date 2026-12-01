@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="480" viewBox="0 0 880 480" role="img" aria-labelledby="t d">
+<title id="t">Each task, before and after</title>
+<desc id="d">Review 20 files one by one (a long chat): 642,263 alone, 21,481 with Fewer, 97% fewer; Find two status codes in a web page: 327,105 alone, 19,810 with Fewer, 94% fewer; Fix a bug, then run its test: 102,028 alone, 40,423 with Fewer, 60% fewer; Read 13 files and answer 5 questions: 91,691 alone, 25,398 with Fewer, 72% fewer; Add up the totals in a CSV file: 91,490 alone, 19,615 with Fewer, 79% fewer; Count the errors in a log: 81,415 alone, 20,163 with Fewer, 75% fewer; A web search: when Rust 1.0 came out: 80,786 alone, 22,663 with Fewer, 72% fewer; Explain the last commit: 65,666 alone, 19,418 with Fewer, 70% fewer; Find why the tests fail: 47,945 alone, 19,618 with Fewer, 59% fewer</desc>
+<g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
+<text x="20" y="32" font-size="20" font-weight="700" fill="#1F2937">Each task, before and after</text>
+<text x="20" y="56" font-size="13" fill="#6B7280">Claude Opus 5.5: each task run 12 times with and without Fewer. Every answer was right both ways.</text>
+<rect x="330" y="74" width="14" height="10" rx="2" fill="#D1D5DB"/><text x="350" y="83" font-size="12" fill="#6B7280">Claude Code alone</text>
+<rect x="470" y="74" width="14" height="10" rx="2" fill="#0D9488"/><text x="490" y="83" font-size="12" font-weight="600" fill="#0D9488">with Fewer</text>
+<text x="20" y="122" font-size="13" font-weight="400" fill="#1F2937">Review 20 files one by one (a long chat)</text>
+<rect x="330" y="108" width="400.0" height="10" rx="3" fill="#D1D5DB"/>
+<text x="738.0" y="116" font-size="12" fill="#6B7280">642K</text>
+<rect x="330" y="122" width="13.4" height="10" rx="3" fill="#0D9488"/>
+<text x="351.4" y="130" font-size="12" font-weight="600" fill="#0D9488">21K</text>
+<text x="860" y="127" font-size="16" font-weight="800" text-anchor="end" fill="#0D9488">97%</text>
+<line x1="20" y1="138" x2="860" y2="138" stroke="#E5E7EB" stroke-width="1"/>
+<text x="20" y="162" font-size="13" font-weight="400" fill="#1F2937">Find two status codes in a web page</text>
+<rect x="330" y="148" width="203.7" height="10" rx="3" fill="#D1D5DB"/>
+<text x="541.7" y="156" font-size="12" fill="#6B7280">327K</text>
+<rect x="330" y="162" width="12.3" height="10" rx="3" fill="#0D9488"/>
+<text x="350.3" y="170" font-size="12" font-weight="600" fill="#0D9488">20K</text>
+<text x="860" y="167" font-size="16" font-weight="800" text-anchor="end" fill="#0D9488">94%</text>
+<line x1="20" y1="178" x2="860" y2="178" stroke="#E5E7EB" stroke-width="1"/>
+<text x="20" y="202" font-size="13" font-weight="400" fill="#1F2937">Fix a bug, then run its test</text>
+<rect x="330" y="188" width="63.5" height="10" rx="3" fill="#D1D5DB"/>
+<text x="401.5" y="196" font-size="12" fill="#6B7280">102K</text>
+<rect x="330" y="202" width="25.2" height="10" rx="3" fill="#0D9488"/>
+<text x="363.2" y="210" font-size="12" font-weight="600" fill="#0D9488">40K</text>
+<text x="860" y="207" font-size="16" font-weight="800" text-anchor="end" fill="#0D9488">60%</text>
+<line x1="20" y1="218" x2="860" y2="218" stroke="#E5E7EB" stroke-width="1"/>
+<text x="20" y="242" font-size="13" font-weight="400" fill="#1F2937">Read 13 files and answer 5 questions</text>
+<rect x="330" y="228" width="57.1" height="10" rx="3" fill="#D1D5DB"/>
+<text x="395.1" y="236" font-size="12" fill="#6B7280">92K</text>
+<rect x="330" y="242" width="15.8" height="10" rx="3" fill="#0D9488"/>
+<text x="353.8" y="250" font-size="12" font-weight="600" fill="#0D9488">25K</text>
+<text x="860" y="247" font-size="16" font-weight="800" text-anchor="end" fill="#0D9488">72%</text>
+<line x1="20" y1="258" x2="860" y2="258" stroke="#E5E7EB" stroke-width="1"/>
+<text x="20" y="282" font-size="13" font-weight="400" fill="#1F2937">Add up the totals in a CSV file</text>
+<rect x="330" y="268" width="57.0" height="10" rx="3" fill="#D1D5DB"/>
+<text x="395.0" y="276" font-size="12" fill="#6B7280">91K</text>
+<rect x="330" y="282" width="12.2" height="10" rx="3" fill="#0D9488"/>
+<text x="350.2" y="290" font-size="12" font-weight="600" fill="#0D9488">20K</text>
+<text x="860" y="287" font-size="16" font-weight="800" text-anchor="end" fill="#0D9488">79%</text>
+<line x1="20" y1="298" x2="860" y2="298" stroke="#E5E7EB" stroke-width="1"/>
+<text x="20" y="322" font-size="13" font-weight="400" fill="#1F2937">Count the errors in a log</text>
+<rect x="330" y="308" width="50.7" height="10" rx="3" fill="#D1D5DB"/>
+<text x="388.7" y="316" font-size="12" fill="#6B7280">81K</text>
+<rect x="330" y="322" width="12.6" height="10" rx="3" fill="#0D9488"/>
+<text x="350.6" y="330" font-size="12" font-weight="600" fill="#0D9488">20K</text>
+<text x="860" y="327" font-size="16" font-weight="800" text-anchor="end" fill="#0D9488">75%</text>
+<line x1="20" y1="338" x2="860" y2="338" stroke="#E5E7EB" stroke-width="1"/>
+<text x="20" y="362" font-size="13" font-weight="400" fill="#1F2937">A web search: when Rust 1.0 came out</text>
+<rect x="330" y="348" width="50.3" height="10" rx="3" fill="#D1D5DB"/>
+<text x="388.3" y="356" font-size="12" fill="#6B7280">81K</text>
+<rect x="330" y="362" width="14.1" height="10" rx="3" fill="#0D9488"/>
+<text x="352.1" y="370" font-size="12" font-weight="600" fill="#0D9488">23K</text>
+<text x="860" y="367" font-size="16" font-weight="800" text-anchor="end" fill="#0D9488">72%</text>
+<line x1="20" y1="378" x2="860" y2="378" stroke="#E5E7EB" stroke-width="1"/>
+<text x="20" y="402" font-size="13" font-weight="400" fill="#1F2937">Explain the last commit</text>
+<rect x="330" y="388" width="40.9" height="10" rx="3" fill="#D1D5DB"/>
+<text x="378.9" y="396" font-size="12" fill="#6B7280">66K</text>
+<rect x="330" y="402" width="12.1" height="10" rx="3" fill="#0D9488"/>
+<text x="350.1" y="410" font-size="12" font-weight="600" fill="#0D9488">19K</text>
+<text x="860" y="407" font-size="16" font-weight="800" text-anchor="end" fill="#0D9488">70%</text>
+<line x1="20" y1="418" x2="860" y2="418" stroke="#E5E7EB" stroke-width="1"/>
+<text x="20" y="442" font-size="13" font-weight="400" fill="#1F2937">Find why the tests fail</text>
+<rect x="330" y="428" width="29.9" height="10" rx="3" fill="#D1D5DB"/>
+<text x="367.9" y="436" font-size="12" fill="#6B7280">48K</text>
+<rect x="330" y="442" width="12.2" height="10" rx="3" fill="#0D9488"/>
+<text x="350.2" y="450" font-size="12" font-weight="600" fill="#0D9488">20K</text>
+<text x="860" y="447" font-size="16" font-weight="800" text-anchor="end" fill="#0D9488">59%</text>
+</g></svg>
