@@ -311,7 +311,7 @@ const NOT_SENT: [&str; 4] = ["<local-command-stdout>", "<local-command-stderr>",
 /// Claude Code's own (isMeta, a compaction's summary, a tool's result, a command's output, an
 /// interruption) and has their own words (past Claude Code's notices and reminders), a picture or
 /// a document.
-fn sent(o: &Json) -> bool {
+pub(crate) fn sent(o: &Json) -> bool {
     if o.get("type").and_then(Json::str) != Some("user") || ["isMeta", "isCompactSummary", "isSidechain"].iter().any(|k| o.get(k).and_then(Json::bool) == Some(true)) {
         return false;
     }

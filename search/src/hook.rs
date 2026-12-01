@@ -43,8 +43,9 @@ pub fn cmd_hook(args: Vec<OsString>) -> i32 {
         "start" => start(&input),
         "precompact" => precompact(&input),
         "ahead" => ahead(&input),
+        "end" => end(&input),
         _ => {
-            eprintln!("usage: fewer hook post-bash|start|precompact|ahead  (the hook's JSON on stdin)");
+            eprintln!("usage: fewer hook post-bash|start|precompact|ahead|end  (the hook's JSON on stdin)");
             return 2;
         }
     };
@@ -344,11 +345,38 @@ pub fn run_then_reads<'a>(command: &str, text: &'a str) -> Option<(&'a str, &'a 
 }
 
 /// What a compaction is asked to keep when fewer has the whole session.
-pub const SHORT_SUMMARY: &str = "Keep this summary short, about 1,500 tokens: the task and what was asked, the decisions made and why, what is done and what is next, and the exact names needed to go on (files, functions, commands, error messages, ids). Leave out file contents and long outputs: fewer keeps this whole session word for word, its card after the compaction gives back the commands run (failed or passed), the files edited and the last errors exactly, and fewer's history and search tools find anything else.";
+pub const SHORT_SUMMARY: &str = "Keep this summary short, about 1,500 tokens: the task and what was asked, the decisions made and why, what is done and what is next, and the exact names needed to go on (files, functions, commands, error messages, ids). Leave out file contents and long outputs: fewer keeps this whole session word for word, its card after the compaction gives back the person's last messages, the end of the last reply, the files changed, the commands run (failed or passed) and the last errors exactly, and fewer's history and search tools find anything else.";
 
-/// UserPromptSubmit: read-ahead (ahead.rs), in the message's folder.
+/// UserPromptSubmit: read-ahead (ahead.rs), in the message's folder; and once a chat, when it
+/// re-reads handoff::NUDGE tokens a reply, the hint Claude Code shows the person (systemMessage).
 fn ahead(b: &[u8]) -> Option<String> {
-    crate::ahead::ahead(&input(b)?)
+    let j = input(b)?;
+    let out = crate::ahead::ahead(&j);
+    let hint = crate::store::home().ok().and_then(|home| {
+        let id = j.get("session_id").and_then(Json::str)?;
+        let t = j.get("transcript_path").and_then(Json::str)?;
+        crate::handoff::nudge(&home, id, std::path::Path::new(t))
+    });
+    match (out, hint) {
+        (out, None) => out,
+        (None, Some(h)) => Some(Json::o(vec![("systemMessage", h.into())]).to_string()),
+        (Some(o), Some(h)) => {
+            let mut v = json::parse(o.as_bytes()).ok()?;
+            v.set("systemMessage", h.into());
+            Some(v.to_string())
+        }
+    }
+}
+
+/// SessionEnd: the chat that ended noted for its project (handoff.rs), so the card after a /clear
+/// carries over that chat, not another one running in the same folder. Prints nothing.
+fn end(b: &[u8]) -> Option<String> {
+    let j = input(b)?;
+    let t = j.get("transcript_path").and_then(Json::str)?;
+    let home = crate::store::home().ok()?;
+    let root = crate::store::project_root(&std::env::current_dir().ok()?);
+    crate::handoff::note_end(&home, &crate::store::pid_for(&home, &root).0, t, j.get("reason").and_then(Json::str).unwrap_or(""));
+    None
 }
 
 /// PreCompact: the short summary's instructions, when fewer saves the sessions.
@@ -403,13 +431,39 @@ fn start(b: &[u8]) -> Option<String> {
         let _ = crate::sessions::sync_detached();
     }
     let ctx = crate::tools::Ctx::new();
-    let (card, err) = crate::tools::call(&ctx, "history", &Json::Obj(Vec::new()), &std::sync::atomic::AtomicBool::new(false)).ok()?;
-    if err {
+    // (after a compaction or a /clear: the handoff from the chat before, first)
+    let handoff = crate::store::home().ok().and_then(|home| {
+        let now = j.get("transcript_path").and_then(Json::str).unwrap_or("");
+        let (path, what) = match j.get("source").and_then(Json::str) {
+            Some("compact") if !now.is_empty() => (std::path::PathBuf::from(now), "the chat before this compaction"),
+            Some("clear") => {
+                let root = crate::store::project_root(&std::env::current_dir().ok()?);
+                (crate::handoff::noted(&home, &crate::store::pid_for(&home, &root).0, now)?, "your chat before /clear")
+            }
+            _ => return None,
+        };
+        crate::handoff::card(&crate::handoff::tail_of(&path)?, what, &std::env::current_dir().ok()?)
+    });
+    let card = match crate::tools::call(&ctx, "history", &Json::Obj(Vec::new()), &std::sync::atomic::AtomicBool::new(false)) {
+        Ok((card, false)) => Some(card),
+        _ => None,
+    };
+    let mut context = handoff.map(|h| h + "\n").unwrap_or_default();
+    if let Some(card) = card {
+        context.push_str(&format!("fewer's start card (this project's memory; history, search, outline and the other fewer tools give more):\n{card}"));
+    }
+    if context.is_empty() {
         return None;
     }
-    let context = format!("fewer's start card (this project's memory; history, search, outline and the other fewer tools give more):\n{card}");
+    // (Claude Code files a context of 10,000 characters or more away, in place of showing it)
+    if context.chars().count() > START_ROOM {
+        context = context.chars().take(START_ROOM - 40).collect::<String>() + "\n… (more: fewer history)";
+    }
     Some(Json::o(vec![("hookSpecificOutput", Json::o(vec![("hookEventName", "SessionStart".into()), ("additionalContext", context.into())]))]).to_string())
 }
+
+/// The most of the start's context (characters): Claude Code shows a hook's context up to 10,000.
+const START_ROOM: usize = 9_000;
 
 #[cfg(test)]
 mod tests {

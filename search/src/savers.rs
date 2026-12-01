@@ -42,11 +42,13 @@ const PAST_WINDOWS: [u64; 3] = [LEAN_WINDOW, 120_000, 150_000];
 
 /// Our hooks: (event, matcher, the argument after `hook`, the time given to it in seconds, its
 /// "timeout": None for Claude Code's own).
-const HOOKS: [(&str, Option<&str>, &str, Option<u64>); 4] = [
+const HOOKS: [(&str, Option<&str>, &str, Option<u64>); 5] = [
     ("PostToolUse", Some("Bash"), "post-bash", None),
     ("SessionStart", None, "start", None),
     ("PreCompact", None, "precompact", None),
     ("UserPromptSubmit", None, "ahead", Some(crate::ahead::HOOK_SECS)),
+    // (1.2.8: which chat a /clear ended, for the handoff in the card after it)
+    ("SessionEnd", None, "end", None),
 ];
 
 /// A word as a shell reads it back: quoted when it needs it. On Windows a Windows path (a
@@ -536,8 +538,10 @@ mod tests {
             "SessionStart hook added: /opt/fewer/fewer hook start",
             "PreCompact hook added: /opt/fewer/fewer hook precompact",
             "UserPromptSubmit hook added: /opt/fewer/fewer hook ahead",
+            "SessionEnd hook added: /opt/fewer/fewer hook end",
         ]);
         let t = s.to_string();
+        assert!(t.contains(r#""SessionEnd":[{"hooks":[{"type":"command","command":"/opt/fewer/fewer hook end"}]}]"#), "{t}");
         // (no autoCompactWindow: Claude Code compacts as it does without fewer)
         assert!(!t.contains(WINDOW_KEY), "{t}");
         assert!(t.contains(r#""matcher":"Edit""#) && t.contains(r#""cleanupPeriodDays":30.0"#), "{t}");
@@ -551,7 +555,8 @@ mod tests {
         let again = add(&mut s, None, ME).unwrap();
         assert!(again[0].starts_with("PostToolUse hook there already") && again[1].starts_with("SessionStart hook there already"), "{again:?}");
         assert!(again[2].starts_with("PreCompact hook there already") && again[3].starts_with("UserPromptSubmit hook there already"), "{again:?}");
-        assert_eq!(again.len(), 4, "{again:?}");
+        assert!(again[4].starts_with("SessionEnd hook there already"), "{again:?}");
+        assert_eq!(again.len(), 5, "{again:?}");
         assert_eq!(s.to_string(), t);
         // fewer moved: our hooks follow it, nothing is added twice
         let moved = add(&mut s, None, "/new place/fewer").unwrap();
@@ -563,14 +568,14 @@ mod tests {
         assert_eq!(crate::hook::pipelines("FEWER_HOME='/w/my store' /opt/fewer/fewer hook start"), [vec![vec!["FEWER_HOME=/w/my store", "/opt/fewer/fewer", "hook", "start"]]]);
         // uninstall: ours away (wherever fewer is), the developer's own hook kept
         let gone = remove(&mut s);
-        assert_eq!(gone, ["PostToolUse hook removed", "SessionStart hook removed", "PreCompact hook removed", "UserPromptSubmit hook removed"]);
+        assert_eq!(gone, ["PostToolUse hook removed", "SessionStart hook removed", "PreCompact hook removed", "UserPromptSubmit hook removed", "SessionEnd hook removed"]);
         assert_eq!(s.to_string(), theirs);
         assert!(!present(&s));
         // a window the developer set is theirs: add and remove leave it as it is (fewer's own old
         // line is take_back_window's)
         let mut w = json::parse(br#"{"autoCompactWindow":300000}"#).unwrap();
-        assert_eq!(add(&mut w, None, ME).unwrap().len(), 4);
-        assert_eq!(remove(&mut w).len(), 4);
+        assert_eq!(add(&mut w, None, ME).unwrap().len(), 5);
+        assert_eq!(remove(&mut w).len(), 5);
         assert_eq!(w.to_string(), r#"{"autoCompactWindow":300000}"#);
         // an empty settings file: everything added, then everything removed
         let mut e = Json::Obj(Vec::new());
@@ -602,7 +607,7 @@ mod tests {
         assert_eq!(write(&file, None, &j).unwrap(), None);
         let text = fs::read_to_string(&file).unwrap();
         assert!(text.starts_with("{\n  \"hooks\": {\n    \"PostToolUse\": [\n      {\n        \"matcher\": \"Bash\",\n"), "{text}");
-        assert!(text.ends_with("hook ahead\",\n            \"timeout\": 120\n          }\n        ]\n      }\n    ]\n  }\n}\n") && !text.contains(WINDOW_KEY), "{text}");
+        assert!(text.contains("hook ahead\",\n            \"timeout\": 120\n          }\n        ]\n      }\n    ],\n") && text.ends_with("hook end\"\n          }\n        ]\n      }\n    ]\n  }\n}\n") && !text.contains(WINDOW_KEY), "{text}");
         assert_eq!(json::parse(text.as_bytes()).unwrap(), j);
         #[cfg(unix)]
         assert_eq!(fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o600);
@@ -1949,14 +1954,25 @@ mod window_tests {
         }
     }
 
-    /// `s` with fewer's read-ahead hook as this version writes it: given its time.
+    /// `s` with fewer's read-ahead hook as this version writes it: given its time, and the
+    /// SessionEnd hook (1.2.8) after it, naming the same fewer.
     fn timed(s: &str) -> String {
-        s.replace(r#"hook ahead"}"#, r#"hook ahead","timeout":120}"#)
+        ended(&s.replace(r#"hook ahead"}"#, r#"hook ahead","timeout":120}"#))
     }
 
-    /// Every "there already" line but the read-ahead hook's (the fourth), which is `fourth`.
+    /// `s` with fewer's SessionEnd hook after its read-ahead hook (as add puts it, last), naming the
+    /// fewer the read-ahead hook names; `s` as it is when it has none.
+    pub(crate) fn ended(s: &str) -> String {
+        let Some(i) = s.find(" hook ahead\"") else { return s.to_string() };
+        let Some(start) = s[..i].rfind("\"command\":\"").map(|k| k + "\"command\":\"".len()) else { return s.to_string() };
+        let Some(end) = s[i..].find("}]}]").map(|k| i + k + 4) else { return s.to_string() };
+        format!(r#"{},"SessionEnd":[{{"hooks":[{{"type":"command","command":"{} hook end"}}]}}]{}"#, &s[..end], &s[start..i], &s[end..])
+    }
+
+    /// Every "there already" line but the read-ahead hook's (the fourth), which is `fourth`; the
+    /// SessionEnd hook's (the fifth) added or there already.
     fn said_so(said: &[String], fourth: &str) -> bool {
-        said.len() == 4 && said[..3].iter().all(|l| l.contains(" hook there already: ")) && said[3] == fourth
+        said.len() == 5 && said[..3].iter().all(|l| l.contains(" hook there already: ")) && said[3] == fourth && said[4].starts_with("SessionEnd hook ")
     }
 
     #[test]
@@ -1979,9 +1995,12 @@ mod window_tests {
             let again = add(&mut s, home, "/b/fewer").unwrap();
             assert!(said_so(&again, &format!("UserPromptSubmit hook there already: {}", command(home, "/b/fewer", "ahead"))), "{again:?}");
             assert_eq!(s.to_string(), timed(&set));
-            // off and uninstall: fewer's hooks out whole, with the time or without it
+            // off and uninstall: fewer's hooks out whole, with the time or without it (the
+            // SessionEnd hook an update added too)
             let mut old = parse(&set);
-            assert_eq!(remove(&mut s), remove(&mut old));
+            let (gone, gone_old) = (remove(&mut s), remove(&mut old));
+            assert_eq!(gone[..gone_old.len()], gone_old[..]);
+            assert_eq!(gone[gone_old.len()..], ["SessionEnd hook removed".to_string()]);
             assert_eq!(s, old);
             assert!(!s.to_string().contains("hook"), "{s}");
         }
@@ -2007,7 +2026,7 @@ mod window_tests {
             let mut s = parse(&theirs);
             assert!(!hook_time_missing(&s), "{t}");
             assert!(said_so(&add(&mut s, None, "/b/fewer").unwrap(), "UserPromptSubmit hook there already: /b/fewer hook ahead"), "{t}");
-            assert_eq!(s.to_string(), theirs);
+            assert_eq!(s.to_string(), ended(&theirs));
             // (120, the time this version gives, written as it writes it: nothing to keep)
             let own = own_time(&s);
             assert_eq!(own.as_deref(), (t != "120").then_some(t), "{t}");
@@ -2025,11 +2044,11 @@ mod window_tests {
         // this version's
         let mut s = parse(SET_1_2);
         assert_eq!(add_with_time(&mut s, None, "/b/fewer", Some("20")).unwrap()[3], "UserPromptSubmit hook given 20 seconds: /b/fewer hook ahead");
-        assert_eq!(s.to_string(), SET_1_2.replace(r#"hook ahead"}"#, r#"hook ahead","timeout":20}"#));
+        assert_eq!(s.to_string(), ended(&SET_1_2.replace(r#"hook ahead"}"#, r#"hook ahead","timeout":20}"#)));
         let theirs = SET_1_2.replace(r#"hook ahead"}"#, r#"hook ahead","timeout":90}"#);
         let mut s = parse(&theirs);
         add_with_time(&mut s, None, "/b/fewer", Some("20")).unwrap();
-        assert_eq!(s.to_string(), theirs);
+        assert_eq!(s.to_string(), ended(&theirs));
         let mut s = parse(SET_1_2);
         add_with_time(&mut s, None, "/b/fewer", Some("twenty")).unwrap();
         assert_eq!(s.to_string(), timed(SET_1_2));

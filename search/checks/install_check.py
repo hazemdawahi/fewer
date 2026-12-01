@@ -599,10 +599,11 @@ def check_savers(ctx):
     start = "FEWER_HOME=%s %s hook start" % (shlex.quote(c.home), shlex.quote(ctx.bin))
     precompact = "FEWER_HOME=%s %s hook precompact" % (shlex.quote(c.home), shlex.quote(ctx.bin))
     ahead = "FEWER_HOME=%s %s hook ahead" % (shlex.quote(c.home), shlex.quote(ctx.bin))
+    end = "FEWER_HOME=%s %s hook end" % (shlex.quote(c.home), shlex.quote(ctx.bin))
     # (the read-ahead hook with its time, Claude Code's own 30 seconds being too short for it; the
-    # other three with Claude Code's own)
+    # others with Claude Code's own; SessionEnd, 1.2.8: which chat a /clear ended, for the handoff)
     ok(cfg == {"hooks": {"PostToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": post}]}], "SessionStart": [{"hooks": [{"type": "command", "command": start}]}], "PreCompact": [{"hooks": [{"type": "command", "command": precompact}]}],
-                         "UserPromptSubmit": [{"hooks": [{"type": "command", "command": ahead, "timeout": AHEAD_SECS}]}]},
+                         "UserPromptSubmit": [{"hooks": [{"type": "command", "command": ahead, "timeout": AHEAD_SECS}]}], "SessionEnd": [{"hooks": [{"type": "command", "command": end}]}]},
                # (Claude Code's own switches stay the user's: no workflows, Artifact or
                # session-title switch, 1.2.0; no autoCompactWindow, 1.2.1)
                "env": {"CLAUDE_CODE_ATTRIBUTION_ANNOUNCEMENT": "0", "CLAUDE_CODE_TOTAL_TOKENS_REMINDER": "off", "FEWER_HOME": c.home},
@@ -653,7 +654,7 @@ def check_savers(ctx):
     # taken away, not left as {}; the copy of the second install's change stays
     code, out, asked = c.tty(["uninstall", "claude"], ["y", "n"])
     ok(code == 0 and asked == 2 and c.server() is None and c.settings() is None, "savers uninstall: %r %d %r\n%s" % (code, asked, c.settings(), out))
-    ok("take out fewer (PostToolUse hook removed, SessionStart hook removed, PreCompact hook removed, UserPromptSubmit hook removed, 2 skills listed in full again, agent removed" in out and not any(os.path.exists(os.path.join(c.agent_dir("FEWER_CLAUDE_DIR"), "agents", f)) for f in ("fewer-lean.md", "fewer-lean-workflow.md", "fewer-worker.md")), "savers uninstall: shown:\n%s" % out)
+    ok("take out fewer (PostToolUse hook removed, SessionStart hook removed, PreCompact hook removed, UserPromptSubmit hook removed, SessionEnd hook removed, 2 skills listed in full again, agent removed" in out and not any(os.path.exists(os.path.join(c.agent_dir("FEWER_CLAUDE_DIR"), "agents", f)) for f in ("fewer-lean.md", "fewer-lean-workflow.md", "fewer-worker.md")), "savers uninstall: shown:\n%s" % out)
     copies = [n for n in os.listdir(c.agent_dir("FEWER_CLAUDE_DIR")) if n.startswith("settings.json.before-fewer-")]
     ok(len(copies) == 1, "savers uninstall: copies %r" % copies)
     c.done()

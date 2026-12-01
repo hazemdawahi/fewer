@@ -2220,10 +2220,15 @@ mod tests {
         ]
     }
 
-    /// `s` (settings as JSON text) with fewer's read-ahead hook given this version's time, which
-    /// 1.2.0 to 1.2.3 did not give it.
+    /// `s` (settings as JSON text) as this version writes fewer's hooks: the read-ahead hook given
+    /// this version's time, which 1.2.0 to 1.2.3 did not give it, and the SessionEnd hook (1.2.8)
+    /// after it, naming the same fewer.
     fn timed(s: &str) -> String {
-        s.replace(r#"hook ahead"}"#, &format!(r#"hook ahead","timeout":{}}}"#, crate::ahead::HOOK_SECS))
+        let s = s.replace(r#"hook ahead"}"#, &format!(r#"hook ahead","timeout":{}}}"#, crate::ahead::HOOK_SECS));
+        let Some(i) = s.find(" hook ahead\"") else { return s };
+        let Some(start) = s[..i].rfind("\"command\":\"").map(|k| k + "\"command\":\"".len()) else { return s };
+        let Some(end) = s[i..].find("}]}]").map(|k| i + k + 4) else { return s };
+        format!(r#"{},"SessionEnd":[{{"hooks":[{{"type":"command","command":"{} hook end"}}]}}]{}"#, &s[..end], &s[start..i], &s[end..])
     }
 
     /// A golden state put in a test's folder: settings.json (as fewer writes it) and the store's
@@ -2574,6 +2579,8 @@ mod tests {
             let home = d.join("home");
             let (_, set, start, _, _, lean) = golden(&home).swap_remove(1);
             let set = set.replace(r#""autoCompactWindow":100000,"#, "").replace(r#"hook ahead"}"#, &format!(r#"hook ahead","timeout":{t}}}"#)).replace(r#""UserPromptSubmit":["#, &format!(r#""UserPromptSubmit":[{mine},"#));
+            // (this version's SessionEnd hook there too, as an update from 1.2.8 on finds it)
+            let set = timed(&set);
             let file = put_golden(&d, &set, start, &lean);
             let text = fs::read_to_string(&file).unwrap();
             let (code, out, _) = talk(install, &s, yes, false, "");
