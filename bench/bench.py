@@ -379,6 +379,9 @@ def score(t, res, facts):
     # (a number may be written with commas between its thousands: $326,980.99 is 326980.99)
     plain = re.sub(r"(?<=\d),(?=\d{3}(?!\d))", "", text)
     want = facts[t]
+    if t == "L1":
+        # (its last message asks for the modules: a module named in place of its function counts)
+        want = [alts + [a[len("share_"):] + ".py" for a in alts if a.startswith("share_")] for alts in want]
     got = sum(any(norm(a) in text or norm(a) in plain for a in alts) for alts in want)
     bad = [w for w in facts.get(t + "_not", []) if norm(w) in text]
     return "right" if got == len(want) and not bad else "%d of %d facts%s" % (got, len(want), ", %d wrong" % len(bad) if bad else "")
