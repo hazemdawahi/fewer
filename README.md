@@ -105,7 +105,8 @@ On Windows, in PowerShell:
 irm https://github.com/hazemdawahi/fewer/releases/latest/download/install.ps1 | iex
 ```
 
-It shows every change it will make, then asks you once. Then open a new Claude Code chat.
+It shows every change it will make, then asks you. One more yes adds Fewer's plugin: a line above
+the prompt with what Fewer saved. Then open a new Claude Code chat.
 
 Or paste this into Claude Code:
 
@@ -113,9 +114,9 @@ Or paste this into Claude Code:
 Install Fewer for me: curl -fsSL https://github.com/hazemdawahi/fewer/releases/latest/download/install.sh | sh -s -- --yes
 ```
 
-Or add Fewer's Claude Code plugin in a chat: `/plugin marketplace add hazemdawahi/fewer`, then
-`/plugin install fewer@fewer`. It shows what Fewer saved in one line above the prompt, and
-`/fewer-install` installs Fewer after asking you ([plugin/README.md](plugin/README.md)).
+Or start with the plugin, in a chat: `/plugin marketplace add hazemdawahi/fewer`, then
+`/plugin install fewer@fewer`; its `/fewer-install` installs Fewer after asking you
+([plugin/README.md](plugin/README.md)).
 
 **Update:** `fewer update` &nbsp;·&nbsp; **Remove:** `fewer uninstall`
 

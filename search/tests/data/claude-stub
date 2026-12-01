@@ -26,6 +26,33 @@
 # -e/--env and -H/--header take every following argument up to the next one that starts
 # with '-'; `--` ends the options; then NAME COMMAND [ARGS...]. Every env value must be
 # KEY=value. Its messages imitate claude's. POSIX sh and builtins only (and /bin/rm).
+#
+# It knows Claude Code's plugin commands as 2.1.332 answers them, its output piped (so its
+# lines keep "Successfully"; probed 2026-12-01 with a made-up HOME and CLAUDE_CONFIG_DIR):
+# `plugin list --json`, `plugin marketplace list --json`, `plugin marketplace add [--scope S]
+# hazemdawahi/fewer` (Fewer's marketplace, named fewer, which lists one plugin, fewer), `plugin
+# marketplace remove|rm [--scope S] NAME`, `plugin install|i [-s S] NAME@MARKETPLACE` and
+# `plugin uninstall|remove|rm [-s S] NAME@MARKETPLACE`; the scope is user unless given. It keeps
+# their state beside it too, in place of Claude Code's records (plugins/known_marketplaces.json,
+# plugins/installed_plugins.json, and the lines Claude Code writes into the scope's settings.json,
+# enabledPlugins and extraKnownMarketplaces, which the stub does not write); paths in its JSON
+# are written as they are, unescaped:
+#   marketplace-NAME     a marketplace added
+#   plugin-ID-SCOPE      a plugin installed at a scope: enabled=true|false, project=FOLDER
+#   fail-marketplace     when present, `plugin marketplace add` fails as with no network
+#                        (probed with every connection refused)
+#   fail-install         when present, `plugin install` fails as for a plugin the marketplace's
+#                        copy does not list
+#   no-plugin-commands   when present, it answers as Claude Code 2.0.11, which has no plugin
+#                        commands: an option is refused ("error: unknown option '--json'", exit
+#                        1), and words without one would start a chat with them as its first
+#                        message: the stub writes them to chat-started and exits 99
+# Removing a marketplace uninstalls every plugin installed from it, at every scope, as 2.1.332
+# does. A progress text ("Adding marketplace…", "Installing plugin ...") goes to stdout with no
+# line end, a failure after it to stderr, then that line end, as 2.1.332 writes them: through one
+# pipe, as fewer reads claude, the failure comes on the progress text's line. With TERM=linux,
+# which 2.1.332 takes for a terminal without Unicode, a failure is marked × and a success √
+# (else ✘ and ✔), as there (probed 2026-12-01, one pipe).
 
 case "$0" in
 */*) d=${0%/*} ;;
@@ -72,8 +99,227 @@ denied() {
     return 1
 }
 
+# a call the stub does not imitate: said, exit 98
+unknown() {
+    printf 'claude-stub: %s\n' "$*" >&2
+    exit 98
+}
+
+# a plugin command's scope (-s, --scope; user unless given, `scoped` set when given) and its one
+# name
+plugin_args() {
+    scope=user scoped='' name='' want=''
+    for a in "$@"; do
+        if [ "$want" = scope ]; then
+            scope=$a scoped=1 want=''
+            continue
+        fi
+        case "$a" in
+        -s | --scope) want=scope ;;
+        --scope=*) scope=${a#--scope=} scoped=1 ;;
+        -?*) unknown "option $a is not known here" ;;
+        *)
+            [ -z "$name" ] || unknown "one name only"
+            name=$a
+            ;;
+        esac
+    done
+    [ "$want" != scope ] || fail "error: option '-s, --scope <scope>' argument missing"
+    case "$scope" in
+    user | project | local) ;;
+    *) unknown "scope $scope is not known here" ;;
+    esac
+}
+
+# --json, the only option of a list here
+json_only() {
+    [ "$#" = 1 ] && [ "$1" = --json ] || unknown "only --json is known here"
+}
+
+# a failure after a progress text that has no line end yet: the failure (stderr), then the
+# text's line end (stdout)
+fail_after_progress() {
+    printf '%s\n' "$*" >&2
+    printf '\n'
+    exit 1
+}
+
+# the marks before a failure and a success
+cross='✘' tick='✔'
+[ "${TERM:-}" != linux ] || cross='×' tick='√'
+
+if [ "${1:-}" = plugin ] || [ "${1:-}" = plugins ]; then
+    shift
+    if [ -f "$d/no-plugin-commands" ]; then
+        for a in "$@"; do
+            case "$a" in -?*) fail "error: unknown option '$a'" ;; esac
+        done
+        printf 'plugin %s\n' "$*" > "$d/chat-started"
+        printf 'claude-stub: as Claude Code 2.0.11, this starts a chat\n' >&2
+        exit 99
+    fi
+    sub=${1:-}
+    [ $# = 0 ] || shift
+    case "$sub" in
+    list)
+        json_only "$@"
+        printf '[\n'
+        for f in "$d"/plugin-*; do
+            [ -f "$f" ] || continue
+            n=${f##*/plugin-}
+            scope=${n##*-} id=${n%-*}
+            enabled=true project=''
+            while IFS= read -r line; do
+                case "$line" in
+                enabled=*) enabled=${line#enabled=} ;;
+                project=*) project=${line#project=} ;;
+                esac
+            done < "$f"
+            printf '  {\n    "id": "%s",\n    "version": "1.2.12",\n    "scope": "%s",\n    "enabled": %s,\n' "$id" "$scope" "$enabled"
+            printf '    "installPath": "%s/plugins/cache/%s/%s/1.2.12",\n' "$d" "${id#*@}" "${id%@*}"
+            printf '    "installedAt": "2026-12-01T19:21:50.506Z",\n    "lastUpdated": "2026-12-01T19:21:50.506Z",\n'
+            [ -z "$project" ] || printf '    "projectPath": "%s",\n' "$project"
+            printf '    "projectEnabled": false\n  },\n'
+        done
+        printf '  {\n    "id": "cc-plugin-agents-md@builtin",\n    "version": "unknown",\n    "scope": "user",\n    "enabled": true,\n    "hasUserConfig": true\n  },\n'
+        printf '  {\n    "id": "cc-plugin-plugin-authoring@builtin",\n    "version": "unknown",\n    "scope": "user",\n    "enabled": true\n  },\n'
+        printf '  {\n    "id": "cc-plugin-privacy@builtin",\n    "version": "unknown",\n    "scope": "user",\n    "enabled": true\n  }\n]\n'
+        exit 0
+        ;;
+    install | i)
+        plugin_args "$@"
+        case "$name" in
+        ?*@?*) ;;
+        *) unknown "only NAME@MARKETPLACE is known here" ;;
+        esac
+        pname=${name%@*} mkt=${name#*@}
+        printf 'Installing plugin "%s"...' "$name"
+        if [ ! -f "$d/marketplace-$mkt" ] || [ "$pname" != fewer ] || [ -f "$d/fail-install" ]; then
+            fail_after_progress "$cross Failed to install plugin \"$name\": Plugin \"$pname\" not found in marketplace \"$mkt\". Your local copy may be out of date — try \`claude plugin marketplace update $mkt\`."
+        fi
+        f="$d/plugin-$name-$scope"
+        # (installed and turned off: on again, said as an install)
+        enabled=''
+        if [ -f "$f" ]; then
+            while IFS= read -r line; do
+                case "$line" in enabled=*) enabled=${line#enabled=} ;; esac
+            done < "$f"
+        fi
+        if [ "$enabled" = true ]; then
+            printf '%s Plugin "%s" is already installed (scope: %s)\n' "$tick" "$name" "$scope"
+            exit 0
+        fi
+        {
+            printf 'enabled=true\n'
+            [ "$scope" = user ] || printf 'project=%s\n' "$PWD"
+        } > "$f"
+        printf '%s Successfully installed plugin: %s (scope: %s)\n' "$tick" "$name" "$scope"
+        exit 0
+        ;;
+    uninstall | remove | rm)
+        plugin_args "$@"
+        if [ -f "$d/plugin-$name-$scope" ]; then
+            /bin/rm -f "$d/plugin-$name-$scope"
+            printf '%s Successfully uninstalled plugin: %s (scope: %s)\n' "$tick" "${name%@*}" "$scope"
+            exit 0
+        fi
+        for s in local project user; do
+            [ ! -f "$d/plugin-$name-$s" ] || fail "$cross Failed to uninstall plugin \"$name\": Plugin \"$name\" is installed in $s scope, not $scope. Use --scope $s to uninstall."
+        done
+        fail "$cross Failed to uninstall plugin \"$name\": Plugin \"$name\" not found in installed plugins"
+        ;;
+    marketplace)
+        msub=${1:-}
+        [ $# = 0 ] || shift
+        case "$msub" in
+        list)
+            json_only "$@"
+            sep='['
+            for f in "$d"/marketplace-*; do
+                [ -f "$f" ] || continue
+                n=${f##*/marketplace-}
+                repo=''
+                while IFS= read -r line; do
+                    case "$line" in repo=*) repo=${line#repo=} ;; esac
+                done < "$f"
+                printf '%s\n  {\n    "name": "%s",\n    "source": "github",\n    "repo": "%s",\n    "installLocation": "%s/plugins/marketplaces/%s"\n  }' "$sep" "$n" "$repo" "$d" "$n"
+                sep=','
+            done
+            if [ "$sep" = '[' ]; then printf '[]\n'; else printf '\n]\n'; fi
+            exit 0
+            ;;
+        add)
+            plugin_args "$@"
+            [ "$name" = hazemdawahi/fewer ] || unknown "only the marketplace hazemdawahi/fewer is known here"
+            printf 'Adding marketplace…'
+            if [ -f "$d/fail-marketplace" ]; then
+                clone="$d/plugins/marketplaces/hazemdawahi-fewer..clone"
+                # (git's line ends in a space)
+                sp=' '
+                fail_after_progress "$cross Failed to add marketplace: Fetching the marketplace from GitHub failed on both attempts. HTTPS (https://github.com/$name.git): Failed to clone marketplace repository: Cloning into '$clone'...
+fatal: unable to access 'https://github.com/$name.git/': Failed to connect to github.com port 443 after 1 ms: Couldn't connect to server
+
+SSH (git@github.com:$name.git): Failed to clone marketplace repository: SSH authentication failed. Please ensure your SSH keys are configured for GitHub, or use an HTTPS URL instead.
+
+Original error: Cloning into '$clone'...
+ssh: connect to host github.com port 22: Operation not permitted$sp
+fatal: Could not read from remote repository.
+
+Please make sure you have the correct access rights
+and the repository exists."
+            fi
+            if [ -f "$d/marketplace-fewer" ]; then
+                printf "%s Marketplace 'fewer' already on disk — declared in %s settings\n" "$tick" "$scope"
+                exit 0
+            fi
+            printf 'scope=%s\nrepo=%s\n' "$scope" "$name" > "$d/marketplace-fewer"
+            printf 'SSH not configured, cloning via HTTPS: https://github.com/%s.git\nRefreshing marketplace cache (timeout: 120s)…\nCloning repository (timeout: 120s): https://github.com/%s.git\nClone complete, validating marketplace…\nCleaning up old marketplace cache…\n' "$name" "$name"
+            printf '%s Successfully added marketplace: fewer (declared in %s settings)\n' "$tick" "$scope"
+            exit 0
+            ;;
+        remove | rm)
+            plugin_args "$@"
+            [ -f "$d/marketplace-$name" ] || fail "$cross Failed to remove marketplace: Marketplace '$name' not found"
+            have=''
+            while IFS= read -r line; do
+                case "$line" in scope=*) have=${line#scope=} ;; esac
+            done < "$d/marketplace-$name"
+            [ -z "$scoped" ] || [ "$scope" = "$have" ] || unknown "a marketplace declared in another scope is not known here"
+            /bin/rm -f "$d/marketplace-$name"
+            # (every plugin installed from it goes, at every scope)
+            ids='' count=0
+            for f in "$d"/plugin-*@"$name"-*; do
+                [ -f "$f" ] || continue
+                n=${f##*/plugin-}
+                id=${n%-*}
+                /bin/rm -f "$f"
+                case " $ids " in
+                *" $id "*) ;;
+                *) ids="$ids $id" count=$((count + 1)) ;;
+                esac
+            done
+            if [ -n "$scoped" ]; then
+                printf '%s Successfully removed marketplace: %s (from %s settings)\n' "$tick" "$name" "$scope"
+            else
+                printf '%s Successfully removed marketplace: %s\n' "$tick" "$name"
+            fi
+            if [ "$count" -gt 0 ]; then
+                if [ "$count" = 1 ]; then s=''; else s=s; fi
+                printf 'Also uninstalled %s plugin%s from this marketplace:\n' "$count" "$s"
+                for id in $ids; do printf '  %s\n' "$id"; done
+                printf 'The removal also deletes their saved options, secrets and data where it can.\nTo use a plugin again, add the marketplace back and reinstall the plugin.\n'
+            fi
+            exit 0
+            ;;
+        *) unknown "claude plugin marketplace $msub is not known here" ;;
+        esac
+        ;;
+    *) unknown "claude plugin $sub is not known here" ;;
+    esac
+fi
+
 if [ "${1:-}" != mcp ] || [ $# -lt 2 ]; then
-    printf 'claude-stub: only claude mcp get|add|remove are known here\n' >&2
+    printf 'claude-stub: only claude mcp get|add|remove and the plugin commands above are known here\n' >&2
     exit 98
 fi
 sub=$2

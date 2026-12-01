@@ -29,15 +29,22 @@
 //!    in development without FEWER_CLAUDE_DIR, nothing is changed). Claude Code compacts long
 //!    chats as it does without fewer: the autoCompactWindow line 1.0.0 to 1.2.0 wrote is taken
 //!    back out while it is still fewer's (savers::take_back_window), and WINDOW_BACK said then.
-//! 8. One line of use: open a new chat and ask Claude to run the tests and say what fails (a
+//! 8. Fewer's Claude Code plugin (plugin_step): once a first install went through, one more
+//!    question in a terminal, asked once (the answer kept in the store until an uninstall: an
+//!    update or `fewer on` asks nothing), not when Claude Code has the plugin already by its own
+//!    records; a yes adds it with Claude Code's own plugin commands, and what fewer added is
+//!    recorded, for uninstall to take back only that.
+//! 9. One line of use: open a new chat and ask Claude to run the tests and say what fails (a
 //!    chat keeps the setup it began with: an older chat reopened gets fewer's hooks, its shorter
 //!    outputs and read-ahead, not its rules; Claude Code 2.1.332, checks/oldchat_check.py)
 //!
 //! uninstall: steps 1 to 5 for `claude mcp remove --scope user fewer` ("Remove it? [y/N]"),
-//! and the same yes takes the token savers out of Claude Code's settings.json (a copy kept);
-//! the store and its config stay as they are. It finds claude as install does. Once fewer is out
+//! and the same yes takes the token savers out of Claude Code's settings.json (a copy kept), and
+//! the plugin and marketplace fewer added (plugin_back); the store and its config stay as they
+//! are. It finds claude as install does. Once fewer is out
 //! of the settings, it says to start new chats (GONE_CHATS; `fewer off` too, OFF_CHATS): a chat
-//! begun with fewer keeps fewer's rules when it is reopened.
+//! begun with fewer keeps fewer's rules when it is reopened. `fewer off` leaves the plugin: it
+//! draws no line while fewer is off.
 //!
 //! Nothing else changes in Claude Code: no CLAUDE.md line. claude runs with its stdin on /dev/null, so it never reads an answer meant for us, and
 //! its stdout and stderr go through one pipe, so its output is shown whole and in order after
@@ -103,8 +110,10 @@ of settings.json is kept; fewer off takes it all back out). All of it is shown
 first, under one question: \"Register fewer and turn it on (the changes above)?\", and so is
 the last change the same yes makes: Claude Code's chats saved on this computer (with secrets
 hidden), for the token card and the start card (to stop: fewer memory sessions off).
-Nothing else in Claude Code changes. Run again (fewer update does), it brings fewer's files up
-to this version and leaves fewer on or off as you set it.
+Nothing else in Claude Code changes. Then, in a terminal, it asks once more: whether to add
+Fewer's Claude Code plugin (one line above the prompt with what Fewer saved, and /fewer-install);
+with --yes it only says how to add it in a chat. Run again (fewer update does), it brings
+fewer's files up to this version and leaves fewer on or off as you set it.
 
   --dry-run   print what would change; change nothing
   --yes       answer the question yes (for scripts and agents)
@@ -120,7 +129,8 @@ fewer uninstall - take fewer out of Claude Code and remove it
 Usage: fewer uninstall [claude] [--dry-run] [--yes]
 
 After your yes, runs: claude mcp remove --scope user fewer, and takes fewer out of Claude
-Code's settings.json (a copy of the file is kept), its agents' files and its slash commands.
+Code's settings.json (a copy of the file is kept), its agents' files and its slash commands,
+and Fewer's plugin and its marketplace when install added them.
 Then it removes the programs install.sh put in (fewer and fewer-pack) and the PATH line it
 added, and asks whether to delete what fewer saved too (kept with --yes, or with no one to
 ask). When claude is not found, fewer is still taken out and it says how to remove the MCP
@@ -699,6 +709,284 @@ fn remove_args() -> Vec<OsString> {
     strings(&["mcp", "remove", "--scope", "user", NAME])
 }
 
+/// Fewer's Claude Code plugin (plugin/ in Fewer's repository, listed by its marketplace file,
+/// .claude-plugin/marketplace.json): one line above the prompt with what Fewer saved, and
+/// /fewer-install. Its id, its marketplace's name, and the source that adds the marketplace.
+const PLUGIN: &str = "fewer@fewer";
+const MARKETPLACE: &str = "fewer";
+const MARKETPLACE_SOURCE: &str = "hazemdawahi/fewer";
+
+/// The two chat commands that add the plugin by hand (README.md).
+const PLUGIN_BY_HAND: &str = "/plugin marketplace add hazemdawahi/fewer, then /plugin install fewer@fewer";
+
+/// The chat commands fewer names for its plugin: kept whole on one line when a text holding them
+/// is wrapped (wrapped_whole), as a command to copy is never cut.
+const CHAT_COMMANDS: [&str; 4] = ["/plugin marketplace add hazemdawahi/fewer", "/plugin install fewer@fewer", "/plugin uninstall fewer@fewer", "/plugin marketplace remove fewer"];
+
+/// `text` wrapped at WIDTH columns, each of CHAT_COMMANDS in it whole on one line.
+fn wrapped_whole(text: &str) -> String {
+    let joined = CHAT_COMMANDS.iter().fold(text.to_string(), |t, c| t.replace(c, &c.replace(' ', "\u{1}")));
+    wrapped("", "", &joined).replace('\u{1}', " ")
+}
+
+/// Install's one more question, after its own and a setup that went through (plugin_step).
+const PLUGIN_QUESTION: &str = "Add Fewer's plugin (one line above the prompt with what Fewer saved, and /fewer-install)?";
+
+/// Said after a yes to it, before Claude Code's commands run (plugin_step).
+const PLUGIN_ADDING: &str = "Adding it with Claude Code (this can take a minute)…";
+
+/// Fewer's records of its plugin, in the store's config with its other records: the answer to
+/// PLUGIN_QUESTION (yes or no: asked once), and what fewer itself added with that yes
+/// (marketplace, plugin), which uninstall takes back, and only that.
+const PLUGIN_ANSWER: &str = "savers.plugin";
+const PLUGIN_ADDED: &str = "savers.plugin_added";
+
+// Claude Code's plugin commands as fewer runs them (2.1.332, its output piped). Each has an
+// option, which a Claude Code without plugin commands refuses (2.0.11: "error: unknown option
+// '--json'", exit 1): without one, 2.0.11 took `claude plugin marketplace add hazemdawahi/fewer`
+// for the first message of a chat and started that chat.
+
+/// `claude plugin list --json`: every install of every plugin, at every scope, on or off.
+fn plugin_list_args() -> Vec<OsString> {
+    strings(&["plugin", "list", "--json"])
+}
+
+/// `claude plugin marketplace list --json`: the marketplaces Claude Code knows.
+fn marketplace_list_args() -> Vec<OsString> {
+    strings(&["plugin", "marketplace", "list", "--json"])
+}
+
+/// `claude plugin marketplace add --scope user hazemdawahi/fewer`: a clone of Fewer's repository
+/// from GitHub (the only step that needs the network), declared in the user's settings.
+fn marketplace_add_args() -> Vec<OsString> {
+    strings(&["plugin", "marketplace", "add", "--scope", "user", MARKETPLACE_SOURCE])
+}
+
+/// `claude plugin install --scope user fewer@fewer`.
+fn plugin_install_args() -> Vec<OsString> {
+    strings(&["plugin", "install", "--scope", "user", PLUGIN])
+}
+
+/// `claude plugin uninstall --scope user fewer@fewer`.
+fn plugin_uninstall_args() -> Vec<OsString> {
+    strings(&["plugin", "uninstall", "--scope", "user", PLUGIN])
+}
+
+/// `claude plugin marketplace remove --scope user fewer`: it uninstalls every plugin installed
+/// from the marketplace too, at every scope (2.1.332), so it runs only when none is left.
+fn marketplace_remove_args() -> Vec<OsString> {
+    strings(&["plugin", "marketplace", "remove", "--scope", "user", MARKETPLACE])
+}
+
+/// Why, for a Claude Code too old for a plugin command (2.0.11 has none). Not "claude update": a
+/// code editor's Claude Code extension puts no claude on PATH, and the editor updates it.
+const TOO_OLD: &str = "This Claude Code is too old for it: update Claude Code first.";
+
+/// The marks Claude Code puts before a failure: ✘, or × where it takes the terminal for one
+/// without Unicode (2.1.332: TERM=linux; on Windows, a console outside Windows Terminal and VS
+/// Code).
+const FAILED_MARKS: [char; 2] = ['✘', '×'];
+
+/// Why a plugin command failed, in one sentence: Claude Code's own words (what follows its first
+/// failure mark, FAILED_MARKS, on that line; else its first line that starts with "error"; else
+/// its last), to the end of their first sentence; or, for a Claude Code too old for the command
+/// (an option or command it does not know), that. The mark is looked for anywhere: 2.1.332 writes
+/// a progress text with no line end yet to stdout ("Adding marketplace…"), the failure to stderr,
+/// then the line end, so through one pipe the failure comes on the progress text's line.
+fn plugin_failed(text: &[u8]) -> String {
+    let text = String::from_utf8_lossy(text);
+    let lines = || text.lines().map(str::trim).filter(|l| !l.is_empty());
+    let marked = text.find(FAILED_MARKS).and_then(|i| text[i..].trim_start_matches(FAILED_MARKS).lines().next()).map(str::trim).filter(|l| !l.is_empty());
+    let line = marked.or_else(|| lines().find(|l| l.to_ascii_lowercase().starts_with("error"))).or_else(|| lines().next_back()).unwrap_or("");
+    let why = line.find(". ").map_or(line, |i| &line[..i]).trim_end_matches('.');
+    if why.contains("unknown option") || why.contains("unknown command") {
+        TOO_OLD.into()
+    } else if why.is_empty() {
+        "Claude Code said nothing of why.".into()
+    } else {
+        format!("Claude Code said: {why}.")
+    }
+}
+
+/// Run one of Claude Code's plugin commands: Err, why it failed (plugin_failed).
+fn plugin_command(claude: &Path, args: &[OsString]) -> Result<Vec<u8>, String> {
+    match run_claude(claude, args) {
+        Ok((text, st)) if st.success() => Ok(text),
+        Ok((text, _)) => Err(plugin_failed(&text)),
+        Err(e) => Err(format!("{} could not be run: {e}.", claude.display())),
+    }
+}
+
+/// The JSON list a `--json` plugin command wrote (Claude Code writes it whole, or one item to a
+/// line, its `]` alone on the last): the first that runs from a line that starts with `[` to a
+/// line that ends with `]`, so a warning before or after it is passed over.
+fn json_list_in(text: &[u8]) -> Option<Vec<crate::json::Json>> {
+    let starts_line = |i: usize| i == 0 || text[i - 1] == b'\n';
+    let ends_line = |j: usize| j + 1 == text.len() || matches!(text[j + 1], b'\n' | b'\r');
+    for i in (0..text.len()).filter(|&i| text[i] == b'[' && starts_line(i)) {
+        for j in (i..text.len()).filter(|&j| text[j] == b']' && ends_line(j)) {
+            if let Ok(crate::json::Json::Arr(a)) = crate::json::parse(&text[i..=j]) {
+                return Some(a);
+            }
+        }
+    }
+    None
+}
+
+/// A `--json` plugin command's list: Err, why there is none.
+fn plugin_list(claude: &Path, args: &[OsString]) -> Result<Vec<crate::json::Json>, String> {
+    let text = plugin_command(claude, args)?;
+    json_list_in(&text).ok_or_else(|| "Claude Code gave no list.".to_string())
+}
+
+/// The plugins installed, by Claude Code's own records (`claude plugin list --json`): each
+/// install's id and scope.
+fn plugins_installed(claude: &Path) -> Result<Vec<(String, String)>, String> {
+    let field = |p: &crate::json::Json, k: &str| p.get(k).and_then(crate::json::Json::str).unwrap_or("").to_string();
+    Ok(plugin_list(claude, &plugin_list_args())?.iter().map(|p| (field(p, "id"), field(p, "scope"))).collect())
+}
+
+/// Whether Claude Code knows Fewer's marketplace (`claude plugin marketplace list --json`).
+fn marketplace_known(claude: &Path) -> Result<bool, String> {
+    Ok(plugin_list(claude, &marketplace_list_args())?.iter().any(|m| m.get("name").and_then(crate::json::Json::str) == Some(MARKETPLACE)))
+}
+
+/// What fewer added of its plugin, by its record (PLUGIN_ADDED), in the order it is taken back:
+/// the plugin, then its marketplace.
+fn plugin_added(cfg: &[(String, String)]) -> Vec<&'static str> {
+    let rec = config::get(cfg, PLUGIN_ADDED).unwrap_or("");
+    ["plugin", "marketplace"].into_iter().filter(|p| rec.split(',').any(|x| x.trim() == *p)).collect()
+}
+
+/// The commands that take back what fewer added (`parts`, plugin_added).
+fn plugin_back_args(parts: &[&str]) -> Vec<Vec<OsString>> {
+    parts.iter().map(|p| if *p == "plugin" { plugin_uninstall_args() } else { marketplace_remove_args() }).collect()
+}
+
+/// The chat commands that take back what fewer added (`parts`), by hand.
+fn plugin_back_by_hand(parts: &[&str]) -> String {
+    parts.iter().map(|p| if *p == "plugin" { format!("/plugin uninstall {PLUGIN}") } else { format!("/plugin marketplace remove {MARKETPLACE}") }).collect::<Vec<_>>().join(", then ")
+}
+
+/// What fewer added (`parts`), in words.
+fn plugin_parts_said(parts: &[&str]) -> &'static str {
+    match (parts.contains(&"plugin"), parts.contains(&"marketplace")) {
+        (true, true) => "Fewer's plugin and its marketplace",
+        (true, false) => "Fewer's plugin",
+        _ => "Fewer's plugin marketplace",
+    }
+}
+
+/// Step 8, Fewer's Claude Code plugin, once a first install went through: asked in a terminal,
+/// once (the answer kept in the store, PLUGIN_ANSWER: an update, `fewer on` or an install again
+/// asks nothing; uninstall clears it, as an install after it is a first install), and not when
+/// Claude Code has it already by its own records (`claude plugin list --json`: an install of
+/// `fewer@`, from any marketplace as tokens.rs counts it, at any scope, on or off; the person
+/// added it, or the plugin's /fewer-install runs this install, with --yes). --yes, or no one to
+/// ask, adds nothing and says in one line how to add it in a chat. A Claude Code that cannot list
+/// its plugins (2.0.11 has no plugin commands) could not add it either: not asked, no answer
+/// recorded (a later first install asks), why said with the two chat commands. A dry run lists
+/// the question, or that line. A yes is followed by a line that says it is being added (Claude
+/// Code's own lines are not shown, and on a network that never answers its clone of the
+/// marketplace from GitHub waits 120 s, 2.1.332), then Claude Code's own commands: the
+/// marketplace only when Claude Code does not know it yet, then the plugin, at user scope, each
+/// recorded as fewer's once added (PLUGIN_ADDED). A failure (no network, anything else) is said
+/// with the two chat commands; install still succeeds.
+fn plugin_step(o: Opts, t: &mut Talk, claude: &Path, home: &Path) -> io::Result<()> {
+    if config::get(&config::read(home), PLUGIN_ANSWER).is_some_and(|v| !v.is_empty()) {
+        return Ok(());
+    }
+    let had = plugins_installed(claude).map(|l| l.iter().any(|(id, _)| id.starts_with("fewer@")));
+    if had == Ok(true) {
+        return Ok(());
+    }
+    if o.yes || (!o.dry_run && !t.asks) {
+        return writeln!(t.out, "{}", wrapped_whole(&format!("To see what Fewer saved in one line above the prompt, add Fewer's plugin in a Claude Code chat: {PLUGIN_BY_HAND}")));
+    }
+    if let Err(why) = had {
+        return writeln!(t.out, "{}", wrapped_whole(&format!("Fewer's plugin cannot be added now. {why} To add it, type in a Claude Code chat: {PLUGIN_BY_HAND}")));
+    }
+    if o.dry_run {
+        return writeln!(t.out, "{}", wrapped("", "", &format!("After the setup, one more question: \"{PLUGIN_QUESTION} [y/N]\"")));
+    }
+    let yes = t.ask(PLUGIN_QUESTION)?;
+    let _ = config::set(home, PLUGIN_ANSWER, if yes { "yes" } else { "no" });
+    if !yes {
+        return writeln!(t.out, "{}", wrapped_whole(&format!("Not added. To add it later, type in a Claude Code chat: {PLUGIN_BY_HAND}")));
+    }
+    writeln!(t.out, "{PLUGIN_ADDING}")?;
+    t.out.flush()?;
+    let added = (|| -> Result<(), String> {
+        let mut parts = Vec::new();
+        if !marketplace_known(claude)? {
+            plugin_command(claude, &marketplace_add_args())?;
+            parts.push("marketplace");
+            let _ = config::set(home, PLUGIN_ADDED, &parts.join(","));
+        }
+        plugin_command(claude, &plugin_install_args())?;
+        parts.push("plugin");
+        let _ = config::set(home, PLUGIN_ADDED, &parts.join(","));
+        Ok(())
+    })();
+    match added {
+        Ok(()) => writeln!(t.out, "✓ Fewer's plugin is added: new chats show what Fewer saved above the prompt."),
+        Err(why) => writeln!(t.out, "{}", wrapped_whole(&format!("Fewer's plugin was not added. {why} To add it, type in a Claude Code chat: {PLUGIN_BY_HAND}"))),
+    }
+}
+
+/// Uninstall's part for Fewer's plugin: what fewer added (`parts`, by its record) taken back with
+/// Claude Code's own commands. The plugin when Claude Code has it at user scope; then its
+/// marketplace, when Claude Code knows it and no plugin installed from it is left (the person's:
+/// removing the marketplace would uninstall it too, at every scope; then the marketplace stays,
+/// said). What is done leaves the record; on a failure the rest stays in it, and the chat
+/// commands are said. Never a plugin or marketplace the person added (not in the record).
+fn plugin_back(claude: &Path, parts: &[&str], home: &Result<PathBuf, String>, t: &mut Talk) -> io::Result<()> {
+    let mut left: Vec<&str> = parts.to_vec();
+    let forget = |left: &[&str]| {
+        if let Ok(h) = home {
+            let _ = config::set(h, PLUGIN_ADDED, &left.join(","));
+        }
+    };
+    let mut took = Vec::new();
+    let mut kept = false;
+    let r = (|| -> Result<(), String> {
+        let installed = plugins_installed(claude)?;
+        if left.contains(&"plugin") {
+            if installed.iter().any(|(id, scope)| id == PLUGIN && scope == "user") {
+                plugin_command(claude, &plugin_uninstall_args())?;
+                took.push("plugin");
+            }
+            left.retain(|p| *p != "plugin");
+            forget(&left);
+        }
+        if left.contains(&"marketplace") {
+            let from_it = format!("@{MARKETPLACE}");
+            let theirs = installed.iter().any(|(id, scope)| id.ends_with(&from_it) && !(took.contains(&"plugin") && id == PLUGIN && scope == "user"));
+            if theirs {
+                kept = true;
+            } else if marketplace_known(claude)? {
+                plugin_command(claude, &marketplace_remove_args())?;
+                took.push("marketplace");
+            }
+            left.retain(|p| *p != "marketplace");
+            forget(&left);
+        }
+        Ok(())
+    })();
+    if !took.is_empty() {
+        let are = if took.len() > 1 { "are" } else { "is" };
+        writeln!(t.out, "{} {are} out of Claude Code.", plugin_parts_said(&took))?;
+    }
+    if kept {
+        writeln!(t.out, "Fewer's plugin marketplace stays in Claude Code: a plugin you installed comes from it.")?;
+    }
+    if let Err(why) = r {
+        let were = if left.len() > 1 { "were" } else { "was" };
+        writeln!(t.out, "{}", wrapped_whole(&format!("{} {were} not taken out. {why} To take it out, type in a Claude Code chat: {}", plugin_parts_said(&left), plugin_back_by_hand(&left))))?;
+    }
+    Ok(())
+}
+
 /// A command line as a shell reads it: each argument as it is when it holds only ASCII
 /// letters, digits and `@%+=:,./_-`, else in single quotes ('\'' for a quote inside). Bytes
 /// that are not UTF-8 stay as they are.
@@ -922,6 +1210,8 @@ pub fn install(s: &Setup, o: Opts, t: &mut Talk) -> io::Result<i32> {
     }
     // 4. the developer's yes
     if o.dry_run {
+        // (and the question about Fewer's plugin, when it would be asked)
+        plugin_step(o, t, claude, home)?;
         writeln!(t.out, "Dry run: nothing was changed. `fewer install` asks \"Register fewer and turn it on (the changes above)? [y/N]\" and makes them on a yes; `fewer off` takes fewer back out.")?;
         return Ok(0);
     }
@@ -976,7 +1266,9 @@ pub fn install(s: &Setup, o: Opts, t: &mut Talk) -> io::Result<i32> {
         return Ok(1);
     }
     slash_step(s, t, me)?;
-    // 8. what to do next
+    // 8. Fewer's plugin: one more question, once
+    plugin_step(o, t, claude, home)?;
+    // 9. what to do next
     writeln!(t.out, "{USE_LINE}")?;
     Ok(0)
 }
@@ -1348,6 +1640,29 @@ fn take_back_plan(s: &Setup) -> Option<TakeBack> {
     (!said.is_empty()).then_some((file, was, after, said, window_out))
 }
 
+/// Whether nothing is left in Claude Code's settings: no key, or only the empty
+/// `enabledPlugins` and `extraKnownMarketplaces` Claude Code leaves once it took a plugin and its
+/// marketplace out (2.1.332), as uninstall has it take out Fewer's.
+fn settings_empty(settings: &crate::json::Json) -> bool {
+    settings.obj().is_some_and(|f| f.iter().all(|(k, v)| matches!(k.as_str(), "enabledPlugins" | "extraKnownMarketplaces") && v.obj().is_some_and(<[_]>::is_empty)))
+}
+
+/// Claude Code's settings once it took out what fewer added of its plugin (`parts`), as 2.1.332
+/// does: the plugin's line in `enabledPlugins`, the marketplace's in `extraKnownMarketplaces`
+/// (each key left, empty).
+fn without_fewers_plugin(settings: &crate::json::Json, parts: &[&str]) -> crate::json::Json {
+    let mut s = settings.clone();
+    for (part, key, name) in [("plugin", "enabledPlugins", PLUGIN), ("marketplace", "extraKnownMarketplaces", MARKETPLACE)] {
+        if parts.contains(&part)
+            && let Some(mut v) = s.get(key).cloned()
+        {
+            v.remove(name);
+            s.set(key, v);
+        }
+    }
+    s
+}
+
 /// Take fewer back as planned: the record cleared, fewer's agents' files removed, the
 /// settings written (a copy kept). The copy's path, or why it failed.
 fn take_back(s: &Setup, (file, was, after, said, _): &TakeBack) -> Result<Option<PathBuf>, String> {
@@ -1390,7 +1705,7 @@ fn take_back(s: &Setup, (file, was, after, said, _): &TakeBack) -> Result<Option
         return Ok(None);
     }
     // (a settings.json fewer made, nothing left in it: removed, no copy of fewer's own settings)
-    if made_file && *after == crate::json::Json::Obj(Vec::new()) {
+    if made_file && settings_empty(after) {
         return std::fs::remove_file(file).map(|_| None).map_err(|e| e.to_string());
     }
     savers::write(file, was.as_deref(), after)
@@ -1518,6 +1833,8 @@ pub fn uninstall(s: &Setup, o: Opts, t: &mut Talk) -> io::Result<i32> {
     };
     let args = remove_args();
     let line = shell_line(&s.claude_shown, &args);
+    // (what fewer added of its plugin, by its record: none for an install before it was offered)
+    let parts = plugin_added(&s.home.as_ref().map(|h| config::read(h)).unwrap_or_default());
     // (claude not found: fewer is still taken out of settings.json, which needs no claude, and
     // the exit status says the MCP server was not: a program removed after a run that left Claude
     // Code wired to it broke every hook, the release check of 2026-11-25)
@@ -1528,6 +1845,10 @@ pub fn uninstall(s: &Setup, o: Opts, t: &mut Talk) -> io::Result<i32> {
             let why = why.split(": install Claude Code first").next().unwrap_or(why);
             writeln!(t.out, "{why}, so fewer's MCP server cannot be taken out of Claude Code now. When Claude Code is there, run:")?;
             t.command(false, &line)?;
+            // (and what fewer added of its plugin, its record kept)
+            for a in plugin_back_args(&parts) {
+                t.command(false, &shell_line(&s.claude_shown, &a))?;
+            }
             None
         }
     };
@@ -1552,7 +1873,9 @@ pub fn uninstall(s: &Setup, o: Opts, t: &mut Talk) -> io::Result<i32> {
     let hidden = !there && claude.is_some() && savers::settings_file(&s.places).ok().and_then(|f| savers::read(&f).ok()).is_some_and(|(_, now)| savers::hides_own_server(&now));
     // fewer in Claude Code's settings.json and its agents' files, when any of it is there
     let savers = take_back_plan(s);
-    if !there && savers.is_none() {
+    // (Fewer's plugin, which fewer added: taken back with claude)
+    let parts = if claude.is_some() { parts } else { Vec::new() };
+    if !there && savers.is_none() && parts.is_empty() {
         // (Claude Code not found, and no fewer settings in its settings: nothing of fewer runs; 3 says
         // the MCP server may still be registered, so that install.sh can remove the programs)
         if claude.is_none() {
@@ -1573,9 +1896,16 @@ pub fn uninstall(s: &Setup, o: Opts, t: &mut Talk) -> io::Result<i32> {
     if let Some((file, _, _, said, _)) = &savers {
         // (a settings.json fewer made, nothing else in it: removed, no copy)
         let made = s.home.as_ref().is_ok_and(|h| config::get(&config::read(h), "savers.made") == Some("settings.json"));
-        let gone = made && savers::settings_file(&s.places).ok().and_then(|f| take_back_plan(s).filter(|p| p.0 == f)).is_some_and(|p| p.2 == crate::json::Json::Obj(Vec::new()));
+        // (nothing else once Claude Code took out what fewer added of its plugin, too)
+        let gone = made && savers::settings_file(&s.places).ok().and_then(|f| take_back_plan(s).filter(|p| p.0 == f)).is_some_and(|p| settings_empty(&without_fewers_plugin(&p.2, &parts)));
         let copy = if gone { "the file goes, as fewer made it and nothing else is in it" } else { "a copy of the file is kept next to it" };
         writeln!(t.out, "Claude Code's settings ({}): take out fewer ({}) and its agents' files; {copy}.", file.display(), said.join(", "))?;
+    }
+    if !parts.is_empty() {
+        writeln!(t.out, "Claude Code's plugins: take out {}, which fewer added. The command{}:", plugin_parts_said(&parts), if parts.len() > 1 { "s" } else { "" })?;
+        for a in plugin_back_args(&parts) {
+            t.command(false, &shell_line(&s.claude_shown, &a))?;
+        }
     }
     if o.dry_run {
         writeln!(t.out, "Dry run: nothing was changed.")?;
@@ -1609,6 +1939,14 @@ pub fn uninstall(s: &Setup, o: Opts, t: &mut Talk) -> io::Result<i32> {
                 return Ok(1);
             }
         }
+    }
+    // (Fewer's plugin, only what fewer added, before fewer's own settings: Claude Code takes its
+    // lines for it out of the settings, and fewer's part is then planned on the file as Claude
+    // Code left it, so a file fewer made goes whole)
+    let mut savers = savers;
+    if let (false, Some(c)) = (parts.is_empty(), claude) {
+        plugin_back(c, &parts, &s.home, t)?;
+        savers = take_back_plan(s);
     }
     // (fewer taken out of Claude Code's settings: a chat begun with it keeps its rules, said last)
     let mut took = false;
@@ -1659,10 +1997,14 @@ pub fn uninstall(s: &Setup, o: Opts, t: &mut Talk) -> io::Result<i32> {
         writeln!(t.out, "fewer's slash commands are out of {}.", tilde(&d.join("commands")))?;
     }
     // (an install after an uninstall is a first install: fewer turned on again, not "off, as
-    // it was turned off"; its periods stay for the token card)
+    // it was turned off", and the plugin's question asked again; its periods stay for the token
+    // card)
     if let Ok(h) = &s.home {
         let _ = config::set(h, "savers.on", "");
         let _ = config::set(h, "savers.off", "");
+        if config::get(&config::read(h), PLUGIN_ANSWER).is_some() {
+            let _ = config::set(h, PLUGIN_ANSWER, "");
+        }
     }
     if claude.is_none() {
         // (the command to run later was given above, once)
@@ -1767,6 +2109,34 @@ mod tests {
         ["mcp", "add", "--scope", "user", "fewer", "-e", &h, "--", ME, "mcp"].iter().map(|a| a.to_string()).collect()
     }
 
+    /// A call of Claude Code's plugin commands, as fewer makes them.
+    fn call(args: &[&str]) -> Vec<String> {
+        args.iter().map(|a| a.to_string()).collect()
+    }
+
+    const PLIST: [&str; 3] = ["plugin", "list", "--json"];
+    const MLIST: [&str; 4] = ["plugin", "marketplace", "list", "--json"];
+    const MADD: [&str; 6] = ["plugin", "marketplace", "add", "--scope", "user", "hazemdawahi/fewer"];
+    const PINSTALL: [&str; 5] = ["plugin", "install", "--scope", "user", "fewer@fewer"];
+    const PUNINSTALL: [&str; 5] = ["plugin", "uninstall", "--scope", "user", "fewer@fewer"];
+    const MREMOVE: [&str; 6] = ["plugin", "marketplace", "remove", "--scope", "user", "fewer"];
+
+    /// What install says after the plugin's question when the answer is no (or the input ended).
+    fn plugin_no() -> String {
+        format!("{PLUGIN_QUESTION} [y/N] \n{}\n", wrapped_whole(&format!("Not added. To add it later, type in a Claude Code chat: {PLUGIN_BY_HAND}")))
+    }
+
+    /// The line install says with --yes, or no one to ask.
+    fn plugin_hint() -> String {
+        format!("{}\n", wrapped_whole(&format!("To see what Fewer saved in one line above the prompt, add Fewer's plugin in a Claude Code chat: {PLUGIN_BY_HAND}")))
+    }
+
+    /// Whether the stub (Claude Code) has a plugin or marketplace: its state file there (plugin-ID-SCOPE,
+    /// marketplace-NAME).
+    fn stub_has(d: &Path, state: &str) -> bool {
+        d.join("stub").join(state).exists()
+    }
+
     type Flow = fn(&Setup, Opts, &mut Talk) -> io::Result<i32>;
 
     /// Run install or uninstall with these answers: (exit status, stdout, stderr).
@@ -1804,6 +2174,12 @@ mod tests {
         assert_eq!(args(add_args(None, Path::new(ME))), ["mcp", "add", "--scope", "user", "fewer", "--", ME, "mcp"]);
         assert_eq!(args(get_args()), ["mcp", "get", "fewer"]);
         assert_eq!(args(remove_args()), ["mcp", "remove", "--scope", "user", "fewer"]);
+        // Fewer's plugin: each with an option, which a Claude Code without plugin commands refuses
+        // (2.0.11 took words without one for a chat's first message)
+        for (got, want) in [(plugin_list_args(), &PLIST[..]), (marketplace_list_args(), &MLIST[..]), (marketplace_add_args(), &MADD[..]), (plugin_install_args(), &PINSTALL[..]), (plugin_uninstall_args(), &PUNINSTALL[..]), (marketplace_remove_args(), &MREMOVE[..])] {
+            let got = args(got);
+            assert!(got == want && got.iter().any(|a| a.starts_with("--")), "{got:?}");
+        }
         // as the shell reads them
         #[cfg(unix)]
         {
@@ -1955,7 +2331,8 @@ mod tests {
             assert!(flat(&out).starts_with(&said) && out.matches("is not on PATH").count() == 1, "{out}");
             assert!(out.contains(&format!("\n       {add}\n")) || out.contains("Claude Code has an MCP server named fewer already"), "{out}");
         }
-        assert_eq!(calls(&d), [get_call(), get_call(), add_call(&d.join("home")), get_call()]);
+        // (the plugin's question: listed by the dry run, asked after the install's own)
+        assert_eq!(calls(&d), [get_call(), call(&PLIST), get_call(), add_call(&d.join("home")), call(&PLIST), get_call()]);
         // uninstall names it by its path too
         let remove = String::from_utf8(shell_line(stub.as_os_str(), &remove_args())).unwrap();
         let (code, out, _) = talk(uninstall, &s, Opts { dry_run: false, yes: true }, false, "");
@@ -1969,7 +2346,7 @@ mod tests {
         let (code, out, err) = talk(install, &s, Opts::default(), true, "y\n");
         assert_eq!((code, err.as_str()), (0, ""));
         let home = d.join("home");
-        assert_eq!(calls(&d), [get_call(), add_call(&home)]);
+        assert_eq!(calls(&d), [get_call(), add_call(&home), call(&PLIST)]);
         // what changes is shown before the question, then claude's own output
         let h = home.display();
         assert!(out.starts_with(&format!("fewer will make these changes in Claude Code:\n\n  1. Register fewer's MCP server for all your projects (user scope):\n       claude mcp add --scope user fewer -e FEWER_HOME={h} -- {ME} mcp\n\n  2. Turn fewer on, 86% fewer tokens in our tests")), "{out}");
@@ -1977,10 +2354,11 @@ mod tests {
         assert!(flat(&out).contains("Settings you set yourself stay as they are; fewer off takes all of this back out. 3. Save your Claude Code chats ("), "{out}");
         // (the chats, saved by the same yes, said before the question too)
         assert!(flat(&out).contains(&format!("3. Save your Claude Code chats ({}) on this computer too, in {}, with secrets hidden: the token card and the start card come from them (sessions = on in {}; to stop: fewer memory sessions off). 4. Add fewer's slash commands to Claude Code ({}): /fewer-tokens, /fewer-off, /fewer-on and /fewer-memory. Only you run them: Claude is not told about them. Register fewer and turn it on (the changes above)? [y/N] Added stdio MCP server fewer with command: ", shown(&d, "claude/projects"), tilde(&home), shown(&home, "config"), shown(&d, "claude/commands"))), "{out}");
-        assert_eq!(out.matches("[y/N]").count(), 1, "{out}");
+        // (and the plugin's, once the setup went through: the end of input, a no)
+        assert_eq!(out.matches("[y/N]").count(), 2, "{out}");
         assert_eq!(out.matches("fewer on, 86% fewer tokens in our tests").count(), 1, "{out}");
         assert!(out.contains(&format!("✓ Your Claude Code chats will be saved (sessions = on in {}).\n", shown(&home, "config"))), "{out}");
-        assert!(out.ends_with(&format!("{USE_LINE}\n")));
+        assert!(out.ends_with(&format!("{}{USE_LINE}\n", plugin_no())), "{out}");
         // the stub read the arguments as claude does
         let server = fs::read_to_string(d.join("stub").join("server-fewer")).unwrap();
         assert_eq!(server, format!("scope=user\ncommand={ME}\narg=mcp\nenv=FEWER_HOME={h}\n"));
@@ -2003,10 +2381,12 @@ mod tests {
         let (d, s) = setup("yes-no");
         let (code, out, _) = talk(install, &s, Opts::default(), true, "yes\nno\n");
         assert_eq!(code, 0);
-        assert_eq!(calls(&d).len(), 2);
+        assert_eq!(calls(&d).len(), 3);
         assert!(d.join("stub").join("server-fewer").exists());
-        // one question only: the chats are saved under the same yes
-        assert_eq!(out.matches("[y/N]").count(), 1, "{out}");
+        // no question of the chats: they are saved under the same yes; the second answers the
+        // plugin's
+        assert_eq!(out.matches("[y/N]").count(), 2, "{out}");
+        assert!(out.contains(&format!("{PLUGIN_QUESTION} [y/N] Not added.")), "{out}");
         assert_eq!(config_rest(&d).as_deref(), Some("sessions = on\nsessions.codex = off\nsessions.aider = off\nsessions.cline = off\nsessions.cursor = off\n"));
         fs::remove_dir_all(&d).unwrap();
 
@@ -2035,12 +2415,17 @@ mod tests {
         assert!(flat(&out).contains(&format!("3. Save your Claude Code chats ({}) on this computer too, in {}, with secrets hidden: the token card and the start card come from them (sessions = on in {}; to stop: fewer memory sessions off).", shown(&d, "claude/projects"), tilde(&d.join("home")), tilde(&file))), "{out}");
         assert!(out.ends_with("Dry run: nothing was changed. `fewer install` asks \"Register fewer and turn it on (the changes above)? [y/N]\" and makes them on a yes; `fewer off` takes fewer back out.\n"), "{out}");
         assert!(!out.contains("Register it?") && !out.contains("[y/N] "));
+        // (the plugin's question, which a yes and the setup are followed by, listed)
+        assert!(flat(&out).contains(&format!("After the setup, one more question: \"{PLUGIN_QUESTION} [y/N]\" Dry run: nothing was changed.")), "{out}");
         // (fewer sets no window: the plan says nothing of one)
         assert!(flat(&out).contains("new and compacted chats start with fewer's card. ") && !out.contains("autoCompactWindow") && !out.contains("compacted at"), "{out}");
         assert!(!d.join("claude").exists());
-        let (code, _, _) = talk(install, &s, Opts { dry_run: true, yes: true }, false, "");
+        let (code, out, _) = talk(install, &s, Opts { dry_run: true, yes: true }, false, "");
         assert_eq!(code, 0);
-        assert_eq!(calls(&d), [get_call(), get_call()]);
+        // (with --yes: the line it would say instead)
+        assert!(out.contains(&plugin_hint()) && !out.contains(PLUGIN_QUESTION), "{out}");
+        assert_eq!(calls(&d), [get_call(), call(&PLIST), get_call(), call(&PLIST)]);
+        assert!(config_text(&d).is_none() && !stub_has(&d, "marketplace-fewer"));
         assert!(!d.join("stub").join("server-fewer").exists());
         assert!(!d.join("home").exists());
 
@@ -2049,7 +2434,7 @@ mod tests {
         assert_eq!(code, 1);
         assert!(err.contains("not registered: stdin is not a terminal"), "{err}");
         assert!(out.contains("\n       claude mcp add --scope user fewer -e "), "{out}");
-        assert_eq!(calls(&d).len(), 3);
+        assert_eq!(calls(&d).len(), 5);
         assert!(!d.join("stub").join("server-fewer").exists());
         assert!(!d.join("claude").exists());
 
@@ -2061,7 +2446,9 @@ mod tests {
         // (--yes is the yes to the one question: the chats are saved too)
         assert!(out.contains("✓ Your Claude Code chats will be saved (sessions = on in "), "{out}");
         assert!(flat(&out).contains("✓ fewer is on: new Claude Code chats get all of it; older chats you reopen get its shorter outputs and read-ahead"), "{out}");
-        assert_eq!(calls(&d)[3..], [get_call(), add_call(&d.join("home"))]);
+        // (Fewer's plugin not added: how to add it in a chat, said once, before the use line)
+        assert!(out.ends_with(&format!("{}{USE_LINE}\n", plugin_hint())), "{out}");
+        assert_eq!(calls(&d)[5..], [get_call(), add_call(&d.join("home")), call(&PLIST)]);
         assert_eq!(config_rest(&d).as_deref(), Some("sessions = on\nsessions.codex = off\nsessions.aider = off\nsessions.cline = off\nsessions.cursor = off\n"));
         let settings = fs::read_to_string(d.join("claude").join("settings.json")).unwrap();
         assert!(settings.contains(&format!("\"command\": \"FEWER_HOME={} {ME} hook post-bash\"", hook_home(&d.join("home")))), "{settings}");
@@ -2097,7 +2484,7 @@ mod tests {
         assert!(out.contains(&format!("  Command: {ME}\n")));
         assert!(out.contains("It is left as it is.\n"), "{out}");
         assert!(!out.contains("[y/N]") && out.contains("fewer is on already in"), "{out}");
-        assert_eq!(calls(&d).len(), 6);
+        assert_eq!(calls(&d).len(), 9);
         // uninstall takes it all back: the settings as they were, the agents' files gone
         let (code, out, _) = talk(uninstall, &s, Opts::default(), true, "y\n");
         assert_eq!(code, 0, "{out}");
@@ -2219,7 +2606,8 @@ mod tests {
             fs::write(d.join("home").join("config"), before).unwrap();
             let (code, out, _) = talk(install, &s, Opts::default(), true, "y\n");
             assert_eq!(code, 0, "{before:?}");
-            assert_eq!(out.matches("[y/N]").count(), 1, "{out}");
+            // (install's question and the plugin's: none of the chats)
+            assert_eq!(out.matches("[y/N]").count(), 2, "{out}");
             assert_eq!(config_rest(&d).as_deref(), Some(*after), "{before:?}");
             fs::remove_dir_all(&d).unwrap();
         }
@@ -2865,11 +3253,12 @@ mod tests {
         fs::write(&file, theirs).unwrap();
         let (code, out, err) = talk(install, &s, Opts::default(), true, "y\n");
         assert_eq!((code, err.as_str()), (0, ""), "{out}");
-        assert_eq!(out.matches("[y/N]").count(), 1, "{out}");
+        // (and the plugin's question, after the setup)
+        assert_eq!(out.matches("[y/N]").count(), 2, "{out}");
         // (the developer's window is theirs: kept, and not mentioned)
         assert!(!out.contains("autoCompactWindow") && !restart_said(&out), "{out}");
         let h = d.join("home").display().to_string();
-        assert!(flat(&out).contains("✓ fewer is on (a copy of the file before this change: ") && flat(&out).ends_with(&flat(&format!("new Claude Code chats get all of it; older chats you reopen get its shorter outputs and read-ahead.\n✓ fewer's slash commands are in Claude Code: type /fewer in a chat (/fewer-tokens, /fewer-off, /fewer-on, /fewer-memory).\n{USE_LINE}"))), "{out}");
+        assert!(flat(&out).contains("✓ fewer is on (a copy of the file before this change: ") && flat(&out).ends_with(&flat(&format!("new Claude Code chats get all of it; older chats you reopen get its shorter outputs and read-ahead.\n✓ fewer's slash commands are in Claude Code: type /fewer in a chat (/fewer-tokens, /fewer-off, /fewer-on, /fewer-memory).\n{}{USE_LINE}", plugin_no()))), "{out}");
         let now = fs::read_to_string(&file).unwrap();
         let h_cmd = hook_home(Path::new(&h));
         assert!(now.starts_with("{\n  \"model\": \"opus\",\n  \"autoCompactWindow\": 400000,\n  \"hooks\": {\n") && now.contains(&format!("FEWER_HOME={h_cmd} /opt/fewer/bin/fewer hook precompact")), "{now}");
@@ -2949,7 +3338,7 @@ mod tests {
         fs::write(d2.join("claude").join("settings.json"), "{ // mine\n}").unwrap();
         let (code, out, _) = talk(install, &s2, Opts::default(), true, "y\n");
         assert_eq!(code, 0);
-        assert_eq!(out.matches("[y/N]").count(), 1, "{out}");
+        assert_eq!(out.matches("[y/N]").count(), 2, "{out}");
         assert!(out.contains("fewer is not turned on: ") && out.contains("left as it is"), "{out}");
         assert_eq!(fs::read_to_string(d2.join("claude").join("settings.json")).unwrap(), "{ // mine\n}");
         // an agent file of someone else's: not turned on, nothing written
@@ -3052,5 +3441,352 @@ mod tests {
         assert!(calls(&d2).is_empty());
         fs::remove_dir_all(&d).unwrap();
         fs::remove_dir_all(&d2).unwrap();
+    }
+
+    /// Put a plugin or marketplace into the stub's (Claude Code's) records, as the person adding
+    /// it would: plugin-ID-SCOPE, marketplace-NAME (the stub's state files).
+    fn stub_put(d: &Path, state: &str, text: &str) {
+        fs::write(d.join("stub").join(state), text).unwrap();
+    }
+
+    /// The store's records of the plugin: (the answer, what fewer added).
+    fn plugin_record(d: &Path) -> (Option<String>, Option<String>) {
+        let cfg = config::read(&d.join("home"));
+        (config::get(&cfg, PLUGIN_ANSWER).map(str::to_string), config::get(&cfg, PLUGIN_ADDED).map(str::to_string))
+    }
+
+    const MCP_REMOVE: [&str; 5] = ["mcp", "remove", "--scope", "user", "fewer"];
+
+    /// Whether `out` says anything of Fewer's plugin (the tests' folders, in the paths shown, are
+    /// named for it).
+    fn says_plugin(out: &str) -> bool {
+        ["Fewer's plugin", "/plugin ", "claude plugin", PLUGIN_QUESTION].iter().any(|w| out.contains(w))
+    }
+
+    #[test]
+    fn the_plugin_is_offered_once_and_added_on_a_yes() {
+        let (d, s) = setup("plugin-yes");
+        let home = d.join("home");
+        let yes = Opts { yes: true, ..Opts::default() };
+        let (code, out, err) = talk(install, &s, Opts::default(), true, "y\ny\n");
+        assert_eq!((code, err.as_str()), (0, ""), "{out}");
+        // asked once, after the setup and before the use line; a line says it is being added
+        // (fetching from GitHub can take long); Claude Code's own commands: the marketplace first
+        // (Claude Code did not know it), then the plugin, at user scope; one line says what
+        // happened (Claude Code's own lines are not shown)
+        assert_eq!(out.matches(PLUGIN_QUESTION).count(), 1, "{out}");
+        assert!(out.ends_with(&format!("{PLUGIN_QUESTION} [y/N] {PLUGIN_ADDING}\n✓ Fewer's plugin is added: new chats show what Fewer saved above the prompt.\n{USE_LINE}\n")), "{out}");
+        assert!(!out.contains("Adding marketplace") && !out.contains("Installing plugin"), "{out}");
+        assert_eq!(calls(&d), [get_call(), add_call(&home), call(&PLIST), call(&MLIST), call(&MADD), call(&PINSTALL)]);
+        assert!(stub_has(&d, "marketplace-fewer") && stub_has(&d, "plugin-fewer@fewer-user"));
+        // the answer, and what fewer added, recorded
+        assert_eq!(plugin_record(&d), (Some("yes".into()), Some("marketplace,plugin".into())));
+        // an update and an install again (registered already), fewer off and on: nothing asked,
+        // said or run of it; fewer off leaves the plugin (it draws no line while fewer is off)
+        let n = calls(&d).len();
+        for (o, asks) in [(yes, false), (Opts::default(), true)] {
+            let (code, out, _) = talk(install, &s, o, asks, "y\ny\n");
+            assert!(code == 0 && !says_plugin(&out) && !out.contains("[y/N]"), "{out}");
+        }
+        assert_eq!(talk(OFF, &s, Opts::default(), false, "").0, 0);
+        assert_eq!(talk(ON, &s, yes, false, "").0, 0);
+        assert_eq!(calls(&d)[n..], [get_call(), get_call()]);
+        assert!(stub_has(&d, "plugin-fewer@fewer-user") && stub_has(&d, "marketplace-fewer"));
+        assert_eq!(plugin_record(&d), (Some("yes".into()), Some("marketplace,plugin".into())));
+        // uninstall: a dry run lists it and runs nothing of it; then listed, and taken back with
+        // Claude Code's own commands; the records cleared, so an install after it asks again
+        let (code, out, _) = talk(uninstall, &s, Opts { dry_run: true, yes: true }, false, "");
+        assert!(code == 0 && out.ends_with("Claude Code's plugins: take out Fewer's plugin and its marketplace, which fewer added. The commands:\n  claude plugin uninstall --scope user fewer@fewer\n  claude plugin marketplace remove --scope user fewer\nDry run: nothing was changed.\n"), "{out}");
+        assert_eq!(calls(&d)[n + 2..], [get_call()]);
+        assert!(stub_has(&d, "plugin-fewer@fewer-user") && plugin_record(&d).1.as_deref() == Some("marketplace,plugin"));
+        let n = n + 1;
+        let (code, out, err) = talk(uninstall, &s, Opts::default(), true, "y\n");
+        assert_eq!((code, err.as_str()), (0, ""), "{out}");
+        assert!(out.contains("Claude Code's plugins: take out Fewer's plugin and its marketplace, which fewer added. The commands:\n  claude plugin uninstall --scope user fewer@fewer\n  claude plugin marketplace remove --scope user fewer\nRemove it? [y/N] "), "{out}");
+        assert!(out.contains("\nFewer's plugin and its marketplace are out of Claude Code.\n") && out.ends_with(&gone_said()), "{out}");
+        // (the plugin first: Claude Code changes the settings, fewer's part then planned on them)
+        assert!(out.find("Fewer's plugin and its marketplace are out") < out.find("fewer is out of "), "{out}");
+        assert_eq!(calls(&d)[n + 2..], [get_call(), call(&MCP_REMOVE), call(&PLIST), call(&PUNINSTALL), call(&MLIST), call(&MREMOVE)]);
+        assert!(!stub_has(&d, "marketplace-fewer") && !stub_has(&d, "plugin-fewer@fewer-user"));
+        assert_eq!(plugin_record(&d), (Some(String::new()), Some(String::new())));
+        let (code, out, _) = talk(install, &s, Opts::default(), true, "y\nn\n");
+        assert!(code == 0 && out.contains(&format!("{PLUGIN_QUESTION} [y/N] Not added. To add it later")), "{out}");
+        assert_eq!(plugin_record(&d).0.as_deref(), Some("no"));
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn the_plugin_is_not_offered_when_claude_code_has_it() {
+        // (the person added it: at user scope, turned off, in another project, or from a
+        // marketplace of their own; or the plugin's /fewer-install runs this install, with
+        // --yes): Claude Code's own records say so, and nothing of it is asked, said, run (but that
+        // look) or recorded; uninstall leaves it
+        let theirs = [("plugin-fewer@fewer-user", "enabled=true\n"), ("plugin-fewer@fewer-user", "enabled=false\n"), ("plugin-fewer@fewer-project", "enabled=true\nproject=/w/other\n"), ("plugin-fewer@mine-user", "enabled=true\n")];
+        for (i, (file, state)) in theirs.iter().enumerate() {
+            for (o, asks) in [(Opts::default(), true), (Opts { yes: true, ..Opts::default() }, false)] {
+                let (d, s) = setup(&format!("plugin-theirs-{i}-{}", o.yes));
+                stub_put(&d, "marketplace-fewer", "scope=user\nrepo=hazemdawahi/fewer\n");
+                stub_put(&d, file, state);
+                let (code, out, _) = talk(install, &s, o, asks, "y\ny\n");
+                assert!(code == 0 && out.matches("[y/N]").count() == usize::from(asks) && !says_plugin(&out) && out.ends_with(&format!("in a chat (/fewer-tokens, /fewer-off, /fewer-on, /fewer-memory).\n{USE_LINE}\n")), "{file}: {out}");
+                assert_eq!(plugin_record(&d), (None, None), "{file}");
+                let (code, out, _) = talk(uninstall, &s, Opts { yes: true, ..Opts::default() }, false, "");
+                assert!(code == 0 && !says_plugin(&out), "{file}: {out}");
+                assert!(stub_has(&d, file) && stub_has(&d, "marketplace-fewer"), "{file}");
+                assert!(calls(&d).iter().filter(|c| c[0] == "plugin").all(|c| *c == call(&PLIST)), "{file}: {:?}", calls(&d));
+                fs::remove_dir_all(&d).unwrap();
+            }
+        }
+    }
+
+    #[test]
+    fn a_plugin_that_cannot_be_added_is_said_and_install_succeeds() {
+        // no network: Claude Code cannot fetch the marketplace; said in its words, with the two
+        // chat commands, before the use line; exit 0, nothing recorded as fewer's
+        let (d, s) = setup("plugin-no-network");
+        stub_put(&d, "fail-marketplace", "");
+        let (code, out, err) = talk(install, &s, Opts::default(), true, "y\ny\n");
+        assert_eq!((code, err.as_str()), (0, ""), "{out}");
+        let said = wrapped_whole(&format!("Fewer's plugin was not added. Claude Code said: Failed to add marketplace: Fetching the marketplace from GitHub failed on both attempts. To add it, type in a Claude Code chat: {PLUGIN_BY_HAND}"));
+        assert!(out.ends_with(&format!("{PLUGIN_QUESTION} [y/N] {PLUGIN_ADDING}\n{said}\n{USE_LINE}\n")), "{out}");
+        assert_eq!(plugin_record(&d), (Some("yes".into()), None));
+        assert!(!stub_has(&d, "marketplace-fewer"));
+        fs::remove_dir_all(&d).unwrap();
+
+        // the marketplace added, the plugin not: the marketplace recorded as fewer's, and
+        // uninstall takes it back
+        let (d, s) = setup("plugin-install-fails");
+        stub_put(&d, "fail-install", "");
+        let (code, out, _) = talk(install, &s, Opts::default(), true, "y\ny\n");
+        assert!(code == 0 && flat(&out).contains(&format!("Fewer's plugin was not added. Claude Code said: Failed to install plugin \"fewer@fewer\": Plugin \"fewer\" not found in marketplace \"fewer\". To add it, type in a Claude Code chat: {PLUGIN_BY_HAND}")), "{out}");
+        assert_eq!(plugin_record(&d), (Some("yes".into()), Some("marketplace".into())));
+        let (code, out, _) = talk(uninstall, &s, Opts { yes: true, ..Opts::default() }, false, "");
+        assert!(code == 0 && out.contains("Claude Code's plugins: take out Fewer's plugin marketplace, which fewer added. The command:\n  claude plugin marketplace remove --scope user fewer\n") && out.contains("\nFewer's plugin marketplace is out of Claude Code.\n"), "{out}");
+        assert!(!stub_has(&d, "marketplace-fewer"));
+        fs::remove_dir_all(&d).unwrap();
+
+        // a Claude Code without plugin commands (as 2.0.11): it cannot list its plugins, so a yes
+        // could not be carried out: not asked, no answer recorded (a later first install asks),
+        // why said with the chat commands, also by a dry run; never a chat started; with --yes the
+        // line on how to add it, as when Claude Code does not have it
+        for (o, asks) in [(Opts::default(), true), (Opts { yes: true, ..Opts::default() }, false)] {
+            let (d, s) = setup(&format!("plugin-old-claude-{}", o.yes));
+            stub_put(&d, "no-plugin-commands", "");
+            let cannot = format!("{}\n", wrapped_whole(&format!("Fewer's plugin cannot be added now. {TOO_OLD} To add it, type in a Claude Code chat: {PLUGIN_BY_HAND}")));
+            if asks {
+                let (code, out, _) = talk(install, &s, Opts { dry_run: true, ..o }, asks, "");
+                assert!(code == 0 && out.contains(&format!("{cannot}Dry run: nothing was changed.")) && !out.contains(PLUGIN_QUESTION), "{out}");
+            }
+            let n = calls(&d).len();
+            let (code, out, _) = talk(install, &s, o, asks, "y\ny\n");
+            let want = if asks { cannot } else { plugin_hint() };
+            assert!(code == 0 && out.ends_with(&format!("{want}{USE_LINE}\n")) && out.matches("[y/N]").count() == usize::from(asks) && !out.contains(PLUGIN_QUESTION), "{out}");
+            assert_eq!(calls(&d)[n..], [get_call(), add_call(&d.join("home")), call(&PLIST)]);
+            assert!(!stub_has(&d, "chat-started") && plugin_record(&d) == (None, None));
+            fs::remove_dir_all(&d).unwrap();
+        }
+
+        // --yes in a terminal: no question, nothing added, the line on how to add it
+        let (d, s) = setup("plugin-yes-in-terminal");
+        let (code, out, _) = talk(install, &s, Opts { yes: true, ..Opts::default() }, true, "y\ny\n");
+        assert!(code == 0 && !out.contains("[y/N]") && out.ends_with(&format!("{}{USE_LINE}\n", plugin_hint())), "{out}");
+        assert!(plugin_record(&d) == (None, None) && !calls(&d).iter().any(|c| *c == call(&MLIST) || *c == call(&MADD) || *c == call(&PINSTALL)), "{:?}", calls(&d));
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn after_a_no_the_plugin_is_not_asked_again() {
+        let (d, s) = setup("plugin-no");
+        let yes = Opts { yes: true, ..Opts::default() };
+        let (code, out, _) = talk(install, &s, Opts::default(), true, "y\nn\n");
+        assert!(code == 0 && out.contains(&format!("{PLUGIN_QUESTION} [y/N] Not added. To add it later")), "{out}");
+        assert_eq!(plugin_record(&d), (Some("no".into()), None));
+        assert!(!stub_has(&d, "marketplace-fewer"));
+        let n = calls(&d).len();
+        // an update (install --yes), an install again in a terminal, fewer off and on: never
+        // asked again, nothing run of it
+        for (o, asks) in [(yes, false), (Opts::default(), true)] {
+            let (code, out, _) = talk(install, &s, o, asks, "y\ny\n");
+            assert!(code == 0 && !says_plugin(&out) && !out.contains("[y/N]"), "{out}");
+        }
+        assert_eq!(talk(OFF, &s, Opts::default(), false, "").0, 0);
+        assert_eq!(talk(ON, &s, yes, false, "").0, 0);
+        // nor an install that registers fewer again (its MCP server removed by hand, fewer off):
+        // asked once per computer
+        assert_eq!(talk(OFF, &s, Opts::default(), false, "").0, 0);
+        fs::remove_file(d.join("stub").join("server-fewer")).unwrap();
+        let (code, out, _) = talk(install, &s, Opts::default(), true, "y\ny\n");
+        assert!(code == 0 && out.matches("[y/N]").count() == 1 && !says_plugin(&out) && out.ends_with(&format!("/fewer-memory).\n{USE_LINE}\n")), "{out}");
+        assert!(calls(&d)[n..].iter().all(|c| c[0] == "mcp"), "{:?}", calls(&d));
+        assert_eq!(plugin_record(&d), (Some("no".into()), None));
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn uninstall_takes_back_only_what_fewer_added_of_the_plugin() {
+        let yes = Opts { yes: true, ..Opts::default() };
+        // the person's marketplace, fewer's plugin: the plugin goes, their marketplace stays
+        let (d, s) = setup("plugin-their-marketplace");
+        stub_put(&d, "marketplace-fewer", "scope=user\nrepo=hazemdawahi/fewer\n");
+        assert_eq!(talk(install, &s, Opts::default(), true, "y\ny\n").0, 0);
+        assert_eq!(plugin_record(&d), (Some("yes".into()), Some("plugin".into())));
+        assert!(!calls(&d).contains(&call(&MADD)));
+        let n = calls(&d).len();
+        let (code, out, _) = talk(uninstall, &s, yes, false, "");
+        assert!(code == 0 && out.contains("Claude Code's plugins: take out Fewer's plugin, which fewer added. The command:\n  claude plugin uninstall --scope user fewer@fewer\n") && out.contains("\nFewer's plugin is out of Claude Code.\n"), "{out}");
+        assert_eq!(calls(&d)[n..], [get_call(), call(&MCP_REMOVE), call(&PLIST), call(&PUNINSTALL)]);
+        assert!(stub_has(&d, "marketplace-fewer") && !stub_has(&d, "plugin-fewer@fewer-user"));
+        fs::remove_dir_all(&d).unwrap();
+
+        // fewer's plugin and marketplace, and the person's own install of the plugin in a project
+        // since: fewer's goes; the marketplace stays for theirs (removing it would uninstall theirs)
+        let (d, s) = setup("plugin-theirs-since");
+        assert_eq!(talk(install, &s, Opts::default(), true, "y\ny\n").0, 0);
+        stub_put(&d, "plugin-fewer@fewer-project", "enabled=true\nproject=/w/mine\n");
+        let (code, out, _) = talk(uninstall, &s, yes, false, "");
+        assert!(code == 0 && out.contains("\nFewer's plugin is out of Claude Code.\nFewer's plugin marketplace stays in Claude Code: a plugin you installed comes from it.\n"), "{out}");
+        assert!(stub_has(&d, "marketplace-fewer") && stub_has(&d, "plugin-fewer@fewer-project") && !stub_has(&d, "plugin-fewer@fewer-user"));
+        assert!(!calls(&d).contains(&call(&MREMOVE)));
+        assert_eq!(plugin_record(&d).1.as_deref(), Some(""));
+        fs::remove_dir_all(&d).unwrap();
+
+        // fewer's plugin uninstalled by the person since, and installed again in a project of
+        // theirs: none of fewer's at user scope to take out (nothing run, nothing said of it); the
+        // marketplace stays for theirs
+        let (d, s) = setup("plugin-moved-to-project");
+        assert_eq!(talk(install, &s, Opts::default(), true, "y\ny\n").0, 0);
+        fs::remove_file(d.join("stub").join("plugin-fewer@fewer-user")).unwrap();
+        stub_put(&d, "plugin-fewer@fewer-project", "enabled=true\nproject=/w/mine\n");
+        let (code, out, _) = talk(uninstall, &s, yes, false, "");
+        assert!(code == 0 && !out.contains("not taken out") && !out.contains("Fewer's plugin is out") && out.contains("\nFewer's plugin marketplace stays in Claude Code: a plugin you installed comes from it.\n"), "{out}");
+        assert!(!calls(&d).contains(&call(&PUNINSTALL)) && !calls(&d).contains(&call(&MREMOVE)), "{:?}", calls(&d));
+        assert!(stub_has(&d, "marketplace-fewer") && stub_has(&d, "plugin-fewer@fewer-project"));
+        assert_eq!(plugin_record(&d).1.as_deref(), Some(""));
+        fs::remove_dir_all(&d).unwrap();
+
+        // fewer's, removed by the person since: nothing to take out, nothing said of it
+        let (d, s) = setup("plugin-gone-since");
+        assert_eq!(talk(install, &s, Opts::default(), true, "y\ny\n").0, 0);
+        for f in ["plugin-fewer@fewer-user", "marketplace-fewer"] {
+            fs::remove_file(d.join("stub").join(f)).unwrap();
+        }
+        let (code, out, _) = talk(uninstall, &s, yes, false, "");
+        assert!(code == 0 && !out.contains("out of Claude Code.\nFewer's") && !out.contains("not taken out") && out.ends_with(&gone_said()), "{out}");
+        assert!(!calls(&d).contains(&call(&PUNINSTALL)) && !calls(&d).contains(&call(&MREMOVE)));
+        assert_eq!(plugin_record(&d), (Some(String::new()), Some(String::new())));
+        fs::remove_dir_all(&d).unwrap();
+
+        // an install from before the plugin was offered (1.2.12 and before: no record), the
+        // plugin added by the person: uninstall says and runs nothing of it, as before
+        let (d, s) = setup("plugin-old-install");
+        assert_eq!(talk(install, &s, yes, false, "").0, 0);
+        let cfg = config::read(&d.join("home"));
+        assert!(config::get(&cfg, PLUGIN_ANSWER).is_none() && config::get(&cfg, PLUGIN_ADDED).is_none(), "{cfg:?}");
+        stub_put(&d, "marketplace-fewer", "scope=user\nrepo=hazemdawahi/fewer\n");
+        stub_put(&d, "plugin-fewer@fewer-user", "enabled=true\n");
+        let n = calls(&d).len();
+        let (code, out, _) = talk(uninstall, &s, yes, false, "");
+        assert!(code == 0 && !says_plugin(&out) && out.ends_with(&gone_said()), "{out}");
+        assert_eq!(calls(&d)[n..], [get_call(), call(&MCP_REMOVE)]);
+        assert!(stub_has(&d, "plugin-fewer@fewer-user") && stub_has(&d, "marketplace-fewer"));
+        assert_eq!(plugin_record(&d), (None, None));
+        fs::remove_dir_all(&d).unwrap();
+
+        // Claude Code too old by then: said, with the chat commands; the record kept
+        let (d, s) = setup("plugin-back-fails");
+        assert_eq!(talk(install, &s, Opts::default(), true, "y\ny\n").0, 0);
+        stub_put(&d, "no-plugin-commands", "");
+        let (code, out, _) = talk(uninstall, &s, yes, false, "");
+        assert!(code == 0 && flat(&out).contains(&format!("Fewer's plugin and its marketplace were not taken out. {TOO_OLD} To take it out, type in a Claude Code chat: /plugin uninstall fewer@fewer, then /plugin marketplace remove fewer")), "{out}");
+        assert_eq!(plugin_record(&d).1.as_deref(), Some("marketplace,plugin"));
+        assert!(!stub_has(&d, "chat-started"));
+        fs::remove_dir_all(&d).unwrap();
+
+        // Claude Code not found: the commands to run later, the record kept
+        let (d, s) = setup("plugin-no-claude");
+        assert_eq!(talk(install, &s, Opts::default(), true, "y\ny\n").0, 0);
+        let no_claude = Setup { claude: Some(Err("Claude Code (claude) is not on PATH".into())), ..s };
+        let (code, out, _) = talk(uninstall, &no_claude, yes, false, "");
+        assert!(code == 3 && out.starts_with("Claude Code (claude) is not on PATH, so fewer's MCP server cannot be taken out of Claude Code now. When Claude Code is there, run:\n  claude mcp remove --scope user fewer\n  claude plugin uninstall --scope user fewer@fewer\n  claude plugin marketplace remove --scope user fewer\n"), "{out}");
+        assert_eq!(plugin_record(&d).1.as_deref(), Some("marketplace,plugin"));
+        assert!(stub_has(&d, "plugin-fewer@fewer-user"));
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn a_settings_file_fewer_made_goes_with_the_plugin() {
+        // (Claude Code 2.1.332 writes the plugin's and its marketplace's lines into the settings it
+        // installs them in, and leaves both keys empty once it took them out)
+        let rec = r#"{"source":{"source":"github","repo":"hazemdawahi/fewer"}}"#;
+        let with = json_of(&format!(r#"{{"enabledPlugins":{{"fewer@fewer":true}},"extraKnownMarketplaces":{{"fewer":{rec}}}}}"#));
+        assert!(!settings_empty(&with) && settings_empty(&without_fewers_plugin(&with, &["plugin", "marketplace"])));
+        assert!(!settings_empty(&without_fewers_plugin(&with, &["plugin"])));
+        let theirs = json_of(r#"{"enabledPlugins":{"fewer@fewer":true,"mine@x":true},"extraKnownMarketplaces":{}}"#);
+        assert!(!settings_empty(&without_fewers_plugin(&theirs, &["plugin", "marketplace"])));
+        assert!(settings_empty(&json_of("{}")) && !settings_empty(&json_of(r#"{"model":"opus"}"#)) && !settings_empty(&json_of(r#"{"enabledPlugins":[]}"#)));
+        // uninstall, fewer having made the file and added the plugin, Claude Code's empty keys
+        // left in it as it leaves them: the file goes, no copy kept
+        let (d, s) = setup("plugin-made-file");
+        assert_eq!(talk(install, &s, Opts::default(), true, "y\ny\n").0, 0);
+        let file = d.join("claude").join("settings.json");
+        let mut now = json_in(&file);
+        now.set("enabledPlugins", json_of("{}"));
+        now.set("extraKnownMarketplaces", json_of("{}"));
+        fs::write(&file, savers::pretty(&now)).unwrap();
+        let (code, out, _) = talk(uninstall, &s, Opts { yes: true, ..Opts::default() }, false, "");
+        assert!(code == 0 && out.contains("; the file goes, as fewer made it and nothing else is in it.\n") && out.contains("\nFewer's plugin and its marketplace are out of Claude Code.\n"), "{out}");
+        assert!(!file.exists() && fs::read_dir(d.join("claude")).unwrap().all(|e| !e.unwrap().file_name().to_string_lossy().starts_with("settings.json")), "{out}");
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn a_chat_command_is_never_cut() {
+        // (the commands fewer names are those it keeps whole, on one line of the screen)
+        assert!(PLUGIN_BY_HAND.contains(CHAT_COMMANDS[0]) && PLUGIN_BY_HAND.contains(CHAT_COMMANDS[1]));
+        assert_eq!(plugin_back_by_hand(&["plugin", "marketplace"]), format!("{}, then {}", CHAT_COMMANDS[2], CHAT_COMMANDS[3]));
+        let failed = wrapped_whole(&format!("Fewer's plugin and its marketplace were not taken out. Claude Code said: x. To take it out, type in a Claude Code chat: {}", plugin_back_by_hand(&["plugin", "marketplace"])));
+        for text in [plugin_no(), plugin_hint(), failed] {
+            for c in CHAT_COMMANDS {
+                assert_eq!(text.contains(c), text.lines().any(|l| l.contains(c)), "{c}: {text}");
+            }
+            assert!(text.lines().all(|l| l.chars().count() <= WIDTH), "{text}");
+            assert!(!text.contains('\u{1}'), "{text:?}");
+        }
+        // (a text holding none: as wrapped)
+        assert_eq!(wrapped_whole(WINDOW_BACK), wrapped("", "", WINDOW_BACK));
+    }
+
+    #[test]
+    fn what_claude_code_said_of_a_plugin_command() {
+        // (2.1.332 through one pipe as run_claude reads it, probed 2026-12-01: its progress text on
+        // stdout has no line end until after the failure on stderr, so the failure comes on that
+        // line; with no network, and for a plugin its marketplace does not list)
+        let no_network = "Adding marketplace…✘ Failed to add marketplace: Fetching the marketplace from GitHub failed on both attempts. HTTPS (https://github.com/hazemdawahi/fewer.git): Failed to clone marketplace repository: Cloning into '/x/hazemdawahi-fewer..clone'...\nfatal: unable to access 'https://github.com/hazemdawahi/fewer.git/': Failed to connect to github.com port 443 after 2 ms: Couldn't connect to server\n\nSSH (git@github.com:hazemdawahi/fewer.git): Failed to clone marketplace repository: SSH authentication failed. Please ensure your SSH keys are configured for GitHub, or use an HTTPS URL instead.\n\nOriginal error: Cloning into '/x/hazemdawahi-fewer..clone'...\nssh: connect to host github.com port 22: Operation not permitted \nfatal: Could not read from remote repository.\n\nPlease make sure you have the correct access rights\nand the repository exists.\n\n";
+        let added = "Claude Code said: Failed to add marketplace: Fetching the marketplace from GitHub failed on both attempts.";
+        let unknown = "Installing plugin \"x@fewer\"...✘ Failed to install plugin \"x@fewer\": Plugin \"x\" not found in marketplace \"fewer\". Your local copy may be out of date — try `claude plugin marketplace update fewer`.\n\n";
+        let installed = "Claude Code said: Failed to install plugin \"x@fewer\": Plugin \"x\" not found in marketplace \"fewer\".";
+        let gone = "✘ Failed to uninstall plugin \"fewer@fewer\": Plugin \"fewer@fewer\" not found in installed plugins\n";
+        let uninstalled = "Claude Code said: Failed to uninstall plugin \"fewer@fewer\": Plugin \"fewer@fewer\" not found in installed plugins.";
+        // (each also with × for ✘, as 2.1.332 marks it with TERM=linux, and with the mark at a
+        // line's start, as the two streams read apart have it)
+        for (text, said) in [(no_network, added), (unknown, installed), (gone, uninstalled)] {
+            for t in [text.to_string(), text.replace('✘', "×"), text.replace("…✘", "…\n✘").replace("...✘", "...\n✘")] {
+                assert_eq!(plugin_failed(t.as_bytes()), said, "{t:?}");
+            }
+        }
+        // (2.0.11, which has no plugin commands, and 2.1.332 for a command it does not have)
+        for old in ["error: unknown option '--json'\n", "✘ unknown command \"plugn\"\n  └ Did you mean claude plugin?\n", "× unknown command \"plugn\"\n"] {
+            assert_eq!(plugin_failed(old.as_bytes()), TOO_OLD, "{old:?}");
+        }
+        // (a mark with nothing after it on its line: as when there is none)
+        assert_eq!(plugin_failed("Adding marketplace…✘\nerror: no room\n".as_bytes()), "Claude Code said: error: no room.");
+        assert_eq!(plugin_failed(b""), "Claude Code said nothing of why.");
+        assert_eq!(plugin_failed(b"something odd\nat the end.\n"), "Claude Code said: at the end.");
+        // the list in a --json command's output, also with a warning before or after it
+        for text in ["[{\"id\":\"a\"}]", "[\n  {\n    \"id\": \"a\"\n  }\n]\n", "Warning: x\n[\n {\"id\":\"a\"}\n]\n", "[\n {\"id\":\"a\"}\n]\nWarning: y [z]\n"] {
+            assert_eq!(json_list_in(text.as_bytes()).map(|l| l.len()), Some(1), "{text:?}");
+        }
+        assert_eq!(json_list_in(b"[]\n"), Some(Vec::new()));
+        assert!(json_list_in(b"error: no\n").is_none() && json_list_in(b"{\"a\":1}\n").is_none() && json_list_in(b"").is_none());
     }
 }

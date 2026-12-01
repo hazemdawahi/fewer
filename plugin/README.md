@@ -13,6 +13,9 @@ In a Claude Code chat:
 /plugin install fewer@fewer
 ```
 
+Or say yes when `fewer install` offers it, after its own question (updates do not ask again). It
+adds it with Claude Code's own commands, and `fewer uninstall` takes back only what it added.
+
 ## What it shows
 
 One line above the prompt, in the terminal, the VS Code extension and the Desktop app (dim, but

@@ -22,7 +22,8 @@ it says otherwise:
   change is shown before the question; the use line ends the install;
 - no: "n", an empty line, an unknown word and the end of input register nothing and ask
   nothing more; y, Y, yes and YES are yeses;
-- --dry-run: shown, nothing run but `mcp get`, nothing changed;
+- --dry-run: shown, nothing run but `mcp get` and `plugin list --json` (both only read),
+  nothing changed;
 - already registered: said, claude's details shown, nothing else run;
 - claude missing (FEWER_CLAUDE_BIN not a program, or a name not on PATH): the command to run
   later, exit 0, the stub never run;
@@ -64,6 +65,19 @@ it says otherwise:
   rules when reopened (start new chats), a dry run does not;
 - and: claude mcp add failing (the command is printed, exit 1), no FEWER_HOME (exit 2),
   usage errors (exit 2), FEWER_CLAUDE_BIN a name found on PATH;
+- Fewer's Claude Code plugin (the stub answers Claude Code 2.1.332's plugin commands as it
+  does): after install's yes and the setup, one more question in a terminal; a yes says it is
+  adding it, runs `plugin marketplace add --scope user hazemdawahi/fewer` (only when Claude Code
+  does not know the marketplace) and `plugin install --scope user fewer@fewer`, says it in one
+  line and records what fewer added; a no is recorded, and an update, an install again and
+  `fewer on` never ask again; not asked when Claude Code has the plugin (the person's, or the
+  plugin's /fewer-install running install --yes); a dry run lists the question; --yes adds
+  nothing and says how to add it in a chat; no network is said in Claude Code's words (also
+  with TERM=linux, where it marks a failure ×) with the two chat commands, and install still
+  exits 0; a Claude Code without plugin commands (never a chat started) is not asked, said why
+  with the two chat commands, and nothing is recorded; `fewer off` leaves it; uninstall takes
+  back only what fewer added (a marketplace of the person's stays), and nothing without fewer's
+  record;
 - with a BIN that has the MCP server (fewer, wired): the command the stub registered,
   run with its arguments and environment as Claude Code runs it, answers initialize and
   tools/list (what `claude mcp get` checks). Lane B's own test program has no `mcp`
@@ -289,6 +303,66 @@ class Ctx:
 
 GET = ["mcp", "get", "fewer"]
 REMOVE = ["mcp", "remove", "--scope", "user", "fewer"]
+# Claude Code's plugin commands, as fewer runs them for its plugin
+PLIST = ["plugin", "list", "--json"]
+MLIST = ["plugin", "marketplace", "list", "--json"]
+MADD = ["plugin", "marketplace", "add", "--scope", "user", "hazemdawahi/fewer"]
+PINSTALL = ["plugin", "install", "--scope", "user", "fewer@fewer"]
+PUNINSTALL = ["plugin", "uninstall", "--scope", "user", "fewer@fewer"]
+MREMOVE = ["plugin", "marketplace", "remove", "--scope", "user", "fewer"]
+
+
+def wrapped(first, rest, text, width=96):
+    """TEXT wrapped as install.rs wraps it at WIDTH columns: its first line after FIRST, the
+    others after REST."""
+    lines, line, empty = [], first, True
+    for w in [w for w in text.split(" ") if w]:
+        if not empty and len(line) + 1 + len(w) > width:
+            lines.append(line.rstrip())
+            line, empty = rest, True
+        line += ("" if empty else " ") + w
+        empty = False
+    lines.append(line.rstrip())
+    return "\n".join(lines)
+
+
+PLUGIN_QUESTION = "Add Fewer's plugin (one line above the prompt with what Fewer saved, and /fewer-install)?"
+BY_HAND = "/plugin marketplace add hazemdawahi/fewer, then /plugin install fewer@fewer"
+CHAT_COMMANDS = ("/plugin marketplace add hazemdawahi/fewer", "/plugin install fewer@fewer", "/plugin uninstall fewer@fewer", "/plugin marketplace remove fewer")
+
+
+def wrapped_whole(text):
+    """TEXT wrapped as install.rs's wrapped_whole wraps it: each chat command whole on one line."""
+    for c in CHAT_COMMANDS:
+        text = text.replace(c, c.replace(" ", "\x01"))
+    return wrapped("", "", text).replace("\x01", " ")
+
+
+# what install says of the plugin: after a yes, before Claude Code's commands; added; not, after
+# a no; with --yes or no one to ask
+PLUGIN_ADDING = "Adding it with Claude Code (this can take a minute)…\n"
+PLUGIN_ADDED = "✓ Fewer's plugin is added: new chats show what Fewer saved above the prompt.\n"
+PLUGIN_NO = wrapped_whole("Not added. To add it later, type in a Claude Code chat: " + BY_HAND) + "\n"
+PLUGIN_HINT = wrapped_whole("To see what Fewer saved in one line above the prompt, add Fewer's plugin in a Claude Code chat: " + BY_HAND) + "\n"
+
+
+def says_plugin(out):
+    """Whether OUT says anything of Fewer's plugin (the cases' folders, in the paths shown, are
+    named for it)."""
+    return any(w in out for w in ("Fewer's plugin", "/plugin ", " plugin uninstall ", " plugin marketplace ", PLUGIN_QUESTION))
+
+
+def plugin_record(c):
+    """The store's records of the plugin: (the answer, what fewer added), None when not there."""
+    cfg = (c.config() or b"").decode("utf-8", "surrogateescape").split("\n")
+    get = lambda k: next((l.split("=", 1)[1].strip() for l in cfg if l.split("=", 1)[0].strip() == k), None)
+    return get("savers.plugin"), get("savers.plugin_added")
+
+
+def stub_has(c, state):
+    """Whether the stub (Claude Code) has a plugin or marketplace: its state file there
+    (plugin-ID-SCOPE, marketplace-NAME)."""
+    return os.path.exists(os.path.join(c.stub_dir, state))
 
 
 def add_call(c, me):
@@ -342,9 +416,10 @@ def check_yes(ctx):
     c = Case(ctx, "yes")
     code, out, asked = c.tty(["install", "claude"], ["y"])
     ok(code == 0, "yes: exit %r\n%s" % (code, out))
-    ok(asked == 1, "yes: %d questions" % asked)
+    # (install's question, then the plugin's, which the end of input answers no)
+    ok(asked == 2, "yes: %d questions" % asked)
     ok("fewer? [y/N]" not in out and TENX_ON in out and (c.settings() or {}).get("agent") == "fewer-lean", "yes: fewer on by itself, not asked:\n%s" % out)
-    ok(c.calls() == [GET, add_call(c, ctx.bin)], "yes: calls %r" % c.calls())
+    ok(c.calls() == [GET, add_call(c, ctx.bin), PLIST], "yes: calls %r" % c.calls())
     ok(c.server() == {"scope": "user", "command": ctx.bin, "args": ["mcp"], "env": ["FEWER_HOME=" + c.home]}, "yes: the stub read %r" % c.server())
     # (the MCP server and fewer's changes shown before the one question that covers them,
     # as they are)
@@ -354,7 +429,7 @@ def check_yes(ctx):
     ok(SLASH_ON in out and os.path.isdir(commands) and sorted(os.listdir(commands)) == SLASH_FILES and all("disable-model-invocation: true" in open(os.path.join(commands, f)).read() for f in SLASH_FILES), "yes: the slash commands written:\n%s" % out)
     ok("Register fewer and turn it on (the changes above)? [y/N] y\nAdded stdio MCP server fewer with command: %s mcp to user config\nFile modified: %s/.claude.json\n" % (ctx.bin, c.stub_dir) in out, "yes: claude's output shown:\n%s" % out)
     ok(("✓ Your Claude Code chats will be saved (sessions = on in %s/config).\n" % c.home) in out, "yes: the chats:\n%s" % out)
-    ok(out.endswith(USE_LINE + "\n"), "yes: the use line last:\n%s" % out)
+    ok(out.endswith(PLUGIN_NO + USE_LINE + "\n"), "yes: the use line last:\n%s" % out)
     ok(cfg_rest(c) == CHATS_ON and b"savers.lean = lean:agent," in (c.config() or b""), "yes: config %r" % c.config())
     ok(sorted(os.listdir(c.home)) == ["config", "config.lock"], "yes: the store holds %r" % os.listdir(c.home))
     c.done()
@@ -373,7 +448,8 @@ def check_no(ctx):
     for answer in ["y", "Y", "yes", "YES", " Yes "]:
         c = Case(ctx, "yes-words")
         code, out, asked = c.tty(["install", "claude"], [answer])
-        ok(code == 0 and asked == 1 and c.server() is not None and cfg_rest(c) == CHATS_ON, "yes %r: exit %r, %d questions, %r\n%s" % (answer, code, asked, c.config(), out))
+        # (and the plugin's question, after the setup)
+        ok(code == 0 and asked == 2 and c.server() is not None and cfg_rest(c) == CHATS_ON, "yes %r: exit %r, %d questions, %r\n%s" % (answer, code, asked, c.config(), out))
         c.done()
 
 
@@ -391,7 +467,9 @@ def check_dry_run(ctx):
         ok(start in flat(out) and chats_said(c) in flat(out), "dry run (%s), the start: %r" % (run, out[:1500]))
         ok(out.endswith('Dry run: nothing was changed. `fewer install` asks "Register fewer and turn it on (the changes above)? [y/N]" and makes them on a yes; `fewer off` takes fewer back out.\n'), "dry run (%s), the end: %r" % (run, out[-200:]))
         ok(("\n       %s\n" % shlex.join([c.stub] + add_call(c, ctx.bin))) in out, "dry run (%s): the command:\n%s" % (run, out))
-    ok(c.calls() == [GET, GET], "dry run: calls %r" % c.calls())
+        # (the plugin's question, which a yes and the setup are followed by, listed)
+        ok(('After the setup, one more question: "%s [y/N]" Dry run: nothing was changed.' % PLUGIN_QUESTION) in flat(out), "dry run (%s): the plugin's question:\n%s" % (run, out))
+    ok(c.calls() == [GET, PLIST, GET, PLIST], "dry run: calls %r" % c.calls())
     ok(c.server() is None and not os.path.exists(c.home) and not os.path.exists(c.agent_dir("FEWER_CLAUDE_DIR")), "dry run: something changed")
     # uninstall --dry-run
     c.register()
@@ -506,16 +584,17 @@ def check_editor_claude(ctx):
     bin_dir = os.path.dirname(claude)
     code, out, asked = c.tty(["install", "claude"], ["y"], env=env)
     said = "Claude Code's `claude` is not on PATH, so fewer uses the one that comes with the Claude Code extension in VS Code: ~/%s" % os.path.relpath(claude, home)
-    ok(code == 0 and asked == 1 and flat(out).startswith(said + " fewer will make these changes in Claude Code:") and out.count("is not on PATH") == 1, "editor's claude: found, said once, first: exit %r, %d questions\n%s" % (code, asked, out))
+    # (install's question and the plugin's)
+    ok(code == 0 and asked == 2 and flat(out).startswith(said + " fewer will make these changes in Claude Code:") and out.count("is not on PATH") == 1, "editor's claude: found, said once, first: exit %r, %d questions\n%s" % (code, asked, out))
     ok(("\n       %s\n" % shlex.join([claude] + add_call(c, ctx.bin))) in out and out.endswith(USE_LINE + "\n"), "editor's claude: the command names it by its path, and install finishes:\n%s" % out)
-    ok(calls_in(bin_dir) == [GET, add_call(c, ctx.bin)] and os.path.exists(os.path.join(bin_dir, "server-fewer")), "editor's claude: registered with it: calls %r" % calls_in(bin_dir))
+    ok(calls_in(bin_dir) == [GET, add_call(c, ctx.bin), PLIST] and os.path.exists(os.path.join(bin_dir, "server-fewer")), "editor's claude: registered with it: calls %r" % calls_in(bin_dir))
     ok(not any(calls_in(os.path.join(ext, "anthropic.claude-code-%s-%s" % (v, vscode_platform()), "resources", "native-binary")) for v in ("2.1.300", "2.1.400")), "editor's claude: another version was run")
     code, out, err = c.pipe(["uninstall", "claude", "--yes"], env=env)
     ok(code == 0 and ("The command:\n  %s mcp remove --scope user fewer\n" % shlex.quote(claude)) in out and "is not on PATH" not in out and not os.path.exists(os.path.join(bin_dir, "server-fewer")), "editor's claude: uninstall with it: %r\n%s%s" % (code, out, err))
     # a claude on PATH as well: that one, as before, and nothing said of the editor's
     n = len(calls_in(bin_dir))
     code, out, err = c.pipe(["install", "claude", "--yes"], env=c.env(HOME=home, FEWER_CLAUDE_BIN=None, FEWER_DEV=None, FEWER_OPEN_BIN=no_open, PATH=c.stub_dir + ":" + SYSTEM_PATH))
-    ok(code == 0 and "is not on PATH" not in out and ("\n       %s\n" % shlex.join(["claude"] + add_call(c, ctx.bin))) in out and c.calls() == [GET, add_call(c, ctx.bin)] and len(calls_in(bin_dir)) == n, "editor's claude: a claude on PATH comes first: %r %r\n%s%s" % (code, c.calls(), out, err))
+    ok(code == 0 and "is not on PATH" not in out and ("\n       %s\n" % shlex.join(["claude"] + add_call(c, ctx.bin))) in out and c.calls() == [GET, add_call(c, ctx.bin), PLIST] and len(calls_in(bin_dir)) == n, "editor's claude: a claude on PATH comes first: %r %r\n%s%s" % (code, c.calls(), out, err))
     ok(os.listdir(home) == [".vscode"], "editor's claude: the program wrote into HOME: %r" % os.listdir(home))
     c.done()
 
@@ -531,9 +610,10 @@ def check_not_terminal(ctx):
     # --yes: registered without the question, the chats saved under it
     code, out, err = c.pipe(["install", "claude", "--yes"], stdin=b"y\ny\n")
     ok(code == 0 and err == "", "--yes: exit %r %r" % (code, err))
-    ok(c.calls()[2:] == [GET, add_call(c, ctx.bin)], "--yes: calls %r" % c.calls())
+    ok(c.calls()[2:] == [GET, add_call(c, ctx.bin), PLIST], "--yes: calls %r" % c.calls())
     ok("[y/N]" not in out and ("✓ Your Claude Code chats will be saved (sessions = on in %s/config).\n" % c.home) in out, "--yes:\n%s" % out)
-    ok(out.endswith(TENX_ON + SLASH_ON + USE_LINE + "\n") and (c.settings() or {}).get("agent") == "fewer-lean", "--yes, fewer on by itself:\n%s" % out)
+    # (Fewer's plugin not added: how to add it in a chat)
+    ok(out.endswith(TENX_ON + SLASH_ON + PLUGIN_HINT + USE_LINE + "\n") and (c.settings() or {}).get("agent") == "fewer-lean", "--yes, fewer on by itself:\n%s" % out)
     ok(cfg_rest(c) == CHATS_ON, "--yes: config %r" % c.config())
     # --yes in a terminal: no question at all
     c2 = Case(ctx, "yes-in-terminal")
@@ -549,9 +629,9 @@ def check_exact_args(ctx):
     # back to the same arguments in sh
     c = Case(ctx, "exact", home_name="my store's home")
     code, out, asked = c.tty(["install", "claude"], ["y"])
-    ok(code == 0 and asked == 1, "exact: exit %r, %d questions\n%s" % (code, asked, out))
+    ok(code == 0 and asked == 2, "exact: exit %r, %d questions\n%s" % (code, asked, out))
     want = add_call(c, ctx.bin)
-    ok(c.calls() == [GET, want], "exact: calls %r" % c.calls())
+    ok(c.calls() == [GET, want, PLIST], "exact: calls %r" % c.calls())
     ok(c.server() == {"scope": "user", "command": ctx.bin, "args": ["mcp"], "env": ["FEWER_HOME=" + c.home]}, "exact: the stub read %r" % c.server())
     line = [l for l in out.split("\n") if l.startswith("  ") and " mcp add " in l]
     ok(len(line) == 1, "exact: the command line shown:\n%s" % out)
@@ -583,7 +663,8 @@ def check_sessions_config(ctx):
         c = Case(ctx, "sessions")
         c.put_config(before, mode)
         code, out, asked = c.tty(["install", "claude"], answers)
-        ok(code == 0 and asked == 1, "chats %r %r: exit %r, %d questions\n%s" % (before, answers, code, asked, out))
+        # (after a yes and the setup, the plugin's question too)
+        ok(code == 0 and asked == (1 if answers == ["n"] else 2), "chats %r %r: exit %r, %d questions\n%s" % (before, answers, code, asked, out))
         ok(same_rest(c, after), "chats %r %r: config %r" % (before, answers, c.config()))
         if mode is not None:
             m = stat.S_IMODE(os.stat(os.path.join(c.home, "config")).st_mode)
@@ -600,7 +681,7 @@ def check_sessions_config(ctx):
     c = Case(ctx, "sessions-none")
     env = c.env(FEWER_CLAUDE_DIR=None)
     code, out, asked = c.tty(["install", "claude"], ["y"], env=env)
-    ok(code == 0 and asked == 1 and "Your Claude Code chats: not saved, as Claude Code's folder is not known (FEWER_CLAUDE_DIR)." in flat(out) and cfg_rest(c) is None, "chats, no folder: exit %r, %d questions, %r\n%s" % (code, asked, c.config(), out))
+    ok(code == 0 and asked == 2 and "Your Claude Code chats: not saved, as Claude Code's folder is not known (FEWER_CLAUDE_DIR)." in flat(out) and cfg_rest(c) is None, "chats, no folder: exit %r, %d questions, %r\n%s" % (code, asked, c.config(), out))
     c.done()
 
 
@@ -609,7 +690,8 @@ def check_uninstall(ctx):
     # not registered
     code, out, asked = c.tty(["uninstall", "claude"], ["y"])
     ok(code == 0 and asked == 0 and out == "Claude Code has no MCP server named fewer and no fewer settings: nothing to remove.\n", "uninstall, not registered: %r\n%s" % (code, out))
-    code, out, asked = c.tty(["install", "claude"], ["y", "y"])
+    # (no to the plugin: check_plugin takes it back)
+    code, out, asked = c.tty(["install", "claude"], ["y", "n"])
     ok(code == 0 and c.server() is not None, "uninstall: install first")
     # no, then not a terminal: kept
     n = len(c.calls())
@@ -628,9 +710,10 @@ def check_uninstall(ctx):
     ok("Remove it? [y/N] y\nfewer is out of " in out and out.index("fewer is out of ") < out.index("\nRemoved MCP server fewer from user config\n") and "\nRemoved from Claude Code.\n" in out and ("Removed from Claude Code. %s Also delete what fewer saved in " % GONE_CHATS) in flat(out) and flat(out).count(GONE_CHATS) == 1 and "? [y/N] n\nKept what fewer saved, in " in out, "uninstall yes:\n%s" % out)
     ok(c.calls()[n + 2:] == [GET, GET, REMOVE] and c.server() is None, "uninstall yes: calls %r" % c.calls()[n + 2:])
     ok(cfg_rest(c) == CHATS_ON and b"savers.lean = \n" in (c.config() or b""), "uninstall: config %r" % c.config())
-    # installed again: asked again, the sessions question skipped (saved already), fewer on again
+    # installed again: asked again, the sessions question skipped (saved already), fewer on again;
+    # the plugin's question too (an install after an uninstall is a first install)
     code, out, asked = c.tty(["install", "claude"], ["y"])
-    ok(code == 0 and asked == 1 and c.server() is not None and (c.settings() or {}).get("agent") == "fewer-lean", "install again: %r %d\n%s" % (code, asked, out))
+    ok(code == 0 and asked == 2 and PLUGIN_QUESTION in out and c.server() is not None and (c.settings() or {}).get("agent") == "fewer-lean", "install again: %r %d\n%s" % (code, asked, out))
     # a failing remove: the command to run by hand
     open(os.path.join(c.stub_dir, "fail-remove"), "w").close()
     code, out, err = c.pipe(["uninstall", "claude", "--yes"])
@@ -650,7 +733,7 @@ def check_savers(ctx):
     # yes to both questions: fewer written in the made-up Claude Code folder by itself
     c = Case(ctx, "savers")
     code, out, asked = c.tty(["install", "claude"], ["y"])
-    ok(code == 0 and asked == 1, "savers: exit %r, %d questions\n%s" % (code, asked, out))
+    ok(code == 0 and asked == 2, "savers: exit %r, %d questions\n%s" % (code, asked, out))
     cfg = c.settings()
     hooks = (cfg or {}).get("hooks", {})
     # (the store named in the command: Claude Code runs hooks with its own environment, which
@@ -680,7 +763,7 @@ def check_savers(ctx):
     ok(wf.startswith("---\nname: fewer-lean-workflow\n") and "tools: Bash, Read, Edit, Write, Workflow, Skill\n" in wf and "agentType: 'fewer-worker'" in wf, "savers: the workflow agent's file: %r" % wf[:200])
     wk = open(os.path.join(c.agent_dir("FEWER_CLAUDE_DIR"), "agents", "fewer-worker.md")).read()
     ok(wk.startswith("---\nname: fewer-worker\n") and "tools: Bash, Read, Edit, Write\n" in wk and ("`%s changes [REV]`" % shlex.quote(ctx.bin)) in wk and "mcp list" not in wk, "savers: the worker's file: %r" % wk[:200])
-    ok((TENX_ON + SLASH_ON + USE_LINE + "\n") in out, "savers: what was done:\n%s" % out)
+    ok((TENX_ON + SLASH_ON) in out and out.endswith(PLUGIN_NO + USE_LINE + "\n"), "savers: what was done:\n%s" % out)
     # the hook commands, run as Claude Code runs them: sh -c, the event on stdin, in the project,
     # with no FEWER_HOME or FEWER_PROJECT in the environment
     proj = os.path.join(c.base, "proj")
@@ -765,7 +848,7 @@ def check_savers(ctx):
     with open(c.settings_file(), "w") as f:
         f.write("{ // mine\n}")
     code, out, asked = c.tty(["install", "claude"], ["y", "n", "y"])
-    ok(code == 0 and asked == 1 and "fewer is not turned on: " in out and open(c.settings_file()).read() == "{ // mine\n}", "savers bad: %r %d\n%s" % (code, asked, out))
+    ok(code == 0 and asked == 2 and "fewer is not turned on: " in out and open(c.settings_file()).read() == "{ // mine\n}", "savers bad: %r %d\n%s" % (code, asked, out))
     c.done()
 
 
@@ -1062,6 +1145,108 @@ def check_registered_command_serves(ctx):
     c.done()
 
 
+def check_plugin(ctx):
+    """Fewer's Claude Code plugin, offered by install with one more yes (the module's docstring,
+    its last part)."""
+    asks = PLUGIN_QUESTION + " [y/N] "
+    # yes: one more question after install's yes and the setup; Claude Code's own commands, one
+    # line said, what fewer added recorded
+    c = Case(ctx, "plugin-yes")
+    code, out, asked = c.tty(["install", "claude"], ["y", "y"])
+    ok(code == 0 and asked == 2 and out.endswith(asks + "y\n" + PLUGIN_ADDING + PLUGIN_ADDED + USE_LINE + "\n") and "Adding marketplace" not in out, "plugin, yes: exit %r, %d questions\n%s" % (code, asked, out))
+    ok(c.calls() == [GET, add_call(c, ctx.bin), PLIST, MLIST, MADD, PINSTALL], "plugin, yes: calls %r" % c.calls())
+    ok(stub_has(c, "marketplace-fewer") and stub_has(c, "plugin-fewer@fewer-user") and plugin_record(c) == ("yes", "marketplace,plugin"), "plugin, yes: added and recorded: %r" % (plugin_record(c),))
+    # an update, fewer off and on: nothing asked, said or run of it; off leaves the plugin
+    n = len(c.calls())
+    outs = [c.pipe(["install", "claude", "--yes"]), c.pipe(["off"]), c.pipe(["on"])]
+    ok(all(r[0] == 0 and not says_plugin(r[1]) for r in outs) and c.calls()[n:] == [GET] and stub_has(c, "plugin-fewer@fewer-user") and plugin_record(c) == ("yes", "marketplace,plugin"), "plugin, yes: update, off, on: %r %r" % (c.calls()[n:], outs))
+    # uninstall: listed, then taken back with Claude Code's own commands; the records cleared
+    code, out, asked = c.tty(["uninstall", "claude"], ["y", "n"])
+    listed = "Claude Code's plugins: take out Fewer's plugin and its marketplace, which fewer added. The commands:\n  %s\n  %s\nRemove it? [y/N] y\n" % (shlex.join([c.stub] + PUNINSTALL), shlex.join([c.stub] + MREMOVE))
+    ok(code == 0 and asked == 2 and listed in out and "\nFewer's plugin and its marketplace are out of Claude Code.\n" in out, "plugin, uninstall: %r %d\n%s" % (code, asked, out))
+    # (the plugin first, then fewer's own settings, then the MCP server Claude Code shows again)
+    ok(c.calls()[-6:] == [PLIST, PUNINSTALL, MLIST, MREMOVE, GET, REMOVE] and not stub_has(c, "marketplace-fewer") and not stub_has(c, "plugin-fewer@fewer-user") and plugin_record(c) == ("", ""), "plugin, uninstall: calls %r, record %r" % (c.calls()[n:], plugin_record(c)))
+    c.done()
+
+    # no: recorded; an update, an install again, fewer off and on never ask again, nor an install
+    # that registers fewer again (asked once per computer)
+    c = Case(ctx, "plugin-no")
+    code, out, asked = c.tty(["install", "claude"], ["y", "n"])
+    ok(code == 0 and asked == 2 and out.endswith(asks + "n\n" + PLUGIN_NO + USE_LINE + "\n") and plugin_record(c) == ("no", None) and not stub_has(c, "marketplace-fewer"), "plugin, no: %r %d %r\n%s" % (code, asked, plugin_record(c), out))
+    n = len(c.calls())
+    outs = [c.pipe(["install", "claude", "--yes"]), c.tty(["install", "claude"], ["y", "y"]), c.pipe(["off"]), c.pipe(["on"])]
+    ok(all(r[0] == 0 and not says_plugin(r[1]) for r in outs) and outs[1][2] == 0, "plugin, no: then: %r" % (outs,))
+    c.pipe(["off"])
+    c.register(REMOVE)
+    code, out, asked = c.tty(["install", "claude"], ["y", "y"])
+    ok(code == 0 and asked == 1 and not says_plugin(out) and out.endswith(SLASH_ON + USE_LINE + "\n"), "plugin, no: registered again: %r %d\n%s" % (code, asked, out))
+    ok(all(call[0] == "mcp" for call in c.calls()[n:]) and plugin_record(c) == ("no", None), "plugin, no: calls %r, record %r" % (c.calls()[n:], plugin_record(c)))
+    c.done()
+
+    # the person's plugin, added in Claude Code before; and the plugin's /fewer-install, which runs
+    # install --yes: not asked, nothing said, run or recorded of it; uninstall, with no record of
+    # fewer's, leaves it
+    for run in ("tty", "pipe --yes"):
+        c = Case(ctx, "plugin-theirs")
+        c.register(MADD)
+        c.register(PINSTALL)
+        n = len(c.calls())
+        if run == "tty":
+            code, out, asked = c.tty(["install", "claude"], ["y", "y"])
+        else:
+            code, out, _ = c.pipe(["install", "claude", "--yes"])
+            asked = 0
+        ok(code == 0 and asked == (1 if run == "tty" else 0) and not says_plugin(out) and out.endswith(SLASH_ON + USE_LINE + "\n"), "plugin, theirs (%s): %r %d\n%s" % (run, code, asked, out))
+        ok(c.calls()[n:] == [GET, add_call(c, ctx.bin), PLIST] and plugin_record(c) == (None, None), "plugin, theirs (%s): calls %r, record %r" % (run, c.calls()[n:], plugin_record(c)))
+        code, out, err = c.pipe(["uninstall", "claude", "--yes"])
+        ok(code == 0 and not says_plugin(out) and stub_has(c, "plugin-fewer@fewer-user") and stub_has(c, "marketplace-fewer") and not any(call[0] == "plugin" for call in c.calls()[n + 3:]), "plugin, theirs (%s): uninstall: %r %r\n%s" % (run, code, c.calls()[n + 3:], out))
+        c.done()
+
+    # a dry run lists the question; --yes adds nothing and says how to add it in a chat
+    c = Case(ctx, "plugin-dry-run")
+    code, out, asked = c.tty(["install", "claude", "--dry-run"], ["y", "y"])
+    ok(code == 0 and asked == 0 and ('After the setup, one more question: "%s [y/N]"' % PLUGIN_QUESTION) in flat(out), "plugin, dry run:\n%s" % out)
+    code, out, err = c.pipe(["install", "claude", "--dry-run", "--yes"])
+    ok(code == 0 and PLUGIN_HINT in out and PLUGIN_QUESTION not in out, "plugin, dry run --yes:\n%s" % out)
+    ok(c.calls() == [GET, PLIST, GET, PLIST] and not os.path.exists(c.home), "plugin, dry run: calls %r" % c.calls())
+    code, out, asked = c.tty(["install", "claude", "--yes"], ["y", "y"])
+    ok(code == 0 and asked == 0 and out.endswith(PLUGIN_HINT + USE_LINE + "\n") and plugin_record(c) == (None, None) and not stub_has(c, "marketplace-fewer"), "plugin, --yes in a terminal: %r %d\n%s" % (code, asked, out))
+    c.done()
+
+    # no network: said in Claude Code's words (the failure comes on its progress text's line, as
+    # 2.1.332 writes them into one pipe; with TERM=linux it is marked × instead of ✘), with the
+    # two chat commands; install still exits 0
+    for term in ("xterm", "linux"):
+        c = Case(ctx, "plugin-no-network")
+        open(os.path.join(c.stub_dir, "fail-marketplace"), "w").close()
+        code, out, asked = c.tty(["install", "claude"], ["y", "y"], env=c.env(TERM=term))
+        said = wrapped_whole("Fewer's plugin was not added. Claude Code said: Failed to add marketplace: Fetching the marketplace from GitHub failed on both attempts. To add it, type in a Claude Code chat: " + BY_HAND)
+        ok(code == 0 and asked == 2 and out.endswith(asks + "y\n" + PLUGIN_ADDING + said + "\n" + USE_LINE + "\n"), "plugin, no network (TERM=%s): %r %d\n%s" % (term, code, asked, out))
+        ok(plugin_record(c) == ("yes", None) and not stub_has(c, "marketplace-fewer"), "plugin, no network (TERM=%s): record %r, calls %r" % (term, plugin_record(c), c.calls()))
+        c.done()
+
+    # a Claude Code without plugin commands (as 2.0.11: never a chat started): it cannot list its
+    # plugins, so a yes could not be carried out: not asked, said why with the two chat commands,
+    # nothing recorded (a later first install asks); install still exits 0
+    c = Case(ctx, "plugin-old-claude")
+    open(os.path.join(c.stub_dir, "no-plugin-commands"), "w").close()
+    code, out, asked = c.tty(["install", "claude"], ["y", "y"])
+    said = wrapped_whole("Fewer's plugin cannot be added now. This Claude Code is too old for it: update Claude Code first. To add it, type in a Claude Code chat: " + BY_HAND)
+    ok(code == 0 and asked == 1 and PLUGIN_QUESTION not in out and out.endswith(SLASH_ON + said + "\n" + USE_LINE + "\n"), "plugin, old Claude Code: %r %d\n%s" % (code, asked, out))
+    ok(plugin_record(c) == (None, None) and not stub_has(c, "chat-started") and c.calls() == [GET, add_call(c, ctx.bin), PLIST], "plugin, old Claude Code: record %r, calls %r" % (plugin_record(c), c.calls()))
+    c.done()
+
+    # the person's marketplace, fewer's plugin: uninstall takes the plugin back, their marketplace
+    # stays
+    c = Case(ctx, "plugin-their-marketplace")
+    c.register(MADD)
+    code, out, asked = c.tty(["install", "claude"], ["y", "y"])
+    ok(code == 0 and PLUGIN_ADDED in out and MADD not in c.calls()[1:] and plugin_record(c) == ("yes", "plugin"), "plugin, their marketplace: %r %r\n%s" % (c.calls(), plugin_record(c), out))
+    code, out, err = c.pipe(["uninstall", "claude", "--yes"])
+    ok(code == 0 and "\nFewer's plugin is out of Claude Code.\n" in out and stub_has(c, "marketplace-fewer") and not stub_has(c, "plugin-fewer@fewer-user") and c.calls()[-4:] == [PLIST, PUNINSTALL, GET, REMOVE], "plugin, their marketplace: uninstall %r\n%s" % (c.calls(), out))
+    c.done()
+
+
 def main():
     if len(sys.argv) != 3:
         sys.exit(__doc__)
@@ -1076,7 +1261,7 @@ def main():
     # WORK (safe_env.py)
     safe = safe_env.setup(work)
     ctx = Ctx(binary, work)
-    checks = [check_yes, check_no, check_dry_run, check_already, check_missing, check_claude_bin_required, check_editor_claude, check_not_terminal, check_exact_args, check_sessions_config, check_uninstall, check_savers, check_update_adds_new_rules, check_old_window, check_ahead_time, check_install_places, check_add_fails, check_misc, check_registered_command_serves]
+    checks = [check_yes, check_no, check_dry_run, check_already, check_missing, check_claude_bin_required, check_editor_claude, check_not_terminal, check_exact_args, check_sessions_config, check_uninstall, check_savers, check_update_adds_new_rules, check_old_window, check_ahead_time, check_install_places, check_add_fails, check_misc, check_registered_command_serves, check_plugin]
     only = safe.caller.get("CHECK_ONLY")
     for c in checks:
         if only and only not in c.__name__:

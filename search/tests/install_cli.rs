@@ -95,7 +95,8 @@ fn registers_with_the_exact_arguments() {
     let home = c.home.display().to_string();
     let out = ok(&c.cmd(&["install", "claude", "--yes"]).output().unwrap());
     let add = strings(&["mcp", "add", "--scope", "user", "fewer", "-e", &format!("FEWER_HOME={home}"), "--", BIN, "mcp"]);
-    assert_eq!(c.calls(), [strings(&["mcp", "get", "fewer"]), add]);
+    // (then whether Claude Code has Fewer's plugin: with --yes, only said how to add it)
+    assert_eq!(c.calls(), [strings(&["mcp", "get", "fewer"]), add, strings(&["plugin", "list", "--json"])]);
     // the stub read them as claude does: user scope, this program, mcp, the store
     assert_eq!(c.registered().unwrap(), format!("scope=user\ncommand={BIN}\narg=mcp\nenv=FEWER_HOME={home}\n"));
     assert!(out.contains(&format!("Added stdio MCP server fewer with command: {BIN} mcp to user config\n")), "{out}");
@@ -105,7 +106,7 @@ fn registers_with_the_exact_arguments() {
     // again: registered already, nothing else run
     let out = ok(&c.cmd(&["install", "claude", "--yes"]).output().unwrap());
     assert!(out.starts_with("Claude Code has an MCP server named fewer already"), "{out}");
-    assert_eq!(c.calls().len(), 3);
+    assert_eq!(c.calls().len(), 4);
     c.done();
 }
 
@@ -119,7 +120,8 @@ fn finds_a_named_claude_on_path() {
     assert!(c.registered().is_some());
     let out = ok(&c.cmd(&["uninstall", "claude", "--yes"]).env("FEWER_CLAUDE_BIN", "claude").env("PATH", &path).output().unwrap());
     assert!(out.contains("The command:\n  claude mcp remove --scope user fewer\nRemoved MCP server fewer from user config\n"), "{out}");
-    assert_eq!(c.calls()[2..], [strings(&["mcp", "get", "fewer"]), strings(&["mcp", "remove", "--scope", "user", "fewer"])]);
+    // (after the install's: mcp get, mcp add and plugin list)
+    assert_eq!(c.calls()[3..], [strings(&["mcp", "get", "fewer"]), strings(&["mcp", "remove", "--scope", "user", "fewer"])]);
     assert!(c.registered().is_none());
     c.done();
 }
@@ -199,7 +201,9 @@ fn asks_only_a_terminal() {
     // --dry-run: shown, nothing changed
     let out = ok(&c.cmd(&["install", "claude", "--dry-run"]).output().unwrap());
     assert!(out.contains("\nDry run: nothing was changed. "), "{out}");
-    assert_eq!(c.calls(), vec![strings(&["mcp", "get", "fewer"]); 3]);
+    // (and whether the plugin's question would be asked: Claude Code's list of plugins)
+    let get = strings(&["mcp", "get", "fewer"]);
+    assert_eq!(c.calls(), [get.clone(), get.clone(), get, strings(&["plugin", "list", "--json"])]);
     assert!(c.registered().is_none());
     assert!(!c.home.exists());
     // uninstall, the same: not a terminal, no --yes

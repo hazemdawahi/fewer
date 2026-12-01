@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- `fewer install` now offers Fewer's Claude Code plugin with one more question, after its own: a
+  yes adds it with Claude Code's own plugin commands, and new chats show what Fewer saved in one
+  line above the prompt. Updates and `fewer on` do not ask again (an install after
+  `fewer uninstall` does), and it never asks when you have the plugin already. With `--yes` it
+  adds nothing and says how to add it in a chat. If it cannot add it (no network, an older
+  Claude Code), it says why, with the two chat commands, and the install still succeeds.
+- `fewer uninstall` takes back only what Fewer added of the plugin (the plugin, its marketplace or
+  both), never a plugin you added yourself. `fewer off` leaves the plugin: it shows no line while
+  Fewer is off.
 - `fewer uninstall` and `fewer off` now tell you to start new chats: a chat begun with Fewer
   keeps Fewer's rules when you reopen it (Claude Code keeps the setup a chat began with), so
   after an uninstall Claude may still try Fewer's commands there. `/fewer-off` says so too.
