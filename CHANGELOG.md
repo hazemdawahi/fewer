@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.2.11 (2026-12-01)
+
+- Long chats cost about half. When your message names a file too long for one hook's text
+  (Claude Code moves a hook's text past 10,000 characters to a file), two more read-ahead hooks
+  give it whole, so Claude answers in one step instead of reading the rest itself, a step that
+  re-read your whole chat. On a long workday in one chat (9 tasks, 45 messages, run twice on
+  GitHub's clean Linux machine, every answer right): 53% fewer tokens than Claude Code alone, and
+  84% fewer when you type `/clear` at each new task.
+- `fewer update` adds the two read-ahead hooks; `fewer off` and `fewer uninstall` take them out
+  with the others.
+- The benchmark has that workday (`--tasks L3 --setups claude,fewer,fewer-clear`): its messages
+  are typed into one running Claude Code as a person types them, and `fewer-clear` types a real
+  `/clear` before each new task. See bench/README.md.
+
 ## 1.2.10 (2026-12-01)
 
 - Fewer now installs and works when you have only Claude Code's extension for VS Code, Cursor,
