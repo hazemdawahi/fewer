@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.2.9 (2026-12-01)
 
 - A small Claude Code plugin, from this repo as its own marketplace (`/plugin marketplace add
   hazemdawahi/fewer`, then `/plugin install fewer@fewer`): one line above the prompt says what
