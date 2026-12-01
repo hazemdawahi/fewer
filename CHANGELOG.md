@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.2.6 (2026-11-30)
+
+- `fewer tokens` counts your chats from before Fewer straight from Claude Code's own chat
+  files, once (token counts only, never their text), and keeps those counts. Before, it
+  counted only the chats Fewer had saved, so after `fewer memory forget`, or an uninstall that
+  deleted what Fewer saved followed by a new install, the card had almost nothing from before
+  Fewer to compare with. A chat you told Fewer to forget stays forgotten: its text is not saved
+  again. Counting 0.6 GB of chats takes under a second; after that the card reads the kept
+  counts. `fewer memory clear` deletes them too, and the next card counts them again.
+
 ## 1.2.5 (2026-11-30)
 
 - `fewer tokens` compares fairly. Every reply re-reads the chat so far, so a long chat costs
