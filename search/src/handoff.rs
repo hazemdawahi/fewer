@@ -5,8 +5,9 @@
 //! whole chat word for word. Read from the end of Claude Code's own transcript (its last
 //! TAIL_BYTES), never the whole. Which chat a /clear ended is told by the SessionEnd hook
 //! (`noted`): several chats can run in one folder at once, so the newest file there is not it.
-//! And the hint: once a chat re-reads NUDGE tokens a reply, the person is told once, in a line
-//! Claude Code shows them, that /clear carries over (`nudge`).
+//! And the hint: once a chat re-reads NUDGE's first size in tokens a reply, the person is told,
+//! in a line Claude Code shows them, that /clear carries over; again only when it doubled, three
+//! times a chat at most (`nudge`).
 
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
@@ -26,8 +27,9 @@ const COMMANDS: usize = 5;
 const COMMAND_CHARS: usize = 140;
 /// A /clear is carried over when the chat it ended was noted this recently (seconds).
 const CLEARED_SECS: i64 = 300;
-/// The hint: a chat whose last reply read this many tokens.
-pub const NUDGE: u64 = 150_000;
+/// The hint: given when a chat's last reply read the first of these many tokens, and again when
+/// it doubled, at most once at each (three times a chat).
+pub const NUDGE: [u64; 3] = [150_000, 300_000, 600_000];
 
 /// What the end of a chat says.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -219,21 +221,24 @@ pub fn noted(home: &Path, pid: &str, now_transcript: &str) -> Option<PathBuf> {
 }
 
 /// The hint for a chat whose transcript is `path` (session `id`): the line Claude Code shows the
-/// person, once a chat (marked in the store), when its last reply read NUDGE tokens or more.
+/// person when its last reply read the next of NUDGE's sizes (how many were given is marked in
+/// the store): never twice for one size, three times a chat at most.
 pub fn nudge(home: &Path, id: &str, path: &Path) -> Option<String> {
     if id.is_empty() || id.len() > 100 || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
         return None;
     }
     let mark = home.join("handoff").join(format!("hinted-{id}"));
-    if mark.exists() {
+    let given: usize = std::fs::read_to_string(&mark).ok().and_then(|s| s.trim().parse().ok()).unwrap_or(if mark.exists() { 1 } else { 0 });
+    if given >= NUDGE.len() {
         return None;
     }
     let context = tail_in(&end_of_file(path, HINT_BYTES)?)?.context;
-    if context < NUDGE {
+    let reached = NUDGE.iter().filter(|&&n| context >= n).count();
+    if reached <= given {
         return None;
     }
     let _ = std::fs::create_dir_all(home.join("handoff"));
-    let _ = std::fs::write(&mark, b"");
+    let _ = std::fs::write(&mark, reached.to_string());
     Some(format!(
         "fewer: this chat now re-reads about {} tokens every reply. When you start your next task, type /clear: Fewer carries over where you are, and keeps this whole chat.",
         crate::tokens::human(context)
@@ -298,13 +303,30 @@ mod tests {
         assert_eq!(noted(&d, "proj-1", "/c/old.jsonl"), None);
         note_end(&d, "proj-1", "/c/old.jsonl", "logout");
         assert_eq!(noted(&d, "proj-1", "/c/new.jsonl"), None);
-        // the hint: over NUDGE once a chat, under it never
+        // the hint: past 150K once, again past 300K and 600K, never more; under 150K never
         let t = d.join("t.jsonl");
-        std::fs::write(&t, reply("m", "x", "", 180_000) + "\n").unwrap();
+        let at = |n: u64| std::fs::write(&t, reply("m", "x", "", n) + "\n").unwrap();
+        at(180_000);
         let h = nudge(&d, "s-1", &t).unwrap();
         assert!(h.contains("re-reads about 180K tokens every reply") && h.contains("type /clear"), "{h}");
         assert_eq!(nudge(&d, "s-1", &t), None);
-        std::fs::write(&t, reply("m", "x", "", 90_000) + "\n").unwrap();
+        at(250_000);
+        assert_eq!(nudge(&d, "s-1", &t), None);
+        at(320_000);
+        assert!(nudge(&d, "s-1", &t).unwrap().contains("about 320K tokens"));
+        assert_eq!(nudge(&d, "s-1", &t), None);
+        at(650_000);
+        assert!(nudge(&d, "s-1", &t).is_some());
+        at(950_000);
+        assert_eq!(nudge(&d, "s-1", &t), None);
+        // (a chat first seen past 600K: one hint, not three)
+        let first = nudge(&d, "s-3", &t);
+        assert!(first.is_some() && nudge(&d, "s-3", &t).is_none());
+        // (1.2.8's mark before these sizes: an empty file, one hint given)
+        std::fs::write(d.join("handoff").join("hinted-s-4"), b"").unwrap();
+        at(320_000);
+        assert!(nudge(&d, "s-4", &t).is_some());
+        at(90_000);
         assert_eq!(nudge(&d, "s-2", &t), None);
         let _ = std::fs::remove_dir_all(d);
     }

@@ -10,8 +10,9 @@
   says which chat ended).
 - After a compaction, the start card carries over the same from the chat before it, and the
   compaction is asked to keep less, since Fewer has the rest.
-- Once a chat re-reads 150,000 tokens or more on every reply, Fewer tells you once: type
-  `/clear` when you start your next task.
+- Once a chat re-reads 150,000 tokens or more on every reply, Fewer tells you: type `/clear`
+  when you start your next task. It says it again only if the chat doubles (300,000, then
+  600,000): three times a chat at most.
 - `fewer update` adds the SessionEnd hook; `fewer off` and `fewer uninstall` take it out with
   the others.
 - The benchmark has long chats too (`--tasks L1,L2`, and `--setups fewer-short` for a smaller

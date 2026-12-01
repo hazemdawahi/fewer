@@ -347,8 +347,9 @@ pub fn run_then_reads<'a>(command: &str, text: &'a str) -> Option<(&'a str, &'a 
 /// What a compaction is asked to keep when fewer has the whole session.
 pub const SHORT_SUMMARY: &str = "Keep this summary short, about 1,500 tokens: the task and what was asked, the decisions made and why, what is done and what is next, and the exact names needed to go on (files, functions, commands, error messages, ids). Leave out file contents and long outputs: fewer keeps this whole session word for word, its card after the compaction gives back the person's last messages, the end of the last reply, the files changed, the commands run (failed or passed) and the last errors exactly, and fewer's history and search tools find anything else.";
 
-/// UserPromptSubmit: read-ahead (ahead.rs), in the message's folder; and once a chat, when it
-/// re-reads handoff::NUDGE tokens a reply, the hint Claude Code shows the person (systemMessage).
+/// UserPromptSubmit: read-ahead (ahead.rs), in the message's folder; and when a chat re-reads
+/// one of handoff::NUDGE's sizes a reply for the first time, the hint Claude Code shows the
+/// person (systemMessage).
 fn ahead(b: &[u8]) -> Option<String> {
     let j = input(b)?;
     let out = crate::ahead::ahead(&j);
