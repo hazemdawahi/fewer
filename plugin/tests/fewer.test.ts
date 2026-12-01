@@ -172,6 +172,257 @@ test('a survey keeps the band', async ($, on) => {
   expect(await drawn($, 'terminal', { hasSurvey: true })).toBeUndefined()
 })
 
+// ------------------------------------------------------------------ the chat's size
+
+const QUIET = (n: string) => `Fewer: this chat re-reads ${n} tokens a reply`
+const CLEAR = (n: string) => `Fewer: ${n} a reply; /clear when you start your next task`
+
+// Claude Code's figures for the chat: `tokens`, what its last reply read (input, cache read and
+// cache creation tokens together), none before its first reply
+const context = (tokens?: number) => (tokens === undefined ? { window: 1000000 } : { tokens, window: 1000000, percent: Math.floor(tokens / 10000) })
+
+// The chat as Claude Code tells it: $.session.usage() answers `now.tokens` (a resumed chat's
+// size when the chat starts), the figure the last measure carried; none after a /clear or a
+// resume until the next reply
+function chat(on: any, tokens?: number) {
+  const now = { tokens }
+  on('session.usage', () => ({ value: { startedAt: 0, context: context(now.tokens), rateLimits: [] } }))
+  on('session.measure', ($: unknown, e: any) => {
+    now.tokens = e.context.tokens
+    return { changed: e.changed }
+  })
+  on('session.end', ($: unknown, e: any) => {
+    if (e.reason === 'clear' || e.reason === 'resume') now.tokens = undefined
+    return { sessionId: e.sessionId }
+  })
+  on('turn.complete', () => ({ text: '' }))
+  return now
+}
+
+// A reply of the main conversation that read `tokens`: the measure Claude Code raises after it
+async function replied($: any, tokens?: number) {
+  await $.session.measure({ context: context(tokens), rateLimits: [], changed: ['context'] })
+}
+
+const usage = (tokens: number) => ({ input_tokens: 1, cache_creation_input_tokens: 1000, cache_read_input_tokens: tokens - 1001, output_tokens: 1, model: 'claude-opus-5-5' })
+
+test("a long chat's size: under 100K the line Fewer wrote, from 100K the size, from 150K /clear too", async ($, on) => {
+  mock.clock(on)
+  machine(on, { '/home/u/.fewer': '', '/home/u/.fewer/line.json': lineFile(TEXT) }, { HOME: '/home/u' })
+  chat(on)
+  await start($)
+  expect(await drawn($)).toBe(TEXT)
+  const said: [number, string][] = [
+    [99999, TEXT],
+    [100000, QUIET('100K')],
+    [120000, QUIET('120K')],
+    // (149,999 is 150K as Fewer writes it, and not 150K yet)
+    [149999, QUIET('150K')],
+    [150000, CLEAR('150K')],
+    [180600, CLEAR('181K')],
+    [640000, CLEAR('640K')],
+  ]
+  for (const [tokens, text] of said) {
+    await replied($, tokens)
+    for (const surface of ['terminal', 'vscode', 'desktop'] as const) {
+      expect(await drawn($, surface)).toBe(text)
+    }
+  }
+  // and under 100K again (a new chat's reply): the line Fewer wrote
+  await replied($, 4200)
+  expect(await drawn($)).toBe(TEXT)
+})
+
+test('a band on screen is drawn again when its text changes, and only then', async ($, on) => {
+  const clock = mock.clock(on)
+  machine(on, { '/home/u/.fewer': '', '/home/u/.fewer/line.json': lineFile(TEXT) }, { HOME: '/home/u' })
+  chat(on)
+  // (each drawing of the band: the mod's hook passes down to this one, beneath it)
+  let draws = 0
+  on('ui.render', { component: 'AbovePrompt' }, ($: unknown, e: unknown, next: (e: unknown) => unknown) => {
+    draws += 1
+    return next(e)
+  })
+  await start($)
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  const shows = async () => (await ui.find({ type: 'Text', text: /\S/ }))?.children?.join('')
+  expect(await shows()).toBe(TEXT)
+  const at = draws
+  await replied($, 60000)
+  await clock.settle()
+  expect([await shows(), draws]).toEqual([TEXT, at])
+  await replied($, 120000)
+  await clock.settle()
+  expect([await shows(), draws]).toEqual([QUIET('120K'), at + 1])
+  await replied($, 120400)
+  await clock.settle()
+  expect([await shows(), draws]).toEqual([QUIET('120K'), at + 1])
+  await replied($, 150000)
+  await clock.settle()
+  expect([await shows(), draws]).toEqual([CLEAR('150K'), at + 2])
+  await $.session.end({ reason: 'clear', sessionId: 's-1', resume: { id: 's-1' } })
+  await clock.settle()
+  expect([await shows(), draws]).toEqual([TEXT, at + 3])
+  await ui.unmount()
+})
+
+test('the size is dim as the line is; the one that says to /clear is not', async ($, on) => {
+  mock.clock(on)
+  machine(on, { '/home/u/.fewer': '', '/home/u/.fewer/line.json': lineFile(TEXT) }, { HOME: '/home/u' })
+  chat(on)
+  await start($)
+  for (const [tokens, text, dim] of [[120000, QUIET('120K'), true], [150000, CLEAR('150K'), false]] as const) {
+    await replied($, tokens)
+    const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+    const t = await ui.find({ type: 'Text', text })
+    expect(t?.props).toEqual(expect.objectContaining({ dimColor: dim, wrap: 'truncate-end' }))
+    await ui.unmount()
+  }
+})
+
+test("the size is written as Fewer's hint writes it, and every text is under 60 characters", async ($, on) => {
+  mock.clock(on)
+  machine(on, { '/home/u/.fewer': '', '/home/u/.fewer/line.json': lineFile(TEXT) }, { HOME: '/home/u' })
+  chat(on)
+  await start($)
+  // (tokens.rs's human: thousands rounded; millions to one decimal, an exact half to the even)
+  const written: [number, string][] = [
+    [999499, '999K'],
+    [999500, '1M'],
+    [1050000, '1.1M'],
+    [1250000, '1.2M'],
+    [1750000, '1.8M'],
+    [99950000, '100M'],
+    [999949999, '999.9M'],
+    [999950000, '1B'],
+  ]
+  for (const [tokens, n] of written) {
+    await replied($, tokens)
+    expect(await drawn($)).toBe(CLEAR(n))
+  }
+  for (const tokens of [100000, 149999, 150000, 999999, 1999999, 999949999, 999999999999]) {
+    await replied($, tokens)
+    expect((await drawn($))!.length).toBeLessThan(60)
+  }
+})
+
+test("a subagent's turn does not count: the size is the main conversation's", async ($, on) => {
+  mock.clock(on)
+  machine(on, { '/home/u/.fewer': '', '/home/u/.fewer/line.json': lineFile(TEXT) }, { HOME: '/home/u' })
+  chat(on)
+  await start($)
+  await replied($, 120000)
+  // a helper that read 500K: its turn's end, which has its agentId (Claude Code measures after
+  // the main conversation's turns alone)
+  await $.turn.complete({ turnId: 't-helper', agentId: 'helper-1', answer: 'done', durationMs: 5, isAborted: false, usage: usage(500000) })
+  expect(await drawn($)).toBe(QUIET('120K'))
+  // the main conversation's next turn: its end (whose usage sums all its requests: not the
+  // chat's size), then its measure
+  await $.turn.complete({ turnId: 't-main', answer: 'ok', durationMs: 5, isAborted: false, usage: usage(121000) })
+  expect(await drawn($)).toBe(QUIET('120K'))
+  await replied($, 121000)
+  expect(await drawn($)).toBe(QUIET('121K'))
+})
+
+test('Fewer off, not installed, or no line written: no size, the line as it was', async ($, on) => {
+  const clock = mock.clock(on)
+  const files: Files = { '/home/u/.fewer': '', '/home/u/.fewer/line.json': lineFile('') }
+  machine(on, files, { HOME: '/home/u' })
+  chat(on)
+  await start($)
+  await replied($, 200000)
+  // Fewer off (an empty text): no line
+  expect(await drawn($)).toBeUndefined()
+  // no line written yet: none
+  delete files['/home/u/.fewer/line.json']
+  await clock.advance(30000)
+  expect(await drawn($)).toBeUndefined()
+  // a line that does not read: none
+  files['/home/u/.fewer/line.json'] = '{"v":1,"text":'
+  await clock.advance(30000)
+  expect(await drawn($)).toBeUndefined()
+  // no store at all: Fewer is not installed, said as before
+  delete files['/home/u/.fewer/line.json']
+  delete files['/home/u/.fewer']
+  await clock.advance(30000)
+  expect(await drawn($)).toBe('Fewer is not installed: /fewer-install')
+  // Fewer on again, its line written: the size over it
+  files['/home/u/.fewer'] = ''
+  files['/home/u/.fewer/line.json'] = lineFile(TEXT)
+  await clock.advance(30000)
+  expect(await drawn($)).toBe(CLEAR('200K'))
+  // and fewer off again: no line, whatever the size
+  files['/home/u/.fewer/line.json'] = lineFile('')
+  await clock.advance(30000)
+  expect(await drawn($)).toBeUndefined()
+})
+
+test('no figures yet: the line Fewer wrote', async ($, on) => {
+  mock.clock(on)
+  machine(on, { '/home/u/.fewer': '', '/home/u/.fewer/line.json': lineFile(TEXT) }, { HOME: '/home/u' })
+  chat(on)
+  await start($)
+  // (a new chat: none before its first reply)
+  expect(await drawn($)).toBe(TEXT)
+  await replied($, undefined)
+  expect(await drawn($)).toBe(TEXT)
+})
+
+test('a Claude Code that does not tell the size: the line Fewer wrote', async ($, on) => {
+  const clock = mock.clock(on)
+  machine(on, { '/home/u/.fewer': '', '/home/u/.fewer/line.json': lineFile(TEXT) }, { HOME: '/home/u' })
+  on('session.usage', () => ({ deny: 'not here' }))
+  await start($)
+  await clock.advance(30000)
+  expect(await drawn($)).toBe(TEXT)
+})
+
+test('a resumed chat shows its size from the start', async ($, on) => {
+  mock.clock(on)
+  machine(on, { '/home/u/.fewer': '', '/home/u/.fewer/line.json': lineFile(TEXT) }, { HOME: '/home/u' })
+  chat(on, 180000)
+  await start($)
+  expect(await drawn($)).toBe(CLEAR('180K'))
+})
+
+test('/clear takes the size away at once, and so does a resume; the next reply brings its own', async ($, on) => {
+  mock.clock(on)
+  machine(on, { '/home/u/.fewer': '', '/home/u/.fewer/line.json': lineFile(TEXT) }, { HOME: '/home/u' })
+  chat(on)
+  await start($)
+  await replied($, 180000)
+  expect(await drawn($)).toBe(CLEAR('180K'))
+  await $.session.end({ reason: 'clear', sessionId: 's-1', resume: { id: 's-1' } })
+  expect(await drawn($)).toBe(TEXT)
+  await replied($, 5000)
+  expect(await drawn($)).toBe(TEXT)
+  await replied($, 130000)
+  expect(await drawn($)).toBe(QUIET('130K'))
+  await $.session.end({ reason: 'resume', sessionId: 's-2', resume: { id: 's-2' } })
+  expect(await drawn($)).toBe(TEXT)
+})
+
+test('a compaction takes the size away within 30 seconds; the 30-second look never brings one', async ($, on) => {
+  const clock = mock.clock(on)
+  machine(on, { '/home/u/.fewer': '', '/home/u/.fewer/line.json': lineFile(TEXT) }, { HOME: '/home/u' })
+  const now = chat(on)
+  await start($)
+  await replied($, 180000)
+  await clock.advance(30000)
+  expect(await drawn($)).toBe(CLEAR('180K'))
+  // compacted: Claude Code has no figure until the next reply
+  now.tokens = undefined
+  await clock.advance(30000)
+  expect(await drawn($)).toBe(TEXT)
+  // (a figure the look reads is not drawn: only the measure after a reply sets the size, so a
+  // look just as /clear ends cannot bring back the chat before it)
+  now.tokens = 180000
+  await clock.advance(30000)
+  expect(await drawn($)).toBe(TEXT)
+  await replied($, 9000)
+  expect(await drawn($)).toBe(TEXT)
+})
+
 // ------------------------------------------------------------------ /fewer-install
 
 // What the install does on the made-up machine: puts Fewer in and turns it on ('ok'); downloads

@@ -10,6 +10,15 @@
 // (Fewer off), draws nothing. Only with no store at all (Fewer not installed) does it say so,
 // and not on a hosted server, where /fewer-install does not run.
 //
+// Over a text Fewer wrote, a long chat shows its size instead: from 100K tokens a reply, and
+// from 150K with "/clear when you start your next task" (the size Fewer's hint is first given
+// at, NUDGE in search/src/handoff.rs). The size is the hint's measure: what the chat's last
+// reply read, its input, cache read and cache creation tokens together, as Claude Code itself
+// counts it: $.session.usage() when a chat starts (a resumed chat has its size), the
+// session.measure event after each reply of the main conversation (a subagent's turn raises
+// none and leaves the figure as it is). /clear takes it away at once (session.end), and the
+// 30-second look sees a compaction take it away; the next reply's measure brings it back.
+//
 // /fewer-install shows the one-line install it runs, asks yes or no, and only on a yes runs it:
 // the same command as Fewer's README. Then it says what the install left: Fewer installed and on
 // (open a new chat), or what to run. With Fewer there already it says so and names fewer update.
@@ -25,6 +34,10 @@ const YES = 'Yes, install Fewer'
 const NO = 'No'
 // The most of a line drawn (Fewer writes under 60 characters)
 const MOST = 80
+// The chat's size, in tokens a reply, from which the line shows it, and from which it also says
+// to /clear (Fewer's hint: NUDGE's first size)
+const SIZE_SHOWN = 100000
+const SIZE_CLEAR = 150000
 // How long the install may take, and how much of what it printed is shown
 const INSTALL_MS = 600000
 const SHOWN_LINES = 40
@@ -34,7 +47,13 @@ const CLAUDE_NEEDED =
   "Its setup needs Claude Code's `claude` command on your PATH, which the VS Code extension and the Desktop app do not add: " +
   'install Claude Code for the terminal first (https://code.claude.com/docs/en/setup). '
 
+// The line Fewer wrote, NOT_INSTALLED, or '' (none); whether it is the text of line.json
 let line = ''
+let written = false
+// The chat's size: what its last reply read, in tokens (0 before its first reply)
+let size = 0
+// The text drawn
+let shown = ''
 let seen = ''
 let system = ''
 let hosted = false
@@ -45,9 +64,15 @@ export function register(on) {
     const info = await $.session.info().catch(() => ({}))
     system = info?.platform ?? ''
     hosted = info?.isHosted === true
+    size = (await chatSize($)) ?? 0
     await refresh($)
-    // Fewer writes line.json in the background: the new text is picked up with no turn
-    $.clock.every(30000, () => refresh($))
+    // Fewer writes line.json in the background: the new text is picked up with no turn. And a
+    // compaction takes the chat's size away with no measure (only taken away here: the measure
+    // after each reply sets it)
+    $.clock.every(30000, async () => {
+      if ((await chatSize($)) === 0) size = 0
+      await refresh($)
+    })
     try {
       await $.command.register({ name: 'fewer-install', description: 'Install Fewer: shows the command it runs and asks you first' })
     } catch {
@@ -63,11 +88,29 @@ export function register(on) {
     return result
   })
 
+  // After each reply of the main conversation, the chat's size (a subagent's turn raises none)
+  on('session.measure', ($, e, next) => {
+    size = sizeOf(e.context)
+    draw($)
+    return next(e)
+  })
+
+  // /clear starts the chat over, and /resume swaps it: no size until its next reply
+  on('session.end', ($, e, next) => {
+    if (e.reason === 'clear' || e.reason === 'resume') {
+      size = 0
+      draw($)
+    }
+    return next(e)
+  })
+
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     const p = e.props ?? {}
-    if (!line || p.hasSurvey) return next(e)
+    const { text, clear } = lineNow()
+    if (!text || p.hasSurvey) return next(e)
     const { Box, Text } = $.ui.resolve(e)
-    const mine = Text({ dimColor: true, wrap: 'truncate-end', children: [line] })
+    // (dim, but for the one that says to /clear)
+    const mine = Text({ dimColor: !clear, wrap: 'truncate-end', children: [text] })
     // Before 2.1.323 the mods shared one drawing of the band: keep what the later ones drew
     const theirs = await next(e)
     return Box({ flexDirection: 'column', children: theirs ? [mine, theirs] : [mine] })
@@ -85,35 +128,92 @@ export function register(on) {
 
 async function refresh($) {
   let text = line
+  let mine = written
   try {
     const dir = await store($)
     if (!dir) {
       seen = ''
       text = ''
+      mine = false
     } else {
       const file = join(dir, 'line.json')
       // ($.fs.exists rejects when the look is refused: no line then)
       if (!(await $.fs.exists(file))) {
         seen = ''
+        mine = false
         // No line yet. With no store at all, Fewer is not installed: say how to get it (not on a
         // hosted server, where /fewer-install does not run)
         text = hosted || (await $.fs.exists(dir)) ? '' : NOT_INSTALLED
       } else {
         const st = await $.fs.stat(file)
         const key = `${st.mtimeMs}:${st.size}`
-        if (key === seen) return
+        // (the same file as last time: nothing to take from it, and what another refresh took
+        // meanwhile stays, as it did in 1.2.11; drawn again, since the chat's size may have moved)
+        if (key === seen) {
+          draw($)
+          return
+        }
         seen = key
         text = lineOf(await $.fs.read(file))
+        mine = text !== ''
       }
     }
   } catch {
     seen = ''
     text = ''
+    mine = false
   }
-  if (text !== line) {
-    line = text
+  line = text
+  written = mine
+  draw($)
+}
+
+// The line drawn now: the line Fewer wrote, or over a text Fewer wrote, from SIZE_SHOWN tokens a
+// reply, the chat's size in its place, and from SIZE_CLEAR with /clear (`clear`). Fewer off, not
+// installed or with no line written: as it was, the size never shown.
+function lineNow() {
+  if (!written || size < SIZE_SHOWN) return { text: line, clear: false }
+  const n = short(size)
+  return size < SIZE_CLEAR
+    ? { text: `Fewer: this chat re-reads ${n} tokens a reply`, clear: false }
+    : { text: `Fewer: ${n} a reply; /clear when you start your next task`, clear: true }
+}
+
+// A redraw asked when the text drawn changed
+function draw($) {
+  const { text } = lineNow()
+  if (text !== shown) {
+    shown = text
     $.ui.invalidate('ui.render')
   }
+}
+
+// The chat's size in Claude Code's figures (its status line's): the input its last reply read,
+// uncached, cache read and cache written together; 0 before the chat's first reply
+function sizeOf(context) {
+  const n = context?.tokens
+  return typeof n === 'number' && Number.isFinite(n) && n > 0 ? n : 0
+}
+
+// The chat's size now, as Claude Code says it; null when it does not
+async function chatSize($) {
+  const usage = await $.session.usage().catch(() => null)
+  return usage ? sizeOf(usage.context) : null
+}
+
+// A count of 10,000 tokens or more in short, as Fewer writes it (human in search/src/tokens.rs),
+// so the line and Fewer's hint say the same number: 870K, 3.1M, 1.2B
+function short(n) {
+  if (n < 999500) return `${Math.round(n / 1000)}K`
+  return n < 999950000 ? `${tenths(n, 1e6)}M` : `${tenths(n, 1e9)}B`
+}
+
+// n in units, to one decimal and ".0" left out, as Rust's {:.1} rounds it: an exact half (n/unit
+// ending in .25 or .75) to the even tenth
+function tenths(n, unit) {
+  const k = Math.floor(n / (unit / 10))
+  const t = n % (unit / 2) === unit / 4 ? ((k % 2 ? k + 1 : k) / 10).toFixed(1) : (n / unit).toFixed(1)
+  return t.replace(/\.0$/, '')
 }
 
 // line.json's text: {"v":1,"text":"...","at":"..."}; anything else draws nothing

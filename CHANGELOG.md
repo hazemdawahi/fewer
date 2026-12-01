@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- The plugin's line above the prompt now tells you when a chat is long, with the same count as
+  Fewer's hint: from 100,000 tokens a reply it shows the chat's size (`Fewer: this chat re-reads
+  120K tokens a reply`), and from 150,000 what to do (`Fewer: 180K a reply; /clear when you start
+  your next task`). A helper's replies do not count; after `/clear` it says what Fewer saved
+  again, and with Fewer off there is still no line.
+
 ## 1.2.11 (2026-12-01)
 
 - Long chats cost about half. When your message names a file too long for one hook's text

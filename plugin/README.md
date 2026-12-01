@@ -15,14 +15,25 @@ In a Claude Code chat:
 
 ## What it shows
 
-One dim line above the prompt, in the terminal, the VS Code extension and the Desktop app. It
-says only what `fewer tokens` says, for example:
+One line above the prompt, in the terminal, the VS Code extension and the Desktop app (dim, but
+for the /clear advice below). It
+says what `fewer tokens` says, for example:
 
 - `Fewer: 94% fewer tokens per message, about 12.6M saved`, once Fewer can compare at least 10
   chats from before it with 10 since, each message you send with yours from before Fewer at the
   same point in a chat
 - `Fewer: on; it compares after 10 chats (3 so far)` before that
 - `Fewer is not installed: /fewer-install` when Fewer is not on this computer
+
+In a long chat it says instead how much the chat re-reads with every reply, counted as Fewer's
+hint counts it (all that Claude read for the chat's last reply, cached or not):
+
+- `Fewer: this chat re-reads 120K tokens a reply` from 100,000 tokens
+- `Fewer: 180K a reply; /clear when you start your next task` from 150,000, not dim: the size at
+  which Fewer's hint tells you the same. After `/clear`, Fewer carries over where you were.
+
+A helper's replies (a subagent's) do not count. After `/clear` the line says what Fewer saved
+again at once, after a compaction within 30 seconds, until the chat is long again.
 
 When Fewer is off, there is no line.
 
@@ -71,7 +82,8 @@ For the line, the plugin reads one small file that Fewer writes: `line.json` in 
 (`~/.fewer`, or the folder `FEWER_HOME` names). It reads it when a chat starts, after each reply
 and every 30 seconds, and runs no program for it. Fewer writes the file when you run
 `fewer tokens`, and, with this plugin installed, counts it again in the background, at most
-every 10 minutes, when a chat starts.
+every 10 minutes, when a chat starts. The chat's size comes from Claude Code itself, the figures
+its status line has: when a chat starts, after each reply, and every 30 seconds.
 
 `/fewer-install` looks for Fewer first: it runs `fewer --version` from your PATH and from where
 Fewer is usually put, and reads Fewer's settings file (`config` in Fewer's folder) to see whether
@@ -84,9 +96,11 @@ Claude Code's settings; Fewer's install does, as above. Removing the plugin
 
 ## What it needs
 
-Claude Code 2.1.287 or later in the terminal, the VS Code extension 2.1.299 or later, or the
-Desktop app 2.1.286 or later: the line is drawn by a mod. Tested with Claude Code 2.1.332. The
-Desktop app loads no plugins in a WSL session. The line also needs Fewer 1.2.9 or later, the
+A recent Claude Code: the line is drawn by a mod, and it follows the chat's size with mod events
+that older versions may not have, in which case Claude Code does not load the plugin at all.
+Tested with Claude Code 2.1.332 (mods themselves came in 2.1.287 in the terminal, 2.1.299 in the
+VS Code extension and 2.1.286 in the Desktop app). The Desktop app loads no plugins in a WSL
+session. The line also needs Fewer 1.2.9 or later, the
 first that writes it (`fewer update` gets it).
 
 Apache-2.0, as Fewer.

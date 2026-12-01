@@ -17,6 +17,13 @@ stand-in on PATH, which prints a stand-in install script (or fails as curl does 
   Claude Code, loads it with no error, lists /fewer-install and reads the line: a line.json with a
   text makes the mod ask for a redraw, an empty one (Fewer off) does not; through FEWER_HOME, and
   through HOME's .fewer; a chat's request to the model is the same as without the plugin;
+- the chat's size, in such a session whose band is asked for as the VS Code extension asks
+  (ui_render), each reply of the made-up API reading the tokens its prompt names: the line Fewer
+  wrote at 99,999 tokens a reply, the size from 100,000 (149,999 without /clear yet), "/clear when
+  you start your next task" from 150,000; a helper's reply (the Agent tool) that read 500,000 does
+  not count; a compaction takes the size away (the mod's 30-second look), /clear at once, and the
+  next reply brings its own; each change asks for a redraw; a resumed chat (--continue) shows its
+  size before its first reply; with Fewer off, no line whatever the size;
 - /fewer-install: with no one to answer (claude -p) it runs nothing and says how to install by
   hand; its question shows the one-line install and a No runs nothing; a Yes runs it (the
   stand-in gets `--yes`) and, once Fewer is there and on, says to open a new chat; with no
@@ -36,7 +43,7 @@ stand-in on PATH, which prints a stand-in install script (or fails as curl does 
   `fewer memory clear` deletes it.
 It prints the Claude Code version it ran.
 """
-import calendar, fcntl, http.server, importlib.util, json, os, re, shutil, subprocess, sys, threading, time
+import calendar, fcntl, http.server, importlib.util, json, os, queue, re, shutil, subprocess, sys, threading, time
 
 if len(sys.argv) != 4:
     raise SystemExit(__doc__)
@@ -67,15 +74,35 @@ def ok(cond, what):
 
 # ---------------------------------------------------------------------------- a made-up API
 REQS = []
+# (a prompt that says SIZE=n: its reply read n tokens, as the API reports them; one that says
+# SPAWN-HELPER: its reply asks for a helper (the Agent tool, in the foreground), whose own reply
+# reads HELPER_SIZE. What each helper's reply read is kept in HELPERS)
+HELPER_SIZE = 500000
+HELPERS = []
 
 
-def sse(model):
+def usage_of(req):
+    """The reply's usage: SIZE=n in the last of the person's texts that names one (n tokens read:
+    1 input, 1000 written to the prompt cache, the rest read from it), else 1 token in."""
+    for m in reversed(req.get("messages") or []):
+        c = m.get("content") if m.get("role") == "user" else None
+        texts = [c] if isinstance(c, str) else [b.get("text", "") for b in c or [] if isinstance(b, dict) and b.get("type") == "text"]
+        sizes = [int(n) for t in texts for n in re.findall(r"SIZE=(\d+)", t)]
+        if sizes:
+            return dict(input_tokens=1, cache_creation_input_tokens=1000, cache_read_input_tokens=sizes[-1] - 1001, output_tokens=1)
+    return dict(input_tokens=1, output_tokens=1)
+
+
+def sse(model, block=None, stop="end_turn", usage=None):
+    block = block or dict(type="text", text="ok")
+    usage = usage or dict(input_tokens=1, output_tokens=1)
+    tool = block["type"] == "tool_use"
     ev = [
-        ("message_start", dict(type="message_start", message=dict(id="msg_plugin", type="message", role="assistant", model=model, content=[], stop_reason=None, stop_sequence=None, usage=dict(input_tokens=1, output_tokens=1)))),
-        ("content_block_start", dict(type="content_block_start", index=0, content_block=dict(type="text", text=""))),
-        ("content_block_delta", dict(type="content_block_delta", index=0, delta=dict(type="text_delta", text="ok"))),
+        ("message_start", dict(type="message_start", message=dict(id="msg_plugin", type="message", role="assistant", model=model, content=[], stop_reason=None, stop_sequence=None, usage=usage))),
+        ("content_block_start", dict(type="content_block_start", index=0, content_block=dict(block, input=dict()) if tool else dict(type="text", text=""))),
+        ("content_block_delta", dict(type="content_block_delta", index=0, delta=dict(type="input_json_delta", partial_json=json.dumps(block["input"])) if tool else dict(type="text_delta", text=block["text"]))),
         ("content_block_stop", dict(type="content_block_stop", index=0)),
-        ("message_delta", dict(type="message_delta", delta=dict(stop_reason="end_turn", stop_sequence=None), usage=dict(output_tokens=1))),
+        ("message_delta", dict(type="message_delta", delta=dict(stop_reason=stop, stop_sequence=None), usage=usage if "cache_read_input_tokens" in usage else dict(output_tokens=1))),
         ("message_stop", dict(type="message_stop")),
     ]
     return "".join("event: %s\ndata: %s\n\n" % (n, json.dumps(d)) for n, d in ev).encode()
@@ -106,9 +133,21 @@ class Api(http.server.BaseHTTPRequestHandler):
             req = dict()
         REQS.append(req)
         model = req.get("model", "m")
+        usage = usage_of(req)
+        said = [json.dumps(m.get("content")) for m in req.get("messages") or [] if m.get("role") == "user"] or [""]
+        last = said[-1]
+        block, stop = dict(type="text", text="ok"), "end_turn"
+        # (the helper's own chat begins with its task)
+        if "HELPER-TASK" in said[0]:
+            HELPERS.append(usage["input_tokens"] + usage.get("cache_creation_input_tokens", 0) + usage.get("cache_read_input_tokens", 0))
+        elif "SPAWN-HELPER" in last and "tool_result" not in last:
+            agent = "Agent" if "Agent" in [t.get("name") for t in req.get("tools") or []] else "Task"
+            # (an id as the API makes them: Claude Code refuses ids it keeps for its own calls)
+            block = dict(type="tool_use", id="toolu_01SizeCheckHelperCall000001", name=agent, input=dict(description="a helper", prompt="HELPER-TASK SIZE=%d: say ok" % HELPER_SIZE, subagent_type="general-purpose", run_in_background=False))
+            stop = "tool_use"
         if req.get("stream"):
-            return self.answer(200, "text/event-stream", sse(model))
-        msg = dict(id="msg_plugin", type="message", role="assistant", model=model, content=[dict(type="text", text="ok")], stop_reason="end_turn", stop_sequence=None, usage=dict(input_tokens=1, output_tokens=1))
+            return self.answer(200, "text/event-stream", sse(model, block, stop, usage))
+        msg = dict(id="msg_plugin", type="message", role="assistant", model=model, content=[block], stop_reason=stop, stop_sequence=None, usage=usage)
         self.answer(200, "application/json", json.dumps(msg).encode())
 
 
@@ -323,6 +362,150 @@ ok(s["code"] == 0 and s["invalidates"] == 0, "HOME's .fewer is Fewer's store whe
 shutil.rmtree(os.path.join(safe.home, ".fewer"))
 s = sdk("hi", PLUG, env=cenv(FEWER_HOME=None))
 ok(s["code"] == 0 and s["invalidates"] >= 1, "no store at all: the mod has a line (Fewer is not installed): %r" % {k: s[k] for k in ("code", "invalidates", "err")})
+
+# ---------------------------------------------------------------------------- the chat's size
+# (the band asked for as the VS Code extension asks for it: ui_render runs the mods' ui.render
+# hooks for the surface and answers the tree they drew)
+BAND_PROPS = dict(hasSurvey=False, isCollapsed=False, isWorking=False, maxRows=10, bodyColumns=95, scroll=dict(offset=0, bodyRows=10), view=dict())
+
+
+def shown(tree):
+    """The texts a drawing shows: each element's string children, joined."""
+    if isinstance(tree, list):
+        return [t for v in tree for t in shown(v)]
+    if not isinstance(tree, dict):
+        return []
+    kids = tree.get("children")
+    own = "".join(k for k in kids if isinstance(k, str)) if isinstance(kids, list) else ""
+    return ([own] if own.strip() else []) + [t for v in tree.values() for t in shown(v)]
+
+
+class Chat:
+    """A session in stream-json whose prompts are sent one at a time (sdk() sends one): `prompt`
+    waits for the reply, then for the mod's hook on it to settle (the debug log's line); `band`
+    asks for the band and says what it shows. A tool's permission asked meanwhile is given."""
+
+    def __init__(self, args, env, debug):
+        self.debug = debug
+        self.p = subprocess.Popen([claude, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--permission-prompt-tool", "stdio", "--debug-file", debug, *args],
+                                  cwd=proj, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        self.timer = threading.Timer(600, self.p.kill)
+        self.timer.start()
+        self.out = queue.Queue()
+        self.invalidates = 0
+        self.asks = 0
+        threading.Thread(target=self.read, daemon=True).start()
+
+    def read(self):
+        for line in self.p.stdout:
+            self.out.put(line)
+        self.out.put(None)
+
+    def send(self, o):
+        self.p.stdin.write(json.dumps(o) + "\n")
+        self.p.stdin.flush()
+
+    def wait(self, want, seconds=180):
+        """The next message `want` is true of; None once the session ended, or after `seconds`."""
+        end = time.time() + seconds
+        while True:
+            try:
+                line = self.out.get(timeout=max(0.01, end - time.time()))
+            except queue.Empty:
+                return None
+            if line is None:
+                return None
+            try:
+                j = json.loads(line)
+            except ValueError:
+                continue
+            req = j.get("request") or {}
+            if j.get("type") == "system" and j.get("subtype") == "ui_invalidate":
+                self.invalidates += 1
+            elif j.get("type") == "control_request" and req.get("subtype") == "can_use_tool":
+                self.send(dict(type="control_response", response=dict(subtype="success", request_id=j.get("request_id"), response=dict(behavior="allow", updatedInput=req.get("input") or dict()))))
+            elif want(j):
+                return j
+
+    def settled(self, event):
+        return (open(self.debug).read() if os.path.exists(self.debug) else "").count("hooks module fewer@inline %s settled" % event)
+
+    def until(self, event, n, seconds=30):
+        end = time.time() + seconds
+        while self.settled(event) < n and time.time() < end:
+            time.sleep(0.1)
+
+    def prompt(self, text, event="session.measure"):
+        """Sends a prompt; once its reply came, waits for the mod's `event` hook (None: none)."""
+        n = self.settled(event) if event else 0
+        self.send(dict(type="user", message=dict(role="user", content=[dict(type="text", text=text)])))
+        r = self.wait(lambda j: j.get("type") == "result")
+        if event:
+            self.until(event, n + 1)
+        return (r or {}).get("subtype")
+
+    def band(self):
+        self.asks += 1
+        rid = "band-%d" % self.asks
+        self.send(dict(type="control_request", request_id=rid, request=dict(subtype="ui_render", surface="vscode", component="AbovePrompt", instance_id=rid, props=BAND_PROPS)))
+        j = self.wait(lambda j: j.get("type") == "control_response" and (j.get("response") or {}).get("request_id") == rid, 60)
+        r = (j or {}).get("response") or {}
+        return shown((r.get("response") or {}).get("tree")) if r.get("subtype") == "success" else ["no answer: %r" % (r or j)]
+
+    def close(self):
+        self.p.stdin.close()
+        self.wait(lambda j: False)
+        self.p.wait(timeout=60)
+        self.timer.cancel()
+        return self.p.returncode, self.p.stderr.read()
+
+
+SAVED = "Fewer: on since Nov 29"
+quiet = lambda n: "Fewer: this chat re-reads %s tokens a reply" % n
+loud = lambda n: "Fewer: %s a reply; /clear when you start your next task" % n
+size_store = os.path.join(WORK, "size-store")
+write_line(size_store, SAVED)
+debug = os.path.join(WORK, "debug-size.txt")
+c = Chat(PLUG, cenv(FEWER_HOME=size_store), debug)
+c.until("session.start", 1)
+drawn_before = SAVED
+for say, event, want in (("SIZE=99999", "session.measure", SAVED), ("SIZE=100000", "session.measure", quiet("100K")), ("SIZE=149999", "session.measure", quiet("150K")),
+                         ("SIZE=150000", "session.measure", loud("150K")), ("SPAWN-HELPER SIZE=120000", "session.measure", quiet("120K")), ("SIZE=180000", "session.measure", loud("180K")),
+                         ("/compact", None, SAVED), ("SIZE=160000", "session.measure", loud("160K")), ("/clear", "session.end", SAVED),
+                         ("SIZE=5000", "session.measure", SAVED), ("SIZE=130000", "session.measure", quiet("130K"))):
+    was = c.invalidates
+    done = c.prompt(say if say.startswith("/") else "PLUGIN-CHECK-SIZE " + say, event)
+    got = c.band()
+    t0 = time.time()
+    # (a compaction: no hook of the mod's hears it; its 30-second look sees the size gone)
+    while say == "/compact" and got != [want] and time.time() - t0 < 45:
+        time.sleep(1)
+        got = c.band()
+    what = "a compaction (%.0f s after it)" % (time.time() - t0) if say == "/compact" else "%s (%s)" % (say, event)
+    ok(done == "success" and got == [want], "the chat's size: after %s the band shows %r: %s %r" % (what, want, done, got))
+    if want != drawn_before:
+        ok(c.invalidates > was, "the chat's size: after %s, its new text asked for a redraw (%d asked)" % (what, c.invalidates - was))
+    drawn_before = want
+ok(HELPERS == [HELPER_SIZE], "the helper ran, its reply reading %d tokens: %r" % (HELPER_SIZE, HELPERS))
+code, err = c.close()
+text, bad = problems(debug)
+ok(code == 0 and not bad, "the chat's size: the session ended well, no error of the plugin in its debug log: %d %r %r" % (code, bad[:5], err[-300:]))
+# a resumed chat: its size before its first reply, then the next reply's
+debug = os.path.join(WORK, "debug-size-resumed.txt")
+c = Chat([*PLUG, "--continue"], cenv(FEWER_HOME=size_store), debug)
+c.until("session.start", 1)
+first = c.band()
+done = c.prompt("PLUGIN-CHECK-SIZE SIZE=7000")
+then = c.band()
+code, err = c.close()
+ok(code == 0 and first == [quiet("130K")] and done == "success" and then == [SAVED], "a resumed chat (--continue): its size before its first reply, %r, then %r: %d %r" % (first, then, code, err[-300:]))
+# Fewer off: no line, whatever the size
+write_line(lines + "/off", "")
+c = Chat(PLUG, cenv(FEWER_HOME=lines + "/off"), os.path.join(WORK, "debug-size-off.txt"))
+done = c.prompt("PLUGIN-CHECK-SIZE SIZE=180000")
+got = c.band()
+code, err = c.close()
+ok(code == 0 and done == "success" and not [t for t in got if "Fewer" in t or "/clear" in t], "Fewer off: no line at 180K tokens a reply: %r %d %r" % (got, code, err[-300:]))
 
 # ---------------------------------------------------------------------------- /fewer-install
 local_bin = os.path.join(safe.home, ".local", "bin")
