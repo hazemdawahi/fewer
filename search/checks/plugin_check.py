@@ -28,10 +28,11 @@ stand-in on PATH, which prints a stand-in install script (or fails as curl does 
   hand; its question shows the one-line install and a No runs nothing; a Yes runs it (the
   stand-in gets `--yes`) and, once Fewer is there and on, says to open a new chat; with no
   network, or no curl on PATH (the install ends with 0 having done nothing), it says the install
-  did not finish; with the program put in but its setup stopped (Claude Code's `claude` not on
-  PATH), it says to run `fewer install` and why, and the next /fewer-install says the same, not
-  "installed already"; with Fewer there and on it says so, names fewer update, asks nothing and
-  runs nothing, and with Fewer off it names fewer on; no model request in any of them;
+  did not finish; with the program put in but its setup stopped (no Claude Code's `claude` on PATH
+  or in an editor's extension), it says to run `fewer install` and why, and the next
+  /fewer-install says the same, not "installed already"; with Fewer there and on it says so,
+  names fewer update, asks nothing and runs nothing, and with Fewer off it names fewer on; no
+  model request in any of them;
 - the marketplace from its folder, in the made-up HOME: `plugin marketplace add`, `plugin install
   fewer@fewer`, a session loads fewer@fewer, `plugin uninstall` keeps Fewer's store;
 - the line from Fewer (SEARCH): `fewer tokens` writes line.json, the card's words in under 60
@@ -177,7 +178,8 @@ PUT = ("printf '%s\\n' \"stand-in install ran: $*\" >> 'RAN'\n"
 with open(os.path.join(WORK, "install-ok.sh"), "w") as f:
     f.write(PUT + "mkdir -p \"$FEWER_HOME\"\nprintf 'savers.on = 2026-11-30T21:00:00\\n' >> \"$FEWER_HOME/config\"\n")
 with open(os.path.join(WORK, "install-noclaude.sh"), "w") as f:
-    f.write(PUT + "cat <<'EOF'\nClaude Code's `claude` was not found on PATH: install Claude Code first, or set FEWER_CLAUDE_BIN to the claude program. When Claude Code is installed, run fewer install again.\nEOF\nexit 1\n")
+    # (as `fewer install` says it since 1.2.10: no claude on PATH, nor in an editor's extension)
+    f.write(PUT + "cat <<'EOF'\nClaude Code's `claude` was not found on PATH or in a code editor's Claude Code extension: install Claude Code first, or set FEWER_CLAUDE_BIN to the claude program. When Claude Code is installed, run fewer install again (or, for fewer's MCP server alone: the command below).\n  claude mcp add --scope user fewer -- /home/u/.local/bin/fewer mcp\nEOF\nexit 1\n")
 with open(os.path.join(stand_in, "curl"), "w") as f:
     f.write("#!/bin/sh\n# a stand-in for curl: nothing is downloaded\nprintf '%%s\\n' \"$*\" >> '%s'\nmode=$(cat '%s')\n"
             "if [ \"$mode\" = fail ]; then echo 'curl: (6) Could not resolve host: github.com' >&2; exit 6; fi\ncat '%s/install-'\"$mode\"'.sh'\n" % (CURL_ARGS, CURL_MODE, WORK))
@@ -554,11 +556,12 @@ for what, env in (("no network", None), ("no curl on PATH", cenv(PATH=nocurl))):
     s = sdk("/fewer-install", PLUG, answer=YES, env=env)
     r = s["result"] or ""
     ok(len(s["asked"]) == 1 and not ran() and r.endswith("Fewer's install did not finish. To try again, run in a terminal:\n  " + SH_LINE) and "Fewer is installed" not in r, "%s: the install did not finish, and it says so: %r" % (what, r))
-# the program put in, its setup stopped (Claude Code's `claude` not on PATH): fewer install, and why
+# the program put in, its setup stopped (no Claude Code's `claude` on PATH or in an editor's
+# extension): fewer install, and why
 reset("noclaude")
 s = sdk("/fewer-install", PLUG, answer=YES)
 r = s["result"] or ""
-ok(ran() == "stand-in install ran: --yes\n" and "Fewer's program is installed (fewer 9.9.9), but Fewer is not set up in Claude Code yet. Its setup needs Claude Code's `claude` command on your PATH" in r and r.endswith("To set it up, open a new terminal and run:\n  fewer install") and "Fewer is installed." not in r, "the setup stopped with no claude: fewer install, and why: %r" % r)
+ok(ran() == "stand-in install ran: --yes\n" and r.endswith("Fewer's program is installed (fewer 9.9.9), but Fewer is not set up in Claude Code yet. Its setup needs Claude Code's `claude` command, and none was found on your PATH or in Claude Code's extension for VS Code, Cursor, Windsurf or VSCodium: install Claude Code first (https://code.claude.com/docs/en/setup). To set it up, open a new terminal and run:\n  fewer install") and "Fewer is installed." not in r, "the setup stopped with no claude: fewer install, and why: %r" % r)
 os.remove(RAN)
 s = sdk("/fewer-install", PLUG, answer=YES)
 # (Claude Code shows a plugin command's text after the plugin's name: "fewer: ")

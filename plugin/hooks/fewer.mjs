@@ -42,10 +42,12 @@ const SIZE_CLEAR = 150000
 const INSTALL_MS = 600000
 const SHOWN_LINES = 40
 
-// Fewer's setup needs Claude Code's `claude` command (to register Fewer's MCP server)
+// Fewer's setup needs Claude Code's `claude` command (to register Fewer's MCP server): the one on
+// PATH, else (Fewer 1.2.10 and later) the one that comes with Claude Code's extension for VS Code,
+// Cursor, Windsurf or VSCodium. Said when the install found neither (the Desktop app's is not one)
 const CLAUDE_NEEDED =
-  "Its setup needs Claude Code's `claude` command on your PATH, which the VS Code extension and the Desktop app do not add: " +
-  'install Claude Code for the terminal first (https://code.claude.com/docs/en/setup). '
+  "Its setup needs Claude Code's `claude` command, and none was found on your PATH or in Claude Code's extension for VS Code, Cursor, Windsurf or VSCodium: " +
+  'install Claude Code first (https://code.claude.com/docs/en/setup). '
 
 // The line Fewer wrote, NOT_INSTALLED, or '' (none); whether it is the text of line.json
 let line = ''
@@ -325,6 +327,8 @@ function notOn(have, windows, printed = '') {
   if (have.state === 'off') {
     return `Fewer is installed (${have.version}), and turned off. To turn it on, open ${shell} and run:\n  fewer on`
   }
+  // (fewer install's words when it found no claude: "...`claude` was not found on PATH or in a code
+  // editor's Claude Code extension: ...", since 1.2.10; "...not found on PATH: ..." before)
   const noClaude = /`claude` was not found on PATH/.test(printed)
   return `Fewer's program is installed (${have.version}), but Fewer is not set up in Claude Code yet. ${noClaude ? CLAUDE_NEEDED : ''}To set it up, open ${shell} and run:\n  fewer install`
 }

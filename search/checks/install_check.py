@@ -59,7 +59,9 @@ it says otherwise:
   kept); a time the person set on it, and a read-ahead hook of their own, are kept; off and
   uninstall take fewer's hook out whole, and on and install give it the person's time back;
 - uninstall: yes removes (`mcp remove --scope user fewer`), no keeps, not registered says so,
-  --dry-run, not a terminal, a failure prints the command; install again afterwards;
+  --dry-run, not a terminal, a failure prints the command; install again afterwards; once fewer is
+  out of the settings, uninstall and `fewer off` say that a chat begun with Fewer keeps Fewer's
+  rules when reopened (start new chats), a dry run does not;
 - and: claude mcp add failing (the command is printed, exit 1), no FEWER_HOME (exit 2),
   usage errors (exit 2), FEWER_CLAUDE_BIN a name found on PATH;
 - with a BIN that has the MCP server (fewer, wired): the command the stub registered,
@@ -322,6 +324,10 @@ def chats_said(c):
 
 
 TENX_ON = "✓ fewer is on: new Claude Code chats get all of it; older chats you reopen get its shorter\n  outputs and read-ahead.\n"
+# what `fewer off` and uninstall say once fewer is out: a chat begun with Fewer keeps Fewer's rules
+# when it is reopened (Claude Code keeps the setup a chat began with: oldchat_check.py)
+OFF_SAID = "✓ Fewer is off. To turn it on: fewer on\n  Chats begun with Fewer keep Fewer's rules when reopened: start new chats to work without it.\n"
+GONE_CHATS = "Chats begun with Fewer keep Fewer's rules when reopened, so Claude may still try Fewer's commands there: start new chats."
 # fewer's slash commands, written after fewer (install, and again on an update)
 SLASH_ON = "✓ fewer's slash commands are in Claude Code: type /fewer in a chat (/fewer-tokens, /fewer-off, /fewer-on, /fewer-memory).\n"
 SLASH_FILES = ["fewer-memory.md", "fewer-off.md", "fewer-on.md", "fewer-tokens.md"]
@@ -618,7 +624,8 @@ def check_uninstall(ctx):
     code, out, asked = c.tty(["uninstall", "claude"], ["y", "n"])
     ok(code == 0 and asked == 2, "uninstall yes: %r %d" % (code, asked))
     # (fewer out first, then the server Claude Code shows again is removed)
-    ok("Remove it? [y/N] y\nfewer is out of " in out and out.index("fewer is out of ") < out.index("\nRemoved MCP server fewer from user config\n") and "Removed from Claude Code.\nAlso delete what fewer saved in " in out and "? [y/N] n\nKept what fewer saved, in " in out, "uninstall yes:\n%s" % out)
+    # (and, once fewer is out, that a chat begun with it keeps its rules: start new chats)
+    ok("Remove it? [y/N] y\nfewer is out of " in out and out.index("fewer is out of ") < out.index("\nRemoved MCP server fewer from user config\n") and "\nRemoved from Claude Code.\n" in out and ("Removed from Claude Code. %s Also delete what fewer saved in " % GONE_CHATS) in flat(out) and flat(out).count(GONE_CHATS) == 1 and "? [y/N] n\nKept what fewer saved, in " in out, "uninstall yes:\n%s" % out)
     ok(c.calls()[n + 2:] == [GET, GET, REMOVE] and c.server() is None, "uninstall yes: calls %r" % c.calls()[n + 2:])
     ok(cfg_rest(c) == CHATS_ON and b"savers.lean = \n" in (c.config() or b""), "uninstall: config %r" % c.config())
     # installed again: asked again, the sessions question skipped (saved already), fewer on again
@@ -853,11 +860,13 @@ def check_old_window(ctx):
             code, out, err = c.pipe(runs["update"])
             ok(code == 0 and ("fewer is on already in %s.\n" % c.settings_file()) in out and "autoCompactWindow" not in out and restarts(out) == 0, "old window, %s: a second update:\n%s" % (way, out))
             code, out, err = c.pipe(["off"])
-            ok(code == 0 and out == "✓ Fewer is off. To turn it on: fewer on\n" and c.settings() == {"model": "opus"}, "old window, %s: off then: %r\n%s" % (way, c.settings(), out))
+            ok(code == 0 and out == OFF_SAID and c.settings() == {"model": "opus"}, "old window, %s: off then: %r\n%s" % (way, c.settings(), out))
         else:
             ok(code == 0 and said and c.settings() == {"model": "opus"}, "old window, %s: taken out and said once: %r\n%s%s" % (way, c.settings(), out, err))
             if way == "off":
-                ok(flat(out) == "✓ Fewer is off. To turn it on: fewer on " + WINDOW_BACK, "old window, off: %r" % out)
+                ok(out.startswith(OFF_SAID) and flat(out) == flat(OFF_SAID) + " " + WINDOW_BACK, "old window, off: %r" % out)
+            else:
+                ok(("Removed from Claude Code. %s Kept what fewer saved, in " % GONE_CHATS) in flat(out), "old window, uninstall: start new chats, said once fewer is out: %r" % out)
             code, out, err = c.pipe(runs[way])
             ok(code == 0 and "autoCompactWindow" not in out and restarts(out) == 0, "old window, %s: again:\n%s" % (way, out))
         c.done()

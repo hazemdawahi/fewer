@@ -8,7 +8,8 @@ skills and a claude stub; every process with a made-up HOME and agents' folders 
   subfolder), a workflow refused without its agent's file, else its own agent with its
   Workflow tool turned on and allowed; outside development with no claude set or on PATH, a
   helper runs the claude of a made-up VS Code extension, as install finds it;
-- `on` and `off` through a made-up Claude Code folder: off leaves the settings as they were;
+- `on` and `off` through a made-up Claude Code folder: off leaves the settings as they were, and
+  says that chats begun with Fewer keep its rules when reopened;
   on and off, again and again, keep a copy of each different file the settings passed through,
   none twice (a dry run none); the lean rules name no add-on command (Claude uses the add-ons
   through Claude Code itself);
@@ -42,6 +43,11 @@ def ok(cond, what):
 def flat(text):
     """The text with its wrapped lines joined: each line end, and the spaces around it, one space."""
     return " ".join(l.strip() for l in text.split("\n") if l.strip())
+
+
+# what `fewer off` says once fewer is out: a chat begun with Fewer keeps Fewer's rules when it is
+# reopened (Claude Code keeps the setup a chat began with: oldchat_check.py)
+OFF_SAID = "✓ Fewer is off. To turn it on: fewer on\n  Chats begun with Fewer keep Fewer's rules when reopened: start new chats to work without it.\n"
 
 
 def put(path, text, mode=0o644):
@@ -184,7 +190,7 @@ code, out, err = run(["helper", "find the retry limit"], e=henv)
 helper = [json.loads(l) for l in open(stub_log)][-1]
 ok(code == 0 and helper[4:6] == ["--agent", "fewer-worker"], "the worker's file in Claude Code's folder (fewer on): the helper is fewer's worker: %r" % helper)
 code, out, err = run(["off"], e=tenv)
-ok(code == 0 and out == "✓ Fewer is off. To turn it on: fewer on\n", "off: %r %r" % (out, err))
+ok(code == 0 and out == OFF_SAID, "off: %r %r" % (out, err))
 ok(json.load(open(settings)) == json.loads(before), "off leaves the settings as they were: %r" % open(settings).read())
 ok(not any(os.path.exists(claude_dir + "/agents/" + f) for f in ("fewer-lean.md", "fewer-lean-workflow.md", "fewer-worker.md")), "off removes the agents' files")
 copies = [n for n in os.listdir(claude_dir) if n.startswith("settings.json.before-fewer-")]
@@ -201,7 +207,7 @@ ok(code == 0 and out == "✓ Fewer is on. To turn it off: fewer off\n", "on: %r 
 code, out, err = run(["on"], e=tenv)
 ok(code == 0 and out == "Fewer is on already. To turn it off: fewer off\n", "on when it is on: said so: %r" % out[-300:])
 code, out, err = run(["off"], e=tenv)
-ok(code == 0 and out == "✓ Fewer is off. To turn it on: fewer on\n", "off: %r %r" % (out, err))
+ok(code == 0 and out == OFF_SAID, "off: %r %r" % (out, err))
 ok(json.load(open(settings)) == json.loads(before), "off leaves the settings as they were: %r" % open(settings).read())
 code, out, err = run(["off"], e=tenv)
 ok((code, out) == (0, "fewer is off already.\n"), "off again: %r" % out)

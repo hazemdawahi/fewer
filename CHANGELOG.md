@@ -1,5 +1,25 @@
 # Changelog
 
+## Unreleased
+
+- `fewer uninstall` and `fewer off` now tell you to start new chats: a chat begun with Fewer
+  keeps Fewer's rules when you reopen it (Claude Code keeps the setup a chat began with), so
+  after an uninstall Claude may still try Fewer's commands there. `/fewer-off` says so too.
+- When Fewer's program is installed but not set up, `/fewer-install` now says what the setup
+  needs: Claude Code's `claude` on your PATH, or Claude Code's extension for VS Code, Cursor,
+  Windsurf or VSCodium (Fewer finds its `claude` there since 1.2.10); with neither, install
+  Claude Code first. It no longer says the VS Code extension will not do.
+- If you had your own agent and both of Fewer's env settings before installing, Fewer recorded
+  nothing of its own, so an update that changed its hooks restarted the token card's count and
+  spoke as a first install. Fewer's own hooks in your settings now count as Fewer being on: the
+  count keeps its start, and the update says it is an update. Any update that only adds Fewer's
+  new hooks, or points them at a Fewer that moved, now says it as an update too.
+- On Windows, when read-ahead stops a test that ran out of time, it now stops everything the
+  test started too (a Windows job object), so a test that hangs no longer holds read-ahead up
+  until the hook's 120 seconds.
+- The checks: checks/sessions_check.py hides sqlite3 the same way on Linux as on a Mac, and
+  checks/safe_default_check.py runs on Linux too.
+
 ## 1.2.12 (2026-12-01)
 
 - The plugin's line above the prompt now tells you when a chat is long, with the same count as

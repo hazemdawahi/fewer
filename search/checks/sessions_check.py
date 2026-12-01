@@ -32,7 +32,7 @@ The checks:
 - Cursor through sqlite3 (/usr/bin/sqlite3, behind a recorder) on a made-up state.vscdb: its
   rows saved as sqlite3 prints them, secrets hidden; then only the new and changed rows; an
   unchanged database is not read again; reading never changes the database; sqlite3 missing
-  or failing;
+  (PATH an empty folder, the same on Linux and a Mac) or failing;
 - with sessions off nothing is read: the agents' folders are made unreadable and the sqlite3
   recorder notes any call; nothing is listed, run or saved; agents turned off one by one too;
 - the MCP server's sweep (`BIN sweep-serve`, and `BIN mcp` when BIN has it): at its start and
@@ -899,9 +899,12 @@ def check_cursor(ctx):
     os.utime(db, None)
     c.sync()
     ok(len(c.sqlite_calls()) == 3 and len(pieces(c.home, db)) == 2, "cursor: a touched database is read, and nothing new is saved")
-    # sqlite3 missing: passed over with a note
+    # sqlite3 missing: passed over with a note (PATH an empty folder: /bin holds no sqlite3 on a
+    # Mac, but on a Linux whose /bin is /usr/bin it does)
     os.utime(db, None)
-    code, out, _ = c.sync(PATH="/bin")
+    no_sqlite = os.path.join(c.base, "no-sqlite3")
+    os.makedirs(no_sqlite)
+    code, out, _ = c.sync(PATH=no_sqlite)
     ok(code == 0 and "sqlite3 is not installed" in out, "cursor: without sqlite3, passed over with a note (%s)" % out)
     # not Cursor's database: sqlite3's error, nothing saved, exit 1
     os.utime(db, None)

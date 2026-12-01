@@ -1096,7 +1096,11 @@ fn run_self_with(args: &[&str], secs: u64, cwd: &Path, env: &[(&str, String)]) -
     if std::env::var_os("CLAUDECODE").is_none() {
         cmd.env("CLAUDECODE", "1");
     }
+    #[cfg(unix)]
     let mut p = cmd.spawn().ok()?;
+    // (Windows has no process groups: a job object of its own there, sys_run_win.rs's Group)
+    #[cfg(windows)]
+    let (mut p, group) = crate::sys_run::spawn_in_group(&mut cmd).ok()?;
     let mut so = p.stdout.take()?;
     let mut se = p.stderr.take()?;
     let out = std::thread::spawn(move || {
@@ -1116,6 +1120,10 @@ fn run_self_with(args: &[&str], secs: u64, cwd: &Path, env: &[(&str, String)]) -
             Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(20)),
             _ => {
                 crate::sys_run::send_signal(-(p.id() as i32), crate::sys_run::SIGKILL);
+                #[cfg(windows)]
+                if let Some(g) = &group {
+                    g.stop();
+                }
                 let _ = p.kill();
                 let _ = p.wait();
                 break None;

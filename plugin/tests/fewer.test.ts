@@ -427,8 +427,9 @@ test('a compaction takes the size away within 30 seconds; the 30-second look nev
 
 // What the install does on the made-up machine: puts Fewer in and turns it on ('ok'); downloads
 // nothing and ends with 0, as `curl | sh` does with no network or no curl ('nothing'); stops with
-// 1 before putting anything in ('stopped'); puts the program in but stops at the setup, Claude
-// Code's `claude` not on PATH ('noclaude')
+// 1 before putting anything in ('stopped'); puts the program in but stops at the setup, no Claude
+// Code's `claude` found, on PATH or in an editor's Claude Code extension ('noclaude': what
+// `fewer install` says then, since Fewer 1.2.10)
 type Outcome = 'ok' | 'nothing' | 'stopped' | 'noclaude'
 const PRINTED: Record<Outcome, { exitCode: number; stdout: string; stderr: string }> = {
   ok: { exitCode: 0, stdout: 'Installed fewer 1.2.8 and fewer-pack in ~/.local/bin.\n✓ Fewer is on.\n', stderr: '' },
@@ -436,7 +437,8 @@ const PRINTED: Record<Outcome, { exitCode: number; stdout: string; stderr: strin
   stopped: { exitCode: 1, stdout: '', stderr: 'install: could not download\n' },
   noclaude: {
     exitCode: 1,
-    stdout: "Installed fewer 1.2.8 and fewer-pack in ~/.local/bin.\nClaude Code's `claude` was not found on PATH: install Claude Code first, or set FEWER_CLAUDE_BIN to the claude program. When Claude Code is installed, run fewer install again.\n",
+    stdout:
+      "Installed fewer 1.2.8 and fewer-pack in ~/.local/bin.\nClaude Code's `claude` was not found on PATH or in a code editor's Claude Code extension: install Claude Code first, or set FEWER_CLAUDE_BIN to the claude program. When Claude Code is installed, run fewer install again (or, for fewer's MCP server alone: the command below).\n  claude mcp add --scope user fewer -- /home/u/.local/bin/fewer mcp\n",
     stderr: '',
   },
 }
@@ -507,8 +509,12 @@ test('/fewer-install with the program put in but Fewer not set up says what to r
   const t = installer(on, 'Yes, install Fewer', files, {}, 'noclaude')
   await start($)
   const answer = await $.command.run({ command: 'fewer-install', args: '' })
-  expect(answer.text).toContain("Fewer's program is installed (fewer 1.2.8), but Fewer is not set up in Claude Code yet. Its setup needs Claude Code's `claude` command on your PATH")
-  expect(answer.text).toContain('To set it up, open a new terminal and run:\n  fewer install')
+  // (what its setup needs, as Fewer finds it since 1.2.10: the claude on PATH or the one in an
+  // editor's Claude Code extension; neither found, Claude Code to install)
+  expect(answer.text).toContain(
+    "Fewer's program is installed (fewer 1.2.8), but Fewer is not set up in Claude Code yet. Its setup needs Claude Code's `claude` command, and none was found on your PATH or in Claude Code's extension for VS Code, Cursor, Windsurf or VSCodium: install Claude Code first (https://code.claude.com/docs/en/setup). To set it up, open a new terminal and run:\n  fewer install",
+  )
+  expect(answer.text).not.toContain('which the VS Code extension')
   expect(answer.text).not.toContain('To try again')
   expect(answer.text).not.toContain('Fewer is installed.')
   // and again: not "installed already", no question, nothing run

@@ -32,6 +32,13 @@ The test:
 from HOME and the agents' own settings), without making the canaries unreadable, and expects
 it to save them: it shows the test sees the slip. The canaries are made up, so the old build
 reads only WORK.
+
+It runs on macOS and on Linux. The Cursor databases are made with Python's own sqlite3 module, so
+no sqlite3 program is needed (a Linux may have none; the recorder still notes any call). What
+differs on Linux: outside development fewer would look in .config/ (or XDG_CONFIG_HOME), not in
+Library/Application Support/, and the canaries are in both; run as root (a container), a canary
+made unreadable can still be read, so there only a read that saves or names something shows: the
+check says so when it starts.
 """
 import hashlib
 import importlib.util
@@ -94,6 +101,22 @@ def fingerprint(paths):
     return fp
 
 
+def make_db(db, sql, base):
+    """A real SQLite database `db` made by `sql`: with Python's own sqlite3 module, so no sqlite3
+    program is needed (macOS has /usr/bin/sqlite3; a Linux may have none), else with that program."""
+    try:
+        import sqlite3
+    except ImportError:
+        subprocess.run(["/usr/bin/sqlite3", "-init", "/dev/null", db], input=sql.encode(), stdout=subprocess.DEVNULL, check=True, env=SAFE.env(HOME=base))
+        return
+    con = sqlite3.connect(db)
+    try:
+        con.executescript(sql)
+        con.commit()
+    finally:
+        con.close()
+
+
 class Canaries:
     """The made-up HOME with every agent's canary session, and the project root with Aider's."""
 
@@ -123,7 +146,7 @@ class Canaries:
             db = os.path.join(c, "User", "globalStorage", "state.vscdb")
             os.makedirs(os.path.dirname(db), exist_ok=True)
             sql = "CREATE TABLE cursorDiskKV (key TEXT UNIQUE ON CONFLICT REPLACE, value BLOB); INSERT INTO cursorDiskKV VALUES ('composerData:1', '%s');" % self.words["cursor"]
-            subprocess.run(["/usr/bin/sqlite3", "-init", "/dev/null", db], input=sql.encode(), stdout=subprocess.DEVNULL, check=True, env=SAFE.env(HOME=base))
+            make_db(db, sql, base)
         write(self.aider, ("# aider chat started at 2026-11-18 10:00:00\n\n#### %s\n" % self.words["aider"]).encode())
         # what is made unreadable while the programs run (folders, and Aider's file)
         self.locked = [self.claude, self.codex] + self.cursor + self.code + [self.aider]
@@ -147,6 +170,7 @@ def scenario(binary, fewer, base, canaries, own_settings, lock):
     calls = os.path.join(base, "sqlite3-calls")
     os.makedirs(bindir)
     rec = os.path.join(bindir, "sqlite3")
+    # (a call is noted before the system's sqlite3 runs: also where there is none)
     with open(rec, "w") as f:
         f.write('#!/bin/sh\nfor a in "$@"; do printf "%%s\\t" "$a" >> "%s"; done\necho >> "%s"\nexec /usr/bin/sqlite3 "$@"\n' % (calls, calls))
     os.chmod(rec, 0o755)
@@ -257,6 +281,9 @@ def main():
     # every process this check starts, the server too, goes through safe_env.py: HOME and the
     # store in WORK; here the agents' folder settings are removed on purpose
     SAFE = safe_env.setup(work)
+    # (as root the canaries' locks stop no read: said, as the module's doc says)
+    root = hasattr(os, "geteuid") and os.geteuid() == 0
+    print("safe_default_check: on %s%s" % (os.uname().sysname, ", as root: a canary made unreadable can still be read, so only a read that saves or names something shows" if root else ""), flush=True)
     canaries = Canaries(os.path.join(work, "canaries"))
     check_safe(binary, fewer, work, canaries, False)
     check_safe(binary, fewer, work, canaries, True)

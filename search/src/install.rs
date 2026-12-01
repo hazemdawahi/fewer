@@ -35,7 +35,9 @@
 //!
 //! uninstall: steps 1 to 5 for `claude mcp remove --scope user fewer` ("Remove it? [y/N]"),
 //! and the same yes takes the token savers out of Claude Code's settings.json (a copy kept);
-//! the store and its config stay as they are. It finds claude as install does.
+//! the store and its config stay as they are. It finds claude as install does. Once fewer is out
+//! of the settings, it says to start new chats (GONE_CHATS; `fewer off` too, OFF_CHATS): a chat
+//! begun with fewer keeps fewer's rules when it is reopened.
 //!
 //! Nothing else changes in Claude Code: no CLAUDE.md line. claude runs with its stdin on /dev/null, so it never reads an answer meant for us, and
 //! its stdout and stderr go through one pipe, so its output is shown whole and in order after
@@ -78,6 +80,15 @@ const WINDOW_BACK: &str = "Took out Fewer's old autoCompactWindow line, so long 
 fn say_window_back(t: &mut Talk) -> io::Result<()> {
     writeln!(t.out, "{}", wrapped("✓ ", "  ", WINDOW_BACK))
 }
+
+/// Said under `fewer off`'s done line (not by a dry run, nor when fewer was off already): Claude
+/// Code keeps the setup a chat began with (2.1.332, checks/oldchat_check.py), so a chat begun with
+/// fewer on still has fewer's rules when it is reopened.
+const OFF_CHATS: &str = "Chats begun with Fewer keep Fewer's rules when reopened: start new chats to work without it.";
+
+/// The same, said once uninstall has taken fewer out of Claude Code's settings: such a chat may
+/// try fewer's commands, which uninstall removes.
+const GONE_CHATS: &str = "Chats begun with Fewer keep Fewer's rules when reopened, so Claude may still try Fewer's commands there: start new chats.";
 
 const INSTALL_HELP: &str = "\
 fewer install - put fewer into Claude Code: its settings, its MCP server, your chats saved
@@ -990,12 +1001,9 @@ fn slash_step(s: &Setup, t: &mut Talk, me: &Path) -> io::Result<()> {
 fn again_tenx(s: &Setup, o: Opts, t: &mut Talk, me: &Path) -> io::Result<bool> {
     let cfg: Vec<(String, String)> = s.home.as_ref().map(|h| config::read(h)).unwrap_or_default();
     let got = |k: &str| config::get(&cfg, k).filter(|v| !v.is_empty()).map(str::to_string);
-    // (or by fewer's read-ahead hook as 1.2.0 to 1.2.3 wrote it, with no time, which only fewer
-    // off and uninstall take out: over the developer's own agent and env values those versions
-    // recorded nothing)
-    let untimed = savers::settings_file(&s.places).ok().and_then(|f| savers::read(&f).ok()).is_some_and(|(_, now)| savers::hook_time_missing(&now));
-    let on = got("savers.start").is_some() || got("savers.lean").is_some() || untimed;
-    if on {
+    // (by fewer's record, or by its hooks in the settings: on_already)
+    let settings = savers::settings_file(&s.places).ok().and_then(|f| savers::read(&f).ok()).map(|(_, now)| now).unwrap_or(crate::json::Json::Obj(Vec::new()));
+    if on_already(&cfg, &settings) {
         return tenx_step(s, o, t, me, Plan::Show);
     }
     if let Some(off) = got("savers.off") {
@@ -1021,6 +1029,18 @@ fn again_tenx(s: &Setup, o: Opts, t: &mut Talk, me: &Path) -> io::Result<bool> {
         }
     }
     tenx_step(s, o, t, me, Plan::Shown)
+}
+
+/// Whether fewer is on already in `settings` (Claude Code's, as read), as an update and `fewer on`
+/// find it, `cfg` being the store's config: by its record (savers.start, savers.lean); by its
+/// read-ahead hook as 1.2.0 to 1.2.3 wrote it, with no time, which only fewer off and uninstall
+/// take out; or by its own hooks there while the store says it went on and was not turned off
+/// since (savers.on set, savers.off empty). Over the developer's own agent and both lean env
+/// values 1.2.0 and later record nothing (both records empty), and from 1.2.4 on the hooks have
+/// their time: only the hooks say fewer is on, so an update keeps the token card's start.
+fn on_already(cfg: &[(String, String)], settings: &crate::json::Json) -> bool {
+    let got = |k: &str| config::get(cfg, k).is_some_and(|v| !v.is_empty());
+    got("savers.start") || got("savers.lean") || savers::hook_time_missing(settings) || (savers::hooked(settings) && got("savers.on") && !got("savers.off"))
 }
 
 /// Now as a UTC time the transcripts' times compare with: 2026-11-23T18:02:09.
@@ -1140,10 +1160,13 @@ fn tenx_step(s: &Setup, o: Opts, t: &mut Talk, me: &Path, plan_shown: Plan) -> i
         }
         return Ok(true);
     }
-    // (on already: by fewer's record, or by its read-ahead hook as 1.2.0 to 1.2.3 wrote it, with no
-    // time, which only fewer off and uninstall take out: over the developer's own agent and env
-    // values those versions recorded nothing. The token card's start is kept, and it is an update)
-    let was_on = hook_time || s.home.as_ref().map(|h| config::read(h)).is_ok_and(|c| ["savers.start", "savers.lean"].iter().any(|k| config::get(&c, k).is_some_and(|v| !v.is_empty())));
+    // (on already: by fewer's record, by its read-ahead hook as 1.2.0 to 1.2.3 wrote it, with no
+    // time, or by its own hooks while the store says it is on (on_already): over the developer's
+    // own agent and env values fewer records nothing. The token card's start is kept, and it is an
+    // update)
+    let was_on = hook_time || s.home.as_ref().map(|h| config::read(h)).is_ok_and(|c| on_already(&c, &now));
+    // (fewer's hooks changed: this version's added, pointed at this fewer, or given their time)
+    let hooks_changed = after.get("hooks") != now.get("hooks");
     // (fewer's reading commands allowed: savers::READS)
     let reads = lean.split(',').any(|p| p.starts_with("lean:allow:"));
     let reads_line = format!(
@@ -1152,7 +1175,7 @@ fn tenx_step(s: &Setup, o: Opts, t: &mut Talk, me: &Path, plan_shown: Plan) -> i
     );
     // (on already, from an earlier version: what this version changes, said as such; fewer's own
     // old autoCompactWindow line is not in this list: WINDOW_BACK says it once it is out)
-    let updating = was_on && (updated || reads || features_back);
+    let updating = was_on && (updated || reads || features_back || hooks_changed);
     if updating && !matches!(plan_shown, Plan::Shown | Plan::Quiet) {
         if add_ons_back || features_back || titles_back || reads {
             writeln!(t.out, "{}", wrapped("", "", &format!("fewer is on; this version changes it in {} (a copy of the file is kept first) and in its agents' files:", tilde(&file))))?;
@@ -1472,6 +1495,7 @@ fn tenx_off(s: &Setup, dry_run: bool, t: &mut Talk) -> io::Result<i32> {
                 let _ = config::set(h, "savers.off", &now_utc());
             }
             writeln!(t.out, "✓ Fewer is off. To turn it on: fewer on")?;
+            writeln!(t.out, "{}", wrapped("  ", "  ", OFF_CHATS))?;
             if plan.4 {
                 say_window_back(t)?;
             }
@@ -1586,7 +1610,10 @@ pub fn uninstall(s: &Setup, o: Opts, t: &mut Talk) -> io::Result<i32> {
             }
         }
     }
+    // (fewer taken out of Claude Code's settings: a chat begun with it keeps its rules, said last)
+    let mut took = false;
     if let Some(plan) = &savers {
+        took = true;
         match take_back(s, plan) {
             Ok(Some(copy)) => writeln!(t.out, "fewer is out of {} (a copy of the file before this change: {}).", plan.0.display(), copy.display())?,
             Ok(None) => writeln!(t.out, "fewer is out of {}.", plan.0.display())?,
@@ -1639,9 +1666,15 @@ pub fn uninstall(s: &Setup, o: Opts, t: &mut Talk) -> io::Result<i32> {
     }
     if claude.is_none() {
         // (the command to run later was given above, once)
+        if took {
+            writeln!(t.out, "{}", wrapped("", "", GONE_CHATS))?;
+        }
         return Ok(3);
     }
     writeln!(t.out, "Removed from Claude Code.")?;
+    if took {
+        writeln!(t.out, "{}", wrapped("", "", GONE_CHATS))?;
+    }
     Ok(0)
 }
 
@@ -2380,6 +2413,17 @@ mod tests {
         flat(out).contains("Restart Claude Code")
     }
 
+    /// What `fewer off` says once it took fewer out: its done line, and that a chat begun with
+    /// fewer keeps fewer's rules (OFF_CHATS).
+    fn off_said() -> String {
+        format!("✓ Fewer is off. To turn it on: fewer on\n{}\n", wrapped("  ", "  ", OFF_CHATS))
+    }
+
+    /// How uninstall ends once it took fewer out of Claude Code: its done line, then GONE_CHATS.
+    fn gone_said() -> String {
+        format!("Removed from Claude Code.\n{}\n", wrapped("", "", GONE_CHATS))
+    }
+
     const OFF: Flow = |s, _, t| tenx_off(s, false, t);
     const OFF_DRY: Flow = |s, _, t| tenx_off(s, true, t);
     const ON: Flow = |s, o, t| tenx_step(s, o, t, Path::new(ME), Plan::Quiet).map(|ok| if ok { 0 } else { 1 });
@@ -2441,7 +2485,7 @@ mod tests {
                 assert_eq!(fs::read_to_string(&file).unwrap(), text);
                 // off: the developer's settings as they were, the line gone already
                 let (code, out, _) = talk(OFF, &s, Opts::default(), false, "");
-                assert_eq!((code, out.as_str()), (0, "✓ Fewer is off. To turn it on: fewer on\n"), "{v}, {way}");
+                assert_eq!((code, out), (0, off_said()), "{v}, {way}");
                 assert_eq!(json_in(&file), json_of(r#"{"model":"opus"}"#), "{v}, {way}");
                 fs::remove_dir_all(&d).unwrap();
             }
@@ -2473,11 +2517,11 @@ mod tests {
                     assert_eq!(json_in(&file), json_of(r#"{"model":"opus"}"#), "{what}: {out}");
                     assert_eq!(flat(&out).matches(&window_back()).count(), 1, "{what}: {out}");
                     if way == "off" {
-                        assert_eq!(out, format!("✓ Fewer is off. To turn it on: fewer on\n{}\n", wrapped("✓ ", "  ", WINDOW_BACK)), "{what}");
+                        assert_eq!(out, format!("{}{}\n", off_said(), wrapped("✓ ", "  ", WINDOW_BACK)), "{what}");
                     } else {
                         // (said once fewer is out of the file, not in the list before)
                         let (listed, out_of, said) = (out.find("autoCompactWindow removed"), out.find("fewer is out of "), out.find("✓ Took out Fewer's"));
-                        assert!(listed.is_some() && listed < out_of && out_of < said && out.ends_with("Removed from Claude Code.\n"), "{what}: {out}");
+                        assert!(listed.is_some() && listed < out_of && out_of < said && out.ends_with(&gone_said()), "{what}: {out}");
                     }
                     // again: nothing of fewer left, so nothing said of the window
                     let (code, out, _) = if way == "off" { talk(OFF, &s, Opts::default(), false, "") } else { talk(uninstall, &s, Opts { yes: true, ..Opts::default() }, false, "") };
@@ -2573,7 +2617,7 @@ mod tests {
                     assert_eq!(config::get(&config::read(&home), "savers.on"), Some("2026-11-20T10:00:00"), "{what}");
                 }
                 let (code, out, _) = talk(OFF, &s, Opts::default(), false, "");
-                assert_eq!((code, out.as_str()), (0, "✓ Fewer is off. To turn it on: fewer on\n"), "{what}");
+                assert_eq!((code, out), (0, off_said()), "{what}");
                 assert_eq!(json_in(&file), theirs, "{what}");
                 let (code, out, _) = talk(uninstall, &s, yes, false, "");
                 assert!(code == 0 && quiet(&out), "{what}: {out}");
@@ -2623,6 +2667,85 @@ mod tests {
     }
 
     #[test]
+    fn with_their_own_agent_fewers_hooks_say_it_is_on() {
+        // (1.2.4 to 1.2.12 over the developer's own agent and both lean env values set before fewer:
+        // nothing recorded (savers.start and savers.lean empty) and fewer's hooks with their time, so
+        // neither the record nor an untimed hook says fewer is on: its own hooks there do, the store
+        // saying it went on. An update that writes the settings (1.2.12's naming a fewer that moved
+        // since, its hooks pointed at this one; 1.2.4's, this version adding the SessionEnd hook and
+        // read-ahead's next parts), and fewer on, keep the token card's start (savers.on) and say it
+        // as an update, in a terminal too with no question. No FEWER_HOME, as real installs)
+        let q = |x: &str| crate::json::Json::from(x).to_string();
+        let entry = |at: &str, which: &str, matcher: &str, time: &str| format!(r#"{{{matcher}"hooks":[{{"type":"command","command":{}{time}}}]}}"#, q(&savers::command(None, at, which)));
+        let bash = r#""matcher":"Bash","#;
+        // (as 1.2.12 wrote them, and 1.2.4: the read-ahead hook with its 120 seconds)
+        let v1_2_12 = |at: &str| {
+            format!(
+                r#""PostToolUse":[{}],"SessionStart":[{}],"PreCompact":[{}],"UserPromptSubmit":[{},{},{}],"SessionEnd":[{}]"#,
+                entry(at, "post-bash", bash, ""),
+                entry(at, "start", "", ""),
+                entry(at, "precompact", "", ""),
+                entry(at, "ahead", "", r#","timeout":120"#),
+                entry(at, "ahead-2", "", ""),
+                entry(at, "ahead-3", "", ""),
+                entry(at, "end", "", "")
+            )
+        };
+        let v1_2_4 = |at: &str| format!(r#""PostToolUse":[{}],"SessionStart":[{}],"PreCompact":[{}],"UserPromptSubmit":[{}]"#, entry(at, "post-bash", bash, ""), entry(at, "start", "", ""), entry(at, "precompact", "", ""), entry(at, "ahead", "", r#","timeout":120"#));
+        let env = r#""CLAUDE_CODE_ATTRIBUTION_ANNOUNCEMENT":"0","CLAUDE_CODE_TOTAL_TOKENS_REMINDER":"off""#;
+        let own = |hooks: &str| format!(r#"{{"model":"opus","agent":"mine","env":{{{env}}},"hooks":{{{hooks}}}}}"#);
+        let theirs = json_of(&format!(r#"{{"model":"opus","agent":"mine","env":{{{env}}}}}"#));
+        // (this version's: its hooks as timed writes them, naming this fewer)
+        let now_set = timed(&own(&format!(r#""PostToolUse":[{}],"SessionStart":[{}],"PreCompact":[{}],"UserPromptSubmit":[{}]"#, entry(ME, "post-bash", bash, ""), entry(ME, "start", "", ""), entry(ME, "precompact", "", ""), entry(ME, "ahead", "", ""))));
+        let yes = Opts { yes: true, ..Opts::default() };
+        for (n, (v, set)) in [("1.2.12, fewer moved since", own(&v1_2_12("/usr/local/bin/fewer"))), ("1.2.4", own(&v1_2_4(ME)))].into_iter().enumerate() {
+            for way in ["update", "terminal", "on"] {
+                let (d, s) = setup(&format!("own-agent-hooked-{n}-{way}"));
+                let s = Setup { home_var: None, ..s };
+                let home = d.join("home");
+                let file = put_golden(&d, &set, "", "");
+                fs::write(d.join("stub").join("server-fewer"), format!("scope=user\ncommand={ME}\narg=mcp\n")).unwrap();
+                let (code, out, err) = match way {
+                    "update" => talk(install, &s, yes, false, ""),
+                    "on" => talk(ON, &s, yes, false, ""),
+                    _ => talk(install, &s, Opts::default(), true, ""),
+                };
+                assert_eq!((code, err.as_str()), (0, ""), "{v}, {way}: {out}");
+                assert_eq!(json_in(&file), json_of(&now_set), "{v}, {way}: {out}");
+                let cfg = config::read(&home);
+                assert_eq!((config::get(&cfg, "savers.on"), config::get(&cfg, "savers.off"), config::get(&cfg, "savers.start"), config::get(&cfg, "savers.lean")), (Some("2026-11-20T10:00:00"), Some(""), Some(""), Some("")), "{v}, {way}");
+                if way == "on" {
+                    assert_eq!(out, "✓ Fewer is on. To turn it off: fewer off\n", "{v}");
+                } else {
+                    let said = flat(&out);
+                    assert!(said.contains("✓ fewer is brought up to this version (a copy of the file before this change: ") && !said.contains("86%") && !said.contains("Turn fewer on") && !said.contains("[y/N]"), "{v}, {way}: {out}");
+                }
+                // a second update: on already; off: their settings as they were
+                let (code, out, _) = talk(install, &s, yes, false, "");
+                assert!(code == 0 && out.contains("fewer is on already in"), "{v}, {way}: {out}");
+                let (code, out, _) = talk(OFF, &s, Opts::default(), false, "");
+                assert_eq!((code, out), (0, off_said()), "{v}, {way}");
+                assert_eq!(json_in(&file), theirs, "{v}, {way}");
+                fs::remove_dir_all(&d).unwrap();
+            }
+        }
+        // the old cases, as they were: the store saying fewer was turned off (its hooks put back by
+        // hand) stays off; no store at all, a first install: fewer on from now
+        let (d, s) = setup("own-agent-hooked-off");
+        let s = Setup { home_var: None, ..s };
+        let file = put_golden(&d, &own(&v1_2_4(ME)), "", "");
+        config::set(&d.join("home"), "savers.off", "2026-11-25T10:00:00").unwrap();
+        fs::write(d.join("stub").join("server-fewer"), format!("scope=user\ncommand={ME}\narg=mcp\n")).unwrap();
+        let (code, out, _) = talk(install, &s, yes, false, "");
+        assert!(code == 0 && out.contains("fewer is off, as it was turned off (") && json_in(&file) == json_of(&own(&v1_2_4(ME))), "{out}");
+        fs::remove_dir_all(d.join("home")).unwrap();
+        let (code, out, _) = talk(install, &s, yes, false, "");
+        let on = config::get(&config::read(&d.join("home")), "savers.on").map(str::to_string);
+        assert!(code == 0 && on.is_some_and(|t| t.len() == 19 && t != "2026-11-20T10:00:00") && json_in(&file) == json_of(&now_set), "{out}");
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
     fn an_update_gives_read_ahead_its_time() {
         // (1.2.0 to 1.2.3 wrote the read-ahead hook with no "timeout", so Claude Code stopped it
         // at 30 seconds and dropped what it had found: the update (fewer update runs this
@@ -2657,9 +2780,9 @@ mod tests {
             if way == "off" || way == "uninstall" {
                 assert_eq!(json_in(&file), json_of(r#"{"model":"opus"}"#), "{way}: {out}");
                 if way == "off" {
-                    assert_eq!(out, "✓ Fewer is off. To turn it on: fewer on\n");
+                    assert_eq!(out, off_said());
                 } else {
-                    assert!(out.contains("UserPromptSubmit hook removed") && out.ends_with("Removed from Claude Code.\n"), "{out}");
+                    assert!(out.contains("UserPromptSubmit hook removed") && out.ends_with(&gone_said()), "{out}");
                 }
                 fs::remove_dir_all(&d).unwrap();
                 continue;
@@ -2683,7 +2806,7 @@ mod tests {
             assert_eq!(fs::read_to_string(&file).unwrap(), text);
             // off: fewer's hooks out whole, the time with them
             let (code, out, _) = talk(OFF, &s, Opts::default(), false, "");
-            assert_eq!((code, out.as_str()), (0, "✓ Fewer is off. To turn it on: fewer on\n"), "{way}");
+            assert_eq!((code, out), (0, off_said()), "{way}");
             assert_eq!(json_in(&file), json_of(r#"{"model":"opus"}"#), "{way}");
             fs::remove_dir_all(&d).unwrap();
         }
@@ -2723,7 +2846,7 @@ mod tests {
             assert_eq!(ahead(&file), Some(back.clone()), "{t}");
             assert_eq!(kept().as_deref(), Some(""), "{t}");
             let (code, out, _) = talk(uninstall, &s, yes, false, "");
-            assert!(code == 0 && out.ends_with("Removed from Claude Code.\n"), "{t}: {out}");
+            assert!(code == 0 && out.ends_with(&gone_said()), "{t}: {out}");
             assert_eq!(kept().as_deref(), Some(t));
             let (code, out, _) = talk(install, &s, yes, false, "");
             assert_eq!(code, 0, "{t}: {out}");
@@ -2764,12 +2887,12 @@ mod tests {
         crate::tokens::write_line(&d.join("home"), "Fewer: on since Nov 29").unwrap();
         // (the list of what it takes out: for --dry-run; done, one line)
         let (code, out, _) = talk(|s, _, t| tenx_off(s, true, t), &s, Opts::default(), false, "");
-        assert!(code == 0 && out.ends_with("Dry run: nothing was changed.\n") && fs::read_to_string(&file).unwrap() == now, "{out}");
+        assert!(code == 0 && out.ends_with("Dry run: nothing was changed.\n") && !flat(&out).contains(OFF_CHATS) && fs::read_to_string(&file).unwrap() == now, "{out}");
         assert_eq!(line().as_deref(), Some("Fewer: on since Nov 29"));
         assert_eq!(copies(&d), std::slice::from_ref(&original));
         assert!(flat(&out).starts_with(&format!("fewer off takes fewer out of {} (a copy of the file is kept first): PostToolUse hook removed, SessionStart hook removed, PreCompact hook removed, ", tilde(&file))) && out.contains("agent removed"), "{out}");
         let (code, out, err) = talk(|s, _, t| tenx_off(s, false, t), &s, Opts::default(), false, "");
-        assert_eq!((code, err.as_str(), out.as_str()), (0, "", "✓ Fewer is off. To turn it on: fewer on\n"));
+        assert_eq!((code, err.as_str(), out), (0, "", off_said()));
         assert_eq!(fs::read_to_string(&file).unwrap(), theirs);
         assert_eq!(line().as_deref(), Some(""));
         assert!(["fewer-lean.md", "fewer-lean-workflow.md", "fewer-worker.md"].iter().all(|f| !d.join("claude").join("agents").join(f).exists()));
@@ -2798,7 +2921,7 @@ mod tests {
         let (_, out, _) = talk(|s, _, t| tenx_off(s, true, t), &s, Opts::default(), false, "");
         assert!(out.contains("\n  fewer's agents' files.\n"), "{out}");
         let (_, out, _) = talk(|s, _, t| tenx_off(s, false, t), &s, Opts::default(), false, "");
-        assert!(out == "✓ Fewer is off. To turn it on: fewer on\n" && !d.join("claude").join("agents").join("fewer-lean.md").exists(), "{out}");
+        assert!(out == off_said() && !d.join("claude").join("agents").join("fewer-lean.md").exists(), "{out}");
         // uninstall: the MCP server and fewer go under one yes; the developer's window stays
         // (each names the copy that holds the file as it was: theirs from before fewer, fewer's)
         let (_, out, _) = talk(|s, o, t| tenx_step(s, o, t, Path::new(ME), Plan::Show).map(|ok| if ok { 0 } else { 1 }), &s, Opts::default(), false, "");
@@ -2842,6 +2965,43 @@ mod tests {
     }
 
     #[test]
+    fn off_and_uninstall_say_to_start_new_chats() {
+        // (a chat begun with fewer keeps fewer's rules when it is reopened, Claude Code keeping the
+        // setup a chat began with (2.1.332, checks/oldchat_check.py): said once fewer is out, by
+        // off and by uninstall, also where claude is not found; never by a dry run, nor when fewer
+        // was off already or was never in the settings)
+        let (d, s) = setup("new-chats");
+        let yes = Opts { yes: true, ..Opts::default() };
+        assert_eq!(talk(install, &s, yes, false, "").0, 0);
+        let (code, out, _) = talk(OFF_DRY, &s, Opts::default(), false, "");
+        assert!(code == 0 && !flat(&out).contains(OFF_CHATS), "{out}");
+        let (code, out, _) = talk(OFF, &s, Opts::default(), false, "");
+        assert_eq!((code, out), (0, off_said()));
+        let (_, out, _) = talk(OFF, &s, Opts::default(), false, "");
+        assert_eq!(out, "fewer is off already.\n");
+        // on again, then uninstall: its dry run says nothing of it; the uninstall says it once, last
+        assert_eq!(talk(ON, &s, yes, false, "").0, 0);
+        let (code, out, _) = talk(uninstall, &s, Opts { dry_run: true, yes: true }, false, "");
+        assert!(code == 0 && !flat(&out).contains(GONE_CHATS), "{out}");
+        let (code, out, _) = talk(uninstall, &s, yes, false, "");
+        assert!(code == 0 && out.ends_with(&gone_said()) && flat(&out).matches(GONE_CHATS).count() == 1, "{out}");
+        // claude not found: fewer is still taken out of the settings (exit 3), and it is said
+        assert_eq!(talk(install, &s, yes, false, "").0, 0);
+        let no_claude = Setup { claude: Some(Err("Claude Code (claude) is not on PATH".into())), ..s };
+        let (code, out, _) = talk(uninstall, &no_claude, yes, false, "");
+        assert!(code == 3 && out.ends_with(&format!("{}\n", wrapped("", "", GONE_CHATS))), "{out}");
+        fs::remove_dir_all(&d).unwrap();
+        // fewer's MCP server alone (Claude Code's folder not known, so fewer never went on): nothing
+        // of it to say
+        let (d, mut s) = setup("new-chats-server-only");
+        s.places = places(&[]);
+        assert_eq!(talk(install, &s, yes, false, "").0, 0);
+        let (code, out, _) = talk(uninstall, &s, yes, false, "");
+        assert!(code == 0 && out.ends_with("Removed from Claude Code.\n") && !flat(&out).contains(GONE_CHATS), "{out}");
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
     fn uninstall_flows() {
         let (d, s) = setup("uninstall");
         let remove = || -> Vec<String> { ["mcp", "remove", "--scope", "user", "fewer"].iter().map(|a| a.to_string()).collect() };
@@ -2865,7 +3025,7 @@ mod tests {
         let (code, out, err) = talk(uninstall, &s, Opts::default(), true, "y\n");
         assert_eq!((code, err.as_str()), (0, ""));
         assert!(out.contains("Remove it? [y/N] Removed MCP server fewer from user config\n"), "{out}");
-        assert!(out.ends_with("Removed from Claude Code.\n"));
+        assert!(out.ends_with(&gone_said()), "{out}");
         assert_eq!(calls(&d)[n + 3..], [get_call(), remove()]);
         assert!(!d.join("stub").join("server-fewer").exists());
         // and installed again

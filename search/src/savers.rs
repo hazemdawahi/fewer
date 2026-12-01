@@ -238,8 +238,8 @@ pub fn remove(settings: &mut Json) -> Vec<String> {
 }
 
 /// Whether one of our hooks is in `settings`, naming fewer in any folder (the mark every
-/// version of fewer left).
-fn hooked(settings: &Json) -> bool {
+/// version of fewer left; install's on_already reads it too).
+pub fn hooked(settings: &Json) -> bool {
     let Some(hooks) = settings.get("hooks") else { return false };
     HOOKS.iter().any(|(event, _, which, _)| matches!(hooks.get(event), Some(Json::Arr(list)) if list.iter().any(|e| our_hook(e, which).is_some())))
 }
@@ -1328,7 +1328,7 @@ const SLASH_MARK: &str = "<!-- fewer's slash command: fewer uninstall takes it o
 /// list them to the model (disable-model-invocation), so a chat's start stays the same size.
 pub const SLASH: [(&str, &str, &str); 4] = [
     ("fewer-tokens", "fewer: how many tokens you saved", "tokens"),
-    ("fewer-off", "fewer: turn it off (new and reopened chats; an open one keeps its setup)", "off"),
+    ("fewer-off", "fewer: turn it off (new chats; open and reopened ones keep Fewer's rules)", "off"),
     ("fewer-on", "fewer: turn it on (new and reopened chats; an open one keeps its setup)", "on"),
     ("fewer-memory", "fewer: what fewer saved, and the room it takes", "memory --total"),
 ];
