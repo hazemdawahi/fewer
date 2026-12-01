@@ -32,11 +32,17 @@
   of the chats' own replies' tokens (helpers, which run on models of their own, are left out), so
   that the model's part of the difference is not read as Fewer's. The first `fewer tokens` after
   the update counts your chats again, once.
+- The token card counts each `fewer helper` and `fewer workflow` run with the message it ran in,
+  also when Claude Code saved the run as a session of its own (Claude Code 2.1.333 saves the
+  `claude -p` they start). Such a run was counted as a chat of its own, and its job as a message
+  you sent, which added chats and messages to Fewer's side of the card.
 - The benchmark takes a Claude Code version: `bench.py run WORK --claude-code 2.1.340` stops
   before any run when the `claude` on your PATH is another version, and each version's runs stay
   in a folder of their own (a folder holding another version's runs is refused, as before, and
-  `bench.py report` no longer adds up folders of different versions). The GitHub workflow has a
-  `claude_code` input (2.1.332 by default) and names its results for it.
+  `bench.py report` no longer adds up folders of different versions, nor a folder from before
+  1.1.0, whose version it cannot tell, with another). The GitHub workflow has a `claude_code`
+  input (2.1.332 by default) and names its results for it, and passes every input to its script
+  as an environment variable.
 - Read-ahead keeps your words between two of Claude Code's notices in one message, so a file you
   name there is read ahead. This covers the notices whose text Claude Code escapes: a background
   task's report, and a message from another session, a teammate, an agent or a channel. Other

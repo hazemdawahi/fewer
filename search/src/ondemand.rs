@@ -15,9 +15,11 @@
 //! claude's --settings takes them) is given to every helper and workflow session: scripts and
 //! tests that give their main session settings with --settings (permission rules, say) give
 //! their helpers the same ones. Its tokens (every model's, its workflow agents' included) go into
-//! helpers.jsonl in the store, one line a run, when a store is set: Claude Code does not save a
-//! session started from inside one of its own (read from its code, 2.1.287:
-//! CLAUDE_CODE_CHILD_SESSION), so this is where a report finds them.
+//! helpers.jsonl in the store, one line a run, when a store is set, with the session that started
+//! it: this is where a report finds them. (Claude Code leaves unsaved an interactive session
+//! started from inside one of its own, CLAUDE_CODE_CHILD_SESSION, but 2.1.333 saves a `claude -p`
+//! one, as a helper's and a workflow's are: the token card counts such a session as the run, not
+//! a chat, tokens.rs runs_of.)
 //! A helper, a workflow's session, `look` and `web` run on the chat's model (chat_model: from the
 //! chat's transcript), or on CLAUDE_CODE_SUBAGENT_MODEL when it names one (helper_model).
 
@@ -335,16 +337,26 @@ const CHAT_TAIL_MOST: u64 = 32 * 1024 * 1024;
 /// model of a request still being answered (Claude Code writes each request before its reply). A
 /// reply's model: the one Claude Code asked for (`requestedModel`), else the one that answered
 /// (`message.model`: a gateway may give it a name of its own); "<synthetic>" is Claude Code's own
-/// row, a side-chain row a helper's. None when it cannot be known: no session, no transcript
-/// (--no-session-persistence, CLAUDE_CODE_SKIP_PROMPT_HISTORY, another config folder).
+/// row, a side-chain row a helper's. In read-ahead (AHEAD_VAR), whose hook runs before Claude
+/// replies, no command of the chat's runs: the newest reply's model at once. None when it cannot
+/// be known: no session, no transcript (--no-session-persistence, CLAUDE_CODE_SKIP_PROMPT_HISTORY,
+/// another config folder).
 pub fn chat_model() -> Option<String> {
     let id = parent_session();
     if id.is_empty() {
         return None;
     }
     let dir = PathBuf::from(crate::defaults::setting("FEWER_CLAUDE_DIR")?);
+    if std::env::var_os(AHEAD_VAR).is_some_and(|v| !v.is_empty()) {
+        return newest_in_transcript(&dir, &id);
+    }
     model_in_transcript(&dir, &id, CHAT_MODEL_WAIT)
 }
+
+/// Set (to 1) for the `fewer web` that read-ahead runs from Claude Code's UserPromptSubmit hook:
+/// Claude has not replied to the message yet, so no call of the chat's can be running, and
+/// chat_model does not wait for one (it would wait CHAT_MODEL_WAIT before Claude starts).
+pub const AHEAD_VAR: &str = "FEWER_AHEAD";
 
 /// CLAUDE_CODE_SUBAGENT_MODEL, when it names a model: the one the user chose for Claude Code's own
 /// helpers (an alias such as haiku, or a full name; "inherit" and "default" name none).
@@ -387,13 +399,15 @@ enum ModelRow {
     Results(Vec<String>),
     /// a request sent to the model from the main thread: its model
     Request(String),
+    /// a message the person sent (tokens.rs sent): a call older than it is not theirs now
+    Sent,
 }
 
 /// A transcript's line as a ModelRow; None for a line that says nothing of it (a helper's too).
 fn model_row(line: &[u8]) -> Option<ModelRow> {
     let s = std::str::from_utf8(line).ok()?;
     // (only a line that can matter is parsed)
-    if !["\"assistant\"", "\"tool_result\"", "\"api-request\""].iter().any(|k| s.contains(k)) {
+    if !["\"assistant\"", "\"user\"", "\"api-request\""].iter().any(|k| s.contains(k)) {
         return None;
     }
     let o = json::parse(s.trim().as_bytes()).ok()?;
@@ -407,7 +421,10 @@ fn model_row(line: &[u8]) -> Option<ModelRow> {
     let usable = |v: Option<&Json>| v.and_then(Json::str).filter(|m| model_name_ok(m)).map(str::to_string);
     match o.get("type").and_then(Json::str)? {
         "assistant" => Some(ModelRow::Reply(usable(o.get("requestedModel")).or_else(|| usable(o.get("message").and_then(|m| m.get("model")))), ids("tool_use", "id"))),
-        "user" => Some(ModelRow::Results(ids("tool_result", "tool_use_id"))).filter(|r| !matches!(r, ModelRow::Results(v) if v.is_empty())),
+        "user" => match ids("tool_result", "tool_use_id") {
+            answers if !answers.is_empty() => Some(ModelRow::Results(answers)),
+            _ => crate::tokens::sent(&o).then_some(ModelRow::Sent),
+        },
         // (the main thread's requests: `claude -p` and the SDK's, an interactive session's)
         "api-request" => {
             let from = o.get("querySource").and_then(Json::str).unwrap_or("");
@@ -417,11 +434,14 @@ fn model_row(line: &[u8]) -> Option<ModelRow> {
     }
 }
 
-/// The model of the newest reply with a tool call no result answers yet.
+/// The model of the newest reply with a tool call no result answers yet, since the person's newest
+/// message (a call left without a result before it, by a session stopped mid-call, is not the one
+/// running now).
 fn pending_model(rows: &[ModelRow]) -> Option<&str> {
     let mut answered: HashSet<&str> = HashSet::new();
     for r in rows.iter().rev() {
         match r {
+            ModelRow::Sent => return None,
             ModelRow::Results(ids) => answered.extend(ids.iter().map(String::as_str)),
             ModelRow::Reply(Some(m), calls) if calls.iter().any(|c| !answered.contains(c.as_str())) => return Some(m.as_str()),
             _ => {}
@@ -533,6 +553,14 @@ fn lines_in(part: &mut Vec<u8>, data: &[u8]) -> Vec<ModelRow> {
     rows
 }
 
+/// The chat's model from its transcript in `claude_dir` when no call of it is running (chat_model
+/// in read-ahead): its newest reply's, or a request's still being answered, at once.
+fn newest_in_transcript(claude_dir: &Path, id: &str) -> Option<String> {
+    let mut tail = Tail { path: transcript(claude_dir, id), ..Tail::default() };
+    tail.read_on();
+    newest_model(&tail.rows).map(str::to_string)
+}
+
 /// The chat's model from its transcript in `claude_dir` (chat_model), looked for during `wait`.
 fn model_in_transcript(claude_dir: &Path, id: &str, wait: Duration) -> Option<String> {
     let start = Instant::now();
@@ -555,8 +583,9 @@ fn model_in_transcript(claude_dir: &Path, id: &str, wait: Duration) -> Option<St
 /// The line helpers.jsonl gets for one run (the token card counts it: tokens.rs). The input's
 /// split by kind, the run's own session and the session that started it (`parent`) came last
 /// (2026-11-26): older lines have `tokens` alone. (A run started outside Claude Code is saved by
-/// it as a session of its own, which the card counts: it leaves out the line of a session it
-/// counted; a run started from a session counts with that session.)
+/// it as a session of its own, which the card counts as a chat, leaving out its line; a run
+/// started from a session counts by its line with that session, its own session no chat, saved
+/// or not.)
 pub fn usage_line(kind: &str, r: &Json, ok: bool, parent: &str) -> String {
     let (input, output) = tokens_of(r);
     let (fresh, written, read) = input_split(r);
@@ -638,10 +667,10 @@ struct Done {
 
 /// Run one helper session to its end (its tokens logged).
 /// What a helper's or a workflow's own session leaves out (read from Claude Code 2.1.287 and
-/// measured, 2026-11-24): its title (a side call of ~900 tokens; these sessions are not saved
-/// anyway), the commit lines' note (moved into the Bash tool's text), the token countdown, and the
-/// CLAUDE.md files (~450 tokens a step: the main session writes the job, fewer's worker rules carry
-/// what it needs). Background tasks stay on: a long command still goes on when it passes its time.
+/// measured, 2026-11-24): its title (a side call of ~900 tokens), the commit lines' note (moved
+/// into the Bash tool's text), the token countdown, and the CLAUDE.md files (~450 tokens a step:
+/// the main session writes the job, fewer's worker rules carry what it needs). Background tasks
+/// stay on: a long command still goes on when it passes its time.
 pub const SESSION_ENV: [(&str, &str); 4] = [
     ("CLAUDE_CODE_DISABLE_TERMINAL_TITLE", "1"),
     ("CLAUDE_CODE_ATTRIBUTION_ANNOUNCEMENT", "0"),
@@ -990,6 +1019,16 @@ mod tests {
         // a "<synthetic>" row with a call, and names no command line can take: no model
         assert_eq!(pending_model(&rows(&[reply(None, "<synthetic>", &["s1"], false), reply(Some("-x"), "two words", &["s2"], false)])), None);
         assert_eq!(newest_model(&rows(&[said("go")])), None);
+        // a call left without a result before the person's newest message (a session stopped
+        // mid-call, then resumed): not the one running now, though the reply that runs this
+        // command is not written yet
+        let stale = [reply(None, "claude-opus-5-5", &["dead"], false), said("and now?"), reply(None, "claude-sonnet-5-5", &["c1"], false), result("c1", false)];
+        assert_eq!((pending_model(&rows(&stale)), newest_model(&rows(&stale))), (None, Some("claude-sonnet-5-5")));
+        let now = [stale.to_vec(), vec![reply(None, "claude-sonnet-5-5", &["c2"], false)]].concat();
+        assert_eq!(pending_model(&rows(&now)), Some("claude-sonnet-5-5"));
+        // (Claude Code's notices and tool results are no message of the person's)
+        let notice = [reply(None, "claude-opus-5-5", &["t9"], false), said("<task-notification><task-id>b1</task-id></task-notification>")];
+        assert_eq!(pending_model(&rows(&notice)), Some("claude-opus-5-5"));
     }
 
     #[test]
@@ -1014,6 +1053,12 @@ mod tests {
         // every call answered (a command in the background): the newest reply's, after the wait
         write("s2", &[said("go"), reply(None, "claude-haiku-5-5", &["t1"], false), result("t1", false), reply(None, "<synthetic>", &[], false)]);
         assert_eq!(model_in_transcript(&d, "s2", wait).as_deref(), Some("claude-haiku-5-5"));
+        // in read-ahead (its hook runs before Claude replies): the newest reply's at once, past a
+        // call left without a result; none with no transcript
+        write("s7", &[said("go"), reply(None, "claude-opus-5-5", &["dead"], false), said("and now?"), reply(None, "claude-haiku-5-5", &["t1"], false), result("t1", false)]);
+        let t = Instant::now();
+        assert_eq!((newest_in_transcript(&d, "s7").as_deref(), newest_in_transcript(&d, "s0")), (Some("claude-haiku-5-5"), None));
+        assert!(t.elapsed() < wait, "{:?}", t.elapsed());
         // none yet, then one: no file when the command starts (a chat's first), the reply written
         // a little later, its line in two writes
         let late = file("s3");

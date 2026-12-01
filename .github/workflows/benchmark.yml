@@ -109,10 +109,13 @@ jobs:
           BENCH_MODEL: ${{ inputs.model }}
           BENCH_SETUPS: ${{ inputs.setups }}
           BENCH_CLAUDE_CODE: ${{ inputs.claude_code }}
+          BENCH_RUNS: ${{ inputs.runs }}
+          BENCH_TASKS: ${{ inputs.tasks }}
         run: |
+          # (every input as an environment variable: none is written into the script itself)
           # (--claude-code: bench.py stops before any run when the claude installed is another version)
-          set -- run "$RUNNER_TEMP/bench" --runs "${{ inputs.runs }}" --model "${BENCH_MODEL:-claude-opus-5-5}" --setups "${BENCH_SETUPS:-claude,fewer}" --claude-code "${BENCH_CLAUDE_CODE:-2.1.332}"
-          if [ "${{ inputs.tasks }}" != all ]; then set -- "$@" --tasks "${{ inputs.tasks }}"; fi
+          set -- run "$RUNNER_TEMP/bench" --runs "${BENCH_RUNS:-3}" --model "${BENCH_MODEL:-claude-opus-5-5}" --setups "${BENCH_SETUPS:-claude,fewer}" --claude-code "${BENCH_CLAUDE_CODE:-2.1.332}"
+          if [ "${BENCH_TASKS:-all}" != all ]; then set -- "$@" --tasks "$BENCH_TASKS"; fi
           python3 bench/bench.py "$@"
       - name: The table
         if: success() || failure()

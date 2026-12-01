@@ -239,11 +239,15 @@ const NOTICES: [&str; 27] = [
     "event",
 ];
 
-/// The notices whose text Claude Code is shown to escape (2.1.332: a task's result goes through its
-/// entity escaping; another session's, a teammate's, an agent's and a channel's text get `<\`
-/// before a tag's name), so no closing tag inside one is raw: each ends at its own closing tag. The
-/// other notices end at their last one, as before: one holding its own tags raw would else let the
-/// words between them out to read-ahead.
+/// The notices whose text Claude Code is shown to escape (2.1.332: a task-notification's <result>
+/// goes through its entity escaping and its <summary>, a command's own description, comes escaped
+/// too (probed: `&lt;/task-notification&gt;`); its <output-file> is Claude Code's own path; another
+/// session's, a teammate's, an agent's and a channel's text get `<\` before a tag's name), so no
+/// closing tag inside one is raw: each ends at its own closing tag. The other notices end at their
+/// last one, as before: one holding its own tags raw would else let the words between them out to
+/// read-ahead. Should a later Claude Code leave one of those fields raw, the words between could
+/// reach read-ahead, which still reads only files a message names and runs only what the person's
+/// rules allow.
 const ESCAPED: [&str; 5] = ["task-notification", "cross-session-message", "teammate-message", "agent-message", "channel"];
 
 /// Claude Code's reminders and a hook's words, which it may add to the person's.
@@ -451,7 +455,9 @@ fn give(prompt: &str, jobs: &[Job], cwd: &Path, rules: &crate::perms::Rules, mod
                 Some((t, Some(0))) => (format!("$ {me} changes {rev}"), t),
                 _ => continue,
             },
-            Job::Web => match run_self(&["web", prompt], WEB_SECS, cwd) {
+            // (the chat's model for its helper at once: Claude has not replied yet, so no call of
+            // the chat's is running to wait for)
+            Job::Web => match run_self_with(&["web", prompt], WEB_SECS, cwd, &[(crate::ondemand::AHEAD_VAR, "1".into())]) {
                 // (refused by the session's web rules, or no answer: Claude reads the web itself)
                 Some((t, Some(0))) => (format!("$ {me} web \"(your message)\""), t),
                 _ => continue,

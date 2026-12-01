@@ -25,8 +25,10 @@
 //! store holds, from the store's saved pieces. Each chat's counts are kept in the store
 //! (tokens-chats.jsonl from Claude Code's files, tokens-cache.jsonl from the store's pieces) and
 //! counted again only when its files, its pieces, its runs or fewer's periods changed; --split
-//! counts in full. fewer's own runs (helper, workflow, look, web: Claude Code saves no session of
-//! them) come from the store's helpers.jsonl, each with the chat that started it.
+//! counts in full. fewer's own runs (helper, workflow, look, web) come from the store's
+//! helpers.jsonl, each with the chat that started it; a run's own session that Claude Code saved
+//! too (2.1.333 saves the `claude -p` of a helper or a workflow) is that run, not a chat
+//! (runs_of).
 //!
 //! The card for all projects also writes the line Claude Code shows above the prompt with
 //! Fewer's plugin (line.json in the store, LINE): the card's own numbers in one short line.
@@ -240,18 +242,22 @@ impl Run {
     }
 }
 
-/// fewer's own runs by the chat that started them, and the runs without a parent with their
-/// folders.
+/// fewer's own runs by the chat that started them, the runs without a parent with their folders,
+/// and the own sessions of the runs started from a session (none of them a chat: runs_of).
 #[derive(Default)]
 struct Runs {
     by_chat: HashMap<String, Vec<Run>>,
     loose: Vec<(Run, String)>,
+    sessions: HashSet<String>,
 }
 
 /// fewer's own runs (helpers.jsonl, one line a run): each with the chat that started it (its
 /// `parent`; a run started from a run's session: that run's parent, up to a chat); a line without
 /// a parent (before 2026-11-26, or started outside any session) apart, with its folder. A run
-/// Claude Code saved as a session of its own (one of `chats`) is that chat, not a run here. A
+/// without a parent that Claude Code saved as a session of its own (one of `chats`: started outside
+/// it) is that chat, not a run here. A run with one is its chat's run even when Claude Code saved
+/// its session too (2.1.333 saves a `claude -p` that a chat's command starts): that session (in
+/// `sessions`) is no chat, its job no message the person sent and its model not the chat's. A
 /// line without its input split counts all of it as input. (A workflow run's agents count in its
 /// tokens, not in its turns: its result counts its own steps only.)
 fn runs_of(text: &[u8], chats: &HashSet<String>) -> Runs {
@@ -263,8 +269,13 @@ fn runs_of(text: &[u8], chats: &HashSet<String>) -> Runs {
     for o in &lines {
         let Some(time) = o.get("time").and_then(Json::str) else { continue };
         let own = s(o, "session");
-        if !own.is_empty() && chats.contains(&own) {
-            continue;
+        if !own.is_empty() {
+            let from = s(o, "parent");
+            if !from.is_empty() && from != own {
+                out.sessions.insert(own);
+            } else if chats.contains(&own) {
+                continue;
+            }
         }
         let n = |k: &str| o.get(k).and_then(Json::int).unwrap_or(0).max(0) as u64;
         let (tokens, i, w, r) = (n("tokens"), n("input"), n("cache_write"), n("cache_read"));
@@ -659,14 +670,14 @@ pub fn split_time(s: &str) -> Option<String> {
 
 /// A model's name as people read it: "claude-opus-5-5" is "Opus 5.5", "claude-sonnet-4-5-20250929"
 /// "Sonnet 4.5", "claude-3-5-haiku-20241022" "Haiku 3.5" (a provider's or gateway's parts around
-/// it left out: "us.anthropic.claude-sonnet-4-5-20250929-v1:0" is "Sonnet 4.5"); any other name
-/// as it is.
+/// it left out: "us.anthropic.claude-sonnet-4-5-20250929-v1:0" and Vertex AI's
+/// "claude-sonnet-4-5@20250929" are "Sonnet 4.5"); any other name as it is.
 fn model_words(id: &str) -> String {
     let low = id.to_ascii_lowercase();
     let Some(k) = low.find("claude-") else { return id.to_string() };
     // (its parts past "claude-", but a date and a provider's version: 20250929, v1:0)
     let digits = |p: &str| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit());
-    let parts: Vec<&str> = low[k + "claude-".len()..].split('-').filter(|p| !(p.len() == 8 && digits(p)) && !(p.starts_with('v') && p[1..].starts_with(|c: char| c.is_ascii_digit()))).collect();
+    let parts: Vec<&str> = low[k + "claude-".len()..].split(['-', '@']).filter(|p| !(p.len() == 8 && digits(p)) && !(p.starts_with('v') && p[1..].starts_with(|c: char| c.is_ascii_digit()))).collect();
     let (names, numbers): (Vec<&str>, Vec<&str>) = parts.iter().partition(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_alphabetic()));
     match names.as_slice() {
         [name] if !numbers.is_empty() && numbers.iter().all(|n| n.len() <= 2 && digits(n)) => format!("{}{} {}", name[..1].to_uppercase(), &name[1..], numbers.join(".")),
@@ -1134,9 +1145,10 @@ fn store_sessions(projects: &[Project]) -> Vec<(Project, String, Vec<RunRec>)> {
 }
 
 /// The store's saved sessions added up (Chat::count, `by_mode`), but those in `skip` (counted from
-/// Claude Code's own files), each with its runs; and how many were read. With `kept` (each
-/// session's counts as kept): a session whose pieces and runs are as they were then is not read
-/// again, and one read whole is kept anew. `seen` gets each session's "pid/session".
+/// Claude Code's own files, or fewer's own runs: Runs::sessions), each with its runs; and how many
+/// were read. With `kept` (each session's counts as kept): a session whose pieces and runs are as
+/// they were then is not read again, and one read whole is kept anew. `seen` gets each session's
+/// "pid/session".
 #[allow(clippy::too_many_arguments)]
 fn gather(sessions: &[(Project, String, Vec<RunRec>)], periods: &[(String, Option<String>)], by_mode: bool, mut kept: Option<&mut HashMap<String, Kept>>, seen: &mut HashSet<String>, skip: &HashSet<String>, runs: &Runs) -> (Totals, Totals, usize) {
     let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1);
@@ -1282,6 +1294,11 @@ pub fn cmd_tokens(args: Vec<OsString>) -> i32 {
     let stored = store_sessions(&if here { store::list_projects(&home) } else { projects.clone() });
     let ids: HashSet<String> = claude.iter().map(|(id, _)| id.clone()).chain(chats.keys().cloned()).chain(stored.iter().map(|(_, id, _)| id.clone())).collect();
     let runs = std::fs::read(home.join("helpers.jsonl")).map(|t| runs_of(&t, &ids)).unwrap_or_default();
+    // (a run's own session that Claude Code saved too: that run, counted with the chat that
+    // started it (runs_of), not a chat of its own, nor kept as one)
+    let claude: Vec<(String, Vec<PathBuf>)> = claude.into_iter().filter(|(id, _)| !runs.sessions.contains(id)).collect();
+    let had = chats.len();
+    chats.retain(|id, _| !runs.sessions.contains(id));
     // (1) each chat from Claude Code's own files, unless kept as it is (with its models)
     let mut todo: Vec<(&String, &Vec<PathBuf>, String)> = Vec::new();
     for (id, files) in &claude {
@@ -1293,7 +1310,7 @@ pub fn cmd_tokens(args: Vec<OsString>) -> i32 {
     if todo.len() >= SAY_COUNTING && !line_only {
         eprintln!("fewer tokens: counting your chats, once (it can take a minute)");
     }
-    let changed = !todo.is_empty();
+    let changed = !todo.is_empty() || chats.len() != had;
     for (id, files, sig) in todo {
         let Some(c) = read_chat(files) else { continue };
         let cwd = c.cwd.clone().unwrap_or_default();
@@ -1320,8 +1337,8 @@ pub fn cmd_tokens(args: Vec<OsString>) -> i32 {
         after.add(&k.after);
     }
     // (2) the chats only fewer's store holds (Claude Code no longer has them), this project's
-    // with --here
-    let skip: HashSet<String> = chats.keys().cloned().collect();
+    // with --here; not fewer's own runs' sessions
+    let skip: HashSet<String> = chats.keys().chain(&runs.sessions).cloned().collect();
     let counted: HashSet<&str> = projects.iter().map(|p| p.pid.as_str()).collect();
     let mine: Vec<(Project, String, Vec<RunRec>)> = stored.into_iter().filter(|(p, _, _)| counted.contains(p.pid.as_str())).collect();
     let mut kept = if by_mode { read_kept(&home, CACHE, CACHE_V, &periods) } else { HashMap::new() };
@@ -1474,6 +1491,8 @@ mod tests {
             r#"{"type":"user","message":{"content":"<command-message>fewer-tokens</command-message>\n<command-name>/fewer-tokens</command-name>"}}"#,
             r#"{"type":"user","message":{"content":[{"type":"text","text":"<ide_opened_file>a.rs</ide_opened_file>"},{"type":"text","text":"fix it"}]}}"#,
             r#"{"type":"user","message":{"content":"<system-reminder>note</system-reminder>\nand go"}}"#,
+            // (a notice given with the person's own message, its frame saying so)
+            r#"{"type":"user","message":{"content":"[SYSTEM NOTIFICATION - NOT USER INPUT]\nThis is an automated background-task event, NOT a message from the user. It is delivered in the same turn as a genuine message from the user.\n\n<task-notification>\n<task-id>a1</task-id>\n</task-notification>\nwhy does the test fail"}}"#,
         ] {
             assert!(sent(&p(yes)), "{yes}");
         }
@@ -1484,6 +1503,11 @@ mod tests {
             r#"{"type":"user","isMeta":true,"message":{"content":[{"type":"text","text":"[Image #1]"}]}}"#,
             r#"{"type":"user","message":{"content":"<task-notification>\n<task-id>b1</task-id>\n</task-notification>"}}"#,
             r#"{"type":"user","message":{"content":"<system-reminder>only a note</system-reminder>"}}"#,
+            // (the notices cloud and remote sessions get in plain words: a scheduled task's fired
+            // prompt, another session's message, the coordinator's)
+            r#"{"type":"user","message":{"content":"[SCHEDULED TASK - AUTOMATED FIRING OF A CONFIGURED PROMPT]\nThis turn was started automatically by a schedule, not typed live by the user.\n\nwhy does the test fail"}}"#,
+            r#"{"type":"user","message":{"content":"Another Claude session sent a message:\n<cross-session-message from=\"cse_1\">\nwhy does the test fail\n</cross-session-message>\n\nThis came from another Claude session, not typed by your user."}}"#,
+            r#"{"type":"user","message":{"content":"The coordinator sent a message while you were working:\nwhy does the test fail"}}"#,
             r#"{"type":"user","message":{"content":"<local-command-stdout>done</local-command-stdout>"}}"#,
             r#"{"type":"user","message":{"content":[{"type":"text","text":"[Request interrupted by user for tool use]"}]}}"#,
             r#"{"type":"user","isCompactSummary":true,"message":{"content":"This session is being continued"}}"#,
@@ -1574,6 +1598,7 @@ mod tests {
             ("claude-sonnet-4-5-20250929", "Sonnet 4.5"),
             ("claude-3-5-haiku-20241022", "Haiku 3.5"),
             ("us.anthropic.claude-sonnet-4-5-20250929-v1:0", "Sonnet 4.5"),
+            ("claude-sonnet-4-5@20250929", "Sonnet 4.5"),
             ("gw-served-claude-fable-5-2", "Fable 5.2"),
             ("claude-opus-4", "Opus 4"),
             ("gpt-5", "gpt-5"),
@@ -1789,7 +1814,8 @@ mod tests {
             r#"{"time":"2026-11-24T09:50:00","kind":"look","turns":2,"tokens":7000,"output":200,"cwd":"/elsewhere"}"#,
             // (started from a session that is not a chat fewer knows: never counted)
             r#"{"time":"2026-11-24T09:52:00","kind":"helper","turns":4,"tokens":8000,"output":90,"cwd":"/p","session":"h-2","parent":"gone"}"#,
-            // (saved by Claude Code as a session of its own: that chat, not a run)
+            // (started outside Claude Code, which saved it as a session of its own: that chat, not
+            // a run)
             r#"{"time":"2026-11-24T09:55:00","kind":"helper","turns":5,"tokens":99999,"output":1,"cwd":"/p","session":"own"}"#,
             "not json",
             "",
@@ -1800,6 +1826,13 @@ mod tests {
         assert_eq!(main.iter().map(|r| (r.time.as_str(), r.turns, r.tokens())).collect::<Vec<_>>(), [("2026-11-22T11:00:00", 2, 9_000), ("2026-11-24T09:40:00", 3, 12_000), ("2026-11-24T09:42:00", 1, 4_000)]);
         assert_eq!((main[0].cache_read, main[2].input), (5_000, 4_000));
         assert_eq!(runs.loose.iter().map(|(r, cwd)| (r.time.as_str(), cwd.as_str(), r.workflow)).collect::<Vec<_>>(), [("2026-11-24T09:45:00", "/p", true), ("2026-11-24T09:50:00", "/elsewhere", false)]);
+        // (the own sessions of the runs started from a session: no chats; "own" is one)
+        assert_eq!(runs.sessions, ["w-1", "h-outer", "h-inner", "h-2"].map(String::from).into());
+        // a helper started from the chat that Claude Code saved as a session of its own too
+        // (2.1.333 saves a `claude -p` that a chat's command starts): still the chat's run, its
+        // session no chat
+        let saved = runs_of(br#"{"time":"2026-11-24T09:43:00","kind":"helper","turns":2,"tokens":5000,"cwd":"/p","session":"h-saved","parent":"main"}"#, &["main".to_string(), "h-saved".to_string()].into());
+        assert_eq!((saved.by_chat["main"].len(), saved.loose.len(), saved.sessions.contains("h-saved")), (1, 0, true));
         // a chat that ran without fewer until 2026-11-24T09:41, then with it: each run with the
         // message it ran in (web and h-outer in the first, h-inner in the second), on its side
         let since = vec![("2026-11-23T18:00:00".to_string(), None)];
@@ -1906,6 +1939,12 @@ mod tests {
         for (name, v) in [(CACHE, CACHE_V), (CHATS, CHATS_V)] {
             write_kept(&d, name, v, &periods, &kept);
             assert_eq!(read_kept(&d, name, v, &periods), kept);
+            // (each side's counts as a fewer from before reads them, 15 of them, the models beside
+            // them: it reads this file as its own)
+            for l in std::fs::read_to_string(d.join(name)).unwrap().lines().skip(1) {
+                let o = json::parse(l.as_bytes()).unwrap();
+                assert!(["b", "a"].iter().all(|k| o.get(k).and_then(Json::arr).is_some_and(|x| x.len() == 15) && o.get(k).and_then(totals_of).is_some()), "{l}");
+            }
             // other periods (fewer turned off since), another version, a broken file: nothing kept
             assert!(read_kept(&d, name, v, &[("2026-11-23T18:00:00".to_string(), Some("2026-11-24T00:00:00".to_string()))]).is_empty());
             let text = std::fs::read_to_string(d.join(name)).unwrap();

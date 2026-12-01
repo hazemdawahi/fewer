@@ -14,6 +14,7 @@ skills and a claude stub; every process with a made-up HOME and agents' folders 
   session ("inherit" names none); with no transcript, `helper` and `workflow` get no --model, and
   `look` and `web` settings.json's model, or none when ANTHROPIC_MODEL is set (`web` keeps it in
   its helper's clean environment), and the reply's found at once with a big row after it;
+  read-ahead's `web` (FEWER_AHEAD) takes the newest reply's model without waiting for a call;
 - `on` and `off` through a made-up Claude Code folder: off leaves the settings as they were, and
   says that chats begun with Fewer keep its rules when reopened;
   on and off, again and again, keep a copy of each different file the settings passed through,
@@ -265,6 +266,10 @@ ok(args is not None and model_given(args) == "opus" and took < 1.9, "outside a s
 put(chat_file, "".join(json.dumps(r) + "\n" for r in chat_rows + [answered("toolu_2")]))
 args, env_seen, took, err = started("helper", menv)
 ok(args is not None and model_given(args) == "claude-sonnet-5-5", "every call answered: the newest reply's model: %r" % args)
+# read-ahead's `fewer web` (FEWER_AHEAD: its hook runs before Claude replies, so no call can be
+# pending): the newest reply's model at once, no wait for a call (the stub takes 1 s)
+args, env_seen, took, err = started("web", dict(menv, FEWER_AHEAD="1"))
+ok(args is not None and model_given(args) == "claude-sonnet-5-5" and took < 1.9, "read-ahead's web: the newest reply's model without a wait: %r %.2f s %r" % (model_given(args or []), took, err[-300:]))
 # the reply whose call runs now, then a row bigger than the end of the transcript read first (a
 # parallel call's result, such as an image it read): its model all the same, at once
 big = {"type": "user", "isSidechain": False, "message": {"content": [{"type": "tool_result", "tool_use_id": "toolu_img", "content": "z" * (700 * 1024)}]}}

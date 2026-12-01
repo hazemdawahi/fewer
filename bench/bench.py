@@ -1012,12 +1012,13 @@ def report(*works):
     """Each task's median tokens with Claude Code alone and with Fewer, the dollars, and how many
     answers were right; given several WORK folders (rounds, systems), all their runs together,
     and each folder's own result (the range). Folders made with different Claude Code versions
-    are not added together: each version's runs are reported on their own."""
+    are not added together: each version's runs are reported on their own (a folder from before
+    setup.json named it, bench.py before 1.1.0, is of a version not known: not added to another's)."""
     versions = dict()
     for w in works:
         sp = os.path.join(w, "setup.json")
-        if os.path.exists(sp):
-            versions.setdefault(json.load(open(sp)).get("claude_code"), []).append(os.path.basename(os.path.normpath(w)))
+        v = (json.load(open(sp)).get("claude_code") if os.path.exists(sp) else None) or "unknown (no setup.json)"
+        versions.setdefault(v, []).append(os.path.basename(os.path.normpath(w)))
     if len(versions) > 1:
         die("the runs in these folders were made with different Claude Code versions (%s): each version's runs are reported on their own, so report one version's folders at a time"
             % "; ".join("%s: %s" % (v, ", ".join(ws)) for v, ws in versions.items()))

@@ -5,11 +5,12 @@ project, split at the time in the store's config (`savers.on`, as install sets i
 time given, and for every project; every number checked against Python's own count of the same
 lines (1.2.7: per message the person sends, each reply once by its message id, helpers' replies
 and fewer's own runs (helpers.jsonl) with the message they ran in, a run without a parent by its
-time); the card on top (too few chats to compare: why, the chats and messages since, the
-benchmark; the model each side's chat ran on, as Python's own count of its own replies'
+time, a `fewer helper` Claude Code saved as a session of its own as that run, not a chat; the
+lines written as Claude Code writes them, with no spaces); the card on top (too few chats to
+compare: why, the chats and messages since, the benchmark; the model each side's chat ran on, as Python's own count of its own replies'
 message.model has it, its helpers' Haiku not counted: Opus before, Sonnet since) and the table (chats, messages, replies, tokens per message, a chat's
 first reply), in plain words: no UTC, no API prices. The counts kept in the store: the same card
-again (its models' line too); counted
+again (its models' line too), not written again when nothing is new; counted
 anew after new lines, other periods or a broken file; a chat Claude Code deleted, from its kept
 counts, and with none kept, from fewer's saved copy; a chat whose saved copy was forgotten, still
 counted from Claude Code's own file; 1.2.6's file deleted. Then `memory --total` in plain words,
@@ -35,15 +36,17 @@ os.makedirs(PROJ)
 os.makedirs(HOME)
 with open(HOME + "/config", "w") as f:
     f.write("dna = off\nsessions = on\nsavers.on = 2026-11-23T18:00:00\n")
-# fewer's own runs (helper, workflow, look, web: Claude Code saves no session of them), one line
-# a run in the store's helpers.jsonl: counted with the chat that started them (`parent`, up
-# through a run started from a run), with the message they ran in; a line without a parent (an
-# older one) by its time, and with --here by its folder's git root
+# fewer's own runs (helper, workflow, look, web), one line a run in the store's helpers.jsonl:
+# counted with the chat that started them (`parent`, up through a run started from a run), with
+# the message they ran in, also when Claude Code saved the run as a session of its own (HELPER
+# below); a line without a parent (an older one) by its time, and with --here by its folder's
+# git root
 MAIN = "7a0e5c11-0000-4000-8000-0000000070c3"  # the made-up session SID below, which is saved
+HSID = "7a0e5c11-0000-4000-8000-0000000070c5"  # the made-up helper's session HELPER below, saved too
 RUNS = [
     {"time": "2026-11-22T11:00:00", "kind": "web", "ok": True, "turns": 2, "tokens": 9000, "output": 300, "cost_usd": 0.02, "cwd": PROJ, "input": 1000, "cache_write": 3000, "cache_read": 5000, "session": "w-1", "parent": MAIN},
-    {"time": "2026-11-24T09:40:00", "kind": "helper", "ok": True, "turns": 3, "tokens": 12000, "output": 500, "cost_usd": 0.03, "cwd": PROJ, "input": 2000, "cache_write": 4000, "cache_read": 6000, "session": "h-outer", "parent": MAIN},
-    {"time": "2026-11-24T09:42:00", "kind": "helper", "ok": True, "turns": 1, "tokens": 4000, "output": 50, "cwd": PROJ + "/sub", "session": "h-inner", "parent": "h-outer"},
+    {"time": "2026-11-24T09:40:00", "kind": "helper", "ok": True, "turns": 2, "tokens": 121000, "output": 500, "cost_usd": 0.03, "cwd": PROJ, "input": 2000, "cache_write": 40000, "cache_read": 79000, "session": HSID, "parent": MAIN},
+    {"time": "2026-11-24T09:42:00", "kind": "helper", "ok": True, "turns": 1, "tokens": 4000, "output": 50, "cwd": PROJ + "/sub", "session": "h-inner", "parent": HSID},
     {"time": "2026-11-24T09:45:00", "kind": "workflow", "ok": True, "turns": 1, "tokens": 20000, "output": 800, "cwd": PROJ},
     {"time": "2026-11-24T09:50:00", "kind": "look", "ok": False, "turns": 2, "tokens": 7000, "output": 200, "cwd": WORK + "/elsewhere"},
     # started from a session that is not a chat fewer knows: not counted
@@ -87,6 +90,12 @@ def user(ts, text, extra=None, sid=SID):
     return o
 
 
+def jl(o):
+    """A transcript's line as Claude Code writes it: JSON with no spaces (fewer reads a user line
+    by its `"type":"user"`)."""
+    return json.dumps(o, separators=(",", ":")) + "\n"
+
+
 # (before fewer the chat ran on Opus, its helper on Haiku; with fewer on Sonnet, a workflow's agent
 # on Haiku: the card names the chat's own model on each side, never its helpers')
 main = [user("2026-11-22T10:00:00Z", "start"),
@@ -94,6 +103,8 @@ main = [user("2026-11-22T10:00:00Z", "start"),
         reply("m1", "2026-11-22T10:00:05Z", False, 3, 47000, 0, 900, model=OPUS),  # the same message again: once
         user("2026-11-22T10:00:20Z", [{"tool_use_id": "t1", "type": "tool_result", "content": "ok"}]),  # a tool's result: no message
         reply("m2", "2026-11-22T10:01:00Z", False, 2, 3000, 47003, 400, model=OPUS),
+        user("2026-11-22T10:02:00Z", "and the tests?"),  # the chat's second message
+        reply("m2b", "2026-11-22T10:02:05Z", False, 1, 600, 3000, 150, model=OPUS),
         # resumed with fewer on: Claude Code names the agent the session runs with from here
         {"type": "agent-setting", "agentSetting": "fewer-lean", "sessionId": SID},
         user("2026-11-23T19:00:00Z", "summary", {"isCompactSummary": True}),
@@ -101,13 +112,21 @@ main = [user("2026-11-22T10:00:00Z", "start"),
         reply("m4", "2026-11-23T19:01:00Z", False, 1, 1500, 46001, 200, model=SONNET)]
 helper = [reply("h1", "2026-11-22T10:00:30Z", True, 4, 36000, 0, 700, model=HAIKU), reply("h2", "2026-11-22T10:00:40Z", True, 1, 2000, 36004, 300, model=HAIKU)]
 flow = [reply("f1", "2026-11-23T19:00:30Z", True, 2, 30000, 0, 500, model=HAIKU)]
+# a `fewer helper` the chat ran with fewer (RUNS: session HSID, parent MAIN), which Claude Code saved
+# as a session of its own too (2.1.333 saves a `claude -p` that a chat's command starts): fewer's
+# run, with the chat's message it ran in, not a chat of its own; its job is no message the person
+# sent, and its Haiku (most of the tokens since fewer) is not the chat's model
+HELPER = [{"type": "agent-setting", "agentSetting": "fewer-worker", "sessionId": HSID},
+          user("2026-11-24T09:39:30Z", "find the retry limit", sid=HSID),
+          reply("x1", "2026-11-24T09:39:35Z", False, 1000, 40000, 0, 300, sid=HSID, model=HAIKU),
+          reply("x2", "2026-11-24T09:39:50Z", False, 1000, 0, 79000, 200, sid=HSID, model=HAIKU)]
 claude = env["FEWER_CLAUDE_DIR"]
 folder = os.path.join(claude, "projects", "-made-up-proj")
-for rel, ls in ((SID + ".jsonl", main), (SID + "/subagents/agent-a1.jsonl", helper), (SID + "/workflows/r1/agents/agent-f1.jsonl", flow)):
+for rel, ls in ((SID + ".jsonl", main), (SID + "/subagents/agent-a1.jsonl", helper), (SID + "/workflows/r1/agents/agent-f1.jsonl", flow), (HSID + ".jsonl", HELPER)):
     p = os.path.join(folder, rel)
     os.makedirs(os.path.dirname(p), exist_ok=True)
     with open(p, "w") as f:
-        f.write("".join(json.dumps(o) + "\n" for o in ls))
+        f.write("".join(jl(o) for o in ls))
 with open(os.path.join(folder, SID, "workflows", "r1", "journal.jsonl"), "w") as f:
     f.write(json.dumps({"agent": "f1", "result": "done"}) + "\n")
 r = subprocess.run([SEARCH, "sessions", "sync"], cwd=PROJ, env=env, capture_output=True)
@@ -129,10 +148,11 @@ def count(sessions, split=None, periods=None, here=False, by_mode=False):
     starts, compactions, workflows}; `sessions`: each chat's lines (its transcript's, then its
     helpers'). A message: sent(); a reply with no message before it, or on the other side of a
     switch, a message of its own; a message nothing answered is none. Helpers' replies and fewer's
-    runs (RUNS, with the chat that started them, up through a run started from a run; none whose
-    own session is a chat) go with the message they ran in (the last one sent at or before their
-    time; the first one for one before it), on its side; a run without a parent by its own time
-    (`here`: only those in PROJ). `by_mode`: by how each chat ran (from an agent-setting line
+    runs (RUNS, with the chat that started them, up through a run started from a run; none without
+    a parent whose own session is a chat) go with the message they ran in (the last one sent at or
+    before their time; the first one for one before it), on its side; a run without a parent by
+    its own time (`here`: only those in PROJ); a session that is the own session of a run with a
+    parent is that run, no chat. `by_mode`: by how each chat ran (from an agent-setting line
     naming fewer's agent on, with fewer: from the time of the first line after it; a chat naming
     none, by when it began, in fewer's `periods`), else each by its own time (from `split` on, or
     in `periods`)."""
@@ -177,10 +197,12 @@ def count(sessions, split=None, periods=None, here=False, by_mode=False):
         return 1 if start is not None and in_time(start) else 0
 
     ids = set(next(o["sessionId"] for o in s if o.get("sessionId")) for s in sessions)
+    runs_own = set(x["session"] for x in RUNS if x.get("session") and x.get("parent") and x["parent"] != x["session"])
+    sessions = [s for s in sessions if next(o["sessionId"] for o in s if o.get("sessionId")) not in runs_own]
     up = dict((x["session"], x.get("parent", "")) for x in RUNS if x.get("session"))
     by_chat, loose = dict(), []
     for x in RUNS:
-        if x.get("session") in ids:
+        if x.get("session") in ids and x.get("session") not in runs_own:
             continue
         p = x.get("parent", "")
         for _ in range(16):
@@ -292,7 +314,7 @@ def model_words(mid):
     k = low.find("claude-")
     if k < 0:
         return mid
-    parts = [p for p in low[k + len("claude-"):].split("-") if not (len(p) == 8 and p.isdigit()) and not (p.startswith("v") and p[1:2].isdigit())]
+    parts = [p for p in re.split("[-@]", low[k + len("claude-"):]) if not (len(p) == 8 and p.isdigit()) and not (p.startswith("v") and p[1:2].isdigit())]
     word = lambda p: p != "" and p.isascii() and p.isalpha()
     names, numbers = [p for p in parts if word(p)], [p for p in parts if not word(p)]
     if len(names) == 1 and numbers and all(len(n) <= 2 and n.isdigit() for n in numbers):
@@ -335,7 +357,7 @@ for args, split, label in ((["tokens", "--here"], "2026-11-23T18:00:00", "split 
     print(r.stdout)
     ok(r.returncode == 0, "%s: exit %d %r" % (label, r.returncode, r.stderr[:200]))
     given = "--split" in args
-    want = count([every], split=split if given else None, periods=None if given else [(split, None)], here="--here" in args, by_mode=not given)
+    want = count([every, HELPER], split=split if given else None, periods=None if given else [(split, None)], here="--here" in args, by_mode=not given)
     rows = table(r.stdout)
     got = lambda name, k: rows.get(name, [[]])[0][k] if rows.get(name) else None
     for k in (0, 1):
@@ -364,9 +386,10 @@ for args, split, label in ((["tokens", "--here"], "2026-11-23T18:00:00", "split 
     said = models_line(want)
     ok(said is not None and lines[4] == said and lines[5] == "" and "Haiku" not in r.stdout, "%s: the models' line %r, want %r" % (label, lines[4], said))
 # the journal is not a transcript: not saved; the helpers' transcripts are pieces of the session
+# (and fewer's helper saved as a session of its own is saved as one: the card leaves it out)
 runs = [json.loads(l) for d in os.listdir(HOME + "/projects") for l in open(os.path.join(HOME, "projects", d, "runs.jsonl"))]
 sessions = [x for x in runs if x.get("kind") == "session"]
-ok(len(sessions) == 3 and all(x.get("session") == SID for x in sessions), "three pieces of one session: %r" % [(x.get("session"), os.path.basename(x.get("source", ""))) for x in sessions])
+ok(len([x for x in sessions if x.get("session") == SID]) == 3 and sorted(x.get("session") for x in sessions) == [SID] * 3 + [HSID], "three pieces of one session: %r" % [(x.get("session"), os.path.basename(x.get("source", ""))) for x in sessions])
 ok(not any("journal" in x.get("source", "") for x in sessions), "the journal is not saved")
 # no saved session in another folder: the report says so
 os.makedirs(WORK + "/empty")
@@ -401,6 +424,9 @@ with open(BEFORE, "w") as f:
 first = card_now()
 ok(not os.path.exists(BEFORE), "1.2.6's counts of the chats from before fewer are deleted")
 ok(first[0] == 0 and first == card_now() and first == from_nothing(), "the card from the counts kept is the card counted from nothing: %r" % (first,))
+# (nothing new since: no chat counted again, the kept counts not written again)
+was = os.stat(CHATS)
+ok(card_now() == first and (os.stat(CHATS).st_ino, os.stat(CHATS).st_mtime_ns) == (was.st_ino, was.st_mtime_ns), "nothing new: the kept counts are not written again")
 # counts kept by a fewer from before the card named models (no "bm" and "am"): a chat whose files
 # are there is counted again, so the card still names them
 kept_lines = open(CHATS).read().splitlines()
@@ -413,7 +439,7 @@ with open(CHATS, "w") as f:
         f.write(json.dumps(o, separators=(",", ":")) + "\n")
 ok(card_now() == first and all("bm" in json.loads(l) and "am" in json.loads(l) for l in open(CHATS).read().splitlines()[1:]), "counts kept without models: counted again, the same card: %r" % open(CHATS).read()[:400])
 with open(os.path.join(folder, SID + ".jsonl"), "a") as f:
-    f.write(json.dumps(reply("m5", "2026-11-24T10:00:00Z", False, 2, 1000, 47000, 100, model=SONNET)) + "\n")
+    f.write(jl(reply("m5", "2026-11-24T10:00:00Z", False, 2, 1000, 47000, 100, model=SONNET)))
 subprocess.run([SEARCH, "sessions", "sync"], cwd=PROJ, env=env, capture_output=True)
 subprocess.run([SEARCH, "pack-pending", "--wait"], cwd=PROJ, env=env, capture_output=True)
 again = card_now()
@@ -447,7 +473,7 @@ ok(card_now() == off, "back on disk: counted from Claude Code's own files again"
 SID2 = "7a0e5c11-0000-4000-8000-0000000070c4"
 old = [user("2026-11-21T09:00:00Z", "start", sid=SID2), reply("o1", "2026-11-21T09:00:05Z", False, 2, 30000, 0, 100, sid=SID2, model=OPUS), reply("o2", "2026-11-21T09:01:00Z", False, 1, 1000, 30002, 50, sid=SID2, model=OPUS)]
 with open(os.path.join(folder, SID2 + ".jsonl"), "w") as f:
-    f.write("".join(json.dumps(o) + "\n" for o in old))
+    f.write("".join(jl(o) for o in old))
 
 
 def before_column(out):
