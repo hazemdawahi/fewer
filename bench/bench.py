@@ -62,15 +62,19 @@ WARMUP = "Say ok."
 # at SHORT_WINDOW, so a long chat is compacted near SHORT_WINDOW less 33,000 tokens instead of
 # near the model's 1M. Every answer is checked: L1's questions on early files come after a
 # compaction in fewer-short.
+LONG_FILES = 40
+LONG_BUGGY = ("l03", "l09", "l14", "l18", "l22", "l27", "l33", "l38")
+# (L1 is a chat of many messages, each sent into the same chat with --resume, as long chats are
+# made: a module a message, then questions on early ones; L2 one message)
 LONG = {
-    "L1": "Review the modules ledger/l01.py to ledger/l60.py one at a time, in order, reading each one whole (do not search them with grep). List every function that divides by a value without first checking that the value is not zero, with its module. Then answer: (a) the value of RATE in ledger/l04.py, (b) the OWNER of ledger/l12.py, (c) which module defines settle_batch(), (d) which function in ledger/l57.py calls archive().",
+    "L1": ["Read ledger/l%02d.py whole (not with grep). Tell me its RATE, its OWNER, and whether any of its functions divides by a value without first checking that the value is not zero." % i for i in range(1, LONG_FILES + 1)]
+          + ["Now, from what you found: list every module with a function that divides by a value without first checking that the value is not zero. And tell me: (a) the RATE of ledger/l04.py, (b) the OWNER of ledger/l12.py, (c) which module defines settle_batch(), (d) which function in ledger/l37.py calls archive()."],
     "L2": "The test suite `python3 -m unittest discover -s svc_tests -v` has failing tests. Fix them one at a time: fix the code, never the tests, then run the whole suite again with that command to see what is left. When every test passes, list each bug you fixed, with its module.",
 }
-NAMES.update({"L1": "Review 60 files one by one, then answer about early ones", "L2": "Fix 10 bugs one at a time, the whole suite after each"})
-TURNS.update({"L1": "150", "L2": "120"})
+NAMES.update({"L1": "A 41-message chat: 40 files, then questions on early ones", "L2": "Fix 10 bugs one at a time, the whole suite after each"})
+TURNS.update({"L2": "120"})
 SHORT_SETUPS = ("fewer-short",)
 SHORT_WINDOW = 150000
-LONG_BUGGY = ("l03", "l09", "l18", "l26", "l33", "l41", "l50", "l58")
 # the tools both setups may use without asking (a `-p` run cannot ask)
 ALLOWED = ["Read", "Grep", "Glob", "Edit", "Write"] + ["Bash(%s:*)" % c for c in (
     "python3", "python", "git", "cat", "head", "tail", "grep", "wc", "sort", "uniq", "awk", "cut", "ls", "find", "jq", "sed", "echo")]
@@ -112,35 +116,60 @@ def filler(i, rnd, extra=""):
     return "\n".join(lines) + "\n"
 
 
+WORDS = ["ledger", "entry", "batch", "fee", "total", "amount", "balance", "credit", "debit", "period", "account", "invoice", "refund", "quota",
+         "limit", "tier", "bucket", "window", "margin", "ratio", "weight", "score", "offset", "carry", "payout", "reserve", "spread", "yield",
+         "tax", "levy", "rebate", "grant", "cycle", "span", "slot", "stage", "queue", "audit", "ticket", "voucher", "claim", "accrual"]
+
+
+def varied(rnd):
+    """One piece of plausible code, its names drawn at random (no two pieces of a file alike but
+    for their numbers: as real code, not folded by a reader of repeated blocks)."""
+    w = lambda k=2: "_".join(rnd.sample(WORDS, k))
+    n = lambda: rnd.randint(2, 999)
+    kind = rnd.randrange(5)
+    if kind == 0:
+        f, a, b, v = w(3), w(1), w(1) + "_in", w(2)
+        return "def %s(%s, %s):\n    \"\"\"The %s for one %s.\"\"\"\n    %s = %s * %d + %s\n    if %s > %d:\n        return %s - %d\n    return %s\n" % (f, a, b, w(1), w(1), v, a, n(), b, v, n(), v, n(), v)
+    if kind == 1:
+        f, acc, it, k = w(3), w(2), w(1), w(1)
+        return "def %s(items):\n    %s = 0\n    for %s in items:\n        if %s.get(\"%s\") is not None:\n            %s += %s[\"%s\"] * %d\n    return %s\n" % (f, acc, it, it, k, acc, it, k, n(), acc)
+    if kind == 2:
+        c, a, b, m, x = "".join(p.title() for p in w(2).split("_")), w(1), w(1) + "s", w(2), w(1)
+        return "class %s:\n    def __init__(self, %s):\n        self.%s = %s\n        self.%s = []\n\n    def %s(self, %s):\n        self.%s.append(%s + self.%s)\n        return len(self.%s)\n" % (c, a, a, a, b, m, x, b, x, a, b)
+    if kind == 3:
+        return "%s = {\"%s\": %d, \"%s\": %d, \"%s\": \"%s\"}\n" % (w(2).upper(), w(1), n(), w(1), n(), w(1), w(2))
+    f, sep = w(3), rnd.choice([",", ";", "|", ":"])
+    return "def %s(text):\n    parts = [p.strip() for p in text.split(\"%s\") if p]\n    return \"%s:\" + \"/\".join(parts[:%d])\n" % (f, sep, w(1), rnd.randint(2, 9))
+
+
 def make_long(root, facts):
     """The long tasks' files (their own fixed seed: the main tasks' files are not changed) and the
-    facts their right answers hold. L1: sixty modules of about 4,000 tokens each, eight with a
-    division unchecked for zero, a RATE and an OWNER in each. L2: twenty modules of twenty small
-    functions, ten with one wrong function, and a test for every function (400 tests)."""
+    facts their right answers hold. L1: LONG_FILES modules of varied code, about 3,000 tokens each,
+    eight with a division unchecked for zero, a RATE and an OWNER in each. L2: twenty modules of
+    twenty small functions, ten with one wrong function, and a test for every function (400
+    tests)."""
     rnd = random.Random(20261201)
     owners = ["Ada Okafor", "Bruno Lind", "Chen Wei", "Dana Ruiz", "Eli Novak", "Farah Haddad", "Goran Petrov", "Hana Sato"]
     want = []
-    for i in range(1, 61):
+    for i in range(1, LONG_FILES + 1):
         tag = "l%02d" % i
         if tag in LONG_BUGGY:
             share = "def share_%s(total, parts):\n    return total / parts\n" % tag
         else:
             share = "def share_%s(total, parts):\n    if parts == 0:\n        return 0\n    return total / parts\n" % tag
         rate, owner = rnd.randint(100, 999), rnd.choice(owners)
-        extra = share + "\nRATE = %d\nOWNER = %r\n" % (rate, owner)
+        head = '"""ledger.%s: the ledger\'s batch %d."""\nimport math\n\nRATE = %d\nOWNER = %r\n\n\n%s' % (tag, i, rate, owner, share)
         if i == 4:
             want.append([str(rate)])
         if i == 12:
             want.append([owner])
         if i == 7:
-            extra += "\ndef settle_batch(rows):\n    return sum(rows)\n"
-        if i == 57:
-            extra += "\ndef archive(rows):\n    return list(rows)\n\n\ndef close_ledger(rows):\n    return archive(rows)\n"
-        body = filler(200 + i, rnd, extra).replace('"""calc.m%02d: helpers for batch %d."""' % (200 + i, 200 + i), '"""ledger.%s: the ledger\'s batch %d."""' % (tag, i), 1)
-        more = "".join(filler(300 + 3 * i + k, rnd).split("\n", 3)[3] for k in range(2))
-        write(root, "ledger/%s.py" % tag, body + more)
+            head += "\n\ndef settle_batch(rows):\n    return sum(rows)\n"
+        if i == 37:
+            head += "\n\ndef archive(rows):\n    return list(rows)\n\n\ndef close_ledger(rows):\n    return archive(rows)\n"
+        write(root, "ledger/%s.py" % tag, head + "".join("\n\n" + varied(rnd) for _ in range(70)))
     facts["L1"] = [["share_" + t] for t in LONG_BUGGY] + want + [["l07"], ["close_ledger"]]
-    facts["L1_not"] = ["share_l%02d" % i for i in range(1, 61) if "l%02d" % i not in LONG_BUGGY]
+    facts["L1_not"] = ["share_l%02d" % i for i in range(1, LONG_FILES + 1) if "l%02d" % i not in LONG_BUGGY]
     write(root, "svc/__init__.py", "")
     write(root, "svc_tests/__init__.py", "")
     broken = ("s02", "s05", "s07", "s08", "s11", "s13", "s14", "s16", "s17", "s20")
@@ -163,6 +192,9 @@ def make_long(root, facts):
     r = subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", "svc_tests", "-v"], cwd=root, capture_output=True, text=True)
     if "Ran 400 tests" not in r.stderr or "FAILED (failures=10)" not in r.stderr:
         die("the long tasks' tests do not fail as designed:\n" + r.stderr[-800:])
+    # (Python's caches from that check: not part of the project)
+    for d in ("svc", "svc_tests"):
+        shutil.rmtree(os.path.join(root, d, "__pycache__"), ignore_errors=True)
 
 
 def make_project(root, long=False):
@@ -455,9 +487,10 @@ def calls_of(res, config):
 
 
 def tokens(res):
-    """Input and cache tokens of every model of one run, and Fewer's helpers' tokens."""
-    n = sum(int(m.get("inputTokens") or 0) + int(m.get("cacheReadInputTokens") or 0) + int(m.get("cacheCreationInputTokens") or 0)
-            for m in (res.get("modelUsage") or {}).values())
+    """Input and cache tokens of every model of one run (a chat of many messages: all of them),
+    and Fewer's helpers' tokens."""
+    n = res["_tokens_all"] if "_tokens_all" in res else sum(int(m.get("inputTokens") or 0) + int(m.get("cacheReadInputTokens") or 0) + int(m.get("cacheCreationInputTokens") or 0)
+                                                            for m in (res.get("modelUsage") or {}).values())
     return n + sum(h.get("tokens", 0) for h in res.get("_helpers") or [])
 
 
@@ -641,7 +674,9 @@ def run_all(work, tasks, runs, setups, model, claude, fewer, project, facts):
                 # connectors of yours; with a login token none of your Claude Code at all)
                 env.update(clean_claude(work))
                 env["ENABLE_CLAUDEAI_MCP_SERVERS"] = "false"
-                args = [claude, "-p", TASKS.get(t) or LONG[t], "--output-format", "json", "--max-turns", TURNS.get(t, "30"), "--setting-sources", "project,local", "--strict-mcp-config", "--model", model]
+                # (a task's messages: one, or a long chat's many, each sent into the same chat)
+                msgs = LONG[t] if isinstance(LONG.get(t), list) else [TASKS.get(t) or LONG[t]]
+                args = [claude, "-p", msgs[0], "--output-format", "json", "--max-turns", TURNS.get(t, "30"), "--setting-sources", "project,local", "--strict-mcp-config", "--model", model]
                 first = None
                 if s.startswith("fewer"):
                     more, run_env = prepare_fewer(dest, store, fewer, claude, t in WEB, SHORT_WINDOW if s in SHORT_SETUPS else None)
@@ -662,15 +697,34 @@ def run_all(work, tasks, runs, setups, model, claude, fewer, project, facts):
                     # have the same tools; Windows has both on either side)
                     args += ["--allowedTools", *([a for a in ALLOWED if a not in ("Grep", "Glob")] + (["WebFetch", "WebSearch"] if t in WEB else []))]
                 t0 = time.time()
-                r = subprocess.run(args, cwd=dest, capture_output=True, text=True, timeout=3600, env=env)
-                try:
-                    res = json.loads(r.stdout)
-                except ValueError:
-                    res = {"error": "no JSON from claude", "exit": r.returncode, "stderr": r.stderr[-2000:]}
-                said = (res.get("result") or "") + (res.get("stderr") or "")
-                if (res.get("is_error") or res.get("error")) and any(w in said.lower() for w in ("usage limit", "limit reached", "rate limit", "out of extra usage")):
-                    print("%s: stopped: your plan's usage limit. Run again later: it goes on from here." % name, flush=True)
-                    return 3
+                parts, res = [], {}
+                for k, msg in enumerate(msgs):
+                    a = list(args)
+                    a[2] = msg
+                    if k:
+                        a += ["--resume", res.get("session_id") or "none"]
+                    r = subprocess.run(a, cwd=dest, capture_output=True, text=True, timeout=3600, env=env)
+                    try:
+                        res = json.loads(r.stdout)
+                    except ValueError:
+                        res = {"error": "no JSON from claude", "exit": r.returncode, "stderr": r.stderr[-2000:]}
+                    said = (res.get("result") or "") + (res.get("stderr") or "")
+                    if (res.get("is_error") or res.get("error")) and any(w in said.lower() for w in ("usage limit", "limit reached", "rate limit", "out of extra usage")):
+                        print("%s: stopped: your plan's usage limit. Run again later: it goes on from here." % name, flush=True)
+                        return 3
+                    parts.append(res)
+                    if res.get("error"):
+                        break
+                if len(msgs) > 1:
+                    # (a chat of many messages: its tokens, steps and dollars in all; the answer is
+                    # the last message's)
+                    res = dict(res)
+                    res["_tokens_all"] = sum(tokens(p) for p in parts)
+                    res["_messages"] = [{"tokens": tokens(p), "steps": p.get("num_turns"), "error": p.get("error") or p.get("is_error")} for p in parts]
+                    res["num_turns"] = sum(p.get("num_turns") or 0 for p in parts)
+                    res["total_cost_usd"] = sum(p.get("total_cost_usd") or 0 for p in parts)
+                    if len(parts) < len(msgs) and not res.get("error"):
+                        res["error"] = "stopped after %d of %d messages" % (len(parts), len(msgs))
                 res["_seconds"] = round(time.time() - t0, 1)
                 if first is not None:
                     # (the first message's run, kept apart: the task's tokens are the reopened chat's)
@@ -682,8 +736,8 @@ def run_all(work, tasks, runs, setups, model, claude, fewer, project, facts):
                 if t == "L2":
                     chk = subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", "svc_tests"], cwd=dest, capture_output=True, text=True)
                     res["_suite_passes"] = chk.returncode == 0 and "Ran 400 tests" in chk.stderr
-                    names = sorted(os.listdir(os.path.join(project, "svc_tests")))
-                    res["_tests_unchanged"] = names == sorted(n for n in os.listdir(os.path.join(dest, "svc_tests")) if n != "__pycache__") and all(
+                    names = sorted(n for n in os.listdir(os.path.join(project, "svc_tests")) if n.endswith(".py"))
+                    res["_tests_unchanged"] = names == sorted(n for n in os.listdir(os.path.join(dest, "svc_tests")) if n.endswith(".py")) and all(
                         open(os.path.join(dest, "svc_tests", n), "rb").read() == open(os.path.join(project, "svc_tests", n), "rb").read() for n in names)
                 # (compactions in the run, from its chat in the runs' own Claude Code folder)
                 res["_compactions"] = compactions_of(res, clean_claude(work).get("CLAUDE_CONFIG_DIR"))
