@@ -41,6 +41,15 @@ ones; fix 10 bugs, running the whole suite after each) with shorter chats too (`
 python3 bench/bench.py run ~/fewer-bench-long --tasks L1,L2 --setups claude,fewer,fewer-short --runs 1
 ```
 
+To measure the main page's long workday (L3: 9 tasks one after another in one chat, 45
+messages: fix 10 bugs, review 40 files in four tasks, three short questions, then what the first
+tasks found), typed into one running Claude Code as a person types, with `fewer-clear` too (Fewer,
+and a real `/clear` before each new task), use a new folder:
+
+```sh
+python3 bench/bench.py run ~/fewer-bench-workday --tasks L3 --setups claude,fewer,fewer-clear --runs 1
+```
+
 If it hits your usage limit, it stops. Run the same command later and it picks up where it left off.
 
 Claude answers a little differently every time, so expect numbers close to ours, not the same.
