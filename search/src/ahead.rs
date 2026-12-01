@@ -82,9 +82,32 @@ enum Job {
     Test(Vec<String>, PathBuf),
 }
 
-/// UserPromptSubmit: what the message names, read and run, as the hook's JSON; None when it names
-/// nothing fewer reads ahead, or read-ahead is off.
-pub fn ahead(j: &Json) -> Option<String> {
+/// The read-ahead hooks after the first: savers.rs adds a UserPromptSubmit hook for each, `fewer
+/// hook ahead-2` and on. Claude Code gives each hook's text its own 10,000 characters (2.1.332:
+/// two hooks of 9,500 each reached Claude whole, answered in one reply; 2026-12-01), so a file the
+/// message names that the first hook cannot give whole is given whole by these (long_file), and
+/// Claude answers without reading it again: in the long benchmark (2026-12-01) every message
+/// about a 12,000-character file took two replies, the second reading the whole chat again.
+pub const MORE: usize = 2;
+/// The most one of the MORE hooks gives (its line before it comes on top).
+const PIECE: usize = ROOM - 300;
+/// The most files a job may name to be given whole by the MORE hooks: a folder's or a range's
+/// many files keep the first hook's view of many, which answers in one reply already.
+const MORE_FILES: usize = 3;
+
+/// The message's own words and what read-ahead reads and runs for it, as each read-ahead hook
+/// finds them alike.
+struct Asked {
+    prompt: String,
+    cwd: PathBuf,
+    mode: String,
+    jobs: Vec<Job>,
+    rules: crate::perms::Rules,
+}
+
+/// What a message asks read-ahead for; None when it names nothing fewer reads ahead, or
+/// read-ahead is off.
+fn asked(j: &Json) -> Option<Asked> {
     let whole = j.get("prompt").and_then(Json::str)?;
     // (a very long message is mostly Claude Code's own text; a message Claude Code sends by itself,
     // as its hook input says once it names a source (2.1.332 does not yet): a system notice, a
@@ -110,12 +133,76 @@ pub fn ahead(j: &Json) -> Option<String> {
         return None;
     }
     let rules = crate::perms::Rules::load_session(&cwd);
-    let text = give(prompt, &jobs, &cwd, &rules, mode);
+    Some(Asked { prompt: prompt.to_string(), cwd, mode: mode.to_string(), jobs, rules })
+}
+
+/// The hook's JSON for `context`.
+fn hook_json(context: String) -> String {
+    Json::o(vec![("hookSpecificOutput", Json::o(vec![("hookEventName", "UserPromptSubmit".into()), ("additionalContext", context.into())]))]).to_string()
+}
+
+/// UserPromptSubmit: what the message names, read and run, as the hook's JSON; None when it names
+/// nothing fewer reads ahead, or read-ahead is off.
+pub fn ahead(j: &Json) -> Option<String> {
+    let a = asked(j)?;
+    let me = crate::savers::me();
+    let moved = long_file(&a, &me);
+    let text = give(&a.prompt, &a.jobs, &a.cwd, &a.rules, &a.mode, moved.as_ref().map(|(i, _, p)| (*i, p.len())));
     if text.is_empty() {
         return None;
     }
-    let context = format!("{HEAD}\n{text}");
-    Some(Json::o(vec![("hookSpecificOutput", Json::o(vec![("hookEventName", "UserPromptSubmit".into()), ("additionalContext", context.into())]))]).to_string())
+    Some(hook_json(format!("{HEAD}\n{text}")))
+}
+
+/// One of the MORE read-ahead hooks (k: 2 and on): its piece of the long file the message names
+/// (long_file), as its hook's JSON; None when there is none for it.
+pub fn ahead_more(j: &Json, k: usize) -> Option<String> {
+    let a = asked(j)?;
+    let me = crate::savers::me();
+    let (_, label, pieces) = long_file(&a, &me)?;
+    let piece = pieces.get(k.checked_sub(2)?)?;
+    let n = pieces.len();
+    let which = if n > 1 { format!(", piece {} of {n}", k - 1) } else { String::new() };
+    Some(hook_json(format!("fewer, before your first reply (read-ahead, part {k} of {}): the whole of what this names, read just now{which} (exact and current; secrets hidden; no need to read it again)\n$ {label}\n{piece}", n + 1)))
+}
+
+/// The first job naming 1 to MORE_FILES files that the first hook could not give whole even as
+/// its only job, and the MORE hooks can: its place among the jobs, its label, and its view cut at
+/// line ends into pieces of PIECE at most. Every read-ahead hook finds the same, so none waits for
+/// another.
+fn long_file(a: &Asked, me: &str) -> Option<(usize, String, Vec<String>)> {
+    let first = ROOM.saturating_sub(HEAD.len() + 1 + 200);
+    a.jobs.iter().enumerate().find_map(|(i, job)| {
+        let Job::Files(files) = job else { return None };
+        if files.is_empty() || files.len() > MORE_FILES || !files.iter().all(|f| a.cwd.join(f).is_file()) {
+            return None;
+        }
+        if files.iter().any(|f| crate::perms::refused_read(f, &a.rules.read(Path::new(f), &a.cwd)).is_some()) {
+            return None;
+        }
+        let ok: Vec<OsString> = files.iter().map(OsString::from).collect();
+        let (view, all) = crate::read::ahead_view(&ok, MORE * PIECE, me);
+        if !all || view.len() <= first {
+            return None;
+        }
+        let pieces = cut(&view, PIECE)?;
+        (pieces.len() <= MORE).then(|| (i, format!("{me} read {}", names(files)), pieces))
+    })
+}
+
+/// `text` cut at line ends into pieces of `max` characters at most; None when a line is longer.
+fn cut(text: &str, max: usize) -> Option<Vec<String>> {
+    let mut pieces = vec![String::new()];
+    for line in text.split_inclusive('\n') {
+        if line.len() > max {
+            return None;
+        }
+        if pieces.last()?.len() + line.len() > max {
+            pieces.push(String::new());
+        }
+        pieces.last_mut()?.push_str(line);
+    }
+    Some(pieces)
 }
 
 /// What Claude Code wraps around what the person did not write (its tags, as Claude Code 2.1.332
@@ -259,16 +346,25 @@ fn block_end(text: &str, tag: &str, at: usize, last: bool) -> Option<usize> {
     k.map(|k| open_end + k + close.len())
 }
 
-/// What the jobs give, each after the command that gives it, within ROOM (with HEAD).
-fn give(prompt: &str, jobs: &[Job], cwd: &Path, rules: &crate::perms::Rules, mode: &str) -> String {
+/// What the jobs give, each after the command that gives it, within ROOM (with HEAD). `moved`: the
+/// job the MORE hooks give whole (long_file) and in how many pieces, named here in one line.
+fn give(prompt: &str, jobs: &[Job], cwd: &Path, rules: &crate::perms::Rules, mode: &str, moved: Option<(usize, usize)>) -> String {
     let start = Instant::now();
     let me = crate::savers::me();
     let mut out = String::new();
     // (the files given whole above: a test run does not show their lines again)
     let mut seen: Vec<String> = Vec::new();
-    for job in jobs {
+    for (k, job) in jobs.iter().enumerate() {
         if start.elapsed() > Duration::from_secs(ALL_SECS) {
             break;
+        }
+        if let (Some((i, n)), Job::Files(files)) = (moved, job)
+            && i == k
+        {
+            let parts = if n == 1 { "part 2".to_string() } else { format!("parts 2 to {}", n + 1) };
+            out.push_str(&format!("$ {me} read {}\n(given whole with this message, in read-ahead's {parts}: no need to read it again)\n", names(files)));
+            seen.extend(files.iter().map(|f| cwd.join(f).to_string_lossy().into_owned()));
+            continue;
         }
         let room = ROOM.saturating_sub(HEAD.len() + 1 + out.len());
         if room < 400 {
@@ -1068,6 +1164,61 @@ mod tests {
         // (120, as installs of this version write it: savers::add_with_time keeps a time there as
         // the person's, so a new time needs an update that knows this one as fewer's own)
         assert_eq!(HOOK_SECS, 120);
+    }
+
+    // (the hooks read in the message's folder, made the current one; tests run at once, so this one
+    // names its files by their whole path, as a Mac or Linux path reads)
+    #[cfg(unix)]
+    #[test]
+    fn a_long_file_is_given_whole_by_the_next_hooks() {
+        let d = project("long");
+        let at = |f: &str| d.join(f).to_string_lossy().into_owned();
+        // (about 13,000 characters of lines unlike each other, as code is (fewer read shows a block
+        // repeated with other numbers once): past the first hook's room, within the two after it)
+        let w = ["ledger", "entry", "batch", "fee", "total", "amount", "balance", "credit", "debit", "period", "account", "invoice", "refund", "quota", "limit", "tier", "bucket", "window", "margin", "ratio", "weight", "score", "offset", "carry", "payout", "reserve", "spread", "yield", "levy"];
+        let long: String = (1..=220)
+            .map(|i| match i {
+                1 => "VALUE_FIRST = 7\n".to_string(),
+                220 => "VALUE_LAST = 2100\n".to_string(),
+                _ => format!("{}_{}_{} = {}  # {} of the {} {}\n", w[i % 29], w[(i * 7 + 3) % 29], w[(i * 11 + 5) % 29], i * 7, w[(i * 13) % 29], w[(i * 17 + 2) % 29], w[(i * 19 + 1) % 29]),
+            })
+            .collect();
+        std::fs::write(d.join("calc/ledger.py"), &long).unwrap();
+        // (far past all three: the first hook's view, cut, as before)
+        let huge: String = (1..=2000).map(|i| format!("HUGE_{i:04} = {i}  # far too long to give whole\n")).collect();
+        std::fs::write(d.join("calc/huge.py"), &huge).unwrap();
+        let asked = |p: &str| Asked { prompt: p.into(), cwd: d.clone(), mode: "default".into(), jobs: jobs_of(p, &d, &d, "default"), rules: crate::perms::Rules::default() };
+        let a = asked(&format!("Read {} whole and tell me VALUE_LAST.", at("calc/ledger.py")));
+        let (i, label, pieces) = long_file(&a, "fewer").unwrap_or_else(|| panic!("not given whole: {:?}", a.jobs));
+        assert_eq!((i, label.clone(), pieces.len()), (0, format!("fewer read {}", at("calc/ledger.py")), MORE));
+        // (each piece within one hook's 10,000 characters with its line before it, cut at line ends)
+        assert!(pieces.iter().all(|p| p.len() <= PIECE && p.ends_with('\n')), "{pieces:?}");
+        let all = pieces.concat();
+        assert!(all.contains("VALUE_FIRST = 7") && all.contains("VALUE_LAST = 2100") && all.contains("account_tier_levy = 70") && !all.contains("read --from"), "{all}");
+        // the first hook names it in one line (not its lines), and gives the other jobs as before
+        let text = give(&a.prompt, &a.jobs, &a.cwd, &a.rules, &a.mode, Some((i, pieces.len())));
+        assert!(text.contains(&format!(" read {}\n(given whole with this message, in read-ahead's parts 2 to 3: no need to read it again)", at("calc/ledger.py"))) && !text.contains("VALUE_"), "{text}");
+        // (without the next hooks, the first one cannot give it whole: Claude read it itself)
+        let alone = give(&a.prompt, &a.jobs, &a.cwd, &a.rules, &a.mode, None);
+        assert!(!alone.contains("VALUE_LAST") && (alone.contains("read --from") || alone.contains("left out")), "{alone}");
+        // a short file, a folder's many files, a file too long for all three: the first hook's only
+        assert!(long_file(&asked(&format!("What does {} set TAX to?", at("calc/pricing.py"))), "fewer").is_none());
+        let folder = asked(&format!("Read the modules in {}/ and say what each returns.", at("calc")));
+        assert!(matches!(&folder.jobs[..], [Job::Files(f)] if f.len() > MORE_FILES) && long_file(&folder, "fewer").is_none(), "{:?}", folder.jobs);
+        let huge = asked(&format!("Read {} and tell me HUGE_2000.", at("calc/huge.py")));
+        assert!(matches!(&huge.jobs[..], [Job::Files(_)]) && long_file(&huge, "fewer").is_none(), "{:?}", huge.jobs);
+        let first = give(&huge.prompt, &huge.jobs, &d, &huge.rules, "default", None);
+        assert!(first.contains("huge.py (2,000 lines)") && !first.contains("given whole with this message"), "{first}");
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn cut_at_line_ends() {
+        assert_eq!(cut("ab\ncd\nef\n", 6), Some(vec!["ab\ncd\n".to_string(), "ef\n".to_string()]));
+        assert_eq!(cut("ab\ncd", 3), Some(vec!["ab\n".to_string(), "cd".to_string()]));
+        assert_eq!(cut("a very long line\n", 5), None);
+        // (as many read-ahead hooks as savers.rs adds: ahead-2 to ahead-(MORE + 1))
+        assert_eq!(MORE, 2);
     }
 
     #[test]

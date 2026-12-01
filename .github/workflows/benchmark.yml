@@ -91,6 +91,7 @@ jobs:
           BENCH_MODEL: ${{ inputs.model }}
           BENCH_SETUPS: ${{ inputs.setups }}
         run: |
+          if [ "${{ inputs.tasks }}" = probe ]; then python3 bench/probe.py "$RUNNER_TEMP/probe"; exit 0; fi
           set -- run "$RUNNER_TEMP/bench" --runs "${{ inputs.runs }}" --model "${BENCH_MODEL:-claude-opus-5-5}" --setups "${BENCH_SETUPS:-claude,fewer}"
           if [ "${{ inputs.tasks }}" != all ]; then set -- "$@" --tasks "${{ inputs.tasks }}"; fi
           python3 bench/bench.py "$@"

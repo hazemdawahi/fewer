@@ -2342,14 +2342,10 @@ mod tests {
     }
 
     /// `s` (settings as JSON text) as this version writes fewer's hooks: the read-ahead hook given
-    /// this version's time, which 1.2.0 to 1.2.3 did not give it, and the SessionEnd hook (1.2.8)
-    /// after it, naming the same fewer.
+    /// this version's time, which 1.2.0 to 1.2.3 did not give it, read-ahead's next parts and the
+    /// SessionEnd hook (1.2.8) after it, naming the same fewer (savers' ended).
     fn timed(s: &str) -> String {
-        let s = s.replace(r#"hook ahead"}"#, &format!(r#"hook ahead","timeout":{}}}"#, crate::ahead::HOOK_SECS));
-        let Some(i) = s.find(" hook ahead\"") else { return s };
-        let Some(start) = s[..i].rfind("\"command\":\"").map(|k| k + "\"command\":\"".len()) else { return s };
-        let Some(end) = s[i..].find("}]}]").map(|k| i + k + 4) else { return s };
-        format!(r#"{},"SessionEnd":[{{"hooks":[{{"type":"command","command":"{} hook end"}}]}}]{}"#, &s[..end], &s[start..i], &s[end..])
+        savers::window_tests::ended(&s.replace(r#"hook ahead"}"#, &format!(r#"hook ahead","timeout":{}}}"#, crate::ahead::HOOK_SECS)))
     }
 
     /// A golden state put in a test's folder: settings.json (as fewer writes it) and the store's
@@ -2714,7 +2710,11 @@ mod tests {
             assert_eq!(json_in(&file), json_of(&format!(r#"{{"model":"opus","hooks":{{"UserPromptSubmit":[{mine}]}}}}"#)), "{t}");
             // fewer on again, and an install after uninstall: fewer's hook back with the time they
             // set (kept in fewer's record while the hook was out), theirs as it was
-            let back = format!(r#"[{mine},{{"hooks":[{{"type":"command","command":{},"timeout":{t}}}]}}]"#, crate::json::Json::from(savers::command(home.to_str(), ME, "ahead").as_str()));
+            // (and read-ahead's next parts after it, with Claude Code's own time)
+            let more: String = (2..=crate::ahead::MORE + 1)
+                .map(|k| format!(r#",{{"hooks":[{{"type":"command","command":{}}}]}}"#, crate::json::Json::from(savers::command(home.to_str(), ME, &format!("ahead-{k}")).as_str())))
+                .collect();
+            let back = format!(r#"[{mine},{{"hooks":[{{"type":"command","command":{},"timeout":{t}}}]}}{more}]"#, crate::json::Json::from(savers::command(home.to_str(), ME, "ahead").as_str()));
             let ahead = |file: &Path| json_in(file).get("hooks").and_then(|h| h.get("UserPromptSubmit")).map(|l| l.to_string());
             let kept = || config::get(&config::read(&home), "savers.ahead_time").map(str::to_string);
             assert_eq!(kept().as_deref(), Some(t));

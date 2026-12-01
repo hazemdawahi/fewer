@@ -197,6 +197,24 @@ ok(code == 0 and " table sales.csv\n" in ctx and "east" in ctx and "150" in ctx,
 for p in ("Hello, how are you?", "/fewer-tokens", "Make a new file calc/new.py"):
     code, ctx = ahead(p)
     ok(code == 0 and ctx == "", "ahead gives nothing for %r: %r" % (p, ctx[:200]))
+# read-ahead's next parts (ahead-2, ahead-3): a file the message names, too long for the first
+# hook's room, given whole by them, each within Claude Code's 10,000 characters a hook; the first
+# names it in one line. A short file: only the first, as above; the next parts give nothing.
+W = ["ledger", "entry", "batch", "fee", "total", "amount", "balance", "credit", "debit", "period", "account", "invoice", "refund", "quota", "limit", "tier", "bucket", "window", "margin", "ratio", "weight", "score", "offset", "carry", "payout", "reserve", "spread", "yield", "levy"]
+lines = ["FIRST_LINE = 1"] + ["%s_%s_%s = %d  # %s of the %s %s" % (W[i % 29], W[(i * 7 + 3) % 29], W[(i * 11 + 5) % 29], i * 7, W[(i * 13) % 29], W[(i * 17 + 2) % 29], W[(i * 19 + 1) % 29]) for i in range(2, 220)] + ["LAST_LINE = 220"]
+open(PROJ + "/calc/ledger.py", "w").write("\n".join(lines) + "\n")
+q = "Read calc/ledger.py whole and tell me LAST_LINE."
+code, first = ahead(q)
+parts = [hook("ahead-%d" % k, dict(asked, prompt=q)) for k in (2, 3)]
+texts = [json.loads(t)["hookSpecificOutput"]["additionalContext"] if t else "" for _, t in parts]
+ok(code == 0 and " read calc/ledger.py\n(given whole with this message, in read-ahead's parts 2 to 3: no need to read it again)" in first and "FIRST_LINE" not in first, "ahead names a long file the next parts give: %r" % first[-300:])
+ok(all(c == 0 for c, _ in parts) and texts[0].startswith("fewer, before your first reply (read-ahead, part 2 of 3)") and "FIRST_LINE = 1" in texts[0] and "LAST_LINE = 220" in texts[1]
+   and all(len(t) < 10000 for t in texts) and "read --from" not in "".join(texts), "ahead-2 and ahead-3 give it whole: %r" % [t[:200] for t in texts])
+for k in (2, 3):
+    code, t = hook("ahead-%d" % k, dict(asked, prompt="What does calc/price.py set TAX to?"))
+    ok(code == 0 and t.strip() == "", "ahead-%d gives nothing for a short file: %r" % (k, t[:200]))
+code, t = hook("ahead-4", dict(asked, prompt=q))
+ok(code == 2, "no ahead-4: %r" % t[:200])
 # the user's Read rules: a file they deny is not read ahead
 os.makedirs(PROJ + "/.claude", exist_ok=True)
 open(PROJ + "/.claude/settings.local.json", "w").write(json.dumps({"permissions": {"deny": ["Read(calc/**)"]}}))

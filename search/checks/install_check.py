@@ -653,10 +653,13 @@ def check_savers(ctx):
     precompact = "FEWER_HOME=%s %s hook precompact" % (shlex.quote(c.home), shlex.quote(ctx.bin))
     ahead = "FEWER_HOME=%s %s hook ahead" % (shlex.quote(c.home), shlex.quote(ctx.bin))
     end = "FEWER_HOME=%s %s hook end" % (shlex.quote(c.home), shlex.quote(ctx.bin))
+    more = [{"hooks": [{"type": "command", "command": "FEWER_HOME=%s %s hook ahead-%d" % (shlex.quote(c.home), shlex.quote(ctx.bin), k)}]} for k in (2, 3)]
     # (the read-ahead hook with its time, Claude Code's own 30 seconds being too short for it; the
-    # others with Claude Code's own; SessionEnd, 1.2.8: which chat a /clear ended, for the handoff)
+    # others with Claude Code's own; SessionEnd, 1.2.8: which chat a /clear ended, for the handoff;
+    # read-ahead's next parts: a long file a message names given whole, each its own 10,000
+    # characters in Claude Code)
     ok(cfg == {"hooks": {"PostToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": post}]}], "SessionStart": [{"hooks": [{"type": "command", "command": start}]}], "PreCompact": [{"hooks": [{"type": "command", "command": precompact}]}],
-                         "UserPromptSubmit": [{"hooks": [{"type": "command", "command": ahead, "timeout": AHEAD_SECS}]}], "SessionEnd": [{"hooks": [{"type": "command", "command": end}]}]},
+                         "UserPromptSubmit": [{"hooks": [{"type": "command", "command": ahead, "timeout": AHEAD_SECS}]}] + more, "SessionEnd": [{"hooks": [{"type": "command", "command": end}]}]},
                # (Claude Code's own switches stay the user's: no workflows, Artifact or
                # session-title switch, 1.2.0; no autoCompactWindow, 1.2.1)
                "env": {"CLAUDE_CODE_ATTRIBUTION_ANNOUNCEMENT": "0", "CLAUDE_CODE_TOTAL_TOKENS_REMINDER": "off", "FEWER_HOME": c.home},
@@ -707,7 +710,7 @@ def check_savers(ctx):
     # taken away, not left as {}; the copy of the second install's change stays
     code, out, asked = c.tty(["uninstall", "claude"], ["y", "n"])
     ok(code == 0 and asked == 2 and c.server() is None and c.settings() is None, "savers uninstall: %r %d %r\n%s" % (code, asked, c.settings(), out))
-    ok("take out fewer (PostToolUse hook removed, SessionStart hook removed, PreCompact hook removed, UserPromptSubmit hook removed, SessionEnd hook removed, 2 skills listed in full again, agent removed" in out and not any(os.path.exists(os.path.join(c.agent_dir("FEWER_CLAUDE_DIR"), "agents", f)) for f in ("fewer-lean.md", "fewer-lean-workflow.md", "fewer-worker.md")), "savers uninstall: shown:\n%s" % out)
+    ok("take out fewer (PostToolUse hook removed, SessionStart hook removed, PreCompact hook removed, UserPromptSubmit hook removed, SessionEnd hook removed, UserPromptSubmit hook removed, UserPromptSubmit hook removed, 2 skills listed in full again, agent removed" in out and not any(os.path.exists(os.path.join(c.agent_dir("FEWER_CLAUDE_DIR"), "agents", f)) for f in ("fewer-lean.md", "fewer-lean-workflow.md", "fewer-worker.md")), "savers uninstall: shown:\n%s" % out)
     copies = [n for n in os.listdir(c.agent_dir("FEWER_CLAUDE_DIR")) if n.startswith("settings.json.before-fewer-")]
     ok(len(copies) == 1, "savers uninstall: copies %r" % copies)
     c.done()
@@ -896,7 +899,8 @@ def check_ahead_time(ctx):
         code, out, err = c.pipe(runs["update"])
         hooks = (c.settings() or {}).get("hooks", {})
         times = dict((ev, [h.get("timeout") for e in hooks.get(ev, []) for h in e.get("hooks", [])]) for ev in events)
-        ok(code == 0 and times == dict(PostToolUse=[None], SessionStart=[None], PreCompact=[None], UserPromptSubmit=[AHEAD_SECS]), "ahead time, %s: the fresh install's hooks %r\n%s" % (way, times, out))
+        # (read-ahead's next parts with Claude Code's own time)
+        ok(code == 0 and times == dict(PostToolUse=[None], SessionStart=[None], PreCompact=[None], UserPromptSubmit=[AHEAD_SECS, None, None]), "ahead time, %s: the fresh install's hooks %r\n%s" % (way, times, out))
         mine, record = open(c.settings_file(), encoding="utf-8").read(), c.config()
         open(c.settings_file(), "w", encoding="utf-8").write(json.dumps(without_time(json.loads(mine)), indent=2) + "\n")
         code, out, err = c.pipe(runs[way])
@@ -940,7 +944,9 @@ def check_ahead_time(ctx):
         code, out, err = c.pipe(["off"])
         ok(code == 0 and c.settings() == {"model": "opus", "hooks": {"UserPromptSubmit": [theirs]}}, "ahead time, theirs %d: off: %r\n%s" % (t, c.settings(), out))
         # fewer on after off, and install after uninstall: fewer's hook back with their time
-        back = [theirs, {"hooks": [{"type": "command", "command": "FEWER_HOME=%s %s hook ahead" % (shlex.quote(c.home), shlex.quote(ctx.bin)), "timeout": t}]}]
+        # (and read-ahead's next parts after it, with Claude Code's own time)
+        back = [theirs, {"hooks": [{"type": "command", "command": "FEWER_HOME=%s %s hook ahead" % (shlex.quote(c.home), shlex.quote(ctx.bin)), "timeout": t}]}] + [
+            {"hooks": [{"type": "command", "command": "FEWER_HOME=%s %s hook ahead-%d" % (shlex.quote(c.home), shlex.quote(ctx.bin), k)}]} for k in (2, 3)]
         for way in ("on", "uninstall"):
             if way == "uninstall":
                 code, out, err = c.pipe(runs["uninstall"])

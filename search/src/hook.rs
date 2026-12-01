@@ -46,8 +46,12 @@ pub fn cmd_hook(args: Vec<OsString>) -> i32 {
         "precompact" => precompact(&input),
         "ahead" => ahead(&input),
         "end" => end(&input),
+        // (read-ahead's next parts: the whole of a long file the message names, ahead.rs MORE)
+        w if w.strip_prefix("ahead-").and_then(|k| k.parse::<usize>().ok()).is_some_and(|k| (2..=crate::ahead::MORE + 1).contains(&k)) => {
+            ahead_more(&input, w["ahead-".len()..].parse().unwrap_or(0))
+        }
         _ => {
-            eprintln!("usage: fewer hook post-bash|start|precompact|ahead|end  (the hook's JSON on stdin)");
+            eprintln!("usage: fewer hook post-bash|start|precompact|ahead|ahead-2|ahead-3|end  (the hook's JSON on stdin)");
             return 2;
         }
     };
@@ -369,6 +373,12 @@ fn ahead(b: &[u8]) -> Option<String> {
             Some(v.to_string())
         }
     }
+}
+
+/// UserPromptSubmit, read-ahead's part k (2 and on): the whole of a long file the message names
+/// (ahead.rs MORE), in the message's folder.
+fn ahead_more(b: &[u8], k: usize) -> Option<String> {
+    crate::ahead::ahead_more(&input(b)?, k)
 }
 
 /// SessionEnd: the chat that ended noted for its project (handoff.rs), so the card after a /clear
