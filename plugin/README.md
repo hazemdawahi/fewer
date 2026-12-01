@@ -47,7 +47,8 @@ release's checksums, puts it in `~/.local/bin` (on Windows `%USERPROFILE%\.local
 that folder to your PATH. Then `fewer install` sets Fewer up in Claude Code:
 
 - it registers Fewer's MCP server with `claude mcp add`, so it needs Claude Code's `claude`
-  command on your PATH (the VS Code extension and the Desktop app do not add it);
+  command: the one on your PATH, else the one that comes with Claude Code's extension for VS
+  Code, Cursor, Windsurf or VSCodium (not the Desktop app's);
 - in Claude Code's settings, after keeping a copy of the file: Fewer's hooks, Fewer's agent as
   the main agent, allow rules for Fewer's read-only commands (`fewer read`, `table`, `look`,
   `changes`, `tool` and `skill`), two env settings (`CLAUDE_CODE_ATTRIBUTION_ANNOUNCEMENT` and

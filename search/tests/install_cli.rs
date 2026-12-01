@@ -1,8 +1,8 @@
 //! `install claude` and `uninstall claude` end to end, with stdin not a terminal
 //! (checks/install_check.py checks the questions, with a terminal from Python's pty module):
 //! claude found through FEWER_CLAUDE_BIN (a path, or a name on PATH), or missing; in development
-//! nothing without FEWER_CLAUDE_BIN; the exact `claude mcp add` arguments; no --yes; --dry-run;
-//! no store.
+//! nothing without FEWER_CLAUDE_BIN, and never the claude of an editor's Claude Code extension;
+//! the exact `claude mcp add` arguments; no --yes; --dry-run; no store.
 //!
 //! claude is always the stub (tests/data/claude-stub), copied into the target folder's tmp/
 //! (CARGO_TARGET_TMPDIR); the PATH given to the program is checked to hold no other claude,
@@ -152,6 +152,28 @@ fn claude_missing_or_not_set() {
         assert!(err.ends_with(&format!("  FEWER_CLAUDE_BIN=\"$(command -v claude)\" fewer {}\n", args[0])), "{err}");
     }
     assert!(c.calls().is_empty() && !c.home.exists());
+    c.done();
+}
+
+#[test]
+fn development_never_runs_an_editors_claude() {
+    // a made-up home whose VS Code holds Claude Code's extension, its claude the stub: in
+    // development claude comes only from FEWER_CLAUDE_BIN, so that one is never run
+    let c = Case::new("dev-editor");
+    let home = c.base.join("editor-home");
+    let ext = home.join(".vscode").join("extensions").join("anthropic.claude-code-2.1.333").join("resources").join("native-binary");
+    fs::create_dir_all(&ext).unwrap();
+    fs::write(ext.join("claude"), STUB).unwrap();
+    fs::set_permissions(ext.join("claude"), fs::Permissions::from_mode(0o755)).unwrap();
+    let o = c.cmd(&["install", "claude", "--yes"]).env_remove("FEWER_CLAUDE_BIN").env("HOME", &home).output().unwrap();
+    assert_eq!(o.status.code(), Some(2), "{}", text(&o.stderr));
+    let o = c.cmd(&["install", "claude", "--yes"]).env("FEWER_CLAUDE_BIN", "claude").env("HOME", &home).output().unwrap();
+    assert_eq!(o.status.code(), Some(1));
+    assert!(text(&o.stdout).starts_with("FEWER_CLAUDE_BIN=claude was not found on PATH. "), "{}", text(&o.stdout));
+    let o = c.cmd(&["helper", "say hi"]).env_remove("FEWER_CLAUDE_BIN").env("HOME", &home).output().unwrap();
+    assert!(o.status.code() == Some(1) && text(&o.stderr).contains("FEWER_CLAUDE_BIN is not set"), "{}", text(&o.stderr));
+    // (the stub keeps its calls beside it)
+    assert!(!ext.join("calls").exists() && c.calls().is_empty());
     c.done();
 }
 

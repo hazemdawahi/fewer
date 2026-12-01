@@ -69,7 +69,7 @@ UNSET = "SAFE_ENV_UNSET"
 WORK_VAR = "SAFE_ENV_WORK"
 REAL_HOME = os.path.realpath(pwd.getpwuid(os.getuid()).pw_dir)
 # the real agents' folders (never a check's WORK, never read)
-REAL_AGENTS = [os.path.join(REAL_HOME, p) for p in (".claude", ".claude.json", ".codex", ".cursor", ".vscode", "Library/Application Support/Code", "Library/Application Support/Cursor", ".config/Code", ".config/Cursor")]
+REAL_AGENTS = [os.path.join(REAL_HOME, p) for p in (".claude", ".claude.json", ".codex", ".cursor", ".vscode", ".vscode-insiders", ".vscode-oss", ".vscode-server", ".vscode-server-insiders", ".windsurf", ".windsurf-server", ".cursor-server", "Library/Application Support/Code", "Library/Application Support/Cursor", ".config/Code", ".config/Cursor")]
 
 
 class SafeEnvError(Exception):

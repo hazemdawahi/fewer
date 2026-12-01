@@ -2942,7 +2942,8 @@ Stack Exchange: Anthropic's domain check, which WebFetch asks, refuses it.) With
 or when those give nothing, a Claude Code session of one step with its own WebSearch searches the
 question; its answer comes back as it came, or a long one in the parts the question is about. Its tokens
 are added to helpers.jsonl in the store (FEWER_HOME). claude is FEWER_CLAUDE_BIN, else the claude
-on PATH; your rules are read from Claude Code's folder (FEWER_CLAUDE_DIR, default ~/.claude).";
+on PATH, else the one that comes with the Claude Code extension of VS Code, Cursor, Windsurf or
+VSCodium; your rules are read from Claude Code's folder (FEWER_CLAUDE_DIR, default ~/.claude).";
 
 pub fn cmd_web(args: Vec<std::ffi::OsString>) -> i32 {
     let words: Vec<String> = args.iter().map(|a| a.to_string_lossy().into_owned()).collect();

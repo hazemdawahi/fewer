@@ -21,7 +21,8 @@ Gives the files (pictures: png, jpg, gif, webp; documents: pdf) to a Claude Code
 step with no tools and no add-ons, which answers the question from what they show: the words and
 numbers as shown, and what cannot be read said plainly. The files come first, then the question.
 Its tokens are added to helpers.jsonl in the store (FEWER_HOME). claude is FEWER_CLAUDE_BIN,
-else the claude on PATH.";
+else the claude on PATH, else the one that comes with the Claude Code extension of VS Code,
+Cursor, Windsurf or VSCodium.";
 
 /// The kinds of file, by their ending, and how the API names them.
 const KINDS: [(&str, &str); 6] = [("png", "image/png"), ("jpg", "image/jpeg"), ("jpeg", "image/jpeg"), ("gif", "image/gif"), ("webp", "image/webp"), ("pdf", "application/pdf")];

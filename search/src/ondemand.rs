@@ -9,10 +9,12 @@
 //!                                    rules and the Workflow tool, turned on for it alone) runs
 //!                                    one, every agent of it of the lean type
 //! A helper runs `claude -p JOB --output-format json` in this folder, with this environment and
-//! Claude Code's own settings (its permissions too); while fewer is in development, claude only
-//! from FEWER_CLAUDE_BIN. FEWER_HELPER_SETTINGS (a file or JSON, as claude's --settings takes
-//! them) is given to every helper and workflow session: scripts and tests that give their main
-//! session settings with --settings (permission rules, say) give their helpers the same ones. Its tokens (every model's, its workflow agents' included) go into
+//! Claude Code's own settings (its permissions too); claude as install finds it (none on PATH:
+//! the one that comes with a code editor's Claude Code extension); while fewer is in
+//! development, claude only from FEWER_CLAUDE_BIN. FEWER_HELPER_SETTINGS (a file or JSON, as
+//! claude's --settings takes them) is given to every helper and workflow session: scripts and
+//! tests that give their main session settings with --settings (permission rules, say) give
+//! their helpers the same ones. Its tokens (every model's, its workflow agents' included) go into
 //! helpers.jsonl in the store, one line a run, when a store is set: Claude Code does not save a
 //! session started from inside one of its own (read from its code, 2.1.287:
 //! CLAUDE_CODE_CHILD_SESSION), so this is where a report finds them.
@@ -142,7 +144,8 @@ fewer's worker (--agent fewer-worker: the lean rules for one job). A helper star
 CLAUDE.md files (each step stays small): the job is all it gets, so write any rule it must keep
 into the job. Their tokens are added to helpers.jsonl in
 the store (FEWER_HOME), for the tokens report. FEWER_HELPER_SETTINGS (a file or JSON) is given
-to each as --settings. claude is FEWER_CLAUDE_BIN, else the claude on PATH.";
+to each as --settings. claude is FEWER_CLAUDE_BIN, else the claude on PATH, else the one that
+comes with the Claude Code extension of VS Code, Cursor, Windsurf or VSCodium.";
 
 pub const WORKFLOW_HELP: &str = "\
 fewer workflow \"JOB\" - a workflow, every agent of it lean
@@ -154,7 +157,8 @@ that writes and runs one workflow for JOB, giving every workflow agent fewer's l
 prints its answer. The workflow's session and its agents start without your CLAUDE.md files (each
 step stays small): the job is all they get. Its tokens, its workflow agents' included, are added
 to helpers.jsonl in the store (FEWER_HOME). claude is
-FEWER_CLAUDE_BIN, else the claude on PATH.";
+FEWER_CLAUDE_BIN, else the claude on PATH, else the one that comes with the Claude Code
+extension of VS Code, Cursor, Windsurf or VSCodium.";
 
 // ---------------------------------------------------------------------------- skills
 
@@ -337,10 +341,12 @@ pub(crate) fn log_usage(line: &str) {
     }
 }
 
-/// claude: FEWER_CLAUDE_BIN, else `claude` on PATH (in development only the variable).
+/// claude: FEWER_CLAUDE_BIN, else `claude` on PATH, else the one that comes with a code editor's
+/// Claude Code extension, as install finds it (install::locate_claude; in development only the
+/// variable).
 pub(crate) fn claude() -> Result<PathBuf, String> {
     match crate::defaults::setting("FEWER_CLAUDE_BIN") {
-        Some(v) => crate::install::find_claude(&v, std::env::var_os("PATH").as_deref()),
+        Some(v) => crate::install::locate_claude(&v).map(|(p, _)| p),
         None => Err("FEWER_CLAUDE_BIN is not set: in development (FEWER_DEV), fewer runs Claude Code's claude only from it".into()),
     }
 }

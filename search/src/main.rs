@@ -248,7 +248,8 @@ Settings (environment; each has a default):
   FEWER_PROJECT     the project's root folder (default: the git root of the current folder)
   FEWER_CLAUDE_DIR  Claude Code's folder (default ~/.claude, or $CLAUDE_CONFIG_DIR)
   FEWER_CLAUDE_BIN  the claude command, for install, helper, workflow, look and web (default:
-                    the claude on PATH)
+                    the claude on PATH, else the one that comes with the Claude Code extension
+                    of VS Code, Cursor, Windsurf or VSCodium)
   FEWER_CODEX_DIR, FEWER_AIDER_DIR, FEWER_CLINE_DIR, FEWER_CURSOR_DIR
                     other agents' folders, for saving their sessions (default: each agent's own
                     folder, when it is there)

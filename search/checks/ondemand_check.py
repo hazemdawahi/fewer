@@ -6,7 +6,8 @@ skills and a claude stub; every process with a made-up HOME and agents' folders 
   helpers.jsonl, FEWER_HELPER_SETTINGS passed as --settings, a helper as fewer's worker only when
   the worker's file is there (Claude Code's folder, or the project's .claude/agents from a
   subfolder), a workflow refused without its agent's file, else its own agent with its
-  Workflow tool turned on and allowed;
+  Workflow tool turned on and allowed; outside development with no claude set or on PATH, a
+  helper runs the claude of a made-up VS Code extension, as install finds it;
 - `on` and `off` through a made-up Claude Code folder: off leaves the settings as they were;
   on and off, again and again, keep a copy of each different file the settings passed through,
   none twice (a dry run none); the lean rules name no add-on command (Claude uses the add-ons
@@ -149,6 +150,15 @@ used = [json.loads(l) for l in open(store + "/helpers.jsonl")]
 ok(len(used) == 7 and [u["kind"] for u in used].count("workflow") == 1 and all(u["tokens"] == 160 and u["output"] == 5 for u in used) and [u["ok"] for u in used].count(False) == 1, "helpers.jsonl: %r" % used)
 code, out, err = run(["helper", "x y"], e=safe.env(FEWER_CLAUDE_BIN=None, FEWER_HOME=store))
 ok(code == 1 and "FEWER_CLAUDE_BIN is not set" in err, "a helper without FEWER_CLAUDE_BIN: %r" % err)
+# Claude Code's VS Code extension alone (its claude off PATH): outside development (FEWER_DEV
+# removed, so FEWER_OPEN_BIN is a program in WORK, never run), FEWER_CLAUDE_BIN not set, a helper
+# runs the claude of a made-up VS Code extension in HOME, as install finds it
+ehome = WORK + "/editor-home"
+put(ehome + "/.vscode/extensions/anthropic.claude-code-2.1.333/resources/native-binary/claude", STUB, 0o755)
+put(WORK + "/bin/no-open", "#!/bin/sh\nexit 1\n", 0o755)
+n_calls = len(open(stub_log).readlines())
+code, out, err = run(["helper", "find the retry limit"], e=safe.env(HOME=ehome, FEWER_CLAUDE_BIN=None, FEWER_DEV=None, FEWER_OPEN_BIN=WORK + "/bin/no-open", FEWER_HOME=store, STUB_LOG=stub_log))
+ok((code, out) == (0, "answer to: find the retry limit\n") and len(open(stub_log).readlines()) == n_calls + 1, "a helper with only an editor's claude: %d %r %r" % (code, out, err))
 
 # ---------------------------------------------------------------------------- on and off
 tenv = safe.env(FEWER_HOME=store)

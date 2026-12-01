@@ -28,6 +28,12 @@ it says otherwise:
   later, exit 0, the stub never run;
 - in development, FEWER_CLAUDE_BIN not set: install, its dry run and uninstall exit 2 and say how to
   set it, even with a claude on PATH; nothing is run;
+- Claude Code's VS Code extension alone (it keeps its claude off PATH): outside development,
+  FEWER_CLAUDE_BIN not set, no claude on PATH, and the stub as the claude of a made-up VS Code
+  extension folder in HOME: install finds the newest one that runs, says which one it uses,
+  once, registers fewer with it and finishes; the commands shown name it by its path; uninstall
+  takes fewer out with it; with a claude on PATH as well, install uses that one, as before;
+  nothing else is written into that HOME;
 - stdin not a terminal (/dev/null, a pipe): exit 1 without --yes; --yes registers without the
   question and leaves the sessions question unanswered;
 - the exact command and arguments, also with spaces and quotes in the paths, and as printed
@@ -176,11 +182,7 @@ class Case:
 
     def calls(self):
         """The stub's calls, each as its list of arguments."""
-        p = os.path.join(self.stub_dir, "calls")
-        if not os.path.exists(p):
-            return []
-        data = open(p, "rb").read()
-        return [[a.decode("utf-8", "surrogateescape") for a in c.split(b"\0")[:-1]] for c in data.split(b"\x1e")[:-1]]
+        return calls_in(self.stub_dir)
 
     def server(self):
         """The stub's record of the registered server: {scope, command, args, env}, or None."""
@@ -261,6 +263,16 @@ class Case:
         (exit status, stdout, stderr)."""
         r = subprocess.run([self.ctx.bin] + args, input=stdin, stdin=None if stdin is not None else subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env or self.env(), timeout=60)
         return r.returncode, r.stdout.decode("utf-8", "surrogateescape"), r.stderr.decode("utf-8", "surrogateescape")
+
+
+def calls_in(folder):
+    """The calls of the stub in this folder (it keeps them beside it), each as its list of
+    arguments."""
+    p = os.path.join(folder, "calls")
+    if not os.path.exists(p):
+        return []
+    data = open(p, "rb").read()
+    return [[a.decode("utf-8", "surrogateescape") for a in c.split(b"\0")[:-1]] for c in data.split(b"\x1e")[:-1]]
 
 
 def code_of(st):
@@ -458,6 +470,47 @@ def check_claude_bin_required(ctx):
             if run == "pipe":
                 ok(out == "", "FEWER_CLAUDE_BIN not set, %r: nothing on stdout: %r" % (args, out))
     ok(c.calls() == [] and not os.path.exists(c.home), "FEWER_CLAUDE_BIN not set: the stub was run %r, or the store made" % c.calls())
+    c.done()
+
+
+def vscode_platform():
+    """This machine as VS Code names the platform of an extension's build (darwin-arm64, linux-x64)."""
+    u = os.uname()
+    return "%s-%s" % ({"Darwin": "darwin"}.get(u.sysname, u.sysname.lower()), {"x86_64": "x64", "aarch64": "arm64"}.get(u.machine, u.machine))
+
+
+def check_editor_claude(ctx):
+    # Claude Code's VS Code extension alone, which keeps its claude off PATH: outside development
+    # (FEWER_DEV removed, so FEWER_OPEN_BIN is a program in WORK, never run), FEWER_CLAUDE_BIN not
+    # set, PATH /usr/bin:/bin, and the stub as the claude of a made-up VS Code extension in HOME
+    c = Case(ctx, "editor-claude")
+    home = os.path.join(c.base, "editor-home")
+    ext = os.path.join(home, ".vscode", "extensions")
+    claude = os.path.join(ext, "anthropic.claude-code-2.1.333-%s" % vscode_platform(), "resources", "native-binary", "claude")
+    # (an older version that runs, and a newer one that does not: passed over)
+    for version, mode in (("2.1.333", 0o755), ("2.1.300", 0o755), ("2.1.400", 0o644)):
+        p = os.path.join(ext, "anthropic.claude-code-%s-%s" % (version, vscode_platform()), "resources", "native-binary", "claude")
+        os.makedirs(os.path.dirname(p))
+        shutil.copyfile(STUB, p)
+        os.chmod(p, mode)
+    no_open = os.path.join(c.base, "no-open")
+    open(no_open, "w").write("#!/bin/sh\nexit 1\n")
+    os.chmod(no_open, 0o755)
+    env = c.env(HOME=home, FEWER_CLAUDE_BIN=None, FEWER_DEV=None, FEWER_OPEN_BIN=no_open)
+    bin_dir = os.path.dirname(claude)
+    code, out, asked = c.tty(["install", "claude"], ["y"], env=env)
+    said = "Claude Code's `claude` is not on PATH, so fewer uses the one that comes with the Claude Code extension in VS Code: ~/%s" % os.path.relpath(claude, home)
+    ok(code == 0 and asked == 1 and flat(out).startswith(said + " fewer will make these changes in Claude Code:") and out.count("is not on PATH") == 1, "editor's claude: found, said once, first: exit %r, %d questions\n%s" % (code, asked, out))
+    ok(("\n       %s\n" % shlex.join([claude] + add_call(c, ctx.bin))) in out and out.endswith(USE_LINE + "\n"), "editor's claude: the command names it by its path, and install finishes:\n%s" % out)
+    ok(calls_in(bin_dir) == [GET, add_call(c, ctx.bin)] and os.path.exists(os.path.join(bin_dir, "server-fewer")), "editor's claude: registered with it: calls %r" % calls_in(bin_dir))
+    ok(not any(calls_in(os.path.join(ext, "anthropic.claude-code-%s-%s" % (v, vscode_platform()), "resources", "native-binary")) for v in ("2.1.300", "2.1.400")), "editor's claude: another version was run")
+    code, out, err = c.pipe(["uninstall", "claude", "--yes"], env=env)
+    ok(code == 0 and ("The command:\n  %s mcp remove --scope user fewer\n" % shlex.quote(claude)) in out and "is not on PATH" not in out and not os.path.exists(os.path.join(bin_dir, "server-fewer")), "editor's claude: uninstall with it: %r\n%s%s" % (code, out, err))
+    # a claude on PATH as well: that one, as before, and nothing said of the editor's
+    n = len(calls_in(bin_dir))
+    code, out, err = c.pipe(["install", "claude", "--yes"], env=c.env(HOME=home, FEWER_CLAUDE_BIN=None, FEWER_DEV=None, FEWER_OPEN_BIN=no_open, PATH=c.stub_dir + ":" + SYSTEM_PATH))
+    ok(code == 0 and "is not on PATH" not in out and ("\n       %s\n" % shlex.join(["claude"] + add_call(c, ctx.bin))) in out and c.calls() == [GET, add_call(c, ctx.bin)] and len(calls_in(bin_dir)) == n, "editor's claude: a claude on PATH comes first: %r %r\n%s%s" % (code, c.calls(), out, err))
+    ok(os.listdir(home) == [".vscode"], "editor's claude: the program wrote into HOME: %r" % os.listdir(home))
     c.done()
 
 
@@ -1008,7 +1061,7 @@ def main():
     # WORK (safe_env.py)
     safe = safe_env.setup(work)
     ctx = Ctx(binary, work)
-    checks = [check_yes, check_no, check_dry_run, check_already, check_missing, check_claude_bin_required, check_not_terminal, check_exact_args, check_sessions_config, check_uninstall, check_savers, check_update_adds_new_rules, check_old_window, check_ahead_time, check_install_places, check_add_fails, check_misc, check_registered_command_serves]
+    checks = [check_yes, check_no, check_dry_run, check_already, check_missing, check_claude_bin_required, check_editor_claude, check_not_terminal, check_exact_args, check_sessions_config, check_uninstall, check_savers, check_update_adds_new_rules, check_old_window, check_ahead_time, check_install_places, check_add_fails, check_misc, check_registered_command_serves]
     only = safe.caller.get("CHECK_ONLY")
     for c in checks:
         if only and only not in c.__name__:

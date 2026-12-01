@@ -4,9 +4,10 @@
 //!
 //! install:
 //! 1. Find Claude Code's `claude` command: $FEWER_CLAUDE_BIN (a path, or a name looked up on
-//!    PATH), by default `claude` on PATH. In development (FEWER_DEV), claude is run only from
-//!    FEWER_CLAUDE_BIN: without it, install says how to set it and exits 2. Not found: print
-//!    the command to run later; exit 1.
+//!    PATH), by default `claude` on PATH, else the one that comes with a code editor's Claude Code
+//!    extension (which puts none on PATH), said once (locate_claude). In development (FEWER_DEV),
+//!    claude is run only from FEWER_CLAUDE_BIN: without it, install says how to set it and exits
+//!    2. Not found: print the command to run later; exit 1.
 //! 2. `claude mcp get fewer`: when it exits 0 the server is registered already (in any
 //!    scope), so say so, show what claude says about it, and stop.
 //! 3. Show exactly what will change, and the command that changes it.
@@ -98,8 +99,9 @@ to this version and leaves fewer on or off as you set it.
   --yes       answer the question yes (for scripts and agents)
 
 Settings (environment): FEWER_HOME (the memory store, default ~/.fewer), FEWER_CLAUDE_BIN (the
-claude command, default the claude on PATH) and FEWER_CLAUDE_DIR (Claude Code's folder, default
-~/.claude or $CLAUDE_CONFIG_DIR).";
+claude command, default the claude on PATH, else the one that comes with the Claude Code
+extension of VS Code, Cursor, Windsurf or VSCodium) and FEWER_CLAUDE_DIR (Claude Code's folder,
+default ~/.claude or $CLAUDE_CONFIG_DIR).";
 
 const UNINSTALL_HELP: &str = "\
 fewer uninstall - take fewer out of Claude Code and remove it
@@ -117,7 +119,8 @@ found; 1 for a no, or no one to ask.
   --dry-run   print what would change; change nothing
   --yes       remove without asking (for scripts)
 
-Settings (environment): FEWER_CLAUDE_BIN (the claude command, default the claude on PATH) and
+Settings (environment): FEWER_CLAUDE_BIN (the claude command, default the claude on PATH, else
+the one that comes with the Claude Code extension of VS Code, Cursor, Windsurf or VSCodium) and
 FEWER_CLAUDE_DIR (Claude Code's folder, holding settings.json, default ~/.claude).";
 
 /// The options of install and uninstall.
@@ -134,7 +137,11 @@ pub struct Setup {
     /// the claude command, or why it was not found; None in development when
     /// FEWER_CLAUDE_BIN is not set (claude is then not looked for at all)
     pub claude: Option<Result<PathBuf, String>>,
-    /// how printed commands name claude: FEWER_CLAUDE_BIN as given, else "claude"
+    /// the code editor whose Claude Code extension that claude came with, when fewer found it
+    /// there, none being on PATH (install says so, once)
+    pub claude_from: Option<&'static str>,
+    /// how printed commands name claude: FEWER_CLAUDE_BIN as given, else "claude"; an editor's
+    /// claude by its path, which runs where `claude` does not
     pub claude_shown: OsString,
     /// fewer's own path: the MCP server's command
     pub me: Result<PathBuf, String>,
@@ -149,9 +156,15 @@ pub struct Setup {
 impl Setup {
     pub fn from_env() -> Setup {
         let var = crate::defaults::setting("FEWER_CLAUDE_BIN");
+        let found = var.as_deref().map(locate_claude);
+        let editor = match &found {
+            Some(Ok((p, Some(e)))) => Some((p.clone().into_os_string(), *e)),
+            _ => None,
+        };
         Setup {
-            claude: var.as_deref().map(|v| find_claude(v, std::env::var_os("PATH").as_deref())),
-            claude_shown: var.unwrap_or_else(|| "claude".into()),
+            claude: found.map(|f| f.map(|(p, _)| p)),
+            claude_from: editor.as_ref().map(|(_, e)| *e),
+            claude_shown: editor.map(|(p, _)| p).or(var).unwrap_or_else(|| "claude".into()),
             me: own_path(),
             home: store::home(),
             home_var: std::env::var_os("FEWER_HOME").filter(|v| !v.is_empty()),
@@ -162,7 +175,8 @@ impl Setup {
 
 /// Why install and uninstall stop before anything runs when, in development, FEWER_CLAUDE_BIN is
 /// not set: claude is then run only from it, so no development run starts the real claude, which
-/// writes into the real home. Outside development, `claude` on PATH is the default.
+/// writes into the real home. Outside development, `claude` on PATH is the default, else the one
+/// that comes with a code editor's Claude Code extension (locate_claude).
 fn no_claude_bin(cmd: &str) -> String {
     format!(
         "fewer {cmd}: FEWER_CLAUDE_BIN is not set. In development (FEWER_DEV), fewer runs Claude Code's `claude` only from FEWER_CLAUDE_BIN, never from PATH by itself. Set it to the claude program and run this again, for example:\n  FEWER_CLAUDE_BIN=\"$(command -v claude)\" fewer {cmd}"
@@ -573,17 +587,44 @@ fn own_path() -> Result<PathBuf, String> {
 
 /// The claude command FEWER_CLAUDE_BIN names: a path as it is, or a name looked up on PATH.
 /// Only absolute PATH folders are looked in, so a `claude` in the current folder is never run.
-pub(crate) fn find_claude(var: &OsStr, path: Option<&OsStr>) -> Result<PathBuf, String> {
+fn find_claude(var: &OsStr, path: Option<&OsStr>) -> Result<PathBuf, String> {
     if var.as_bytes().contains(&b'/') || cfg!(windows) && var.as_bytes().iter().any(|&c| c == b'\\' || c == b':') {
         let p = PathBuf::from(var);
         return if is_program(&p) { Ok(p) } else { Err(format!("FEWER_CLAUDE_BIN={} is not a program", p.display())) };
     }
     let found = path.into_iter().flat_map(std::env::split_paths).filter(|d| d.is_absolute()).flat_map(|d| program_names(var).into_iter().map(move |n| d.join(n))).find(|p| is_program(p));
-    // (the usual `claude` not found: Claude Code is not installed, or not on PATH)
-    if found.is_none() && var == "claude" && !crate::defaults::dev() && std::env::var_os("FEWER_CLAUDE_BIN").is_none_or(|v| v.is_empty()) {
-        return Err("Claude Code's `claude` was not found on PATH: install Claude Code first, or set FEWER_CLAUDE_BIN to the claude program".into());
-    }
     found.ok_or_else(|| format!("FEWER_CLAUDE_BIN={} was not found on PATH", var.to_string_lossy()))
+}
+
+/// Why the usual `claude` (FEWER_CLAUDE_BIN not set) was not found: Claude Code is not installed,
+/// or not on PATH and in no editor's extension.
+const NO_CLAUDE: &str = "Claude Code's `claude` was not found on PATH or in a code editor's Claude Code extension: install Claude Code first, or set FEWER_CLAUDE_BIN to the claude program";
+
+/// Claude Code's `claude` as fewer runs it, wherever it runs it (install, uninstall, helper,
+/// workflow, look and web), from FEWER_CLAUDE_BIN's value (`var`, or the usual "claude"):
+/// find_claude; the usual `claude` (FEWER_CLAUDE_BIN not set, not in development) not on PATH, the
+/// one that comes with a code editor's Claude Code extension, which keeps it off PATH
+/// (defaults::editor_claude), with the editor's name. So an install that found claude on PATH
+/// finds the same one.
+pub(crate) fn locate_claude(var: &OsStr) -> Result<(PathBuf, Option<&'static str>), String> {
+    let home = crate::defaults::home_var().map(PathBuf::from).filter(|h| h.is_absolute());
+    claude_in(var, std::env::var_os("PATH").as_deref(), usual_claude(var), home.as_deref())
+}
+
+/// Whether `var` is the usual claude, FEWER_CLAUDE_BIN not set and not in development: only then
+/// is an editor's claude looked for (in development claude comes only from FEWER_CLAUDE_BIN).
+fn usual_claude(var: &OsStr) -> bool {
+    var == "claude" && !crate::defaults::dev() && std::env::var_os("FEWER_CLAUDE_BIN").is_none_or(|v| v.is_empty())
+}
+
+/// locate_claude, from these: PATH, whether `var` is the usual claude (usual_claude), and the
+/// home folder the editors' folders are in.
+fn claude_in(var: &OsStr, path: Option<&OsStr>, usual: bool, home: Option<&Path>) -> Result<(PathBuf, Option<&'static str>), String> {
+    match find_claude(var, path) {
+        Ok(p) => Ok((p, None)),
+        Err(_) if usual => home.and_then(crate::defaults::editor_claude).map(|(p, e)| (p, Some(e))).ok_or_else(|| NO_CLAUDE.into()),
+        Err(why) => Err(why),
+    }
 }
 
 /// The file names a program named `name` (without a folder) may have: the name itself; on
@@ -675,9 +716,11 @@ pub fn shell_line(prog: &OsStr, args: &[OsString]) -> Vec<u8> {
     out
 }
 
-/// A command line as PowerShell and cmd read it (Windows): each argument as it is when it
-/// holds only ASCII letters, digits and `@%+=:,./_-\`, else in double quotes (Windows names
-/// never hold a `"`).
+/// A command line as PowerShell reads it (Windows; fewer's Windows install runs in PowerShell):
+/// each argument as it is when it holds only ASCII letters, digits and `@%+=:,./_-\`, else in
+/// double quotes (Windows names never hold a `"`); a program in quotes (a path with a space, as
+/// under C:\Users\Jane Doe) gets PowerShell's call operator `& ` first, or PowerShell reads the
+/// line as a string and stops at the next word.
 #[cfg(windows)]
 pub fn shell_line(prog: &OsStr, args: &[OsString]) -> Vec<u8> {
     let words: Vec<String> = std::iter::once(prog)
@@ -687,7 +730,8 @@ pub fn shell_line(prog: &OsStr, args: &[OsString]) -> Vec<u8> {
             if !a.is_empty() && a.bytes().all(|c| c.is_ascii_alphanumeric() || b"@%+=:,./_-\\".contains(&c)) { a.into_owned() } else { format!("\"{a}\"") }
         })
         .collect();
-    words.join(" ").into_bytes()
+    let line = words.join(" ");
+    (if line.starts_with('"') { format!("& {line}") } else { line }).into_bytes()
 }
 
 /// How long claude's output is still read once claude has ended: a process it started and
@@ -795,6 +839,11 @@ pub fn install(s: &Setup, o: Opts, t: &mut Talk) -> io::Result<i32> {
             return Ok(1);
         }
     };
+    // (none on PATH: the claude of an editor's Claude Code extension, which one said once)
+    if let Some(editor) = s.claude_from {
+        let said = format!("Claude Code's `claude` is not on PATH, so fewer uses the one that comes with the Claude Code extension in {editor}:");
+        writeln!(t.out, "{}\n  {}\n", wrapped("", "", &said), tilde(claude))?;
+    }
     // 2. registered already
     match registered(claude) {
         Ok(Some(said)) => {
@@ -1633,6 +1682,7 @@ mod tests {
         let home = d.join("home");
         let s = Setup {
             claude: Some(Ok(stub)),
+            claude_from: None,
             claude_shown: "claude".into(),
             me: Ok(PathBuf::from(ME)),
             home: Ok(home.clone()),
@@ -1736,6 +1786,9 @@ mod tests {
             let line = shell_line(OsStr::new("claude"), &add_args(Some(OsStr::new(r"C:\Users\me\my store")), Path::new(r"C:\Users\me\.local\bin\fewer.exe")));
             assert_eq!(line, br#"claude mcp add --scope user fewer -e "FEWER_HOME=C:\Users\me\my store" -- C:\Users\me\.local\bin\fewer.exe mcp"#);
             assert_eq!(shell_line(OsStr::new("claude"), &[OsString::from(""), OsString::from("a$b")]), br#"claude "" "a$b""#);
+            // (a program in quotes, as the extension's claude under a user name with a space:
+            // PowerShell's call operator first)
+            assert_eq!(shell_line(OsStr::new(r"C:\Users\Jane Doe\.vscode\claude.exe"), &[OsString::from("mcp")]), br#"& "C:\Users\Jane Doe\.vscode\claude.exe" mcp"#);
         }
     }
 
@@ -1818,6 +1871,62 @@ mod tests {
         assert_eq!(find_claude(c.join("claude.exe").as_os_str(), None), Ok(c.join("claude.exe")));
         assert!(find_claude(a.join("claude").as_os_str(), None).unwrap_err().contains("is not a program"));
         assert!(find_claude(b.as_os_str(), None).is_err());
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn claude_from_an_editors_extension() {
+        // a made-up home whose VS Code holds Claude Code's extension, and a folder for PATH, each
+        // with a claude that runs (claude.exe on Windows)
+        let d = tmpdir("editor");
+        let (home, bin) = (d.join("home"), d.join("bin"));
+        let ext = home.join(".vscode").join("extensions").join("anthropic.claude-code-2.1.333").join("resources").join("native-binary");
+        let name = if cfg!(windows) { "claude.exe" } else { "claude" };
+        for p in [ext.join(name), bin.join(name)] {
+            fs::create_dir_all(p.parent().unwrap()).unwrap();
+            fs::write(&p, "#!/bin/sh\n").unwrap();
+            fs::set_permissions(&p, fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let claude = OsStr::new("claude");
+        let (path, empty) = (std::env::join_paths([bin.as_path()]).unwrap(), std::env::join_paths([d.join("empty")]).unwrap());
+        let (path, empty) = (Some(path.as_os_str()), Some(empty.as_os_str()));
+        // a claude on PATH: that one, as before (an install that found it there finds it still)
+        assert_eq!(claude_in(claude, path, true, Some(home.as_path())), Ok((bin.join(name), None)));
+        // none on PATH: the one that comes with VS Code's Claude Code extension, and whose it is
+        assert_eq!(claude_in(claude, empty, true, Some(home.as_path())), Ok((ext.join(name), Some("VS Code"))));
+        assert_eq!(claude_in(claude, None, true, Some(home.as_path())), Ok((ext.join(name), Some("VS Code"))));
+        // none there either, or no home folder known: why, in words
+        assert_eq!(claude_in(claude, empty, true, Some(d.join("nobody").as_path())), Err(NO_CLAUDE.to_string()));
+        assert_eq!(claude_in(claude, empty, true, None), Err(NO_CLAUDE.to_string()));
+        // FEWER_CLAUDE_BIN set (a name, or a path), or in development: never an editor's
+        assert_eq!(claude_in(claude, empty, false, Some(home.as_path())), Err("FEWER_CLAUDE_BIN=claude was not found on PATH".to_string()));
+        assert!(claude_in(d.join("none").as_os_str(), empty, false, Some(home.as_path())).unwrap_err().contains("is not a program"));
+        // (every unit test runs as development: there the usual claude is never an editor's)
+        assert!(!usual_claude(claude));
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn install_says_which_claude_it_uses() {
+        // claude found in VS Code's Claude Code extension, none on PATH: said once, first, and the
+        // commands shown run it by its path
+        let (d, s) = setup("editor-said");
+        let stub = s.claude.clone().unwrap().unwrap();
+        let s = Setup { claude_from: Some("VS Code"), claude_shown: stub.clone().into_os_string(), ..s };
+        let said = format!("Claude Code's `claude` is not on PATH, so fewer uses the one that comes with the Claude Code extension in VS Code: {}", tilde(&stub));
+        let add = String::from_utf8(shell_line(stub.as_os_str(), &add_args(s.home_var.as_deref(), Path::new(ME)))).unwrap();
+        // a dry run, the install, then again (registered already)
+        for (o, answers) in [(Opts { dry_run: true, yes: false }, ""), (Opts::default(), "y\n"), (Opts::default(), "")] {
+            let (code, out, err) = talk(install, &s, o, true, answers);
+            assert_eq!((code, err.as_str()), (0, ""), "{out}");
+            assert!(flat(&out).starts_with(&said) && out.matches("is not on PATH").count() == 1, "{out}");
+            assert!(out.contains(&format!("\n       {add}\n")) || out.contains("Claude Code has an MCP server named fewer already"), "{out}");
+        }
+        assert_eq!(calls(&d), [get_call(), get_call(), add_call(&d.join("home")), get_call()]);
+        // uninstall names it by its path too
+        let remove = String::from_utf8(shell_line(stub.as_os_str(), &remove_args())).unwrap();
+        let (code, out, _) = talk(uninstall, &s, Opts { dry_run: false, yes: true }, false, "");
+        assert!(code == 0 && out.contains(&format!("The command:\n  {remove}\n")), "{out}");
         fs::remove_dir_all(&d).unwrap();
     }
 
@@ -2140,7 +2249,7 @@ mod tests {
         assert_eq!((crate::tokens::periods_of(&cfg).len(), config::get(&cfg, "savers.off")), (2, Some("")), "{cfg:?}");
         // uninstall where claude is not found (its MCP server left registered), then install
         // again: fewer on, as at a first install; both periods kept
-        let no_claude = Setup { claude: Some(Err("Claude Code (claude) is not on PATH".into())), claude_shown: "claude".into(), me: Ok(PathBuf::from(ME)), home: Ok(home.clone()), home_var: Some(home.clone().into_os_string()), places: places(&[("FEWER_CLAUDE_DIR", d.join("claude").to_str().unwrap())]) };
+        let no_claude = Setup { claude: Some(Err("Claude Code (claude) is not on PATH".into())), claude_from: None, claude_shown: "claude".into(), me: Ok(PathBuf::from(ME)), home: Ok(home.clone()), home_var: Some(home.clone().into_os_string()), places: places(&[("FEWER_CLAUDE_DIR", d.join("claude").to_str().unwrap())]) };
         let (code, out, _) = talk(uninstall, &no_claude, Opts::default(), true, "y\n");
         assert_eq!(code, 3, "{out}");
         let cfg = config::read(&home);

@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- Fewer now installs and works when you have only Claude Code's extension for VS Code, Cursor,
+  Windsurf or VSCodium, which keeps its own `claude` off your PATH: with no `claude` on PATH,
+  `fewer install` (and so the one-line install and `/fewer-install`) uses the one that comes with
+  the extension, the newest there, and says which one. Fewer's helpers, workflows, `fewer look`
+  and `fewer web` use the same one. A `claude` on PATH, or FEWER_CLAUDE_BIN, still comes first.
+- On Windows, a command Fewer shows you to copy now runs in PowerShell even when its program's
+  path has a space in it (`& "C:\Users\Jane Doe\...\claude.exe" ...`).
+
 ## 1.2.9 (2026-12-01)
 
 - A small Claude Code plugin, from this repo as its own marketplace (`/plugin marketplace add
