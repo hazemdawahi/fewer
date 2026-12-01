@@ -21,7 +21,7 @@ on:
         description: "the model (the main page's numbers are claude-opus-5-5's)"
         default: "claude-opus-5-5"
       setups:
-        description: "setups (claude,fewer: the main page's; fewer-old: a chat begun before Fewer was on, reopened with it)"
+        description: "setups (claude,fewer: the main page's; fewer-old: a chat begun before Fewer was on, reopened with it; fewer-short: Fewer with a 150,000 autoCompactWindow, for the long tasks L1,L2)"
         default: "claude,fewer"
 jobs:
   bench:

@@ -33,6 +33,14 @@ python3 bench/bench.py run ~/fewer-bench-sonnet --model claude-sonnet-5-5
 To measure a chat that began before Fewer was on and is reopened with it, use a new folder and
 add `--setups claude,fewer-old`.
 
+To measure long chats (review 60 files, then answer about early ones; fix 10 bugs, running the
+whole suite after each) with shorter chats too (`fewer-short`: Fewer with Claude Code's
+`autoCompactWindow` at 150,000), use a new folder:
+
+```sh
+python3 bench/bench.py run ~/fewer-bench-long --tasks L1,L2 --setups claude,fewer,fewer-short --runs 1
+```
+
 If it hits your usage limit, it stops. Run the same command later and it picks up where it left off.
 
 Claude answers a little differently every time, so expect numbers close to ours, not the same.

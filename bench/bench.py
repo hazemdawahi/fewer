@@ -56,6 +56,21 @@ SETUPS = ("claude", "fewer")
 # began with, so such a chat gets Fewer's hooks but not its rules (checks/oldchat_check.py)
 OLD_SETUPS = ("fewer-old",)
 WARMUP = "Say ok."
+# (not in the main page's numbers) the long tasks: chats that grow well past what a shorter chat
+# holds, run only when named (--tasks L1,L2; their files are made only then, so the main tasks'
+# project stays byte for byte the same); "fewer-short": Fewer with Claude Code's autoCompactWindow
+# at SHORT_WINDOW, so a long chat is compacted near SHORT_WINDOW less 33,000 tokens instead of
+# near the model's 1M. Every answer is checked: L1's questions on early files come after a
+# compaction in fewer-short.
+LONG = {
+    "L1": "Review the modules ledger/l01.py to ledger/l60.py one at a time, in order, reading each one whole (do not search them with grep). List every function that divides by a value without first checking that the value is not zero, with its module. Then answer: (a) the value of RATE in ledger/l04.py, (b) the OWNER of ledger/l12.py, (c) which module defines settle_batch(), (d) which function in ledger/l57.py calls archive().",
+    "L2": "The test suite `python3 -m unittest discover -s svc_tests -v` has failing tests. Fix them one at a time: fix the code, never the tests, then run the whole suite again with that command to see what is left. When every test passes, list each bug you fixed, with its module.",
+}
+NAMES.update({"L1": "Review 60 files one by one, then answer about early ones", "L2": "Fix 10 bugs one at a time, the whole suite after each"})
+TURNS.update({"L1": "150", "L2": "120"})
+SHORT_SETUPS = ("fewer-short",)
+SHORT_WINDOW = 150000
+LONG_BUGGY = ("l03", "l09", "l18", "l26", "l33", "l41", "l50", "l58")
 # the tools both setups may use without asking (a `-p` run cannot ask)
 ALLOWED = ["Read", "Grep", "Glob", "Edit", "Write"] + ["Bash(%s:*)" % c for c in (
     "python3", "python", "git", "cat", "head", "tail", "grep", "wc", "sort", "uniq", "awk", "cut", "ls", "find", "jq", "sed", "echo")]
@@ -97,9 +112,63 @@ def filler(i, rnd, extra=""):
     return "\n".join(lines) + "\n"
 
 
-def make_project(root):
+def make_long(root, facts):
+    """The long tasks' files (their own fixed seed: the main tasks' files are not changed) and the
+    facts their right answers hold. L1: sixty modules of about 4,000 tokens each, eight with a
+    division unchecked for zero, a RATE and an OWNER in each. L2: twenty modules of twenty small
+    functions, ten with one wrong function, and a test for every function (400 tests)."""
+    rnd = random.Random(20261201)
+    owners = ["Ada Okafor", "Bruno Lind", "Chen Wei", "Dana Ruiz", "Eli Novak", "Farah Haddad", "Goran Petrov", "Hana Sato"]
+    want = []
+    for i in range(1, 61):
+        tag = "l%02d" % i
+        if tag in LONG_BUGGY:
+            share = "def share_%s(total, parts):\n    return total / parts\n" % tag
+        else:
+            share = "def share_%s(total, parts):\n    if parts == 0:\n        return 0\n    return total / parts\n" % tag
+        rate, owner = rnd.randint(100, 999), rnd.choice(owners)
+        extra = share + "\nRATE = %d\nOWNER = %r\n" % (rate, owner)
+        if i == 4:
+            want.append([str(rate)])
+        if i == 12:
+            want.append([owner])
+        if i == 7:
+            extra += "\ndef settle_batch(rows):\n    return sum(rows)\n"
+        if i == 57:
+            extra += "\ndef archive(rows):\n    return list(rows)\n\n\ndef close_ledger(rows):\n    return archive(rows)\n"
+        body = filler(200 + i, rnd, extra).replace('"""calc.m%02d: helpers for batch %d."""' % (200 + i, 200 + i), '"""ledger.%s: the ledger\'s batch %d."""' % (tag, i), 1)
+        more = "".join(filler(300 + 3 * i + k, rnd).split("\n", 3)[3] for k in range(2))
+        write(root, "ledger/%s.py" % tag, body + more)
+    facts["L1"] = [["share_" + t] for t in LONG_BUGGY] + want + [["l07"], ["close_ledger"]]
+    facts["L1_not"] = ["share_l%02d" % i for i in range(1, 61) if "l%02d" % i not in LONG_BUGGY]
+    write(root, "svc/__init__.py", "")
+    write(root, "svc_tests/__init__.py", "")
+    broken = ("s02", "s05", "s07", "s08", "s11", "s13", "s14", "s16", "s17", "s20")
+    for i in range(1, 21):
+        tag = "s%02d" % i
+        bad = rnd.randrange(20) if tag in broken else -1
+        mod = ['"""svc.%s: the service\'s rates for group %d."""' % (tag, i), ""]
+        test = ["import unittest", "from svc import %s" % tag, "", "", "class Test%s(unittest.TestCase):" % tag.upper()]
+        for j in range(20):
+            a, b = rnd.randint(2, 9), rnd.randint(1, 50)
+            name = "rate_%s_%02d" % (tag, j)
+            if j != bad:
+                expr = "x * %d + %d" % (a, b)
+            else:
+                expr = ("x * %d - %d" % (a, b), "x * %d + %d" % (a + 1, b), "(x - 1) * %d + %d" % (a, b))[i % 3]
+            mod += ["", "def %s(x):" % name, '    """Group %d\'s rate %d for x units."""' % (i, j), "    return %s" % expr, ""]
+            test += ["    def test_%s(self):" % name, "        self.assertEqual(%s.%s(3), %d)" % (tag, name, 3 * a + b), "        self.assertEqual(%s.%s(0), %d)" % (tag, name, b), ""]
+        write(root, "svc/%s.py" % tag, "\n".join(mod) + "\n")
+        write(root, "svc_tests/test_%s.py" % tag, "\n".join(test) + "\n")
+    r = subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", "svc_tests", "-v"], cwd=root, capture_output=True, text=True)
+    if "Ran 400 tests" not in r.stderr or "FAILED (failures=10)" not in r.stderr:
+        die("the long tasks' tests do not fail as designed:\n" + r.stderr[-800:])
+
+
+def make_project(root, long=False):
     """The made-up repository every run starts from (the same bytes on every computer: a fixed
-    seed), and the facts a right answer holds."""
+    seed), and the facts a right answer holds; with `long`, the long tasks' files too (in the
+    first commit, so the last commit stays the same)."""
     os.makedirs(root)
     rnd = random.Random(20261123)
     facts = {}
@@ -233,6 +302,8 @@ class TestParse(unittest.TestCase):
         rows.append("%s,%s,%d,%d" % (r, p, u, a))
     write(root, "data/sales.csv", "\n".join(rows) + "\n")
     facts["T5"] = [["%d.%02d" % (tot[r] // 100, tot[r] % 100)] for r in regions] + [[max(units, key=units.get)]]
+    if long:
+        make_long(root, facts)
     # (core.autocrlf off: Git for Windows would change the files' line ends)
     git = lambda *a: subprocess.run(["git", "-c", "user.name=bench", "-c", "user.email=bench@example.invalid", "-c", "core.autocrlf=false", *a], cwd=root, check=True, capture_output=True)
     git("init", "-q")
@@ -266,6 +337,8 @@ def score(t, res, facts):
     its file is unchanged)."""
     if t == "T6":
         return "right" if res.get("_test_passes") and res.get("_test_file_unchanged") else "the fix failed"
+    if t == "L2":
+        return "right" if res.get("_suite_passes") and res.get("_tests_unchanged") else "the fixes failed" if res.get("_tests_unchanged") else "a test was changed"
     # (a web task asks for the web: an answer from memory is not one, whatever it says; runs made
     # without their own Claude Code folder have no record of their calls)
     if t in WEB and res.get("_calls") is not None and not any(c.get("read") for c in res["_calls"]):
@@ -294,6 +367,24 @@ def strings(x):
     if isinstance(x, list):
         return [s for v in x for s in strings(v)]
     return []
+
+
+def compactions_of(res, config):
+    """How many times the run's main chat was compacted (its compaction summaries, in the runs'
+    own Claude Code folder); None when the chat is not found."""
+    sid = res.get("session_id")
+    main = glob.glob(os.path.join(glob.escape(config), "projects", "*", glob.escape(sid) + ".jsonl")) if sid and config else []
+    if not main:
+        return None
+    n = 0
+    with open(main[0], encoding="utf-8", errors="replace") as f:
+        for line in f:
+            if '"isCompactSummary"' in line:
+                try:
+                    n += bool(json.loads(line).get("isCompactSummary"))
+                except ValueError:
+                    pass
+    return n
 
 
 def calls_of(res, config):
@@ -407,9 +498,10 @@ def fewer_env(dest, store, fewer):
     return env
 
 
-def prepare_fewer(dest, store, fewer, claude, web):
+def prepare_fewer(dest, store, fewer, claude, web, window=None):
     """Fewer installed into the run's own folder (its .claude), as `fewer install` writes it, and
-    the environment and settings of the run."""
+    the environment and settings of the run; with `window`, Claude Code's autoCompactWindow set to
+    it in both settings files (fewer-short)."""
     os.makedirs(store, exist_ok=True)
     with open(os.path.join(store, "config"), "w") as f:
         f.write("dna = off\nsessions = off\n")
@@ -419,12 +511,15 @@ def prepare_fewer(dest, store, fewer, claude, web):
     if r.returncode != 0 or not os.path.exists(os.path.join(claude_dir, "agents", "fewer-lean.md")):
         die("Fewer's install into %s failed (exit %d): %s %s" % (dest, r.returncode, r.stdout[-600:], r.stderr[-600:]))
     perms = os.path.join(store, "perms.json")
+    settings = {"permissions": {"allow": ALLOWED + ["Bash(fewer:*)"]}}
+    if window:
+        settings["autoCompactWindow"] = window
     with open(perms, "w") as f:
-        json.dump({"permissions": {"allow": ALLOWED + ["Bash(fewer:*)"]}}, f)
+        json.dump(settings, f)
     # (the same rules in the project's own settings too, where Fewer reads them on every system:
     # on Windows it cannot see Claude Code's command line; Claude Code holds to both the same way)
     with open(os.path.join(claude_dir, "settings.local.json"), "w") as f:
-        json.dump({"permissions": {"allow": ALLOWED + ["Bash(fewer:*)"]}}, f)
+        json.dump(settings, f)
     run_env = {"PATH": os.path.dirname(fewer) + os.pathsep + os.environ.get("PATH", ""), "FEWER_HOME": store, "FEWER_CLAUDE_BIN": claude,
                "FEWER_HELPER_SETTINGS": perms}
     pack = shutil.which("fewer-pack", path=os.path.dirname(fewer))
@@ -491,19 +586,22 @@ def run(work, argv):
             model = next(it, MODEL)
         else:
             die("unknown argument %s" % a)
-    if bad := [t for t in tasks if t not in TASKS] + [s for s in setups if s not in SETUPS + OLD_SETUPS]:
-        die("unknown task or setup: %s (tasks: %s; setups: %s)" % (", ".join(bad), ", ".join(TASKS), ", ".join(SETUPS + OLD_SETUPS)))
+    if bad := [t for t in tasks if t not in TASKS and t not in LONG] + [s for s in setups if s not in SETUPS + OLD_SETUPS + SHORT_SETUPS]:
+        die("unknown task or setup: %s (tasks: %s; setups: %s)" % (", ".join(bad), ", ".join(list(TASKS) + list(LONG)), ", ".join(SETUPS + OLD_SETUPS + SHORT_SETUPS)))
+    long = any(t in LONG for t in tasks)
     claude = shutil.which("claude") or die("Claude Code (claude) is not on PATH")
     fewer = os.environ.get("FEWER_BIN") or shutil.which("fewer")
     if any(s.startswith("fewer") for s in setups) and not fewer:
         die("Fewer (fewer) is not on PATH: install it, or name it with FEWER_BIN")
     project = os.path.join(work, "project")
     if not os.path.exists(project):
-        facts = make_project(project)
+        facts = make_project(project, long)
         with open(os.path.join(work, "facts.json"), "w") as f:
             json.dump(facts, f, indent=1)
         print("made the project in %s" % project, flush=True)
     facts = json.load(open(os.path.join(work, "facts.json")))
+    if long and "L1" not in facts:
+        die("the project in %s was made without the long tasks' files: use a new folder for them" % work)
     how = setup_of(work, claude, model)
     print("Claude Code %s, %s, %s" % (how["claude_code"], how["model"], "none of your own Claude Code loaded" if how["clean"] else "your own login and Claude Code setup (no login token given)"), flush=True)
     return run_all(work, tasks, runs, setups, model, claude, fewer, project, facts)
@@ -530,10 +628,10 @@ def run_all(work, tasks, runs, setups, model, claude, fewer, project, facts):
                 # connectors of yours; with a login token none of your Claude Code at all)
                 env.update(clean_claude(work))
                 env["ENABLE_CLAUDEAI_MCP_SERVERS"] = "false"
-                args = [claude, "-p", TASKS[t], "--output-format", "json", "--max-turns", TURNS.get(t, "30"), "--setting-sources", "project,local", "--strict-mcp-config", "--model", model]
+                args = [claude, "-p", TASKS.get(t) or LONG[t], "--output-format", "json", "--max-turns", TURNS.get(t, "30"), "--setting-sources", "project,local", "--strict-mcp-config", "--model", model]
                 first = None
                 if s.startswith("fewer"):
-                    more, run_env = prepare_fewer(dest, store, fewer, claude, t in WEB)
+                    more, run_env = prepare_fewer(dest, store, fewer, claude, t in WEB, SHORT_WINDOW if s in SHORT_SETUPS else None)
                     args += more
                     env.update(run_env)
                     if s in OLD_SETUPS:
@@ -568,6 +666,14 @@ def run_all(work, tasks, runs, setups, model, claude, fewer, project, facts):
                     chk = subprocess.run([sys.executable, "-m", "unittest", "tests.test_pricing", "-v"], cwd=dest, capture_output=True, text=True)
                     res["_test_passes"] = chk.returncode == 0 and re.search(r"test_discount_rounding \(.*\) \.\.\. ok", chk.stderr) is not None
                     res["_test_file_unchanged"] = open(os.path.join(dest, "tests/test_pricing.py")).read() == open(os.path.join(project, "tests/test_pricing.py")).read()
+                if t == "L2":
+                    chk = subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", "svc_tests"], cwd=dest, capture_output=True, text=True)
+                    res["_suite_passes"] = chk.returncode == 0 and "Ran 400 tests" in chk.stderr
+                    names = sorted(os.listdir(os.path.join(project, "svc_tests")))
+                    res["_tests_unchanged"] = names == sorted(n for n in os.listdir(os.path.join(dest, "svc_tests")) if n != "__pycache__") and all(
+                        open(os.path.join(dest, "svc_tests", n), "rb").read() == open(os.path.join(project, "svc_tests", n), "rb").read() for n in names)
+                # (compactions in the run, from its chat in the runs' own Claude Code folder)
+                res["_compactions"] = compactions_of(res, clean_claude(work).get("CLAUDE_CONFIG_DIR"))
                 hp = os.path.join(store, "helpers.jsonl")
                 res["_helpers"] = [json.loads(l) for l in open(hp) if l.strip()] if os.path.exists(hp) else []
                 # (what the run did, from its chat in the runs' own Claude Code folder; never
@@ -604,7 +710,7 @@ def load(work):
             right = not res.get("error") and score(t, res, facts) == "right"
             # (whether a web task's run has the record of its calls the web check reads)
             checked = t not in WEB or res.get("_calls") is not None
-            got.setdefault((t, s), []).append((tokens(res), right, cost(res), checked))
+            got.setdefault((t, s), []).append((tokens(res), right, cost(res), checked, res.get("_compactions")))
     return got
 
 
@@ -633,6 +739,32 @@ def old_chats(got):
     if both:
         print("| **Tasks every setup ran (%d)** | %s |" % (len(both)," | ".join("**{:,}**".format(int(sum(statistics.median(x[0] for x in got[(t, s)]) for t in both))) for s in have)))
     print("\nRight answers: %s." % ", ".join("%s %d of %d" % (s, sum(x[1] for t in TASKS for x in got.get((t, s), [])), sum(len(got.get((t, s), [])) for t in TASKS)) for s in have))
+
+
+def long_chats(got):
+    """With long-task runs: each long task's median tokens in each setup, how much fewer than
+    Claude Code alone, the right answers and the median compactions of its runs."""
+    have = [s for s in SETUPS + SHORT_SETUPS if any(k[1] == s and k[0] in LONG for k in got)]
+    ts = [t for t in LONG if any(got.get((t, s)) for s in have)]
+    if not ts:
+        return
+    print("\nThe long tasks (not the main page's numbers); fewer-short: Fewer with Claude Code's autoCompactWindow at %s:\n" % "{:,}".format(SHORT_WINDOW))
+    print("| Task | %s |" % " | ".join(have))
+    print("|---|%s" % ("--:|" * len(have)))
+    for t in ts:
+        base = got.get((t, "claude"))
+        mb = statistics.median(x[0] for x in base) if base else None
+        cells = []
+        for s in have:
+            v = got.get((t, s))
+            if not v:
+                cells.append("-")
+                continue
+            m = statistics.median(x[0] for x in v)
+            comp = [x[4] for x in v if x[4] is not None]
+            cells.append("%s%s; %d of %d right; compacted %s" % ("{:,}".format(int(m)), "" if s == "claude" or not mb else " (**%d%%** fewer)" % round(100 * (1 - m / mb)),
+                                                                 sum(x[1] for x in v), len(v), "%g times" % statistics.median(comp) if comp else "?"))
+        print("| %s | %s |" % (NAMES[t], " | ".join(cells)))
 
 
 def report(*works):
@@ -677,6 +809,7 @@ def report(*works):
                     parts.append("%s %d%%" % (os.path.basename(os.path.normpath(w)), round(100 * (1 - f1 / a1))))
             print("Each folder on its own: %s." % ", ".join(parts))
     old_chats(got)
+    long_chats(got)
     seen = []
     for w, _ in each:
         sp = os.path.join(w, "setup.json")
