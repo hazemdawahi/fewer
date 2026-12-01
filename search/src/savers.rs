@@ -330,8 +330,14 @@ pub fn read(file: &Path) -> Result<(Option<Vec<u8>>, Json), String> {
     }
 }
 
+/// How fewer names its copies of settings.json (every version since 1.0.0), in the file's folder
+/// (beside the link when settings.json is one): this, then the time the copy was made,
+/// YYYYMMDD-HHMMSS in local time, and -N for the Nth made in that second.
+const COPY: &str = "settings.json.before-fewer-";
+
 /// Write `new` over the file read as `was`: refused when the file changed since; the old file
-/// kept next to it first (its name returned); the new one written whole, then put in place.
+/// kept next to it first, in a new copy only when no copy there holds it already (copy_of), the
+/// copy's name returned either way; the new one written whole, then put in place.
 pub fn write(file: &Path, was: Option<&[u8]>, new: &Json) -> Result<Option<PathBuf>, String> {
     let now = fs::read(file).ok();
     if now.as_deref() != was {
@@ -340,27 +346,28 @@ pub fn write(file: &Path, was: Option<&[u8]>, new: &Json) -> Result<Option<PathB
     let dir = file.parent().ok_or("it has no folder")?;
     fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     let mode = fs::metadata(file).map(|m| m.permissions().mode() & 0o777).unwrap_or(0o600);
+    // (a settings.json that is a link, as dotfiles keep it: the file it names is written, and the
+    // link stays; the copy below is kept beside the link)
+    let link = fs::symlink_metadata(file).is_ok_and(|m| m.file_type().is_symlink());
+    let target = if link { fs::canonicalize(file).map_err(|e| format!("it is a link fewer cannot follow ({e})"))? } else { file.to_path_buf() };
+    // (fewer off and on make the same two files again and again: a copy that holds the file as it
+    // is now is named, and no other made; never the file a link names, which is written now)
+    let kept = was.and_then(|b| copy_of(dir, b, link.then_some(target.as_path())));
     let backup = match was {
-        Some(b) => {
+        Some(b) if kept.is_none() => {
             // (named in local time, as answers show times)
             let (y, mo, d, h, mi, s, _) = crate::sys::local(crate::times::now_ms().div_euclid(1000));
-            let mut name = format!("settings.json.before-fewer-{y:04}{mo:02}{d:02}-{h:02}{mi:02}{s:02}");
+            let mut name = format!("{COPY}{y:04}{mo:02}{d:02}-{h:02}{mi:02}{s:02}");
             let mut n = 1;
             while dir.join(&name).exists() {
                 n += 1;
-                name = format!("settings.json.before-fewer-{y:04}{mo:02}{d:02}-{h:02}{mi:02}{s:02}-{n}");
+                name = format!("{COPY}{y:04}{mo:02}{d:02}-{h:02}{mi:02}{s:02}-{n}");
             }
             let p = dir.join(name);
             put(&p, b, mode)?;
             Some(p)
         }
-        None => None,
-    };
-    // (a settings.json that is a link, as dotfiles keep it: the file it names is written, and the
-    // link stays; the copy above is kept beside the link)
-    let target = match fs::symlink_metadata(file) {
-        Ok(m) if m.file_type().is_symlink() => fs::canonicalize(file).map_err(|e| format!("it is a link fewer cannot follow ({e})"))?,
-        _ => file.to_path_buf(),
+        _ => kept,
     };
     let tdir = target.parent().ok_or("it has no folder")?;
     let tmp = tdir.join(format!(".settings.json.fewer-{}", std::process::id()));
@@ -370,6 +377,40 @@ pub fn write(file: &Path, was: Option<&[u8]>, new: &Json) -> Result<Option<PathB
         e.to_string()
     })?;
     Ok(backup)
+}
+
+/// The copy in `dir` that holds exactly `bytes`, if there is one: a regular file named as fewer
+/// names its copies. A link or a folder with such a name is no copy, nor is `written` (the file a
+/// settings.json that is a link names, written next), and a copy that cannot be read is passed
+/// over. Sizes are compared first, so only a copy of the same size is read. Of several (versions
+/// before this one made a new copy at every change), the oldest by its name, its time and then its
+/// number: the first one made of that file, which is the original from before fewer when the file
+/// is back as it was then, and the one people keep when they clear the others out by hand (the
+/// founder kept the first of five), so the name fewer prints stays good. Copies are only read
+/// here: never changed, renamed or removed.
+fn copy_of(dir: &Path, bytes: &[u8], written: Option<&Path>) -> Option<PathBuf> {
+    let mut same_size: Vec<(String, PathBuf)> = fs::read_dir(dir)
+        .ok()?
+        .flatten()
+        .filter_map(|e| {
+            let name = e.file_name().into_string().ok().filter(|n| n.starts_with(COPY))?;
+            // (the entry itself: a link is not followed)
+            e.metadata().ok().filter(|m| m.is_file() && m.len() == bytes.len() as u64)?;
+            Some((name, e.path()))
+        })
+        .collect();
+    same_size.sort_by(|a, b| copy_order(&a.0).cmp(&copy_order(&b.0)).then_with(|| a.0.cmp(&b.0)));
+    same_size.into_iter().find(|(_, p)| written.is_none_or(|w| fs::canonicalize(p).ok().as_deref() != Some(w)) && fs::read(p).is_ok_and(|c| c == bytes)).map(|(_, p)| p)
+}
+
+/// Where a copy's name puts it in time: its stamp, then its number (none is 1), so that -10
+/// comes after -9; a name of another shape, by its text.
+fn copy_order(name: &str) -> (&str, u64) {
+    let rest = name.strip_prefix(COPY).unwrap_or(name);
+    match (rest.get(..15), rest.get(15..).and_then(|n| n.strip_prefix('-')).and_then(|n| n.parse().ok())) {
+        (Some(stamp), Some(n)) => (stamp, n),
+        _ => (rest, 1),
+    }
 }
 
 /// A new file with these bytes and this mode, on disk before it returns.
@@ -465,6 +506,23 @@ mod tests {
         assert!(fs::symlink_metadata(&link).unwrap().file_type().is_symlink());
         assert_eq!(fs::read_to_string(d.join("dotfiles").join("settings.json")).unwrap(), "{\n  \"a\": 1\n}\n");
         assert_eq!(copy.parent(), Some(d.join("claude").as_path()));
+        // fewer on and off through the link, again and again: a copy of each different file it
+        // held, each once, all beside the link (none in the folder of the file it names)
+        let theirs = change(&link, on);
+        let fewers = change(&link, off);
+        for _ in 0..2 {
+            assert_eq!(change(&link, on), theirs);
+            assert_eq!(change(&link, off), fewers);
+        }
+        assert!(fs::symlink_metadata(&link).unwrap().file_type().is_symlink());
+        assert_eq!(fs::read_to_string(d.join("dotfiles").join("settings.json")).unwrap(), "{\n  \"a\": 1\n}\n");
+        let kept = copies(&d.join("claude"));
+        assert_eq!(kept.len(), 3, "{kept:?}");
+        assert!([&copy, &theirs, &fewers].iter().all(|p| p.parent() == Some(d.join("claude").as_path()) && kept.iter().any(|(n, _)| p.file_name().unwrap() == n.as_str())));
+        assert_eq!(fs::read(&copy).unwrap(), b"{}");
+        assert_eq!(fs::read_to_string(&theirs).unwrap(), "{\n  \"a\": 1\n}\n");
+        assert!(fs::read_to_string(&fewers).unwrap().contains("hook post-bash"));
+        assert_eq!(fs::read_dir(d.join("dotfiles")).unwrap().count(), 1);
         fs::remove_dir_all(&d).unwrap();
     }
 
@@ -570,6 +628,227 @@ mod tests {
         let mut names: Vec<String> = fs::read_dir(&d).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
         names.sort();
         assert_eq!(names.len(), 2, "{names:?}");
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// A test's own folder, made new.
+    fn folder(name: &str) -> PathBuf {
+        let d = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target").join("test-tmp").join(format!("{}-{name}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    /// The copies of settings.json in `d` as fewer counts them (regular files with a copy's
+    /// name), by name: (name, bytes).
+    fn copies(d: &Path) -> Vec<(String, Vec<u8>)> {
+        let mut v: Vec<(String, Vec<u8>)> = fs::read_dir(d)
+            .unwrap()
+            .map(|e| e.unwrap())
+            .filter(|e| e.file_name().to_string_lossy().starts_with(COPY) && e.file_type().unwrap().is_file())
+            .map(|e| (e.file_name().into_string().unwrap(), fs::read(e.path()).unwrap()))
+            .collect();
+        v.sort();
+        v
+    }
+
+    /// One change of the file as install, an update, `fewer on` or `fewer off` makes it: read,
+    /// changed by `f`, written; the copy of the file before it named.
+    fn change(file: &Path, f: fn(&mut Json)) -> PathBuf {
+        let (was, mut j) = read(file).unwrap();
+        f(&mut j);
+        write(file, was.as_deref(), &j).unwrap().unwrap()
+    }
+
+    fn on(j: &mut Json) {
+        add(j, None, ME).unwrap();
+    }
+
+    fn off(j: &mut Json) {
+        remove(j);
+    }
+
+    const THEIRS: &str = "{\n  \"model\": \"opus\"\n}\n";
+
+    #[test]
+    fn a_new_copy_only_of_a_file_no_copy_holds() {
+        let d = folder("copies");
+        let file = d.join("settings.json");
+        fs::write(&file, THEIRS).unwrap();
+        // install: a copy of the file as it was (the original, from before fewer); off: one of
+        // fewer's file
+        let original = change(&file, on);
+        let fewers_file = fs::read(&file).unwrap();
+        let fewers = change(&file, off);
+        assert_eq!(fs::read_to_string(&original).unwrap(), THEIRS);
+        assert_eq!(fs::read(&fewers).unwrap(), fewers_file);
+        assert_eq!(fs::read_to_string(&file).unwrap(), THEIRS);
+        let two = copies(&d);
+        assert_eq!(two.len(), 2);
+        // on, off, on, off: the file as a copy holds it already each time, so that copy is named
+        // (the original, for on) and no other made; every copy as it was
+        for _ in 0..2 {
+            assert_eq!(change(&file, on), original);
+            assert_eq!(fs::read(&file).unwrap(), fewers_file);
+            assert_eq!(change(&file, off), fewers);
+            assert_eq!(fs::read_to_string(&file).unwrap(), THEIRS);
+            assert_eq!(copies(&d), two);
+        }
+        // the person changes the file while fewer is off: on keeps a new copy of it, and off a new
+        // one of fewer's file over their change; then on and off again make none
+        let mine = "{\n  \"model\": \"opus\",\n  \"theme\": \"dark\"\n}\n";
+        fs::write(&file, mine).unwrap();
+        let mine_copy = change(&file, on);
+        let mine_fewers = change(&file, off);
+        assert_eq!(fs::read_to_string(&mine_copy).unwrap(), mine);
+        assert!(fs::read_to_string(&mine_fewers).unwrap().contains("\"theme\": \"dark\"") && fs::read_to_string(&mine_fewers).unwrap().contains("hook post-bash"));
+        assert_eq!(copies(&d).len(), 4);
+        assert_eq!((change(&file, on), change(&file, off)), (mine_copy.clone(), mine_fewers.clone()));
+        // their file back by hand as it was before fewer: the original named again
+        fs::write(&file, THEIRS).unwrap();
+        assert_eq!(change(&file, on), original);
+        let all = copies(&d);
+        assert_eq!(all.len(), 4, "{all:?}");
+        assert!(two.iter().all(|c| all.contains(c)), "the first two as they were");
+        assert_eq!(all.iter().map(|(_, b)| b).collect::<std::collections::BTreeSet<_>>().len(), 4, "each a different file");
+        // changed while fewer was reading it: refused first, as before; nothing made or written
+        let (was, j) = read(&file).unwrap();
+        fs::write(&file, THEIRS).unwrap();
+        assert!(write(&file, was.as_deref(), &j).unwrap_err().contains("changed while fewer was reading it"));
+        assert_eq!((copies(&d), fs::read_to_string(&file).unwrap()), (all, THEIRS.to_string()));
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn only_a_copy_with_the_same_bytes_is_named() {
+        let d = folder("not-copies");
+        let file = d.join("settings.json");
+        // (as long as the name "settings.json": a link that names it so has the file's size)
+        let text = "{\"a\": \"xyz\"}\n";
+        assert_eq!(text.len(), "settings.json".len());
+        fs::write(&file, text).unwrap();
+        // the same bytes in files that are not copies: other names, a link with a copy's name (to
+        // settings.json itself: after the write it would hold the new file), and to another file;
+        // a folder with a copy's name; and a copy of the same size that holds another file
+        let not_copies = ["theirs.json", "settings.json.bak", "settings.local.json", "my-settings.json.before-fewer-20260101-000000", "settings.json.before-fewe-20260101-000000"];
+        for n in not_copies {
+            fs::write(d.join(n), text).unwrap();
+        }
+        crate::portable::symlink("settings.json", d.join(format!("{COPY}20000101-000000"))).unwrap();
+        crate::portable::symlink("theirs.json", d.join(format!("{COPY}20000101-000001"))).unwrap();
+        fs::create_dir_all(d.join(format!("{COPY}20000101-000002"))).unwrap();
+        let other = text.replace("xyz", "xyw");
+        let other_copy = d.join(format!("{COPY}20000101-000003"));
+        fs::write(&other_copy, &other).unwrap();
+        let fewers_file = {
+            let mut j = json::parse(text.as_bytes()).unwrap();
+            on(&mut j);
+            pretty(&j)
+        };
+        // so a copy is made, as fewer always did
+        let copy = change(&file, on);
+        let name = copy.file_name().unwrap().to_str().unwrap();
+        assert!(name.starts_with(COPY) && !name.starts_with(&format!("{COPY}2000")), "{name}");
+        assert_eq!(fs::read_to_string(&copy).unwrap(), text);
+        assert_eq!(fs::read_to_string(&file).unwrap(), fewers_file);
+        // (each left as it was: the links still links, the folder a folder)
+        for n in not_copies {
+            assert_eq!(fs::read_to_string(d.join(n)).unwrap(), text, "{n}");
+        }
+        for n in ["20000101-000000", "20000101-000001"] {
+            assert!(fs::symlink_metadata(d.join(format!("{COPY}{n}"))).unwrap().file_type().is_symlink(), "{n}");
+        }
+        assert!(d.join(format!("{COPY}20000101-000002")).is_dir());
+        assert_eq!(fs::read_to_string(&other_copy).unwrap(), other);
+        assert_eq!(copies(&d).len(), 2);
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn of_several_copies_of_the_file_the_oldest_is_named() {
+        const TAKEN: i64 = 120;
+        let d = folder("numbered");
+        let file = d.join("settings.json");
+        fs::write(&file, THEIRS).unwrap();
+        // as versions before this one left them, a copy at every change (-N: the Nth made in one
+        // second): the oldest that holds the file is -2 of 10:10:10 (-10 came after -9, though
+        // its name sorts before -2's), the one before it holds another file of the same size
+        let opux = THEIRS.replace("opus", "opux");
+        for (stamp, text) in [("20261031-235959", opux.as_str()), ("20261101-101010", "{}\n"), ("20261101-101010-10", THEIRS), ("20261101-101010-2", THEIRS), ("20261101-101011", THEIRS), ("20261102-090000-3", THEIRS)] {
+            fs::write(d.join(format!("{COPY}{stamp}")), text).unwrap();
+        }
+        let old = copies(&d);
+        assert_eq!(change(&file, on), d.join(format!("{COPY}20261101-101010-2")));
+        assert_eq!(copies(&d), old);
+        // a new copy is named as before: -N when its second's name is taken (the next two
+        // minutes' names taken, so a slow machine still finds its second's name taken)
+        let t = crate::times::now_ms().div_euclid(1000);
+        for s in t..t + TAKEN {
+            let (y, mo, dd, h, mi, sec, _) = crate::sys::local(s);
+            fs::write(d.join(format!("{COPY}{y:04}{mo:02}{dd:02}-{h:02}{mi:02}{sec:02}")), "taken").unwrap();
+        }
+        let fewers_file = fs::read(&file).unwrap();
+        let copy = change(&file, off);
+        let name = copy.file_name().unwrap().to_str().unwrap();
+        assert!(name.starts_with(COPY) && name.ends_with("-2") && name.len() == COPY.len() + 17, "{name}");
+        assert_eq!(fs::read(&copy).unwrap(), fewers_file);
+        assert_eq!(copies(&d).len(), old.len() + TAKEN as usize + 1);
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn a_copy_that_cannot_be_read_is_passed_over() {
+        let d = folder("unreadable");
+        let file = d.join("settings.json");
+        fs::write(&file, THEIRS).unwrap();
+        let locked = d.join(format!("{COPY}20261101-101010"));
+        fs::write(&locked, THEIRS).unwrap();
+        #[cfg(unix)]
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).unwrap();
+        // (Windows: open with no sharing, so that no one else can read it)
+        #[cfg(windows)]
+        let held = {
+            use std::os::windows::fs::OpenOptionsExt;
+            fs::OpenOptions::new().read(true).share_mode(0).open(&locked).unwrap()
+        };
+        // (as root it is read all the same: then it is named, as any copy)
+        let readable = fs::read(&locked).is_ok();
+        let copy = change(&file, on);
+        if readable {
+            assert_eq!(copy, locked);
+        } else {
+            assert_ne!(copy, locked);
+            assert_eq!(fs::read_to_string(&copy).unwrap(), THEIRS);
+        }
+        #[cfg(windows)]
+        drop(held);
+        #[cfg(unix)]
+        {
+            assert_eq!(fs::metadata(&locked).unwrap().permissions().mode() & 0o777, 0);
+            fs::set_permissions(&locked, fs::Permissions::from_mode(0o600)).unwrap();
+        }
+        assert_eq!(fs::read_to_string(&locked).unwrap(), THEIRS);
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn the_copy_a_linked_settings_file_names_is_not_its_copy() {
+        // (a copy put back as a link: the file the link names is written, as always, so it keeps
+        // no copy of the file before the change; a new copy is made)
+        let d = folder("link-to-copy");
+        let back = d.join(format!("{COPY}20261101-101010"));
+        fs::write(&back, THEIRS).unwrap();
+        let link = d.join("settings.json");
+        crate::portable::symlink(format!("{COPY}20261101-101010"), &link).unwrap();
+        let copy = change(&link, on);
+        assert_ne!(copy, back);
+        assert_eq!(fs::read_to_string(&copy).unwrap(), THEIRS);
+        assert!(fs::symlink_metadata(&link).unwrap().file_type().is_symlink());
+        // off and on again: the copies made are named, none more
+        let fewers = change(&link, off);
+        assert_ne!(fewers, back);
+        assert_eq!((change(&link, on), change(&link, off)), (copy.clone(), fewers.clone()));
+        assert_eq!(copies(&d).len(), 3);
         fs::remove_dir_all(&d).unwrap();
     }
 }

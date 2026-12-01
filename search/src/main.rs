@@ -201,7 +201,7 @@ More commands:
   fewer update                    the new version: git pull where install.sh built fewer, built
                                   and installed again, Claude Code's side brought up to it
   fewer on [--dry-run] | off [--dry-run]
-                                  fewer on or off (a copy of the settings is kept each time)
+                                  fewer on or off (a copy of the settings is kept, one of each)
   fewer tokens [--here] [--split TIME]
                                   the tokens fewer saved (--here: this project only)
   fewer test -- COMMAND           a test command of your own, run and shown as fewer test runs one

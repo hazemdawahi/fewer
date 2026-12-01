@@ -7,9 +7,10 @@ skills and a claude stub; every process with a made-up HOME and agents' folders 
   the worker's file is there (Claude Code's folder, or the project's .claude/agents from a
   subfolder), a workflow refused without its agent's file, else its own agent with its
   Workflow tool turned on and allowed;
-- `on` and `off` through a made-up Claude Code folder: off leaves the settings as they were,
-  with copies kept; the lean rules name no add-on command (Claude uses the add-ons through
-  Claude Code itself);
+- `on` and `off` through a made-up Claude Code folder: off leaves the settings as they were;
+  on and off, again and again, keep a copy of each different file the settings passed through,
+  none twice (a dry run none); the lean rules name no add-on command (Claude uses the add-ons
+  through Claude Code itself);
 - `mcp` with anything after it: add-ons are not in this version, said so.
 """
 import importlib.util, json, os, shutil, stat, subprocess, sys, time
@@ -66,6 +67,11 @@ env = safe.env(FEWER_HOME=store)
 def run(args, cwd=sub, stdin=None, e=None, timeout=60):
     r = subprocess.run([SEARCH, *args], cwd=cwd, env=e or env, input=stdin, capture_output=True, text=True, timeout=timeout)
     return r.returncode, r.stdout, r.stderr
+
+
+def kept():
+    """The copies of settings.json that fewer kept in the made-up Claude Code folder: name, bytes."""
+    return dict((n, open(os.path.join(claude_dir, n), "rb").read()) for n in os.listdir(claude_dir) if n.startswith("settings.json.before-fewer-"))
 
 
 # ---------------------------------------------------------------------------- add-ons: Claude Code's own
@@ -148,10 +154,12 @@ ok(code == 1 and "FEWER_CLAUDE_BIN is not set" in err, "a helper without FEWER_C
 tenv = safe.env(FEWER_HOME=store)
 settings = claude_dir + "/settings.json"
 before = open(settings).read()
+theirs = open(settings, "rb").read()
 code, out, err = run(["on", "--dry-run"], e=tenv)
-ok(code == 0 and out.endswith("Dry run: nothing was changed. fewer on turns it on; fewer off turns it off.\n") and open(settings).read() == before, "on --dry-run changes nothing: %r" % out[-200:])
+ok(code == 0 and out.endswith("Dry run: nothing was changed. fewer on turns it on; fewer off turns it off.\n") and open(settings).read() == before and not kept(), "on --dry-run changes nothing: %r %r" % (out[-200:], kept()))
 code, out, err = run(["on"], e=tenv)
 ok(code == 0 and out == "✓ Fewer is on. To turn it off: fewer off\n", "on: %r %r" % (out[-300:], err))
+fewers = open(settings, "rb").read()
 s = json.load(open(settings))
 # (the add-ons stay as they were, fewer's own MCP server alone kept off)
 ok(s.get("agent") == "fewer-lean" and s.get("enabledMcpjsonServers") == ["approved"] and "CLAUDE_CODE_MAX_MCP_DESCRIPTION_LENGTH" not in s["env"]
@@ -171,6 +179,8 @@ ok(json.load(open(settings)) == json.loads(before), "off leaves the settings as 
 ok(not any(os.path.exists(claude_dir + "/agents/" + f) for f in ("fewer-lean.md", "fewer-lean-workflow.md", "fewer-worker.md")), "off removes the agents' files")
 copies = [n for n in os.listdir(claude_dir) if n.startswith("settings.json.before-fewer-")]
 ok(len(copies) == 2, "a copy of the settings each time: %r" % copies)
+# (theirs as fewer writes JSON: another file than theirs as they wrote it)
+theirs_written = open(settings, "rb").read()
 code, out, err = run(["off"], e=tenv)
 ok((code, out) == (0, "fewer is off already.\n"), "off again: %r" % out)
 code, out, err = run(["on", "sideways"], e=tenv)
@@ -185,6 +195,13 @@ ok(code == 0 and out == "✓ Fewer is off. To turn it on: fewer on\n", "off: %r 
 ok(json.load(open(settings)) == json.loads(before), "off leaves the settings as they were: %r" % open(settings).read())
 code, out, err = run(["off"], e=tenv)
 ok((code, out) == (0, "fewer is off already.\n"), "off again: %r" % out)
+# on and off once more: on, off, on, off, on, off kept a copy of each different file the settings
+# passed through (theirs as they wrote it, fewer's, theirs as fewer writes JSON), none twice
+for way in ("on", "off"):
+    code, out, err = run([way], e=tenv)
+    ok(code == 0 and err == "", "%s once more: %r %r" % (way, out, err))
+ok(open(settings, "rb").read() == theirs_written and sorted(kept().values()) == sorted([theirs, fewers, theirs_written]) and theirs_written != theirs,
+   "on and off again and again: a copy of each different file, none twice: %r" % sorted(kept()))
 
 if fails:
     print("\n".join("FAIL: " + f for f in fails))

@@ -6,6 +6,9 @@
   Code stopped it at 30 seconds and threw away everything it had read for that message.
   `fewer update` (or `fewer on`) gives an existing install the new time; a timeout you set on
   Fewer's hook yourself is kept, also through `fewer off` and `fewer on`.
+- Fewer makes a new copy of settings.json only when none of its copies already holds the same
+  file, so `fewer off` and `fewer on` no longer pile up copies; it shows the copy it already
+  has instead. No copy is ever deleted.
 
 ## 1.2.3 (2026-11-28)
 

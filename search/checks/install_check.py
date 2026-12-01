@@ -46,6 +46,8 @@ it says otherwise:
   hook commands written there work when run as Claude Code runs them (sh -c, the event on
   stdin, no FEWER_HOME in the environment); also when fewer is registered already, not again
   when it is on; a file fewer cannot read is left as it is; uninstall's yes takes it out again;
+  then `fewer on` and `fewer off`, again and again, keep a copy of each different file the
+  settings passed through, none twice, and every copy as it was (a dry run makes none);
 - the read-ahead hook's time: in a home as 1.2.0 to 1.2.3 left it (no "timeout"), the update
   and `fewer on` give it, nothing else changed (over the person's own agent too: fewer's start
   kept); a time the person set on it, and a read-ahead hook of their own, are kept; off and
@@ -577,6 +579,13 @@ def check_uninstall(ctx):
     c.done()
 
 
+def kept_copies(c):
+    """The copies of settings.json that fewer kept in a case's made-up Claude Code folder: name,
+    bytes."""
+    d = c.agent_dir("FEWER_CLAUDE_DIR")
+    return dict((n, open(os.path.join(d, n), "rb").read()) for n in os.listdir(d) if n.startswith("settings.json.before-fewer-"))
+
+
 def check_savers(ctx):
     # yes to both questions: fewer written in the made-up Claude Code folder by itself
     c = Case(ctx, "savers")
@@ -667,6 +676,23 @@ def check_savers(ctx):
     c.register(["mcp", "remove", "--scope", "user", "fewer"])
     code, out, asked = c.tty(["uninstall", "claude"], ["y", "n"])
     ok(code == 0 and asked == 2 and json.loads(open(c.settings_file(), encoding="utf-8").read()) == json.loads(theirs), "savers theirs, uninstall: %r %d\n%s" % (code, asked, out))
+    # on, off, on, off: a copy of each different file the settings passed through (theirs as they
+    # wrote it, fewer's, theirs as fewer writes JSON), none twice, the second on and off none; the
+    # copies there before kept as they were; a dry run makes none
+    held = kept_copies(c)
+    passed = set(held.values())
+    code, out, err = c.pipe(["on", "--dry-run"])
+    ok(code == 0 and kept_copies(c) == held, "savers theirs, on --dry-run: no copy: %r\n%s" % (sorted(kept_copies(c)), out))
+    counts = []
+    for way in ("on", "off", "on", "off"):
+        was = open(c.settings_file(), "rb").read()
+        code, out, err = c.pipe([way])
+        ok(code == 0 and err == "" and open(c.settings_file(), "rb").read() != was, "savers theirs, %s: %r %r\n%s" % (way, code, err, out))
+        passed.add(was)
+        counts.append(len(kept_copies(c)))
+    kept_now = kept_copies(c)
+    ok(len(held) == 2 and sorted(kept_now.values()) == sorted(passed) and all(kept_now.get(n) == b for n, b in held.items()) and counts[1:] == [counts[1]] * 3,
+       "savers theirs, on and off again and again: a copy of each different file, none twice: %r %r" % (counts, sorted(kept_now)))
     c.done()
 
     # a settings file fewer cannot read: not turned on, left as it is

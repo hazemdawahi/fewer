@@ -1320,7 +1320,8 @@ fewer on | off [--dry-run] - fewer in Claude Code
 
   fewer on       turn it on (install does it by itself); when it is on, it says so
   fewer off      turn it off: what fewer put in Claude Code's settings.json comes out,
-                 and its agents' files; a copy of the file is kept each time
+                 and its agents' files; a copy of the file is kept first (one of each
+                 different file)
   --dry-run      show what would change; change nothing
 
 Settings (environment): FEWER_CLAUDE_DIR (Claude Code's folder, holding settings.json, default
@@ -2623,18 +2624,22 @@ mod tests {
         let copies = |d: &Path| -> Vec<PathBuf> { fs::read_dir(d.join("claude")).unwrap().map(|e| e.unwrap().path()).filter(|p| p.file_name().unwrap().to_string_lossy().starts_with("settings.json.before-fewer-")).collect() };
         assert_eq!(copies(&d).len(), 1);
         assert_eq!(fs::read_to_string(&copies(&d)[0]).unwrap(), theirs);
+        let original = copies(&d).remove(0);
         // the status, then the one command that takes it back (no question), then on again
         let (code, out, _) = talk(|s, _, t| tenx_status(s, t), &s, Opts::default(), false, "");
         assert!(code == 0 && out.starts_with(&format!("fewer is on in {} since ", file.display())) && out.ends_with(". To turn it off: fewer off\n") && !out.contains("UTC"), "{out}");
         // (the list of what it takes out: for --dry-run; done, one line)
         let (code, out, _) = talk(|s, _, t| tenx_off(s, true, t), &s, Opts::default(), false, "");
         assert!(code == 0 && out.ends_with("Dry run: nothing was changed.\n") && fs::read_to_string(&file).unwrap() == now, "{out}");
+        assert_eq!(copies(&d), std::slice::from_ref(&original));
         assert!(flat(&out).starts_with(&format!("fewer off takes fewer out of {} (a copy of the file is kept first): PostToolUse hook removed, SessionStart hook removed, PreCompact hook removed, ", tilde(&file))) && out.contains("agent removed"), "{out}");
         let (code, out, err) = talk(|s, _, t| tenx_off(s, false, t), &s, Opts::default(), false, "");
         assert_eq!((code, err.as_str(), out.as_str()), (0, "", "✓ Fewer is off. To turn it on: fewer on\n"));
         assert_eq!(fs::read_to_string(&file).unwrap(), theirs);
         assert!(["fewer-lean.md", "fewer-lean-workflow.md", "fewer-worker.md"].iter().all(|f| !d.join("claude").join("agents").join(f).exists()));
         assert_eq!(copies(&d).len(), 2);
+        let fewers = copies(&d).into_iter().find(|p| *p != original).unwrap();
+        assert_eq!(fs::read_to_string(&fewers).unwrap(), now);
         let (_, out, _) = talk(|s, _, t| tenx_status(s, t), &s, Opts::default(), false, "");
         assert_eq!(out, "fewer is off. To turn it on: fewer on\n");
         let (_, out, _) = talk(|s, _, t| tenx_off(s, false, t), &s, Opts::default(), false, "");
@@ -2643,6 +2648,8 @@ mod tests {
         let (code, out, _) = talk(|s, o, t| tenx_step(s, o, t, Path::new(ME), Plan::Quiet).map(|ok| if ok { 0 } else { 1 }), &s, Opts::default(), false, "");
         assert_eq!((code, out.as_str()), (0, "✓ Fewer is on. To turn it off: fewer off\n"));
         assert_eq!(fs::read_to_string(&file).unwrap(), now);
+        // (the file as the copy from before fewer holds it: that copy is the one, none made again)
+        assert_eq!(copies(&d).len(), 2);
         let (_, out, _) = talk(|s, o, t| tenx_step(s, o, t, Path::new(ME), Plan::Quiet).map(|ok| if ok { 0 } else { 1 }), &s, Opts::default(), false, "");
         assert_eq!(out, "Fewer is on already. To turn it off: fewer off\n");
         // only the agents' files left (the settings changed by hand): fewer off takes them too
@@ -2652,12 +2659,22 @@ mod tests {
         let (_, out, _) = talk(|s, _, t| tenx_off(s, false, t), &s, Opts::default(), false, "");
         assert!(out == "✓ Fewer is off. To turn it on: fewer on\n" && !d.join("claude").join("agents").join("fewer-lean.md").exists(), "{out}");
         // uninstall: the MCP server and fewer go under one yes; the developer's window stays
-        talk(|s, o, t| tenx_step(s, o, t, Path::new(ME), Plan::Show).map(|ok| if ok { 0 } else { 1 }), &s, Opts::default(), false, "");
+        // (each names the copy that holds the file as it was: theirs from before fewer, fewer's)
+        let (_, out, _) = talk(|s, o, t| tenx_step(s, o, t, Path::new(ME), Plan::Show).map(|ok| if ok { 0 } else { 1 }), &s, Opts::default(), false, "");
+        assert!(flat(&out).contains(&format!("✓ fewer is on (a copy of the file before this change: {}): ", tilde(&original))), "{out}");
         let (code, out, err) = talk(uninstall, &s, Opts::default(), true, "y\n");
         assert_eq!((code, err.as_str()), (0, ""), "{out}");
         assert!(out.contains("take out fewer (PostToolUse hook removed, SessionStart hook removed, PreCompact hook removed, ") && out.contains("agent removed"), "{out}");
+        assert!(out.contains(&format!(" (a copy of the file before this change: {}).\n", fewers.display())), "{out}");
         assert_eq!(fs::read_to_string(&file).unwrap(), theirs);
         assert!(!d.join("stub").join("server-fewer").exists());
+        // install, off, on, theirs again by hand, on, uninstall: a copy of each different file the
+        // settings passed through (theirs, fewer's), none twice
+        let mut kept = copies(&d);
+        kept.sort();
+        let mut both = vec![original, fewers];
+        both.sort();
+        assert_eq!(kept, both);
         fs::remove_dir_all(&d).unwrap();
 
         // settings.json that fewer cannot read: not turned on, left as it is
