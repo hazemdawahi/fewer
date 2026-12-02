@@ -25,6 +25,14 @@
 - `fewer uninstall` takes back only what Fewer added of the plugin (the plugin, its marketplace or
   both), never a plugin you added yourself. `fewer off` leaves the plugin: it shows no line while
   Fewer is off.
+- Subagents, workflows and helpers can now start with your CLAUDE.md files, for rules every step
+  must follow: `fewer subagents claude-md on`, or `/fewer-subagents-claude-md-on` in a chat (`off`
+  or `-off` turns it off; alone, it says which it is). Off by default, as each agent then reads
+  the files at every step (more tokens). Either way, Fewer's rules now tell Claude to put the
+  CLAUDE.md rules each agent must keep into the job it gives it. Open chats pick the change up
+  within seconds (up to half a minute when left idle). Written by hand (`subagents_claude_md = on`
+  in `~/.fewer/config`), `fewer on` applies it, and says when a line looks meant for it but does
+  not turn it on. Thanks to @AlaaKhaledAhmed for the idea (#1).
 - `fewer uninstall` and `fewer off` now tell you to start new chats: a chat begun with Fewer
   keeps Fewer's rules when you reopen it (Claude Code keeps the setup a chat began with), so
   after an uninstall Claude may still try Fewer's commands there. `/fewer-off` says so too.

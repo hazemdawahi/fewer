@@ -244,3 +244,45 @@ fn needs_a_store_and_good_arguments() {
     assert!(out.contains("Removed from Claude Code.\n"), "{out}");
     c.done();
 }
+
+#[test]
+fn the_claude_md_switch_by_its_command() {
+    // `fewer subagents claude-md [on|off]` from the command line (GitHub issue #1): the line set in
+    // the store's config, every other line kept; with Fewer on (install, Claude Code's folder
+    // given), the agents' files at once; its slash commands written by install and taken out by
+    // uninstall; the word in any case; a wrong word: the usage, exit 2; listed in fewer --help
+    let c = Case::new("claude-md");
+    let claude = c.base.join("claude");
+    let cmd = |args: &[&str]| c.cmd(args).env("FEWER_CLAUDE_DIR", &claude).output().unwrap();
+    // (the lines as the screen wraps them, joined)
+    let flat = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ");
+    fs::create_dir_all(&c.home).unwrap();
+    fs::write(c.home.join("config"), "# mine\r\ndna = off\n").unwrap();
+    let out = ok(&cmd(&["subagents", "claude-md"]));
+    assert!(out.starts_with("subagents_claude_md is off (the default): ") && flat(&out).ends_with("Fewer is off: fewer helper and fewer workflow follow it now, a chat's subagents and workflows once Fewer is turned on (fewer on). To turn it on: fewer subagents claude-md on (in a chat: /fewer-subagents-claude-md-on)"), "{out}");
+    let out = ok(&cmd(&["subagents", "claude-md", "ON"]));
+    assert_eq!(flat(&out), "✓ fewer helper and fewer workflow start with your CLAUDE.md files from now on; Fewer is off, so a chat's subagents and workflows start with them once it is turned on (fewer on).");
+    assert_eq!(fs::read_to_string(c.home.join("config")).unwrap(), "# mine\r\ndna = off\nsubagents_claude_md = on\n");
+    assert!(!claude.exists());
+    // Fewer on (install writes the agents' files for the switch on), then off at once
+    ok(&cmd(&["install", "claude", "--yes"]));
+    let worker = || fs::read_to_string(claude.join("agents").join("fewer-worker.md")).unwrap();
+    assert!(!worker().contains("omitClaudeMd"), "{}", worker());
+    let out = ok(&cmd(&["subagents", "claude-md", "off"]));
+    assert_eq!(flat(&out), "✓ Subagents, workflows and helpers start without your CLAUDE.md files, in open chats too: Claude Code picks the change up within seconds (up to half a minute in a chat left idle). Fewer's rules tell Claude to put the CLAUDE.md rules each one must keep into its job.");
+    assert!(worker().contains("\nomitClaudeMd: true\n"), "{}", worker());
+    for name in ["fewer-subagents-claude-md.md", "fewer-subagents-claude-md-on.md", "fewer-subagents-claude-md-off.md"] {
+        assert!(claude.join("commands").join(name).exists(), "{name}");
+    }
+    for bad in [&["subagents"][..], &["subagents", "claude-md", "yes"], &["subagents", "on"], &["subagents", "claude-md", "on", "off"]] {
+        let o = cmd(bad);
+        assert_eq!(o.status.code(), Some(2), "{bad:?}");
+        assert!(o.stdout.is_empty() && text(&o.stderr).contains("usage: fewer subagents claude-md [on|off]\n"), "{bad:?}");
+    }
+    assert!(fs::read_to_string(c.home.join("config")).unwrap().contains("\nsubagents_claude_md = off\n"));
+    assert!(ok(&cmd(&["subagents", "claude-md", "--help"])).starts_with("usage: fewer subagents claude-md [on|off]\n"));
+    assert!(ok(&cmd(&["--help"])).contains("\n  fewer subagents claude-md on | off\n"));
+    ok(&cmd(&["uninstall", "claude", "--yes"]));
+    assert!(!claude.join("commands").exists());
+    c.done();
+}

@@ -23,7 +23,14 @@ pub fn path(home: &Path) -> PathBuf {
 /// The store's settings, in file order: none when there is no config file or it cannot be
 /// read (bytes that are not UTF-8 read as U+FFFD).
 pub fn read(home: &Path) -> Vec<(String, String)> {
-    fs::read(path(home)).map(|b| store::read_settings(&String::from_utf8_lossy(&b))).unwrap_or_default()
+    store::read_settings(&text(home))
+}
+
+/// The store's config as it is, every line (savers::claude_md_switch also reads the lines
+/// store::read_settings skips): empty when there is no config file or it cannot be read (bytes
+/// that are not UTF-8 read as U+FFFD).
+pub fn text(home: &Path) -> String {
+    fs::read(path(home)).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default()
 }
 
 /// A setting's value: its first line's, as the store's readers take it.

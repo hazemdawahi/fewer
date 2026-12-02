@@ -132,8 +132,9 @@ Use Claude Code as usual, in any project: it uses Fewer by itself. These are for
 | `fewer analyze` | The Fewer map: where your tokens go, what Fewer saved, what could save more |
 | `fewer memory` | What Fewer saved, its size, and delete what you want |
 | `fewer off` / `fewer on` | Turn Fewer off or on |
+| `fewer subagents claude-md on` / `off` | Subagents, workflows and helpers start with your CLAUDE.md files, or not (the default) |
 
-In a Claude Code chat: `/fewer-tokens`, `/fewer-analyze`, `/fewer-memory`, `/fewer-off`, `/fewer-on`.
+In a Claude Code chat: `/fewer-tokens`, `/fewer-analyze`, `/fewer-memory`, `/fewer-off`, `/fewer-on`, `/fewer-subagents-claude-md` (and its `-on`, `-off`).
 
 When you switch tasks, type `/clear`: Fewer carries over where you were, and the new chat costs
 far less than a long one.

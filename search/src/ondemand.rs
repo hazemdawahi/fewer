@@ -148,9 +148,10 @@ their answers in order (under a heading each when there are several). Each argum
 when every one holds a space; otherwise all the words are one job. With fewer on each helper is
 fewer's worker (--agent fewer-worker: the lean rules for one job). A helper starts without your
 CLAUDE.md files (each step stays small): the job is all it gets, so write any rule it must keep
-into the job. Each runs on your chat's model (or CLAUDE_CODE_SUBAGENT_MODEL, when you set it to
-a model). Their tokens are added to helpers.jsonl in the store (FEWER_HOME), for the tokens
-report. FEWER_HELPER_SETTINGS (a file or JSON) is given to each as --settings. claude is
+into the job, or run fewer subagents claude-md on to start helpers with your CLAUDE.md files.
+Each runs on your chat's model (or CLAUDE_CODE_SUBAGENT_MODEL, when you set it to a model). Their
+tokens are added to helpers.jsonl in the store (FEWER_HOME), for the tokens report.
+FEWER_HELPER_SETTINGS (a file or JSON) is given to each as --settings. claude is
 FEWER_CLAUDE_BIN, else the claude on PATH, else the one that comes with the Claude Code
 extension of VS Code, Cursor, Windsurf or VSCodium.";
 
@@ -162,8 +163,10 @@ the Workflow tool, turned on and allowed for this session alone: your yes to thi
 the yes to the workflow, and its agents' own steps still go through your permission rules)
 that writes and runs one workflow for JOB, giving every workflow agent fewer's lean type, and
 prints its answer. The workflow's session and its agents start without your CLAUDE.md files (each
-step stays small): the job is all they get. Its session runs on your chat's model. Its tokens,
-its workflow agents' included, are added to helpers.jsonl in the store (FEWER_HOME). claude is
+step stays small): the job is all they get, so write any rule they must keep into the job, or
+run fewer subagents claude-md on to start them with your CLAUDE.md files. Its session runs on
+your chat's model. Its tokens, its workflow agents' included, are added to helpers.jsonl in the
+store (FEWER_HOME). claude is
 FEWER_CLAUDE_BIN, else the claude on PATH, else the one that comes with the Claude Code
 extension of VS Code, Cursor, Windsurf or VSCodium.";
 
@@ -669,8 +672,11 @@ struct Done {
 /// What a helper's or a workflow's own session leaves out (read from Claude Code 2.1.287 and
 /// measured, 2026-11-24): its title (a side call of ~900 tokens), the commit lines' note (moved
 /// into the Bash tool's text), the token countdown, and the CLAUDE.md files (~450 tokens a step:
-/// the main session writes the job, fewer's worker rules carry what it needs). Background tasks
-/// stay on: a long command still goes on when it passes its time.
+/// the main session writes the job, fewer's worker rules carry what it needs), unless
+/// `subagents_claude_md = on` (session_env). Background tasks stay on: a long command still goes
+/// on when it passes its time. `fewer look` (look.rs) has all of it, the CLAUDE.md files left out
+/// whatever the switch says: it only tells the main session what a picture shows, with no tools,
+/// in the store's folder.
 pub const SESSION_ENV: [(&str, &str); 4] = [
     ("CLAUDE_CODE_DISABLE_TERMINAL_TITLE", "1"),
     ("CLAUDE_CODE_ATTRIBUTION_ANNOUNCEMENT", "0"),
@@ -679,16 +685,26 @@ pub const SESSION_ENV: [(&str, &str); 4] = [
 ];
 /// A helper also leaves out the notes Claude Code adds to each step for an interactive session
 /// (IDE context, add-ons' instructions, reminders); a workflow's session keeps them, as its
-/// agents' results come to it.
+/// agents' results come to it, and so does a helper with `subagents_claude_md = on` (session_env).
 pub const HELPER_ENV: [(&str, &str); 1] = [("CLAUDE_CODE_DISABLE_ATTACHMENTS", "1")];
 
-fn run_one(kind: &str, claude: &Path, job: &str, extra: &[&str], settings: Option<&Json>) -> Done {
+/// The environment of a helper's (`kind` "helper") or a workflow's own session: SESSION_ENV, and
+/// HELPER_ENV for a helper. With `claude_md` (`subagents_claude_md = on` in the store's config,
+/// savers::CLAUDE_MD_SWITCH) the CLAUDE.md files are not turned off: the session loads them as
+/// Claude Code does, and a workflow's agents get them from it (fewer-worker without omitClaudeMd).
+/// A helper then keeps Claude Code's notes too (no HELPER_ENV), as a workflow's session does: a
+/// subfolder's CLAUDE.md comes as one of them when the helper reads a file there (2.1.332:
+/// CLAUDE_CODE_DISABLE_ATTACHMENTS leaves out every note, that one included; no setting leaves out
+/// the others alone).
+pub fn session_env(kind: &str, claude_md: bool) -> Vec<(&'static str, &'static str)> {
+    let helper: &[(&'static str, &'static str)] = if kind == "helper" && !claude_md { &HELPER_ENV } else { &[] };
+    SESSION_ENV.iter().chain(helper).filter(|(k, _)| !(claude_md && *k == "CLAUDE_CODE_DISABLE_CLAUDE_MDS")).copied().collect()
+}
+
+fn run_one(kind: &str, claude: &Path, job: &str, extra: &[&str], settings: Option<&Json>, env: &[(&str, &str)]) -> Done {
     let mut cmd = Command::new(claude);
     cmd.arg("-p").arg(job).args(["--output-format", "json"]).args(extra);
-    cmd.envs(SESSION_ENV);
-    if kind == "helper" {
-        cmd.envs(HELPER_ENV);
-    }
+    cmd.envs(env.iter().copied());
     if let Some(s) = settings {
         cmd.arg("--settings").arg(s.to_string());
     }
@@ -751,8 +767,11 @@ fn run(kind: &str, jobs: &[String], extra: &[&str], more: Option<&Json>, model: 
     if let Some(m) = &model {
         extra.extend(["--model", m.as_str()]);
     }
+    // (the CLAUDE.md files as the store's config says now: subagents_claude_md = on)
+    let claude_md = crate::store::home().is_ok_and(|h| crate::savers::claude_md_on(&crate::config::text(&h)));
+    let env = session_env(kind, claude_md);
     let done: Vec<Done> = std::thread::scope(|sc| {
-        let handles: Vec<_> = jobs.iter().map(|job| sc.spawn(|| run_one(kind, &claude, job, &extra, settings.as_ref()))).collect();
+        let handles: Vec<_> = jobs.iter().map(|job| sc.spawn(|| run_one(kind, &claude, job, &extra, settings.as_ref(), &env))).collect();
         handles.into_iter().map(|h| h.join().unwrap_or(Done { ok: false, answer: String::new(), why: Some("it stopped".into()) })).collect()
     });
     let several = jobs.len() > 1;
@@ -954,6 +973,30 @@ mod tests {
         std::fs::remove_file(&d).unwrap();
         assert!(helper_settings(Some("/no/such/file"), None).unwrap_err().contains("FEWER_HELPER_SETTINGS /no/such/file"));
         assert!(helper_settings(Some("[1]"), None).unwrap_err().contains("not JSON") || helper_settings(Some("{]"), None).is_err());
+    }
+
+    #[test]
+    fn the_claude_md_files_only_with_the_switch() {
+        // (GitHub issue #1) off: a helper's and a workflow's session start without the CLAUDE.md
+        // files; on (subagents_claude_md = on), with them, and a helper keeps Claude Code's notes
+        // (a subfolder's CLAUDE.md comes as one), as a workflow's session does; nothing else
+        // changes
+        let set = |v: Vec<(&str, &str)>| v.into_iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>();
+        let base = ["CLAUDE_CODE_DISABLE_TERMINAL_TITLE=1", "CLAUDE_CODE_ATTRIBUTION_ANNOUNCEMENT=0", "CLAUDE_CODE_TOTAL_TOKENS_REMINDER=off"];
+        let no_md = "CLAUDE_CODE_DISABLE_CLAUDE_MDS=1";
+        let notes = "CLAUDE_CODE_DISABLE_ATTACHMENTS=1";
+        assert_eq!(set(session_env("helper", false)), [&base[..], &[no_md, notes][..]].concat());
+        assert_eq!(set(session_env("workflow", false)), [&base[..], &[no_md][..]].concat());
+        assert_eq!(set(session_env("helper", true)), base);
+        assert_eq!(set(session_env("workflow", true)), base);
+        // (fewer look keeps them out whatever the switch says: it takes SESSION_ENV as it is)
+        assert!(SESSION_ENV.contains(&("CLAUDE_CODE_DISABLE_CLAUDE_MDS", "1")));
+        // the help texts: write the rules into the job, or turn the switch on with its command
+        for help in [HELPER_HELP, WORKFLOW_HELP] {
+            let flat = help.split_whitespace().collect::<Vec<_>>().join(" ");
+            assert!(flat.contains("start without your CLAUDE.md files") || flat.contains("starts without your CLAUDE.md files"), "{flat}");
+            assert!(flat.contains("must keep into the job, or run fewer subagents claude-md on to start") && flat.contains("with your CLAUDE.md files."), "{flat}");
+        }
     }
 
     #[test]
