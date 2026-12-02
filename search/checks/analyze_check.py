@@ -18,9 +18,16 @@ fewer's saved copy (`sessions sync`, fewer-pack: PACK). The agents (Claude Code'
 .meta.json): the same tokens by who did the work (the chats, an Explore helper by the Agent call that
 started it, a workflow's agent, fewer's own runs and a chat Claude Code kept of one), each kind's
 agents run and what Fewer saved in its replies, and the most at once, against Python's own count;
-the data's keys are the page's sample's (map_page/sample.json). Then the page's own tests
-(map_page/run.js) with node or bun when one is found (passed over, and said, when neither is).
-Every process gets a made-up HOME and agents' folders (safe_env.py); WORK is a new scratch folder.
+the data's keys are the page's sample's (map_page/sample.json). Then the estimates of Fewer's
+features that keep no record: with none of them in the chats, no switch for them; then made-up chats
+showing each (read-ahead's text as Claude Code keeps it, a `fewer read` of a long file with a fold, a
+`fewer web` answer read again until a compaction, a helper run as fewer-worker, a /clear with Fewer's
+handoff card; not what read-ahead did not give whole, a `fewer web --help`, a `fewer web` in the
+background, a `fewer read` Claude Code showed in part), each switch on with Python's own estimate
+(capped), the summary's "about" and "estimated"; read-ahead turned off, Fewer off: not theirs. Then
+the page's own tests (map_page/run.js) with node or bun when one is found (passed over, and said,
+when neither is). Every process gets a made-up HOME and agents' folders (safe_env.py); WORK is a new
+scratch folder.
 """
 import datetime, importlib.util, json, math, os, pty, re, select, shutil, subprocess, sys, time
 
@@ -100,6 +107,14 @@ class Chat:
         """An Agent call's result as Claude Code 2.1.332 writes it: it names the helper (agentId)."""
         self.lines.append({"type": "user", "cwd": PROJ, "sessionId": self.sid, "timestamp": t, "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": tid, "content": [{"type": "text", "text": "found it"}]}]},
                            "toolUseResult": {"status": "completed", "agentId": agent, "content": [{"type": "text", "text": "found it"}]}})
+
+    def hook(self, t, event, text):
+        # (a hook's text as Claude Code 2.1.332 keeps it: an attachment line)
+        self.lines.append({"type": "attachment", "cwd": PROJ, "sessionId": self.sid, "isSidechain": False, "timestamp": t, "version": "2.1.332",
+                           "attachment": {"type": "hook_additional_context", "content": [text], "hookName": event, "toolUseID": "hook-1", "hookEvent": event}})
+
+    def compacted(self, t):
+        self.lines.append({"type": "user", "cwd": PROJ, "sessionId": self.sid, "isCompactSummary": True, "timestamp": t, "message": {"role": "user", "content": "the summary"}})
 
     def write(self, rel=None, mtime=None):
         p = os.path.join(FOLDER, rel or self.sid + ".jsonl")
@@ -526,7 +541,95 @@ ok(code == 0 and "fewer memory sessions on" in out and out.endswith("Your Fewer 
 # (the chats it saved before still counted, from its copies)
 ok("tokens Claude read and wrote: 10 chats, 11 messages, %s replies" % want_replies in out, "sessions off: the saved chats:\n%s" % out)
 
-# 8. the page's own tests (map_page/run.js: the page this fewer writes, run in a fake DOM), with node
+# 8. the estimates of Fewer's features that keep no record: none in the chats (chat A's `fewer read`
+# and `fewer web` have no output), no switch for them
+EST = ["whole-files", "read-ahead", "web-short", "lean-helpers", "carry-over"]
+with open(HOME + "/config", "w") as f:
+    f.write("dna = off\nsessions = on\nsavers.on = %s\n" % ON)
+code, out, err = run("--json")
+got = json.loads(out) if code == 0 else {}
+ok(code == 0 and got.get("switches") and not [s for s in got["switches"] if s["id"] in EST], "no feature in the chats, no estimate: %s" % out[-400:])
+# a chat with read-ahead's text (two files and a command of the four things it gave whole: 3 at
+# most; not the outline of many files, nor a test run it stopped), a `fewer read` of 4,500 lines with
+# a fold (3 Read calls, 2 spared; the fold 30,000 characters at most) and a `fewer web` answer of
+# 2,000 characters, read again until a compaction (the last reply before it with 3,000 tokens of
+# room); none of a `fewer web --help`, a `fewer web` in the background (its result Claude Code's
+# notice), a `fewer read` Claude Code saved to a file and showed in part
+HEAD = re.search(r'pub const HEAD: &str = "(.*?)";', open(os.path.join(HERE, "..", "src", "ahead.rs")).read()).group(1)
+AHEAD = (HEAD + "\n$ fewer read d1.py d2.py d3.py d4.py\n4 files, 53,104 bytes together, past the 10,000 characters shown at once: each file's lines\n"
+         + "$ fewer test -- pytest -q\nrunning 40 tests\n(still running after 30 seconds: stopped; run it yourself)\n"
+         + "$ fewer read src/a.py src/b.py\n== src/a.py (1 line)\n1 x\n$ fewer run --short -- cargo test\nok\n$ fewer web \"(your message)\"\nan answer\n")
+TEMPLATE = ["row «a» start", "value «a»", "more «a» text here", "end"]
+FOLD = "2-4401: 1100 copies of block T1 (4 lines, no empty line between; copy k (from 0) at line 2+4k), differing only in «a»:\n" + "".join("  | %s\n" % t for t in TEMPLATE) + "  «a» = 1-1100\n"
+BIG = "== data/big.txt (4,500 lines)\n1 first\n" + FOLD + "4402 last\n"
+SID_E, SID_F, SID_G = "eeeeeeee-0000-4000-8000-00000000000e", "ffffffff-0000-4000-8000-00000000000f", "99999999-0000-4000-8000-000000000009"
+e = Chat(SID_E)
+e.said(when(1), "read src/a.py and src/b.py, run cargo test")
+e.hook(when(1, 1), "UserPromptSubmit", AHEAD)
+e.reply("e1", when(1, 5), (1, 1000, 9000, 10), [bash("x1", "fewer read data/big.txt", "read"), bash("x2", 'fewer web "rust 1.90"', "web"), bash("x3", "fewer web --help", "web"),
+                                                 tool("x4", "Bash", "web", command='fewer web "rust 1.91"', run_in_background=True), bash("x5", "fewer read data/seq.txt", "read")])
+e.result(when(1, 10), "x1", BIG)
+e.result(when(1, 11), "x2", "w" * 2000)
+e.result(when(1, 12), "x3", "usage: fewer web QUESTION\n" * 80)
+e.result(when(1, 13), "x4", "Command running in background with ID: bk3a9x2. Output is being written to: /x/bk3a9x2.output")
+e.result(when(1, 14), "x5", "<persisted-output>\nOutput too large (212.7KB). Full output saved to: /x/x5.txt\n\nPreview (first 2KB):\n== data/seq.txt (100,000 lines)\n1 row 1 value\n")
+e.reply("e2", when(1, 20), (1, 2000, 18000, 10))
+e.reply("e3", when(1, 30), (1, 99, 196900, 10))
+e.compacted(when(1, 40))
+e.reply("e4", when(1, 50), (1, 100, 1000, 10))
+e.write()
+# a helper Claude Code ran as fewer-worker (the meta file beside its transcript says so), and one of
+# its own
+for name, kind in (("lw1", "fewer-worker"), ("lg1", "general-purpose")):
+    helper_file(SID_E, "subagents/agent-%s.jsonl" % name, [(name, when(1, 15), (5, 2000, 1000, 95), None)])
+    with open(os.path.join(FOLDER, SID_E, "subagents", "agent-%s.meta.json" % name), "w") as f:
+        json.dump({"agentType": kind}, f)
+# a /clear: the chat it ended read src/c.py (8,000 characters) and changed it; the new chat's card
+# names it
+fc = Chat(SID_F)
+fc.said(when(1, 100), "fix c.py")
+fc.reply("f1", when(1, 105), (1, 100, 1000, 10), [tool("y1", "Read", "read", file_path=PROJ + "/src/c.py")])
+fc.result(when(1, 106), "y1", "c" * 8000)
+fc.reply("f2", when(1, 110), (1, 100, 1000, 10), [tool("y2", "Edit", "fix", file_path=PROJ + "/src/c.py")])
+fc.write()
+g = Chat(SID_G)
+g.hook(when(1, 200), "SessionStart", "Carried over from your chat before /clear: where the person was. fewer keeps that chat whole, word for word.\n  Files changed: src/c.py\n")
+g.said(when(1, 205), "go on")
+g.reply("g1", when(1, 210), (1, 100, 1000, 10))
+g.write()
+web_kept = (min(2000 * 407892 / 42473, 30000) - 2000) / 4.0
+fold = min(1100 * sum(len(re.sub("«[^»]*»", "a", t)) + 3 for t in TEMPLATE) - len(FOLD.encode()), 30000) / 4.0
+want_est = [
+    ("whole-files", {"read": rround(2 * 20001 + fold)}),
+    ("read-ahead", {"test": 10001, "read": 2 * 10001}),
+    ("web-short", {"web": rround(web_kept + 3000)}),
+    ("lean-helpers", {"help": (5 + 2000 + 1000 + 95) // 2}),
+    ("carry-over", {"read": 8000 // 4}),
+]
+code, out, err = run("--json")
+got = json.loads(out) if code == 0 else {}
+est = [(s["id"], s["effect"]) for s in got.get("switches", []) if s["id"] in EST]
+ok(est == want_est and all(s["on"] and s["by"] == "fewer" for s in got.get("switches", []) if s["id"] in EST), "the estimates:\n%r\nwant\n%r" % (est, want_est))
+on = [s for s in got.get("switches", []) if s["on"]]
+ok(got.get("estimate") is True and got.get("activities") and all(a["saved"] == sum(s["effect"].get(a["id"], 0) for s in on) for a in got["activities"]), "the switches on add up to saved: %s" % out[-600:])
+print("the estimates: %s" % json.dumps(est))
+code, out, err = run("--no-open")
+print(out)
+for part in ("whole files in one read (about ", "estimated from 1 fewer read of long or repeating files)", "read-ahead (about ", "estimated from 1 message answered with what it read ahead)",
+             "short web answers (about ", "estimated from 1 fewer web answer)", "lean helpers (about 1,550 tokens, estimated from 1 helper run as fewer-worker)",
+             "the carry-over after /clear (about 2,000 tokens, estimated from 1 /clear with Fewer's handoff)"):
+    ok("\n  Fewer saved about " in out and part in out.split("\n  Fewer saved about ", 1)[-1].split("\n", 1)[0], "summary: %s:\n%s" % (part, out))
+# read-ahead turned off: not its switch; Fewer off: none of them
+with open(HOME + "/config", "a") as f:
+    f.write("ahead = off\n")
+code, out, err = run("--json")
+ok(code == 0 and [s["id"] for s in json.loads(out)["switches"] if s["id"] in EST] == [x for x in EST if x != "read-ahead"], "ahead = off: %s" % out[-400:])
+with open(HOME + "/config", "a") as f:
+    f.write("savers.off = %s\n" % when(0, -60, z=False))
+code, out, err = run("--json")
+ok(code == 0 and not [s for s in json.loads(out)["switches"] if s["id"] in EST], "Fewer off: no estimate: %s" % out[-400:])
+
+# 9. the page's own tests (map_page/run.js: the page this fewer writes, run in a fake DOM), with node
 # or bun when one is found on the caller's PATH
 runner = shutil.which("node", path=safe.caller.get("PATH", "")) or shutil.which("bun", path=safe.caller.get("PATH", ""))
 if runner:

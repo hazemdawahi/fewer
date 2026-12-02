@@ -5,7 +5,9 @@
 - New: `fewer analyze`, and `/fewer-analyze` in a chat: the Fewer map of your last 30 days. It
   counts, on this computer, where your Claude Code tokens went (running tests, changing files,
   reading files, answering in words, finding things, other commands, helpers and workflows, the
-  web), what Fewer saved in each, and what could save more: the reminder to /clear a long chat,
+  web), what Fewer saved in each (about, estimated from your chats, for what keeps no record:
+  read-ahead, whole files, short web answers, lean helpers and the carry-over after /clear), and
+  what could save more: the reminder to /clear a long chat,
   or a smaller start. It prints a short summary, writes the map as one page in Fewer's store and
   opens it in your browser (`--no-open`: not; `--json`: its numbers only), and in a terminal asks
   before turning on what could save more. The map also shows who did the work: your chats,

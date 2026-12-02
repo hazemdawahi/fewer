@@ -29,10 +29,25 @@
 //! Claude Code would have kept of the output (its first 30,000 characters at most: CC_KEEPS) and
 //! the view, kept out of the chat once for every later reply of it in the window that would have
 //! read it again (until the chat was compacted), each reply's part no more than the room its
-//! context window had left. Fewer keeps no record of what read-ahead, `fewer read`, `fewer web`,
-//! its helpers or the carry-over after /clear saved: those are left out, never guessed. While
-//! Fewer is off, what it saved before is said in the summary only: the map's switches are the
-//! ones on now (an off switch's tokens are what it would save, and those Fewer cannot know).
+//! context window had left. While Fewer is off, what it saved before is said in the summary only:
+//! the map's switches are the ones on now (an off switch's tokens are what it would save, and
+//! those Fewer cannot know).
+//!
+//! What Fewer's features that keep no record saved (estimates, 2026-12-01: "let it guess"), each
+//! a switch on only where the chats show the feature was used, from the chats (a pass of their own
+//! over them) and Fewer's measured ratios alone, each capped: read-ahead (its hook's text, which
+//! Claude Code keeps in the transcript as a `hook_additional_context` attachment): the files and
+//! commands it gave whole (3 at most; not a run it stopped, nor the outline of many files) each a
+//! reply spared, of the chat's size at the reply that answered; whole files (`fewer read`, its
+//! output shown whole): the Read calls of 2,000 lines its longest file shown in one go would have
+//! taken, less one (READ_MOST at most), each of the chat's size at the next reply, and what its
+//! folds left out (bytes/4, once, CC_KEEPS at most); short web answers (`fewer web` with a
+//! question, not in the background): the answer's tokens times the benchmark's web ratio less one,
+//! at most what Claude Code keeps of an output, read again as a short output is; lean helpers
+//! (agents Claude Code ran as fewer-worker, as its file beside each one's transcript says):
+//! LEAN_HELPER_RATE of their tokens; the carry-over after /clear (Fewer's handoff card): the
+//! earlier reads, in the chat the /clear ended, of the files the card names, CARRY_MOST a /clear
+//! at most.
 //!
 //! What more could save (estimates): the reminder to /clear a long chat (the line of Fewer's
 //! plugin), when the plugin is not installed and a chat re-read more than LONG tokens a reply: what
@@ -1468,6 +1483,698 @@ fn writes(p: &str, rest: &[String]) -> bool {
     }
 }
 
+// ---------------------------------------------------------------------------- estimates
+
+/// Claude Code's Read gives a file this many lines a call: a longer one takes a call a piece.
+const READ_LINES: u64 = 2_000;
+/// The benchmark's web tasks (README): Claude Code alone read 407,892 tokens, Fewer 42,473 (9.6x).
+const WEB_RATIO: f64 = 407_892.0 / 42_473.0;
+/// What a lean helper (fewer-worker) keeps out per token it used: a placeholder for the
+/// multi-agent benchmark's number, cautious until it is measured (a lean helper uses at most half
+/// of what a Claude Code helper would).
+const LEAN_HELPER_RATE: f64 = 0.5;
+/// The replies read-ahead spares a message at most (the files and commands it gave), and the
+/// tokens the carry-over saves a /clear at most.
+const AHEAD_MOST: usize = 3;
+const CARRY_MOST: u64 = 20_000;
+/// How read-ahead's text and the handoff card after a /clear begin.
+const AHEAD_MARK: &str = "fewer, before your first reply";
+const CARD_HEAD: &str = "Carried over from your chat before /clear:";
+
+/// What Fewer's features that keep no record saved, estimated from the chats: tokens by activity,
+/// and how often each was used (messages read-ahead answered, `fewer read` views that spared a
+/// read, `fewer web` answers); the handoff cards after a /clear, matched with their chats later.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Est {
+    pub ahead: [f64; 8],
+    pub whole: [f64; 8],
+    pub web: [f64; 8],
+    pub ahead_n: u64,
+    pub whole_n: u64,
+    pub web_n: u64,
+    pub cards: Vec<Card>,
+}
+
+impl Est {
+    fn add(&mut self, o: &Est) {
+        for k in 0..8 {
+            self.ahead[k] += o.ahead[k];
+            self.whole[k] += o.whole[k];
+            self.web[k] += o.web[k];
+        }
+        self.ahead_n += o.ahead_n;
+        self.whole_n += o.whole_n;
+        self.web_n += o.web_n;
+        self.cards.extend(o.cards.iter().cloned());
+    }
+}
+
+/// A handoff card after a /clear: the chat that shows it (its id), when, its folder, and the files
+/// the card names (as it shows them: from the folder).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Card {
+    pub chat: String,
+    pub ts: String,
+    pub cwd: String,
+    pub files: Vec<String>,
+}
+
+/// A `fewer read` or a `fewer web` whose output is awaited.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum FewerCall {
+    Read,
+    Web,
+}
+
+/// One file of a chat as its estimates read it, apart from the map's counts (its own pass over the
+/// file, as lean_helpers and carry_over make theirs): its thread (a helper's own file: `helper`),
+/// the replies seen (by message id), its folder; the calls awaited (by their ids, with their
+/// activity); what read-ahead gave, waiting for the reply that answers it; the most Read calls a
+/// `fewer read` view spared, with its activity, waiting for the thread's next reply (its size
+/// each); the `fewer web` answers each later reply of the thread would have read again, longer.
+#[derive(Default)]
+struct EstRead {
+    helper: bool,
+    seen: HashSet<String>,
+    cwd: String,
+    calls: HashMap<String, (FewerCall, usize)>,
+    ahead_next: Vec<usize>,
+    whole_next: Option<(usize, u64)>,
+    web_waiting: [f64; 8],
+    got: Est,
+}
+
+impl EstRead {
+    fn new(helper: bool) -> EstRead {
+        EstRead { helper, ..EstRead::default() }
+    }
+
+    /// Whether the thread's next reply makes tokens of what waits for it.
+    fn waiting(&self) -> bool {
+        !self.ahead_next.is_empty() || self.whole_next.is_some() || self.web_waiting.iter().any(|&x| x > 0.0)
+    }
+
+    /// One line. Only a line that can matter is parsed: a reply's line with a tool call, or any
+    /// while something waits for the next reply; a compaction; read-ahead's or a handoff's text; an
+    /// awaited call's result; the first naming a folder.
+    fn line(&mut self, l: &[u8], since: &str) {
+        let Ok(s) = std::str::from_utf8(l) else { return };
+        let reply = s.contains("\"usage\"") && (s.contains("\"tool_use\"") || self.waiting());
+        let hook = s.contains("\"hook_additional_context\"") && (s.contains(AHEAD_MARK) || s.contains(CARD_HEAD));
+        let awaited = !self.calls.is_empty() && s.contains("\"tool_result\"") && self.calls.keys().any(|id| s.contains(id.as_str()));
+        let folder = self.cwd.is_empty() && s.contains("\"cwd\"");
+        if !(reply || hook || awaited || folder || s.contains("\"isCompactSummary\"")) {
+            return;
+        }
+        let Ok(o) = json::parse(l.trim_ascii()) else { return };
+        if self.cwd.is_empty()
+            && let Some(c) = o.get("cwd").and_then(Json::str)
+        {
+            self.cwd = c.to_string();
+        }
+        let ts = o.get("timestamp").and_then(Json::str).unwrap_or("");
+        let inside = !ts.is_empty() && ts >= since;
+        // (a line of the file's own thread: a helper's in its own file, else the main thread's)
+        let own = self.helper || o.get("isSidechain").and_then(Json::bool) != Some(true);
+        match o.get("type").and_then(Json::str) {
+            Some("assistant") if own => {
+                let Some(m) = o.get("message") else { return };
+                let Some(id) = m.get("id").and_then(Json::str) else { return };
+                // (a reply reads again all that came before it: once, by its first line read)
+                if self.seen.insert(id.to_string()) && inside {
+                    let u = m.get("usage");
+                    let n = |k: &str| u.and_then(|u| u.get(k)).and_then(Json::int).unwrap_or(0).max(0) as u64;
+                    self.reply(n("input_tokens") + n("cache_creation_input_tokens") + n("cache_read_input_tokens"));
+                }
+                let Some(Json::Arr(content)) = m.get("content") else { return };
+                for p in content.iter().filter(|p| p.get("type").and_then(Json::str) == Some("tool_use")) {
+                    let kind = if self.helper { HELP } else { tool_kind(p.get("name").and_then(Json::str).unwrap_or(""), p.get("input")) };
+                    self.call(p, kind);
+                }
+            }
+            // (a compaction: what came before it is not read again)
+            Some("user") if o.get("isCompactSummary").and_then(Json::bool) == Some(true) => self.close(),
+            Some("user") if awaited => self.result(&o, inside),
+            // (a hook's text Claude Code keeps: read-ahead's, the handoff card after a /clear)
+            Some("attachment") if hook && inside && own && !self.helper => self.attachment(&o, ts),
+            _ => {}
+        }
+    }
+
+    /// A tool call: a command that runs `fewer read` or `fewer web`, awaited; not one run in the
+    /// background (its result is Claude Code's notice that it runs, not the output).
+    fn call(&mut self, p: &Json, kind: usize) {
+        let (Some(id), Some("Bash" | "PowerShell")) = (p.get("id").and_then(Json::str), p.get("name").and_then(Json::str)) else { return };
+        let input = p.get("input");
+        if input.and_then(|i| i.get("run_in_background")).and_then(Json::bool) == Some(true) {
+            return;
+        }
+        if let Some(c) = fewer_call(input.and_then(|i| i.get("command")).and_then(Json::str).unwrap_or("")) {
+            self.calls.insert(id.to_string(), (c, kind));
+        }
+    }
+
+    /// A user line with tool results: an awaited call's output, counted in the window (`inside`)
+    /// unless it is an error or Claude Code showed it only in part (shown_in_part).
+    fn result(&mut self, o: &Json, inside: bool) {
+        let Some(Json::Arr(parts)) = o.get("message").and_then(|m| m.get("content")) else { return };
+        for p in parts.iter().filter(|p| p.get("type").and_then(Json::str) == Some("tool_result")) {
+            let Some((call, kind)) = p.get("tool_use_id").and_then(Json::str).and_then(|t| self.calls.remove(t)) else { continue };
+            let text = result_text(p.get("content"));
+            if !inside || p.get("is_error").and_then(Json::bool) == Some(true) || shown_in_part(&text) {
+                continue;
+            }
+            match call {
+                FewerCall::Web => {
+                    let kept = web_kept(text.len() as u64);
+                    if kept > 0.0 {
+                        self.web_waiting[kind] += kept;
+                        self.got.web_n += 1;
+                    }
+                }
+                FewerCall::Read => {
+                    let (pieces, folded) = whole_spared(&text);
+                    if pieces > 0 || folded > 0.0 {
+                        self.got.whole_n += 1;
+                        self.got.whole[kind] += folded;
+                        // (the reads of several views go side by side: the most of them)
+                        if pieces > self.whole_next.map_or(0, |(_, n)| n) {
+                            self.whole_next = Some((kind, pieces));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// A hook's text in the window: read-ahead's with a message (what it gave waits for the reply
+    /// that answers it), a handoff card after a /clear.
+    fn attachment(&mut self, o: &Json, ts: &str) {
+        let Some(a) = o.get("attachment").filter(|a| a.get("type").and_then(Json::str) == Some("hook_additional_context")) else { return };
+        let texts: Vec<&str> = match a.get("content") {
+            Some(Json::Arr(v)) => v.iter().filter_map(Json::str).collect(),
+            Some(Json::Str(s)) => vec![s.as_str()],
+            _ => return,
+        };
+        match a.get("hookEvent").and_then(Json::str) {
+            Some("UserPromptSubmit") => {
+                for t in texts.iter().filter(|t| t.starts_with(crate::ahead::HEAD)) {
+                    self.ahead_next.extend(ahead_given(t));
+                }
+                self.ahead_next.truncate(AHEAD_MOST);
+            }
+            Some("SessionStart") => {
+                for t in texts {
+                    let files = card_files(t);
+                    if !files.is_empty() {
+                        let chat = o.get("sessionId").and_then(Json::str).unwrap_or("").to_string();
+                        let cwd = o.get("cwd").and_then(Json::str).unwrap_or(&self.cwd).to_string();
+                        self.got.cards.push(Card { chat, ts: ts.to_string(), cwd, files });
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// A reply of the thread in the window that read `context` tokens: what read-ahead gave and a
+    /// `fewer read` view spared, a reply of its size each; the `fewer web` answers before it, in the
+    /// room its window had left.
+    fn reply(&mut self, context: u64) {
+        if !self.ahead_next.is_empty() {
+            let saved = round_trips(&self.ahead_next, context);
+            for k in 0..8 {
+                self.got.ahead[k] += saved[k] as f64;
+            }
+            self.got.ahead_n += 1;
+            self.ahead_next.clear();
+        }
+        if let Some((kind, pieces)) = self.whole_next.take() {
+            self.got.whole[kind] += (pieces * context) as f64;
+        }
+        let waiting: f64 = self.web_waiting.iter().sum();
+        if waiting > 0.0 {
+            let window = if context > WINDOW { WINDOW_1M } else { WINDOW };
+            let room = window.saturating_sub(context) as f64;
+            let part = if waiting > room { room / waiting } else { 1.0 };
+            for k in 0..8 {
+                self.got.web[k] += self.web_waiting[k] * part;
+            }
+        }
+    }
+
+    /// A compaction or the file's end: the answers before it are not read again.
+    fn close(&mut self) {
+        self.web_waiting = [0.0; 8];
+    }
+}
+
+/// The `fewer read` or `fewer web` a command runs: its one fewer stage, alone in its pipeline (an
+/// output cut by a `| head` is not the view), with a file or a question (`fewer web --help` and a
+/// call of flags only show no view).
+fn fewer_call(cmd: &str) -> Option<FewerCall> {
+    let mut found = None;
+    for pipe in shell(cmd) {
+        for st in &pipe {
+            let Some((p, rest)) = program(&st.words) else { continue };
+            if p != "fewer" {
+                continue;
+            }
+            let args = past_flags(rest);
+            let call = match args.first().map(String::as_str) {
+                Some("read") => FewerCall::Read,
+                Some("web") => FewerCall::Web,
+                _ => return None,
+            };
+            if found.is_some() || pipe.len() > 1 || args[1..].iter().all(|a| a.starts_with('-')) || args[1..].iter().any(|a| a == "--help" || a == "-h") {
+                return None;
+            }
+            found = Some(call);
+        }
+    }
+    found
+}
+
+/// What read-ahead gave with a message (its hook's text, HEAD first): each file and command given,
+/// as the activity Claude would have spent a reply on, in order (a label line `$ fewer read a b`,
+/// `$ fewer run --short -- cargo test`, ..., and what it shows below it); those left out for want
+/// of room not, nor those it did not give whole (given_whole).
+fn ahead_given(text: &str) -> Vec<usize> {
+    // (each thing: the words after fewer's in its label, whether it was given, the lines below it)
+    let mut things: Vec<(Vec<String>, bool, String)> = Vec::new();
+    for l in text.lines().skip(1) {
+        let words: Vec<String> = l.strip_prefix("$ ").map(|label| label.split_whitespace().map(String::from).collect()).unwrap_or_default();
+        // (`cd DIR && fewer test -- ...`; fewer by its whole path, quoted)
+        match words.iter().position(|w| base(w.trim_matches(['\'', '"'])) == "fewer") {
+            Some(at) => things.push((words[at + 1..].to_vec(), !l.ends_with("(run it if the job needs it)"), String::new())),
+            None => {
+                if let Some((_, _, below)) = things.last_mut() {
+                    below.push_str(l);
+                    below.push('\n');
+                }
+            }
+        }
+    }
+    let mut v = Vec::new();
+    for (rest, _, _) in things.iter().filter(|(_, given, below)| *given && given_whole(below)) {
+        match rest.first().map(String::as_str) {
+            Some("read") => v.extend(std::iter::repeat_n(READ, rest.len().saturating_sub(1).max(1))),
+            Some("table" | "changes" | "web" | "run" | "test") => v.push(fewer_kind(rest)),
+            _ => {}
+        }
+    }
+    v
+}
+
+/// Whether what read-ahead shows below a label is the thing whole: not a run it stopped ("(still
+/// running after 30 seconds: stopped; run it yourself)"), not the outline of many files ("4 files,
+/// 53,104 bytes together, past the ..."), not a file it stopped in ("… stopped at line 400 of
+/// ...").
+fn given_whole(below: &str) -> bool {
+    !below.trim_end().ends_with("stopped; run it yourself)") && !below.lines().any(|l| outline_line(l) || l.starts_with("… stopped at line "))
+}
+
+/// The first line of a `fewer read` view of many files past what it shows at once (their
+/// outlines): "4 files, 53,104 bytes together, past the 10,000 characters shown at once: ...".
+fn outline_line(l: &str) -> bool {
+    let rest = l.trim_start_matches(|c: char| c.is_ascii_digit());
+    rest.len() < l.len() && rest.starts_with(" files, ") && rest.contains(" bytes together, past the ")
+}
+
+/// read-ahead: each of the first AHEAD_MOST things given (`kinds`) a reply spared, of the chat's
+/// size at the reply that answered (`context`: its input, cache reads and writes).
+fn round_trips(kinds: &[usize], context: u64) -> [u64; 8] {
+    let mut out = [0u64; 8];
+    for &k in kinds.iter().take(AHEAD_MOST) {
+        out[k] += context;
+    }
+    out
+}
+
+/// The files a handoff card after a /clear names (its "Files changed" line); none for any other
+/// text.
+fn card_files(text: &str) -> Vec<String> {
+    if !text.starts_with(CARD_HEAD) {
+        return Vec::new();
+    }
+    text.lines().find_map(|l| l.strip_prefix("  Files changed: ")).map(|f| f.split(", ").filter(|f| !f.is_empty()).map(String::from).collect()).unwrap_or_default()
+}
+
+/// The lines of a file a `fewer read` header names ("== src/a.rs (1,985 lines)", "== a (3 lines,
+/// 1 secret hidden)").
+fn header_lines(l: &str) -> Option<u64> {
+    let rest = l.strip_prefix("== ")?.strip_suffix(')')?;
+    let inner = &rest[rest.rfind(" (")? + 2..];
+    let n = &inner[..inner.find(|c: char| !c.is_ascii_digit() && c != ',').unwrap_or(inner.len())];
+    if !inner[n.len()..].starts_with(" line") {
+        return None;
+    }
+    n.replace(',', "").parse().ok()
+}
+
+/// The number a line starts with ("12 fn main", "3-9: ...", "41 of a.rs").
+fn lead_number(s: &str) -> Option<u64> {
+    s[..s.find(|c: char| !c.is_ascii_digit()).unwrap_or(s.len())].parse().ok()
+}
+
+/// Whether a `fewer read` output is its view of many files (their outlines, not their lines).
+fn view_of_many(view: &str) -> bool {
+    view.lines().next().is_some_and(outline_line)
+}
+
+/// Whether Claude Code showed an output only in part: saved to a file with a preview of it, or
+/// cut (2.1.333: "<persisted-output>", "<truncated-output>").
+fn shown_in_part(text: &str) -> bool {
+    text.lines().any(|l| l.starts_with("<persisted-output>") || l.starts_with("<truncated-output>"))
+}
+
+/// The most Read calls one `fewer read` view is taken to have spared.
+const READ_MOST: u64 = 3;
+
+/// whole files: what a `fewer read` view spared: the Read calls past the first (pieces_spared),
+/// READ_MOST at most, and what its folds left out (fold_kept), in tokens (bytes/4), no more than
+/// Claude Code keeps of an output (CC_KEEPS).
+fn whole_spared(view: &str) -> (u64, f64) {
+    (pieces_spared(view).min(READ_MOST), fold_kept(view).min(CC_KEEPS) as f64 / 4.0)
+}
+
+/// whole files: the Read calls a `fewer read` view spared, its longest file's (read_pieces):
+/// Claude Code's Reads of several files go side by side, a reply for them all.
+fn pieces_spared(view: &str) -> u64 {
+    if view_of_many(view) {
+        return 0;
+    }
+    let mut spared = 0;
+    // (the file being shown: its lines, and the first of them shown)
+    let mut file: Option<(u64, Option<u64>)> = None;
+    for l in view.lines() {
+        if let Some(n) = header_lines(l) {
+            spared = spared.max(file.take().map_or(0, |(n, first)| read_pieces(n, first, None)));
+            file = Some((n, None));
+        } else if let Some(at) = l.strip_prefix("… stopped at line ").and_then(lead_number) {
+            spared = spared.max(file.take().map_or(0, |(n, first)| read_pieces(n, first, Some(at))));
+        } else if let Some((_, first @ None)) = &mut file {
+            *first = lead_number(l);
+        }
+    }
+    spared.max(file.map_or(0, |(n, first)| read_pieces(n, first, None)))
+}
+
+/// whole files: a file of `lines` lines shown in one go from its line `first` (1 when none was
+/// seen) to `stop` (the first not shown; its end when none) would have taken Claude Code's Read a
+/// call each READ_LINES: those calls, less the one made.
+fn read_pieces(lines: u64, first: Option<u64>, stop: Option<u64>) -> u64 {
+    let first = first.unwrap_or(1).max(1);
+    stop.unwrap_or(lines + 1).saturating_sub(first).div_ceil(READ_LINES).saturating_sub(1)
+}
+
+/// whole files: what the folds of a `fewer read` view left out, in bytes: each fold's copies at
+/// its template's size (template_bytes; a template shown earlier in the view found by its name),
+/// less the fold as shown; nothing in a view of many.
+fn fold_kept(view: &str) -> u64 {
+    if view_of_many(view) {
+        return 0;
+    }
+    let lines: Vec<&str> = view.lines().collect();
+    let mut sizes: HashMap<&str, u64> = HashMap::new();
+    let (mut kept, mut i) = (0, 0);
+    while i < lines.len() {
+        let Some((copies, name)) = fold_head(lines[i]) else {
+            i += 1;
+            continue;
+        };
+        let (start, mut size) = (i, 0);
+        i += 1;
+        while i < lines.len() && lines[i].starts_with("  ") {
+            if let Some(t) = lines[i].strip_prefix("  | ") {
+                size += template_bytes(t);
+            }
+            i += 1;
+        }
+        if size > 0 {
+            sizes.insert(name, size);
+        }
+        let shown: u64 = lines[start..i].iter().map(|l| l.len() as u64 + 1).sum();
+        kept += sizes.get(name).map_or(0, |s| (copies * s).saturating_sub(shown));
+    }
+    kept
+}
+
+/// A fold's first line ("2-41: 10 copies of block T1 (4 lines, ...), differing only in «a»:"):
+/// its copies and its block's name.
+fn fold_head(l: &str) -> Option<(u64, &str)> {
+    let (span, rest) = l.split_once(": ")?;
+    let (a, b) = span.split_once('-')?;
+    if a.is_empty() || b.is_empty() || !a.bytes().chain(b.bytes()).all(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    let (copies, rest) = rest.split_once(" copies of block ")?;
+    Some((copies.parse().ok()?, rest.split_once(" (")?.0))
+}
+
+/// A template line's size in a copy, at the least: each «letter» (or «letter:width») one
+/// character, two for the line's number and its space, one for its end.
+fn template_bytes(t: &str) -> u64 {
+    let (mut n, mut inside) = (3u64, false);
+    for c in t.chars() {
+        match c {
+            '«' => {
+                inside = true;
+                n += 1;
+            }
+            '»' => inside = false,
+            _ if !inside => n += c.len_utf8() as u64,
+            _ => {}
+        }
+    }
+    n
+}
+
+/// web-short: what a `fewer web` answer of `chars` characters kept out of a reply that read it, in
+/// tokens (bytes/4): Claude Code's own web reading took WEB_RATIO times Fewer's tokens in the
+/// benchmark, so the answer's tokens times WEB_RATIO less one, no more than Claude Code keeps of
+/// an output (CC_KEEPS).
+fn web_kept(chars: u64) -> f64 {
+    ((chars as f64 * WEB_RATIO).min(CC_KEEPS as f64) - chars as f64).max(0.0) / 4.0
+}
+
+/// lean-helpers: what the agents run as fewer-worker kept out, of their `tokens`.
+fn lean_saved(tokens: u64) -> u64 {
+    (tokens as f64 * LEAN_HELPER_RATE).round() as u64
+}
+
+/// carry-over: what a /clear's handoff card saved: the earlier reads of the files it names (their
+/// `bytes`), which Claude would have read again, in tokens (bytes/4), CARRY_MOST at most.
+fn carry_saved(bytes: &[u64]) -> u64 {
+    (bytes.iter().sum::<u64>() / 4).min(CARRY_MOST)
+}
+
+/// Each line of a file, as `f` takes it (the last one without its '\n' too); whether it was read.
+fn each_line_of(path: &Path, f: &mut dyn FnMut(&[u8])) -> bool {
+    let Ok(mut file) = std::fs::File::open(path) else { return false };
+    let len = file.metadata().map(|m| m.len()).unwrap_or(0);
+    match crate::sessions::each_line(&mut file, len, &mut |l| {
+        f(l);
+        Ok(())
+    }) {
+        Ok(rest) => {
+            f(&rest);
+            true
+        }
+        Err(_) => false,
+    }
+}
+
+/// Whether a file changed since `cutoff`.
+fn changed_since(p: &Path, cutoff: SystemTime) -> bool {
+    std::fs::metadata(p).and_then(|m| m.modified()).is_ok_and(|t| t >= cutoff)
+}
+
+/// The helpers and workflows' agents Claude Code ran as fewer-worker (the file it keeps beside an
+/// agent's transcript, agent-x.meta.json, names its agentType), changed in the window: their
+/// tokens in the window (each reply once, as the map counts them), and how many.
+fn lean_helpers(chats: &[(String, Vec<PathBuf>)], since: &str, cutoff: SystemTime) -> (u64, u64) {
+    let (mut tokens, mut n) = (0, 0);
+    for f in chats.iter().flat_map(|(_, files)| files.iter().skip(1)) {
+        let worker = changed_since(f, cutoff)
+            && std::fs::read(f.with_extension("meta.json")).ok().and_then(|b| json::parse(&b).ok()).is_some_and(|m| {
+                m.get("agentType").and_then(Json::str).is_some_and(|t| t == crate::savers::WORKER_AGENT || t.ends_with(&format!(":{}", crate::savers::WORKER_AGENT)))
+            });
+        if !worker {
+            continue;
+        }
+        let (mut seen, mut used) = (HashSet::new(), 0);
+        each_line_of(f, &mut |l| {
+            let Some(o) = std::str::from_utf8(l).ok().filter(|s| s.contains("\"usage\"")).and_then(|_| json::parse(l.trim_ascii()).ok()) else { return };
+            let Some(m) = o.get("message").filter(|_| o.get("type").and_then(Json::str) == Some("assistant")) else { return };
+            let ts = o.get("timestamp").and_then(Json::str).unwrap_or("");
+            if ts.is_empty() || ts < since || !m.get("id").and_then(Json::str).is_some_and(|id| seen.insert(id.to_string())) {
+                return;
+            }
+            let u = m.get("usage");
+            used += ["input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens"].iter().map(|k| u.and_then(|u| u.get(k)).and_then(Json::int).unwrap_or(0).max(0) as u64).sum::<u64>();
+        });
+        if used > 0 {
+            tokens += used;
+            n += 1;
+        }
+    }
+    (tokens, n)
+}
+
+/// What the handoff cards after a /clear carried over (each card's chat found among Claude Code's
+/// chats): the chat the /clear ended is the other one of its folder, changed in the window, that
+/// last changed a file the card names before the card; the files' reads in it (each one's largest
+/// Read result) are what Claude would have read again (carry_saved). Each chat of a folder is read
+/// once for all the folder's cards. The tokens, and the /clears.
+fn carry_over(cards: &[Card], chats: &[(String, Vec<PathBuf>)], cutoff: SystemTime) -> (u64, u64) {
+    let folder_of: HashMap<&str, &Path> = chats.iter().filter_map(|(id, f)| Some((id.as_str(), f.first()?.parent()?))).collect();
+    let card_folder: Vec<Option<&Path>> = cards.iter().map(|c| folder_of.get(c.chat.as_str()).copied()).collect();
+    // (the files as the transcripts name them: from the card's folder)
+    let files: Vec<Vec<String>> = cards.iter().map(|c| c.files.iter().map(|f| if Path::new(f).is_absolute() { f.clone() } else { Path::new(&c.cwd).join(f).to_string_lossy().into_owned() }).collect()).collect();
+    let mut best: Vec<Option<(String, Vec<u64>)>> = vec![None; cards.len()];
+    let mut folders: Vec<&Path> = card_folder.iter().flatten().copied().collect();
+    folders.sort();
+    folders.dedup();
+    for folder in folders {
+        for (id, f) in chats {
+            let Some(own) = f.first().filter(|p| p.parent() == Some(folder) && changed_since(p, cutoff)) else { continue };
+            // (the folder's cards but the chat's own)
+            let here: Vec<usize> = (0..cards.len()).filter(|&i| card_folder[i] == Some(folder) && cards[i].chat != *id).collect();
+            if here.is_empty() {
+                continue;
+            }
+            let wanted: Vec<(&[String], &str)> = here.iter().map(|&i| (files[i].as_slice(), cards[i].ts.as_str())).collect();
+            for (&i, got) in here.iter().zip(reads_before(own, &wanted)) {
+                if let Some((last, sizes)) = got
+                    && best[i].as_ref().is_none_or(|(b, _)| last > *b)
+                {
+                    best[i] = Some((last, sizes));
+                }
+            }
+        }
+    }
+    let (mut tokens, mut n) = (0, 0);
+    for (_, sizes) in best.iter().flatten() {
+        let saved = carry_saved(sizes);
+        if saved > 0 {
+            tokens += saved;
+            n += 1;
+        }
+    }
+    (tokens, n)
+}
+
+/// A chat's transcript, read once for several cards (each one's files and time): for each card,
+/// when the chat last changed one of its files before the card (None: never), and each file's
+/// largest Read result before it (bytes). Only a line with a file's path, or the result of a Read
+/// of one of the files, is parsed.
+fn reads_before(path: &Path, cards: &[(&[String], &str)]) -> Vec<Option<(String, Vec<u64>)>> {
+    let mut last = vec![String::new(); cards.len()];
+    let mut sizes: Vec<Vec<u64>> = cards.iter().map(|(files, _)| vec![0; files.len()]).collect();
+    // (each file: the cards that name it, and where)
+    let mut named: HashMap<&str, Vec<(usize, usize)>> = HashMap::new();
+    for (j, (files, _)) in cards.iter().enumerate() {
+        for (k, f) in files.iter().enumerate() {
+            named.entry(f.as_str()).or_default().push((j, k));
+        }
+    }
+    let mut reading: HashMap<String, &str> = HashMap::new();
+    each_line_of(path, &mut |l| {
+        let Ok(s) = std::str::from_utf8(l) else { return };
+        let path_named = s.contains("\"file_path\"") || s.contains("\"notebook_path\"");
+        if !path_named && !(s.contains("\"tool_result\"") && reading.keys().any(|id| s.contains(id.as_str()))) {
+            return;
+        }
+        let Ok(o) = json::parse(l.trim_ascii()) else { return };
+        let ts = o.get("timestamp").and_then(Json::str).unwrap_or("");
+        let Some(Json::Arr(parts)) = o.get("message").and_then(|m| m.get("content")).filter(|_| !ts.is_empty()) else { return };
+        for p in parts {
+            match p.get("type").and_then(Json::str) {
+                Some("tool_use") => {
+                    let input = p.get("input");
+                    let Some((&f, at)) = input.and_then(|i| i.get("file_path").or_else(|| i.get("notebook_path"))).and_then(Json::str).and_then(|f| named.get_key_value(f)) else { continue };
+                    match p.get("name").and_then(Json::str) {
+                        Some("Edit" | "MultiEdit" | "Write" | "NotebookEdit") => {
+                            for &(j, _) in at {
+                                if ts < cards[j].1 && ts > last[j].as_str() {
+                                    last[j] = ts.to_string();
+                                }
+                            }
+                        }
+                        Some("Read") => {
+                            if let Some(id) = p.get("id").and_then(Json::str) {
+                                reading.insert(id.to_string(), f);
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                Some("tool_result") => {
+                    let Some(f) = p.get("tool_use_id").and_then(Json::str).and_then(|t| reading.remove(t)) else { continue };
+                    let n = result_text(p.get("content")).len() as u64;
+                    for &(j, k) in named.get(f).map_or(&[][..], Vec::as_slice) {
+                        if ts < cards[j].1 {
+                            sizes[j][k] = sizes[j][k].max(n);
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+    });
+    last.into_iter().zip(sizes).map(|(l, s)| (!l.is_empty()).then_some((l, s))).collect()
+}
+
+/// One chat's estimates: each of its files read once (its own transcript first; a helper's file:
+/// the helper's thread).
+fn est_chat(files: &[PathBuf], since: &str) -> Est {
+    let mut out = Est::default();
+    for (k, p) in files.iter().enumerate() {
+        let mut e = EstRead::new(k > 0);
+        if each_line_of(p, &mut |l| e.line(l, since)) {
+            e.close();
+            out.add(&e.got);
+        }
+    }
+    out
+}
+
+/// The estimates of the chats (a chat none of whose files changed since the window began,
+/// `cutoff`, not read), on all cores; added in the chats' order (the same sums on every run).
+fn est_chats(chats: &[(String, Vec<PathBuf>)], since: &str, cutoff: SystemTime) -> Est {
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get()).clamp(1, 16);
+    let next = AtomicUsize::new(0);
+    let mut each: Vec<Option<Est>> = vec![None; chats.len()];
+    std::thread::scope(|s| {
+        let hs: Vec<_> = (0..threads)
+            .map(|_| {
+                s.spawn(|| {
+                    let mut got = Vec::new();
+                    loop {
+                        let i = next.fetch_add(1, Ordering::Relaxed);
+                        let Some((_, files)) = chats.get(i) else { break };
+                        if files.iter().any(|p| changed_since(p, cutoff)) {
+                            got.push((i, est_chat(files, since)));
+                        }
+                    }
+                    got
+                })
+            })
+            .collect();
+        for h in hs {
+            for (i, e) in h.join().unwrap_or_default() {
+                each[i] = Some(e);
+            }
+        }
+    });
+    let mut total = Est::default();
+    for e in each.iter().flatten() {
+        total.add(e);
+    }
+    total
+}
+
 // ---------------------------------------------------------------------------- the map
 
 /// One switch the map shows: its id, whether it is on now, who turns it ("fewer" or "claude"),
@@ -1492,6 +2199,11 @@ impl Switch {
 fn switch_name(id: &str) -> &'static str {
     match id {
         "short-output" => "shorter command output",
+        "whole-files" => "whole files in one read",
+        "read-ahead" => "read-ahead",
+        "web-short" => "short web answers",
+        "lean-helpers" => "lean helpers",
+        "carry-over" => "the carry-over after /clear",
         "clear-reminder" => "a reminder to /clear a long chat (Fewer's plugin)",
         "smaller-start" => "a smaller start",
         _ => "another switch",
@@ -1670,6 +2382,34 @@ fn start_left(places: &Places) -> Option<(Vec<String>, u64)> {
     (!names.is_empty() && tokens > 0).then_some((names, tokens))
 }
 
+/// The switches of Fewer's features that keep no record, on, each with its estimate where the
+/// chats show it was used (`ahead`: read-ahead is not turned off), in the map's order; the summary
+/// says "about" and "estimated" for each.
+fn estimates(chats: &[(String, Vec<PathBuf>)], since: &str, cutoff: SystemTime, ahead: bool) -> Vec<Switch> {
+    let e = est_chats(chats, since, cutoff);
+    let (lean, helpers) = lean_helpers(chats, since, cutoff);
+    let (carried, clears) = carry_over(&e.cards, chats, cutoff);
+    let one = |k: usize, n: u64| {
+        let mut v = [0u64; 8];
+        v[k] = n;
+        v
+    };
+    [
+        ("whole-files", rounded(&e.whole), format!("{} of long or repeating files", words(e.whole_n, "fewer read"))),
+        ("read-ahead", if ahead { rounded(&e.ahead) } else { [0; 8] }, format!("{} answered with what it read ahead", words(e.ahead_n, "message"))),
+        ("web-short", rounded(&e.web), words(e.web_n, "fewer web answer")),
+        ("lean-helpers", one(HELP, lean_saved(lean)), format!("{} run as fewer-worker", words(helpers, "helper"))),
+        ("carry-over", one(READ, carried), format!("{} with Fewer's handoff", words(clears, "/clear"))),
+    ]
+    .into_iter()
+    .filter(|(_, effect, _)| effect.iter().any(|&x| x > 0))
+    .map(|(id, effect, what)| {
+        let n: u64 = effect.iter().sum();
+        Switch { id, on: true, by: "fewer", effect, detail: format!("about {} token{}, estimated from {what}", human(n), if n == 1 { "" } else { "s" }) }
+    })
+    .collect()
+}
+
 /// The map of the last `days` days: the chats counted, fewer's own runs, the switches.
 pub fn analyze(home: &Path, places: &Places, days: u64, now_secs: i64) -> Map {
     let start = now_secs - days as i64 * 86_400;
@@ -1699,6 +2439,11 @@ pub fn analyze(home: &Path, places: &Places, days: u64, now_secs: i64) -> Map {
     // in the map's preview, and these were kept out already. The summary says them)
     if on && short.iter().any(|&x| x > 0) {
         switches.push(Switch { id: "short-output", on: true, by: "fewer", effect: short, detail: words(t.shortened, "output") });
+    }
+    // (what Fewer's features that keep no record saved, estimated: while Fewer is on, each where
+    // the chats show it was used; read-ahead while `ahead = off` does not turn it off)
+    if on {
+        switches.extend(estimates(&chats, &since, cutoff, config::get(&cfg, "ahead") != Some("off")));
     }
     let long = rounded(&t.long);
     if !crate::tokens::plugin_installed(places.claude.as_ref().ok().map(PathBuf::as_path)) && long.iter().any(|&x| x > 0) {
@@ -2521,5 +3266,210 @@ mod tests {
         assert!(off.not_read && off.t.chats == 0 && off.summary().contains("fewer memory sessions on"));
         std::fs::remove_dir_all(&d).unwrap();
         std::fs::remove_dir_all(&d2).unwrap();
+    }
+
+    /// A hook's text as Claude Code keeps it in a transcript (2.1.332): an attachment line.
+    fn hook_text(ts: &str, event: &str, text: &str, session: &str, cwd: &str) -> String {
+        let a = Json::o(vec![("type", "hook_additional_context".into()), ("content", Json::Arr(vec![text.into()])), ("hookName", event.into()), ("toolUseID", "hook-1".into()), ("hookEvent", event.into())]);
+        line(Json::o(vec![("type", "attachment".into()), ("timestamp", ts.into()), ("isSidechain", Json::Bool(false)), ("cwd", cwd.into()), ("sessionId", session.into()), ("attachment", a)]))
+    }
+
+    #[test]
+    fn read_ahead_a_reply_for_each_thing_it_gave() {
+        let text = format!(
+            "{}\n$ fewer read src/a.py src/b.py\n== src/a.py (1 line)\n1 $ not a label\n$ '/opt/my tools/fewer' run --short -- cargo test\nok\n$ fewer web \"(your message)\"\nan answer\n$ fewer table big.csv: left out, 12,000 characters (run it if the job needs it)\n",
+            crate::ahead::HEAD
+        );
+        assert_eq!(ahead_given(&text), [READ, READ, TEST, WEB]);
+        // (3 at most, each a reply of the chat's size)
+        assert_eq!(round_trips(&ahead_given(&text), 10_000), [10_000, 0, 20_000, 0, 0, 0, 0, 0]);
+        assert_eq!(ahead_given(&format!("{}\n$ cd sub && fewer test -- pytest -q\n$ fewer changes HEAD\n", crate::ahead::HEAD)), [TEST, READ]);
+        assert!(ahead_given("x\n$ cargo test\n").is_empty());
+        // not what it did not give whole: a run it stopped (a note left out below it), the outline
+        // of many files, a file it stopped in; a file given whole in a later part, yes
+        let stopped = "$ fewer test -- cargo test\nrunning 12 tests\n(still running after 30 seconds: stopped; run it yourself)\n$ fewer table big.csv: left out, 12,000 characters (run it if the job needs it)\n";
+        let many = "$ fewer read a.rs b.rs c.rs d.rs\n4 files, 53,104 bytes together, past the 10,000 characters shown at once: each file's lines\n== a.rs (900 lines)\n";
+        let cut = "$ fewer read big.rs\n== big.rs (9,000 lines)\n1 x\n… stopped at line 400 of big.rs, to keep this output under 9,000 characters; read on: fewer read --from 400 big.rs\n";
+        let later = "$ fewer read c.rs\n(given whole with this message, in read-ahead's part 2: no need to read it again)\n";
+        assert_eq!(ahead_given(&format!("{}\n{stopped}{many}{cut}{later}$ fewer run --short -- make\nok\n", crate::ahead::HEAD)), [READ, BUILD]);
+        assert!(outline_line("4 files, 53,104 bytes together, past the 10,000 characters shown at once: x") && !outline_line("221         \"{} files, {} bytes together, past the {} characters") &&!outline_line("12 4 files, 1 bytes together, past the"));
+    }
+
+    const FOLD: &str = "2-4401: 1100 copies of block T1 (4 lines, no empty line between; copy k (from 0) at line 2+4k), differing only in «a»:\n  | row «a» start\n  | value «a»\n  | more «a» text here\n  | end\n  «a» = 1-1100\n";
+
+    #[test]
+    fn whole_files_the_read_calls_spared_and_the_folds() {
+        // (Claude Code's Read: 2,000 lines a call)
+        assert_eq!((read_pieces(2_000, None, None), read_pieces(2_001, None, None), read_pieces(4_500, Some(1), None), read_pieces(9_000, Some(1), Some(4_002)), read_pieces(9_000, Some(6_000), None)), (0, 1, 2, 2, 1));
+        assert_eq!((header_lines("== src/a.rs (1,985 lines)"), header_lines("== x (1 line, 2 secrets hidden)"), header_lines("== odd (name) (3 lines)"), header_lines("== a.rs: cannot be read")), (Some(1985), Some(1), Some(3), None));
+        let again = "4402-4501: 25 copies of block T1 (above; 4 lines, no empty line between; copy k (from 0) at line 4402+4k), differing only in «a»:\n  «a» = 1-25\n";
+        let view = format!("== big.txt (4,600 lines)\n1 first\n{FOLD}{again}4502 last\n== b.txt (3,000 lines)\n1 x\n2 y\n… stopped at line 3 of b.txt, to keep this output under 28,000 characters; read on: fewer read --from 3 b.txt\n");
+        assert_eq!(pieces_spared(&view), 2);
+        assert_eq!(pieces_spared("== c.txt (5,000 lines)\n2001 x\n"), 1);
+        // (a template's letters one character each: 14 + 10 + 19 + 6 bytes a copy)
+        assert_eq!((template_bytes("row «a» start"), template_bytes("x «b:2»")), (14, 6));
+        assert_eq!(fold_kept(&view), (1100 * 49 - FOLD.len() as u64) + (25 * 49 - again.len() as u64));
+        // (a view of many shows outlines: nothing)
+        let many = format!("2 files, 90,000 bytes together, past the 10,000 characters shown at once: ...\n== big.txt (4,600 lines)\n{FOLD}");
+        assert_eq!((pieces_spared(&many), fold_kept(&many)), (0, 0));
+        // (several files: their Reads go side by side, so the longest one's pieces; READ_MOST of
+        // them at most, and the folds no more than CC_KEEPS)
+        assert_eq!(pieces_spared("== a (9,000 lines)\n1 x\n== b (5,000 lines)\n1 y\n"), 4);
+        assert_eq!(whole_spared("== a (9,000 lines)\n1 x\n== b (5,000 lines)\n1 y\n"), (3, 0.0));
+        assert_eq!(whole_spared("== data/seq.txt (100,000 lines)\n1 row 1 value\n"), (3, 0.0));
+        assert!(fold_kept(&view) > CC_KEEPS);
+        assert_eq!(whole_spared(&view), (2, 7_500.0));
+        // (an output Claude Code showed only in part)
+        assert!(shown_in_part("<persisted-output>\nOutput too large (212.7KB). Full output saved to: /x/y.txt\n\nPreview (first 2KB):\n== a (9,000 lines)\n") && !shown_in_part(&view));
+    }
+
+    #[test]
+    fn web_answers_at_the_benchmarks_ratio_capped() {
+        assert!((WEB_RATIO - 9.6).abs() < 0.01);
+        // (2,000 characters, 500 tokens: 8.6 times them; no more than the 30,000 characters
+        // Claude Code keeps of an output)
+        assert!((web_kept(2_000) - 500.0 * (WEB_RATIO - 1.0)).abs() < 1e-6);
+        assert_eq!((web_kept(10_000), web_kept(40_000)), (5_000.0, 0.0));
+        assert_eq!((fewer_call("fewer web \"rust 1.90\""), fewer_call("cd x && fewer read a.rs b.rs")), (Some(FewerCall::Web), Some(FewerCall::Read)));
+        assert_eq!((fewer_call("fewer read a.rs | head -5"), fewer_call("fewer test"), fewer_call("fewer read a && fewer web q")), (None, None, None));
+        // (its help, or flags only: no view)
+        assert_eq!((fewer_call("fewer web --help"), fewer_call("fewer read -h a.rs"), fewer_call("fewer web"), fewer_call("fewer read --help")), (None, None, None, None));
+        assert_eq!(fewer_call("fewer read --max 9000 a.rs"), Some(FewerCall::Read));
+    }
+
+    #[test]
+    fn lean_helpers_at_a_cautious_rate() {
+        assert_eq!(LEAN_HELPER_RATE, 0.5);
+        assert_eq!((lean_saved(3_100), lean_saved(0), lean_saved(3)), (1_550, 0, 2));
+    }
+
+    #[test]
+    fn carry_over_the_earlier_reads_capped() {
+        assert_eq!((carry_saved(&[8_000, 4_000]), carry_saved(&[400_000]), carry_saved(&[])), (3_000, 20_000, 0));
+        let card = format!("{CARD_HEAD} where the person was.\n  Their last messages, oldest first:\n    - fix it\n  Files changed: src/a.rs, /elsewhere/b.rs\n  Last commands: `cargo test`\n");
+        assert_eq!(card_files(&card), ["src/a.rs", "/elsewhere/b.rs"]);
+        assert!(card_files("Carried over from the chat before this compaction: where the person was.\n  Files changed: a.rs\n").is_empty());
+        // (a chat read once for several cards, each by its own time and files)
+        let d = tmp("carry");
+        let (a, b) = (Json::o(vec![("file_path", "/w/a.rs".into())]), Json::o(vec![("file_path", "/w/b.rs".into())]));
+        let chat = [
+            reply("o1", "2026-11-26T09:00:00Z", false, [1, 1, 1, 1], vec![call("r1", "Read", a.clone())]),
+            result("2026-11-26T09:00:01Z", "r1", &"a".repeat(800)),
+            reply("o2", "2026-11-26T09:00:02Z", false, [1, 1, 1, 1], vec![call("e1", "Edit", a)]),
+            reply("o3", "2026-11-26T09:00:03Z", false, [1, 1, 1, 1], vec![call("r2", "Read", b.clone())]),
+            result("2026-11-26T09:00:04Z", "r2", &"b".repeat(400)),
+            reply("o4", "2026-11-26T09:00:05Z", false, [1, 1, 1, 1], vec![call("e2", "Write", b)]),
+        ]
+        .concat();
+        std::fs::write(d.join("c.jsonl"), chat).unwrap();
+        let (one, two, three) = (["/w/a.rs".to_string()], ["/w/a.rs".to_string(), "/w/b.rs".to_string()], ["/w/c.rs".to_string()]);
+        let got = reads_before(&d.join("c.jsonl"), &[(&one[..], "2026-11-26T09:00:03Z"), (&two[..], "2026-11-26T10:00:00Z"), (&three[..], "2026-11-26T10:00:00Z"), (&two[..], "2026-11-26T09:00:01Z")]);
+        assert_eq!(got, [Some(("2026-11-26T09:00:02Z".to_string(), vec![800])), Some(("2026-11-26T09:00:05Z".to_string(), vec![800, 400])), None, None]);
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn estimates_from_what_the_chat_shows() {
+        let since = "2026-11-01T00:00:00";
+        let ahead = format!("{}\n$ fewer read src/a.py src/b.py\n== src/a.py (1 line)\n1 x\n$ fewer run --short -- cargo test\nok\n$ fewer web \"(your message)\"\nan answer\n", crate::ahead::HEAD);
+        let big = format!("== data/big.txt (4,500 lines)\n1 first\n{FOLD}4402 last\n");
+        let answer = "x".repeat(2_000);
+        // (none of these: a `fewer web` in the background, whose result is Claude Code's notice;
+        // `fewer web --help`; a `fewer read` Claude Code saved to a file and showed in part)
+        let background = Json::o(vec![("command", "fewer web \"rust 1.91\"".into()), ("run_in_background", Json::Bool(true))]);
+        let persisted = "<persisted-output>\nOutput too large (212.7KB). Full output saved to: /x/t5.txt\n\nPreview (first 2KB):\n== data/seq.txt (100,000 lines)\n1 row 1 value\n";
+        let main = [
+            said("2026-11-25T10:00:00Z", "read src/a.py and src/b.py, run cargo test"),
+            hook_text("2026-11-25T10:00:01Z", "UserPromptSubmit", &ahead, "s-1", "/w/proj/sub"),
+            reply("m1", "2026-11-25T10:00:05Z", false, [1, 1000, 9000, 10], vec![bash("t1", "fewer read data/big.txt"), bash("t2", "fewer web \"rust 1.90\""), call("t3", "Bash", background), bash("t4", "fewer web --help"), bash("t5", "fewer read data/seq.txt")]),
+            result("2026-11-25T10:00:10Z", "t1", &big),
+            result("2026-11-25T10:00:11Z", "t2", &answer),
+            result("2026-11-25T10:00:12Z", "t3", "Command running in background with ID: bk3a9x2. Output is being written to: /x/bk3a9x2.output"),
+            result("2026-11-25T10:00:13Z", "t4", &"usage: fewer web QUESTION\n".repeat(80)),
+            result("2026-11-25T10:00:14Z", "t5", persisted),
+            reply("m2", "2026-11-25T10:00:20Z", false, [1, 2000, 18_000, 10], vec![]),
+            // (3,000 tokens of room left: no more than that)
+            reply("m3", "2026-11-25T10:00:30Z", false, [1, 99, 196_900, 10], vec![]),
+            compacted("2026-11-25T10:01:00Z"),
+            reply("m4", "2026-11-25T10:02:00Z", false, [1, 100, 1000, 10], vec![]),
+        ]
+        .concat();
+        let mut e = EstRead::new(false);
+        for l in main.lines() {
+            e.line(l.as_bytes(), since);
+        }
+        e.close();
+        // read-ahead: two files and a command of the four things it gave, each a reply the size
+        // of m1 (10,001)
+        assert_eq!((rounded(&e.got.ahead), e.got.ahead_n), ([10_001, 0, 20_002, 0, 0, 0, 0, 0], 1));
+        // whole files: 4,500 lines in one call, not 3: two of m2's size (20,001), and the fold
+        // (CC_KEEPS at most: 7,500 tokens)
+        assert_eq!((e.got.whole[READ], e.got.whole_n), (2.0 * 20_001.0 + 7_500.0, 1));
+        // the web: read again by m2 whole, by m3 as far as its room, not after the compaction
+        let kept = web_kept(2_000);
+        assert!((e.got.web[WEB] - (kept + 3_000.0)).abs() < 1e-6 && e.got.web_n == 1, "{:?}", e.got.web);
+        // (a helper's own file: its replies and calls are the helper's)
+        let mut h = EstRead::new(true);
+        for l in [reply("h1", "2026-11-25T10:00:05Z", true, [1, 1000, 9000, 10], vec![bash("u1", "fewer read data/big.txt")]), result("2026-11-25T10:00:10Z", "u1", &big), reply("h2", "2026-11-25T10:00:20Z", true, [1, 2000, 18_000, 10], vec![])].concat().lines() {
+            h.line(l.as_bytes(), since);
+        }
+        assert_eq!(h.got.whole[HELP], 2.0 * 20_001.0 + 7_500.0);
+    }
+
+    #[test]
+    fn estimate_switches_where_the_chats_show_them() {
+        let now = crate::times::days_from_civil(2026, 12, 1) * 86_400 + 12 * 3600;
+        let d = tmp("estimates-map");
+        let (home, places) = setup(&d, false);
+        let folder = d.join("claude/projects/-w-proj");
+        // none of these features in the chats: no estimate
+        assert_eq!(ids(&analyze(&home, &places, 30, now)), ["smaller-start"]);
+        // a helper Claude Code ran as fewer-worker (its meta file says so), one of its own
+        let sub = folder.join("11111111-2222-4333-8444-555555555555").join("subagents");
+        std::fs::create_dir_all(&sub).unwrap();
+        for (name, kind) in [("w1", "fewer-worker"), ("g1", "general-purpose")] {
+            std::fs::write(sub.join(format!("agent-{name}.jsonl")), reply(name, "2026-11-25T10:00:10Z", true, [5, 2000, 1000, 95], vec![])).unwrap();
+            std::fs::write(sub.join(format!("agent-{name}.meta.json")), format!("{{\"agentType\":\"{kind}\"}}")).unwrap();
+        }
+        // a /clear: the chat it ended read src/a.rs (8,000 bytes) and changed it; the new chat's
+        // card names it, and read-ahead gave a file with the next message
+        let (old, new) = ("aaaaaaaa-0000-4000-8000-00000000000a", "bbbbbbbb-0000-4000-8000-00000000000b");
+        let file = Json::o(vec![("file_path", "/w/proj/src/a.rs".into())]);
+        let before = [
+            said("2026-11-26T09:00:00Z", "fix a.rs"),
+            reply("o1", "2026-11-26T09:00:05Z", false, [1, 100, 1000, 10], vec![call("r1", "Read", file.clone())]),
+            result("2026-11-26T09:00:06Z", "r1", &"r".repeat(8_000)),
+            reply("o2", "2026-11-26T09:00:10Z", false, [1, 100, 1000, 10], vec![call("e1", "Edit", file)]),
+        ]
+        .concat();
+        std::fs::write(folder.join(format!("{old}.jsonl")), before).unwrap();
+        let card = format!("{CARD_HEAD} where the person was. fewer keeps that chat whole, word for word.\n  Files changed: src/a.rs\n");
+        let ahead = format!("{}\n$ fewer read src/a.rs\n== src/a.rs (1 line)\n1 x\n", crate::ahead::HEAD);
+        let after = [
+            hook_text("2026-11-26T09:10:00Z", "SessionStart", &card, new, "/w/proj"),
+            said("2026-11-26T09:10:05Z", "what does src/a.rs do"),
+            hook_text("2026-11-26T09:10:06Z", "UserPromptSubmit", &ahead, new, "/w/proj"),
+            reply("n1", "2026-11-26T09:10:10Z", false, [1, 100, 1000, 10], vec![]),
+        ]
+        .concat();
+        std::fs::write(folder.join(format!("{new}.jsonl")), after).unwrap();
+        let m = analyze(&home, &places, 30, now);
+        assert_eq!(ids(&m), ["read-ahead", "lean-helpers", "carry-over", "smaller-start"]);
+        assert_eq!((m.switches[0].effect, m.switches[1].effect, m.switches[2].effect), ([0, 0, 1_101, 0, 0, 0, 0, 0], [0, 0, 0, 0, 0, 0, 1_550, 0], [0, 0, 2_000, 0, 0, 0, 0, 0]));
+        assert!(m.switches[..3].iter().all(|s| s.on && s.by == "fewer"));
+        // (what was saved: the switches on, added up; the page says "about")
+        assert_eq!(m.saved(), [0, 0, 3_101, 0, 0, 0, 1_550, 0]);
+        assert_eq!(m.json().get("estimate"), Some(&Json::Bool(true)));
+        let s = m.summary();
+        assert!(
+            s.contains("\n  Fewer saved about 4,651 tokens: read-ahead (about 1,101 tokens, estimated from 1 message answered with what it read ahead), lean helpers (about 1,550 tokens, estimated from 1 helper run as fewer-worker) and the carry-over after /clear (about 2,000 tokens, estimated from 1 /clear with Fewer's handoff)\n"),
+            "{s}"
+        );
+        // read-ahead turned off: not its switch; Fewer off: none of them
+        std::fs::write(home.join("config"), "sessions = on\nsavers.on = 2026-11-20T10:00:00\nahead = off\n").unwrap();
+        assert_eq!(ids(&analyze(&home, &places, 30, now)), ["lean-helpers", "carry-over", "smaller-start"]);
+        std::fs::write(home.join("config"), "sessions = on\nsavers.on = 2026-11-20T10:00:00\nsavers.off = 2026-11-30T10:00:00\n").unwrap();
+        assert!(ids(&analyze(&home, &places, 30, now)).is_empty());
+        std::fs::remove_dir_all(&d).unwrap();
     }
 }
