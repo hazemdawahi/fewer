@@ -164,6 +164,9 @@ For you:
   fewer uninstall                 take fewer out of Claude Code and remove it (asks before
                                   deleting what it saved)
   fewer on | off                  turn fewer on or off (install turns it on)
+  fewer subagents claude-md on | off
+                                  subagents, workflows and helpers start with your CLAUDE.md
+                                  files, or without them (the default); alone: which it is
   fewer tokens                    the tokens fewer saved
   fewer memory                    what fewer saved, its size, and delete what you want
 
@@ -425,6 +428,8 @@ fn main() {
         "workflow" => ondemand::cmd_workflow(rest),
         // fewer on or off
         "on" | "off" => install::cmd_tenx(std::iter::once(std::ffi::OsString::from(cmd.as_str())).chain(rest).collect()),
+        // subagents_claude_md on or off (GitHub issue #1)
+        "subagents" => install::cmd_subagents(rest),
         "sessions" => sessions::cmd_sessions(rest),
         // a developer command for checks/sessions_check.py: the server's sweep alone
         "sweep-serve" => dev::sweep_serve(rest),

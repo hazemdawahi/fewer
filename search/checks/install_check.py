@@ -329,13 +329,13 @@ TENX_ON = "✓ fewer is on: new Claude Code chats get all of it; older chats you
 OFF_SAID = "✓ Fewer is off. To turn it on: fewer on\n  Chats begun with Fewer keep Fewer's rules when reopened: start new chats to work without it.\n"
 GONE_CHATS = "Chats begun with Fewer keep Fewer's rules when reopened, so Claude may still try Fewer's commands there: start new chats."
 # fewer's slash commands, written after fewer (install, and again on an update)
-SLASH_ON = "✓ fewer's slash commands are in Claude Code: type /fewer in a chat (/fewer-tokens, /fewer-off, /fewer-on, /fewer-memory).\n"
-SLASH_FILES = ["fewer-memory.md", "fewer-off.md", "fewer-on.md", "fewer-tokens.md"]
+SLASH_ON = "✓ fewer's slash commands are in Claude Code: type /fewer in a chat (/fewer-tokens, /fewer-off, /fewer-on, /fewer-memory, /fewer-subagents-claude-md[-on|-off]).\n"
+SLASH_FILES = ["fewer-memory.md", "fewer-off.md", "fewer-on.md", "fewer-subagents-claude-md-off.md", "fewer-subagents-claude-md-on.md", "fewer-subagents-claude-md.md", "fewer-tokens.md"]
 
 
 def slash_said(c):
     """Install's step 4, before its question (its wrapped lines joined: compare with flat(out))."""
-    return "4. Add fewer's slash commands to Claude Code (%s/commands): /fewer-tokens, /fewer-off, /fewer-on and /fewer-memory. Only you run them: Claude is not told about them." % c.agent_dir("FEWER_CLAUDE_DIR")
+    return "4. Add fewer's slash commands to Claude Code (%s/commands): /fewer-tokens, /fewer-off, /fewer-on, /fewer-memory and /fewer-subagents-claude-md[-on|-off]. Only you run them: Claude is not told about them." % c.agent_dir("FEWER_CLAUDE_DIR")
 
 
 def check_yes(ctx):
@@ -352,6 +352,12 @@ def check_yes(ctx):
     ok(out.startswith(shown) and ("takes all of this back out. " + chats_said(c) + " " + slash_said(c) + " Register fewer and turn it on (the changes above)? [y/N] ") in flat(out), "yes: the change is shown before the question:\n%s" % out)
     commands = os.path.join(c.agent_dir("FEWER_CLAUDE_DIR"), "commands")
     ok(SLASH_ON in out and os.path.isdir(commands) and sorted(os.listdir(commands)) == SLASH_FILES and all("disable-model-invocation: true" in open(os.path.join(commands, f)).read() for f in SLASH_FILES), "yes: the slash commands written:\n%s" % out)
+    # (the CLAUDE.md switch's three: each runs fixed words, allowed exactly, so nothing typed after
+    # its name reaches its ! line: no $ARGUMENTS, no prefix rule)
+    run = "FEWER_HOME=%s %s subagents claude-md" % (shlex.quote(c.home), shlex.quote(ctx.bin))
+    for name, words in (("fewer-subagents-claude-md.md", run), ("fewer-subagents-claude-md-on.md", run + " on"), ("fewer-subagents-claude-md-off.md", run + " off")):
+        md = open(os.path.join(commands, name)).read()
+        ok(("\nallowed-tools: Bash(%s)\n" % words) in md and ("\n!`%s`\n" % words) in md and "$" not in md and ":*" not in md, "yes: %s's ! line and rule:\n%s" % (name, md))
     ok("Register fewer and turn it on (the changes above)? [y/N] y\nAdded stdio MCP server fewer with command: %s mcp to user config\nFile modified: %s/.claude.json\n" % (ctx.bin, c.stub_dir) in out, "yes: claude's output shown:\n%s" % out)
     ok(("✓ Your Claude Code chats will be saved (sessions = on in %s/config).\n" % c.home) in out, "yes: the chats:\n%s" % out)
     ok(out.endswith(USE_LINE + "\n"), "yes: the use line last:\n%s" % out)
