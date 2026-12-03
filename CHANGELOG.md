@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.2.14 (2026-12-03)
 
 - Fixed: Fewer's reading commands (`fewer read`, `table`, `look`, `changes`, `test`, read-ahead)
   and `fewer run` now refuse every file and command Claude Code's own permission rules refuse.
