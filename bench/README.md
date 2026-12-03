@@ -69,6 +69,11 @@ agents; each reviews 20 files, every helper's tokens counted), add `--tasks M1,M
 The report also says what the runs took of the computer: time, CPU seconds and the most memory
 (memory on Linux only, CPU not on Windows).
 
+To measure a long agent (A1: one helper fixes the 10 failing tests, then reviews the 40 ledger files
+one at a time and answers questions on them, its own chat growing for some 60 steps), add
+`--tasks A1` in a new folder. It is checked like the bug fixes (the whole suite passes, no test
+changed) and like the 40-file review (every module and answer).
+
 To see what rules in every agent cost, give the project a CLAUDE.md (`--claude-md`, about 3 KB,
 every setup alike) and add `fewer-rules` (Fewer with `subagents_claude_md = on`: its agents load the
 CLAUDE.md too, as Claude Code's own agents always do):
