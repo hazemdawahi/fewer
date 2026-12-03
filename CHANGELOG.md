@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+- New: helpers of Claude Code's own kinds (Explore, general-purpose, Plan, a plugin's agents) get
+  Fewer's few tool lines when they start (a SubagentStart hook, under 600 characters); Fewer's own
+  helpers already carry them. One Explore helper reviewing 20 files: 2.49M tokens without Fewer,
+  89K with it (96% fewer), 8 of 9 answers right against 5 of 9 without these lines.
+- New: a helper's handoff. Claude Code never shortens a helper's chat while it works, and every
+  step re-reads all of it. Past about 100,000 tokens, Fewer asks the helper once to finish its
+  step and end with a handoff note (what is done, with every file changed; what is left; the
+  facts found; the next step), and Fewer's rules tell the main chat to start a new helper from it.
+  Only helpers the main chat starts, never a workflow's agents. One long helper (about 60 steps):
+  2.18M tokens before, 577K now (Claude Code alone: 1.73M), every answer right.
+- Benchmark: a long helper (A1), one Explore helper (E1) and `fewer-nosub`; each helper's steps,
+  most one step read, and whether it was asked for a handoff and gave one; an answer's (a), (b),
+  (c) split where they begin, not at a sentence naming them.
+
 ## 1.2.14 (2026-12-03)
 
 - Fixed: Fewer's reading commands (`fewer read`, `table`, `look`, `changes`, `test`, read-ahead)
@@ -27,14 +43,6 @@
 - Benchmark: `--claude-md` gives the made-up project a CLAUDE.md, and the `fewer-rules` setup
   measures Fewer's agents loading it too (`subagents_claude_md = on`); the helpers' table shows
   each run's time, CPU seconds and most memory.
-- New: helpers of Claude Code's own kinds (Explore, general-purpose, Plan, a plugin's agents) get
-  Fewer's few tool lines when they start (a SubagentStart hook, under 600 characters); Fewer's own
-  helpers already carry them.
-- New: a helper's handoff. Claude Code never shortens a helper's chat while it works, and every
-  step re-reads all of it. Past about 100,000 tokens, Fewer asks the helper once to finish its
-  step and end with a handoff note (what is done, with every file changed; what is left; the
-  facts found; the next step), which tells the main chat to start a fresh helper from it. Only
-  helpers the main chat starts, never a workflow's agents.
 
 ## 1.2.13 (2026-12-02)
 
