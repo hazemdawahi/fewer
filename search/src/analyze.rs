@@ -2031,7 +2031,10 @@ fn carry_over(cards: &[Card], chats: &[(String, Vec<PathBuf>)], cutoff: SystemTi
     let folder_of: HashMap<&str, &Path> = chats.iter().filter_map(|(id, f)| Some((id.as_str(), f.first()?.parent()?))).collect();
     let card_folder: Vec<Option<&Path>> = cards.iter().map(|c| folder_of.get(c.chat.as_str()).copied()).collect();
     // (the files as the transcripts name them: from the card's folder)
-    let files: Vec<Vec<String>> = cards.iter().map(|c| c.files.iter().map(|f| if Path::new(f).is_absolute() { f.clone() } else { Path::new(&c.cwd).join(f).to_string_lossy().into_owned() }).collect()).collect();
+    let files: Vec<Vec<String>> = cards
+        .iter()
+        .map(|c| c.files.iter().map(|f| if Path::new(f).is_absolute() { path_key(f).into_owned() } else { path_key(&Path::new(&c.cwd).join(f).to_string_lossy()).into_owned() }).collect())
+        .collect();
     let mut best: Vec<Option<(String, Vec<u64>)>> = vec![None; cards.len()];
     let mut folders: Vec<&Path> = card_folder.iter().flatten().copied().collect();
     folders.sort();
@@ -2065,6 +2068,13 @@ fn carry_over(cards: &[Card], chats: &[(String, Vec<PathBuf>)], cutoff: SystemTi
     (tokens, n)
 }
 
+/// A file's name as a card's files and a transcript's paths are compared: on Windows `/` and `\`
+/// are one separator (Claude Code writes `\`; a card's file joined to its folder, or a path
+/// written with `/`, holds the other), elsewhere the name as it is.
+fn path_key(s: &str) -> std::borrow::Cow<'_, str> {
+    if cfg!(windows) && s.contains('/') { std::borrow::Cow::Owned(s.replace('/', "\\")) } else { std::borrow::Cow::Borrowed(s) }
+}
+
 /// A chat's transcript, read once for several cards (each one's files and time): for each card,
 /// when the chat last changed one of its files before the card (None: never), and each file's
 /// largest Read result before it (bytes). Only a line with a file's path, or the result of a Read
@@ -2093,7 +2103,7 @@ fn reads_before(path: &Path, cards: &[(&[String], &str)]) -> Vec<Option<(String,
             match p.get("type").and_then(Json::str) {
                 Some("tool_use") => {
                     let input = p.get("input");
-                    let Some((&f, at)) = input.and_then(|i| i.get("file_path").or_else(|| i.get("notebook_path"))).and_then(Json::str).and_then(|f| named.get_key_value(f)) else { continue };
+                    let Some((&f, at)) = input.and_then(|i| i.get("file_path").or_else(|| i.get("notebook_path"))).and_then(Json::str).and_then(|f| named.get_key_value(path_key(f).as_ref())) else { continue };
                     match p.get("name").and_then(Json::str) {
                         Some("Edit" | "MultiEdit" | "Write" | "NotebookEdit") => {
                             for &(j, _) in at {
