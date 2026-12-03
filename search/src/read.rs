@@ -284,6 +284,10 @@ pub fn ahead_view(files: &[OsString], max: usize, me: &str) -> (String, bool) {
     (outline_view(files, size as usize, max, fits, me), false)
 }
 
+/// The most commands an outline of many files names to send together (a workflow agent's five
+/// files take four); past it, the line as before 1.2.14.
+const OUTLINE_COMMANDS: usize = 5;
+
 /// The most definitions named for each file in an outline view.
 const OUTLINE_NAMES: usize = 6;
 /// The most module lines (a file's lines outside its definitions: imports, constants) named for
@@ -327,8 +331,12 @@ fn outline_view(files: &[OsString], view: usize, max: usize, fits: bool, me: &st
     let whole = if fits {
         format!("When the job asks for all of them whole: the same command with --max {MAX_CHARS}.")
     } else {
-        // (each command one output's worth, all sent at once: one step, not one after another)
-        let at_once = together_line(files, &groups_of(files, None, MAX_CHARS), MAX_CHARS, me);
+        // (each command one output's worth, all sent at once: one step, not one after another; only
+        // a few of them: the outline of a folder's many files is mostly read for a few, and naming
+        // a command for every file cost every later step those names: T8, calc/'s 37 files, 7,824
+        // characters became 8,356, +377 tokens a run)
+        let groups = groups_of(files, None, MAX_CHARS);
+        let at_once = if groups.len() <= OUTLINE_COMMANDS { together_line(files, &groups, MAX_CHARS, me) } else { None };
         match at_once {
             Some(line) => format!("All of them whole are more than the {} characters one output shows: when the job asks for them, {line}.", group(MAX_CHARS as u64)),
             None => format!("All of them whole are more than the {} characters one output shows: read them a few at a time, with --max {MAX_CHARS}.", group(MAX_CHARS as u64)),
@@ -1882,6 +1890,17 @@ mod tests {
         let size: usize = files.iter().map(|f| std::fs::metadata(f).unwrap().len() as usize).sum();
         let o = outline_view(&files, size, MANY_CHARS, false, "fewer");
         assert!(o.contains("when the job asks for them, read them with these 3 commands, sent together in one message") && o.contains("`fewer read --max 28000 "), "{o}");
+        // a folder's many files (14, past OUTLINE_COMMANDS commands): the line as before, no command named
+        let many: Vec<OsString> = (6..=19)
+            .map(|k| {
+                let f = d.join(format!("m{k:02}.py"));
+                std::fs::write(&f, plain(k, 185)).unwrap();
+                f.into_os_string()
+            })
+            .collect();
+        let size: usize = many.iter().map(|f| std::fs::metadata(f).unwrap().len() as usize).sum();
+        let o = outline_view(&many, size, MANY_CHARS, false, "fewer");
+        assert!(o.contains("read them a few at a time, with --max 28000.") && !o.contains("sent together"), "{o}");
         // the rest in one more output: no commands (the read-on line says it in one)
         assert!(together(&files[..3], None, 0, MAX_CHARS, "fewer").is_none());
         let _ = std::fs::remove_dir_all(d);
