@@ -42,7 +42,7 @@ const PAST_WINDOWS: [u64; 3] = [LEAN_WINDOW, 120_000, 150_000];
 
 /// Our hooks: (event, matcher, the argument after `hook`, the time given to it in seconds, its
 /// "timeout": None for Claude Code's own).
-const HOOKS: [(&str, Option<&str>, &str, Option<u64>); 7] = [
+const HOOKS: [(&str, Option<&str>, &str, Option<u64>); 9] = [
     ("PostToolUse", Some("Bash"), "post-bash", None),
     ("SessionStart", None, "start", None),
     ("PreCompact", None, "precompact", None),
@@ -53,6 +53,10 @@ const HOOKS: [(&str, Option<&str>, &str, Option<u64>); 7] = [
     // its own 10,000 characters in Claude Code; they read a file or two, Claude Code's own time)
     ("UserPromptSubmit", None, "ahead-2", None),
     ("UserPromptSubmit", None, "ahead-3", None),
+    // (1.2.15: fewer's tool lines for helpers of Claude Code's own kinds; a helper's handoff past
+    // ~100K, checked after its every tool, out at once outside a helper)
+    ("SubagentStart", None, "subagent-start", None),
+    ("PostToolUse", None, "agent-size", None),
 ];
 
 /// A word as a shell reads it back: quoted when it needs it. On Windows a Windows path (a
@@ -616,9 +620,13 @@ mod tests {
             "SessionEnd hook added: /opt/fewer/fewer hook end",
             "UserPromptSubmit hook added: /opt/fewer/fewer hook ahead-2",
             "UserPromptSubmit hook added: /opt/fewer/fewer hook ahead-3",
+            "SubagentStart hook added: /opt/fewer/fewer hook subagent-start",
+            "PostToolUse hook added: /opt/fewer/fewer hook agent-size",
         ]);
         let t = s.to_string();
-        assert!(t.contains(r#""SessionEnd":[{"hooks":[{"type":"command","command":"/opt/fewer/fewer hook end"}]}]"#), "{t}");
+        assert!(t.contains(r#""SessionEnd":[{"hooks":[{"type":"command","command":"/opt/fewer/fewer hook end"}]}],"SubagentStart":[{"hooks":[{"type":"command","command":"/opt/fewer/fewer hook subagent-start"}]}]"#), "{t}");
+        // (the handoff's entry after post-bash's, with no matcher: every tool)
+        assert!(t.contains(r#""PostToolUse":[{"matcher":"Edit","hooks":[{"type":"command","command":"fmt"}]},{"matcher":"Bash","hooks":[{"type":"command","command":"/opt/fewer/fewer hook post-bash"}]},{"hooks":[{"type":"command","command":"/opt/fewer/fewer hook agent-size"}]}]"#), "{t}");
         // (no autoCompactWindow: Claude Code compacts as it does without fewer)
         assert!(!t.contains(WINDOW_KEY), "{t}");
         assert!(t.contains(r#""matcher":"Edit""#) && t.contains(r#""cleanupPeriodDays":30.0"#), "{t}");
@@ -633,8 +641,9 @@ mod tests {
         let again = add(&mut s, None, ME).unwrap();
         assert!(again[0].starts_with("PostToolUse hook there already") && again[1].starts_with("SessionStart hook there already"), "{again:?}");
         assert!(again[2].starts_with("PreCompact hook there already") && again[3].starts_with("UserPromptSubmit hook there already"), "{again:?}");
-        assert!(again[4].starts_with("SessionEnd hook there already") && again[5..].iter().all(|l| l.starts_with("UserPromptSubmit hook there already")), "{again:?}");
-        assert_eq!(again.len(), 7, "{again:?}");
+        assert!(again[4].starts_with("SessionEnd hook there already") && again[5..7].iter().all(|l| l.starts_with("UserPromptSubmit hook there already")), "{again:?}");
+        assert!(again[7].starts_with("SubagentStart hook there already") && again[8].starts_with("PostToolUse hook there already"), "{again:?}");
+        assert_eq!(again.len(), 9, "{again:?}");
         assert_eq!(s.to_string(), t);
         // fewer moved: our hooks follow it, nothing is added twice
         let moved = add(&mut s, None, "/new place/fewer").unwrap();
@@ -646,14 +655,14 @@ mod tests {
         assert_eq!(crate::hook::pipelines("FEWER_HOME='/w/my store' /opt/fewer/fewer hook start"), [vec![vec!["FEWER_HOME=/w/my store", "/opt/fewer/fewer", "hook", "start"]]]);
         // uninstall: ours away (wherever fewer is), the developer's own hook kept
         let gone = remove(&mut s);
-        assert_eq!(gone, ["PostToolUse hook removed", "SessionStart hook removed", "PreCompact hook removed", "UserPromptSubmit hook removed", "SessionEnd hook removed", "UserPromptSubmit hook removed", "UserPromptSubmit hook removed"]);
+        assert_eq!(gone, ["PostToolUse hook removed", "SessionStart hook removed", "PreCompact hook removed", "UserPromptSubmit hook removed", "SessionEnd hook removed", "UserPromptSubmit hook removed", "UserPromptSubmit hook removed", "SubagentStart hook removed", "PostToolUse hook removed"]);
         assert_eq!(s.to_string(), theirs);
         assert!(!present(&s));
         // a window the developer set is theirs: add and remove leave it as it is (fewer's own old
         // line is take_back_window's)
         let mut w = json::parse(br#"{"autoCompactWindow":300000}"#).unwrap();
-        assert_eq!(add(&mut w, None, ME).unwrap().len(), 7);
-        assert_eq!(remove(&mut w).len(), 7);
+        assert_eq!(add(&mut w, None, ME).unwrap().len(), 9);
+        assert_eq!(remove(&mut w).len(), 9);
         assert_eq!(w.to_string(), r#"{"autoCompactWindow":300000}"#);
         // an empty settings file: everything added, then everything removed
         let mut e = Json::Obj(Vec::new());
@@ -686,7 +695,8 @@ mod tests {
         let text = fs::read_to_string(&file).unwrap();
         assert!(text.starts_with("{\n  \"hooks\": {\n    \"PostToolUse\": [\n      {\n        \"matcher\": \"Bash\",\n"), "{text}");
         assert!(text.contains("hook ahead\",\n            \"timeout\": 120\n          }\n        ]\n      },\n") && text.contains("hook ahead-3\"\n          }\n        ]\n      }\n    ],\n"), "{text}");
-        assert!(text.ends_with("hook end\"\n          }\n        ]\n      }\n    ]\n  }\n}\n") && !text.contains(WINDOW_KEY), "{text}");
+        assert!(text.contains("hook end\"\n          }\n        ]\n      }\n    ],\n    \"SubagentStart\": [\n") && !text.contains(WINDOW_KEY), "{text}");
+        assert!(text.ends_with("hook subagent-start\"\n          }\n        ]\n      }\n    ]\n  }\n}\n"), "{text}");
         assert_eq!(json::parse(text.as_bytes()).unwrap(), j);
         #[cfg(unix)]
         assert_eq!(fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o600);
@@ -2150,7 +2160,21 @@ pub(crate) mod window_tests {
         let Some(start) = s[..i].rfind("\"command\":\"").map(|k| k + "\"command\":\"".len()) else { return s.to_string() };
         let Some(end) = s[i..].find("}]}]").map(|k| i + k + 4) else { return s.to_string() };
         let me = &s[start..i];
-        format!(r#"{}{}],"SessionEnd":[{{"hooks":[{{"type":"command","command":"{me} hook end"}}]}}]{}"#, &s[..end - 1], more_parts(me), &s[end..])
+        let s = format!(r#"{}{}],"SessionEnd":[{{"hooks":[{{"type":"command","command":"{me} hook end"}}]}}]{}{}"#, &s[..end - 1], more_parts(me), subagent_start(me), &s[end..]);
+        // (1.2.15's helper handoff: a second PostToolUse entry, after post-bash's)
+        let Some(p) = s.find(r#""PostToolUse":["#) else { return s };
+        let Some(close) = s[p..].find("}]}]").map(|k| p + k + 3) else { return s };
+        format!(r#"{}{}{}"#, &s[..close], agent_size(me), &s[close..])
+    }
+
+    /// 1.2.15's SubagentStart hook as add writes it (after a comma, a key of its own), naming `me`.
+    pub(crate) fn subagent_start(me: &str) -> String {
+        format!(r#","SubagentStart":[{{"hooks":[{{"type":"command","command":"{me} hook subagent-start"}}]}}]"#)
+    }
+
+    /// 1.2.15's PostToolUse entry for a helper's handoff (after a comma, no matcher), naming `me`.
+    pub(crate) fn agent_size(me: &str) -> String {
+        format!(r#",{{"hooks":[{{"type":"command","command":"{me} hook agent-size"}}]}}"#)
     }
 
     /// Read-ahead's next parts' entries as add writes them (each after a comma), naming `me`.
@@ -2159,13 +2183,16 @@ pub(crate) mod window_tests {
     }
 
     /// Every "there already" line but the read-ahead hook's (the fourth), which is `fourth`; the
-    /// SessionEnd hook's (the fifth) and read-ahead's next parts' added or there already.
+    /// SessionEnd hook's (the fifth), read-ahead's next parts', and 1.2.15's SubagentStart and
+    /// agent-size hooks' added or there already.
     fn said_so(said: &[String], fourth: &str) -> bool {
         said.len() == HOOKS.len()
             && said[..3].iter().all(|l| l.contains(" hook there already: "))
             && said[3] == fourth
             && said[4].starts_with("SessionEnd hook ")
-            && said[5..].iter().all(|l| l.starts_with("UserPromptSubmit hook ") && l.contains(" hook ahead-"))
+            && said[5..7].iter().all(|l| l.starts_with("UserPromptSubmit hook ") && l.contains(" hook ahead-"))
+            && said[7].starts_with("SubagentStart hook ")
+            && said[8].starts_with("PostToolUse hook ") && said[8].ends_with(" hook agent-size")
     }
 
     #[test]
@@ -2201,7 +2228,7 @@ pub(crate) mod window_tests {
             let mut old = parse(&set);
             let (gone, gone_old) = (remove(&mut s), remove(&mut old));
             assert_eq!(gone[..gone_old.len()], gone_old[..]);
-            assert_eq!(gone[gone_old.len()..], ["SessionEnd hook removed", "UserPromptSubmit hook removed", "UserPromptSubmit hook removed"]);
+            assert_eq!(gone[gone_old.len()..], ["SessionEnd hook removed", "UserPromptSubmit hook removed", "UserPromptSubmit hook removed", "SubagentStart hook removed", "PostToolUse hook removed"]);
             assert_eq!(s, old);
             assert!(!s.to_string().contains("hook"), "{s}");
         }

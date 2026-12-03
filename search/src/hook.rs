@@ -22,6 +22,15 @@
 //!   When sessions are not saved it prints nothing, and the summary is Claude Code's own.
 //! - `fewer hook ahead` (UserPromptSubmit): read-ahead (ahead.rs), what the message names read
 //!   and run before Claude's first reply (`additionalContext`); nothing when it names nothing.
+//! - `fewer hook subagent-start` (SubagentStart): a helper of Claude Code's own kinds (Explore,
+//!   general-purpose, Plan, a plugin's or a workflow's agents with no type of ours) gets fewer's few
+//!   tool lines (`additionalContext`, AGENT_LINES); fewer's own agents, whose files carry the rules,
+//!   get nothing.
+//! - `fewer hook agent-size` (PostToolUse, every tool): a helper's handoff. Claude Code does not
+//!   compact a helper's chat while it works (2.1.332), and every step re-reads all of it; past
+//!   HANDOFF_AT tokens, once, the helper is asked to end its job with a handoff note that tells the
+//!   main chat to start a fresh helper with it. Only a helper the main chat started; outside one
+//!   it ends at once.
 
 use std::ffi::OsString;
 use std::io::Read;
@@ -37,11 +46,17 @@ const WHOLE_BYTES: usize = 4_000;
 pub fn cmd_hook(args: Vec<OsString>) -> i32 {
     let which = args.first().and_then(|a| a.to_str()).unwrap_or("");
     let mut input = Vec::new();
-    if std::io::stdin().take(INPUT_MAX).read_to_end(&mut input).is_err() {
+    if which == "subagent-start" {
+        // (read for a while only: a hook that waited on a stdin left open would hold up every
+        // helper's start; without its input the lines are given anyway)
+        input = input_within(std::time::Duration::from_secs(STDIN_SECS));
+    } else if std::io::stdin().take(INPUT_MAX).read_to_end(&mut input).is_err() {
         return 0;
     }
     let out = match which {
         "post-bash" => post_bash(&input),
+        "subagent-start" => subagent_start(&input),
+        "agent-size" => agent_size(&input),
         "start" => start(&input),
         "precompact" => precompact(&input),
         "ahead" => ahead(&input),
@@ -51,7 +66,7 @@ pub fn cmd_hook(args: Vec<OsString>) -> i32 {
             ahead_more(&input, w["ahead-".len()..].parse().unwrap_or(0))
         }
         _ => {
-            eprintln!("usage: fewer hook post-bash|start|precompact|ahead|ahead-2|ahead-3|end  (the hook's JSON on stdin)");
+            eprintln!("usage: fewer hook post-bash|start|precompact|ahead|ahead-2|ahead-3|end|subagent-start|agent-size  (the hook's JSON on stdin)");
             return 2;
         }
     };
@@ -481,9 +496,183 @@ fn start(b: &[u8]) -> Option<String> {
 /// The most of the start's context (characters): Claude Code shows a hook's context up to 10,000.
 const START_ROOM: usize = 9_000;
 
+/// How long `subagent-start` waits for its input (seconds).
+const STDIN_SECS: u64 = 3;
+
+/// Standard input, read for at most `wait`: what came by then (nothing when it came too late).
+fn input_within(wait: std::time::Duration) -> Vec<u8> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut v = Vec::new();
+        let _ = std::io::stdin().take(INPUT_MAX).read_to_end(&mut v);
+        let _ = tx.send(v);
+    });
+    rx.recv_timeout(wait).unwrap_or_default()
+}
+
+/// Whether an agent type is one of fewer's own (its file carries fewer's rules): by its name, or a
+/// plugin's name for it (`plugin:fewer-worker`).
+fn ours(kind: &str) -> bool {
+    [crate::savers::WORKER_AGENT, crate::savers::LEAN_AGENT, crate::savers::WORKFLOW_AGENT].iter().any(|a| kind == *a || kind.ends_with(&format!(":{a}")))
+}
+
+/// fewer's few tool lines for a helper of Claude Code's own kinds: every step of it re-reads
+/// them, so they stay short (under 600 characters).
+pub fn agent_lines(c: &str) -> String {
+    format!(
+        "fewer is on here. Read with one `{c} read FILE...`; when its output lists commands to send together, send them all in one message. \
+Run a test or build as the command itself ending in ` 2>&1 || true` (a long output comes back short, all of it saved: `{c} tool lines` reads more). \
+Report only the facts found, briefly."
+    )
+}
+
+/// `fewer hook subagent-start`: fewer's tool lines for a helper not of fewer's own kinds.
+fn subagent_start(b: &[u8]) -> Option<String> {
+    let kind = json::parse(b).ok().and_then(|j| j.get("agent_type").and_then(Json::str).map(str::to_string)).unwrap_or_default();
+    if ours(&kind) {
+        return None;
+    }
+    let lines = agent_lines(&crate::savers::me());
+    Some(Json::o(vec![("hookSpecificOutput", Json::o(vec![("hookEventName", "SubagentStart".into()), ("additionalContext", lines.into())]))]).to_string())
+}
+
+/// A helper's chat size (tokens) past which it is asked for a handoff: each step re-reads the
+/// whole chat, and one person's workflow agents read a median of 219K a step over 62 steps.
+const HANDOFF_AT: u64 = 100_000;
+
+/// A helper's own chat file: `<the main chat's file, without .jsonl>/subagents/agent-<id>.jsonl`
+/// (Claude Code 2.1.332); a workflow's agent lives under `subagents/workflows/<run>/` instead and
+/// has none here.
+fn helper_chat(main: &str, id: &str) -> Option<std::path::PathBuf> {
+    if id.is_empty() || !id.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_') {
+        return None;
+    }
+    let f = std::path::Path::new(main.strip_suffix(".jsonl")?).join("subagents").join(format!("agent-{id}.jsonl"));
+    f.is_file().then_some(f)
+}
+
+/// The size of a chat (tokens) as its last reply read it: that reply's input, cache read and
+/// cache written tokens, from the file's end (read in growing tails, a long tool result being
+/// the line before it).
+fn last_size(file: &std::path::Path) -> Option<u64> {
+    use std::io::{Seek, SeekFrom};
+    let mut f = std::fs::File::open(file).ok()?;
+    let len = f.metadata().ok()?.len();
+    for tail in [64u64 << 10, 1 << 20, 16 << 20] {
+        let from = len.saturating_sub(tail);
+        f.seek(SeekFrom::Start(from)).ok()?;
+        let mut b = Vec::new();
+        f.by_ref().take(tail).read_to_end(&mut b).ok()?;
+        // (a line cut by the tail's start is not read)
+        let body = if from > 0 { &b[b.iter().position(|&c| c == b'\n').map_or(b.len(), |p| p + 1)..] } else { &b[..] };
+        for line in body.split(|&c| c == b'\n').rev() {
+            if !line.windows(7).any(|w| w == b"\"usage\"") {
+                continue;
+            }
+            let Ok(j) = json::parse(line) else { continue };
+            if let Some(u) = j.get("message").and_then(|m| m.get("usage")) {
+                let n = |k: &str| u.get(k).and_then(Json::int).unwrap_or(0).max(0) as u64;
+                return Some(n("input_tokens") + n("cache_read_input_tokens") + n("cache_creation_input_tokens"));
+            }
+        }
+        if from == 0 {
+            break;
+        }
+    }
+    None
+}
+
+/// The note a helper past HANDOFF_AT gets, once: end the job with a handoff the main chat acts on
+/// (the line for it is in the note itself, so the main chat's rules need none).
+fn handoff_note(size: u64, kind: &str) -> String {
+    format!(
+        "fewer: this helper's chat is now about {}K tokens, and every step re-reads all of it. Finish the step you are on, then end your job at once with a handoff note, \
+so a fresh helper goes on from it at a small start. Its first line: \"HANDOFF: not finished. Start a fresh {kind} helper with the original job and this note.\" \
+Then DONE: what is finished, with every file you changed and how; OPEN: what is left of the job; FACTS: every fact found so far that the final answer needs, exactly; NEXT: the next step.",
+        size / 1000
+    )
+}
+
+/// `fewer hook agent-size`: a helper past HANDOFF_AT asked, once, for its handoff (its mark kept in
+/// the store's handoffs/ folder). Outside a helper, in a workflow's agent, or under the size: nothing.
+fn agent_size(b: &[u8]) -> Option<String> {
+    // (the main chat's every tool call runs this too: out before any parsing there)
+    if !b.windows(10).any(|w| w == b"\"agent_id\"") {
+        return None;
+    }
+    handoff(b, &crate::store::home().ok()?.join("handoffs"))
+}
+
+/// agent_size's work, its marks kept in `marks`.
+fn handoff(b: &[u8], marks: &std::path::Path) -> Option<String> {
+    let j = json::parse(b).ok()?;
+    let id = j.get("agent_id").and_then(Json::str)?;
+    let file = helper_chat(j.get("transcript_path").and_then(Json::str)?, id)?;
+    let size = last_size(&file)?;
+    if size < HANDOFF_AT {
+        return None;
+    }
+    let mark = marks.join(id);
+    if mark.exists() || std::fs::create_dir_all(marks).is_err() || std::fs::write(&mark, size.to_string()).is_err() {
+        return None;
+    }
+    let kind = j.get("agent_type").and_then(Json::str).filter(|k| !k.is_empty()).unwrap_or("general-purpose");
+    Some(Json::o(vec![("hookSpecificOutput", Json::o(vec![("hookEventName", "PostToolUse".into()), ("additionalContext", handoff_note(size, kind).into())]))]).to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn helpers_of_claude_codes_kinds_get_fewers_lines_fewers_own_none() {
+        for own in ["fewer-worker", "fewer-lean", "fewer-lean-workflow", "fewer:fewer-worker"] {
+            assert_eq!(subagent_start(format!(r#"{{"agent_type":"{own}"}}"#).as_bytes()), None, "{own}");
+        }
+        // (every step of such a helper re-reads them: short)
+        let lines = agent_lines("fewer");
+        assert!(lines.len() < 600 && lines.contains("Read with one `fewer read FILE...`; when its output lists commands to send together, send them all in one message."), "{} {lines}", lines.len());
+        for kind in ["Explore", "general-purpose", "Plan", "my-plugin:reviewer", ""] {
+            let out = subagent_start(format!(r#"{{"agent_type":"{kind}","agent_id":"a1"}}"#).as_bytes()).unwrap();
+            let j = json::parse(out.as_bytes()).unwrap();
+            let h = j.get("hookSpecificOutput").unwrap();
+            assert_eq!(h.get("hookEventName").and_then(Json::str), Some("SubagentStart"));
+            assert!(h.get("additionalContext").and_then(Json::str).unwrap().contains("when its output lists commands to send together"), "{out}");
+        }
+        // (no input, as when it came too late: the lines anyway)
+        assert!(subagent_start(b"").is_some());
+    }
+
+    #[test]
+    fn a_helper_past_its_size_is_asked_once_for_a_handoff() {
+        let d = std::path::PathBuf::from("target").join("test-tmp").join(format!("handoff-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let main = d.join("proj").join("s1.jsonl");
+        let helpers = d.join("proj").join("s1").join("subagents");
+        std::fs::create_dir_all(helpers.join("workflows").join("wf_1")).unwrap();
+        std::fs::write(&main, "{}\n").unwrap();
+        let reply = |read: u64| format!(r#"{{"type":"assistant","message":{{"id":"m","usage":{{"input_tokens":3,"cache_read_input_tokens":{read},"cache_creation_input_tokens":200,"output_tokens":9}}}}}}"#);
+        // (a helper's chat: replies, a long tool result after the last of them)
+        let chat = |read: u64| format!("{}\n{}\n{{\"type\":\"user\",\"message\":{{\"content\":\"{}\"}}}}\n", reply(1_000), reply(read), "x".repeat(200_000));
+        std::fs::write(helpers.join("agent-small.jsonl"), chat(50_000)).unwrap();
+        std::fs::write(helpers.join("agent-big.jsonl"), chat(120_000)).unwrap();
+        std::fs::write(helpers.join("workflows").join("wf_1").join("agent-wf.jsonl"), chat(120_000)).unwrap();
+        assert_eq!(last_size(&helpers.join("agent-big.jsonl")), Some(120_203));
+        let marks = d.join("store").join("handoffs");
+        let input = |id: &str| format!(r#"{{"agent_id":"{id}","agent_type":"fewer-worker","tool_name":"Read","transcript_path":"{}"}}"#, main.to_string_lossy().replace('\\', "\\\\"));
+        // under the size, a workflow's agent, an id that is not a name: nothing
+        assert_eq!(handoff(input("small").as_bytes(), &marks), None);
+        assert_eq!(handoff(input("wf").as_bytes(), &marks), None);
+        assert_eq!(handoff(input("../big").as_bytes(), &marks), None);
+        // past it: the note once, naming the helper's kind; then nothing
+        let out = handoff(input("big").as_bytes(), &marks).unwrap();
+        let note = json::parse(out.as_bytes()).unwrap().get("hookSpecificOutput").unwrap().get("additionalContext").and_then(Json::str).unwrap().to_string();
+        assert!(note.contains("about 120K tokens") && note.contains("HANDOFF: not finished. Start a fresh fewer-worker helper with the original job and this note.") && note.contains("every file you changed"), "{note}");
+        assert_eq!(handoff(input("big").as_bytes(), &marks), None);
+        // the main chat's own tool calls: out before parsing
+        assert_eq!(agent_size(br#"{"tool_name":"Read","transcript_path":"/x/s.jsonl"}"#), None);
+        let _ = std::fs::remove_dir_all(&d);
+    }
 
     #[test]
     fn commands_read_as_the_shell_reads_them() {
