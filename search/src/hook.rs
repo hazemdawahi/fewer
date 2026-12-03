@@ -596,7 +596,7 @@ fn last_size(file: &std::path::Path) -> Option<u64> {
 fn handoff_note(size: u64, kind: &str) -> String {
     format!(
         "fewer: this helper's chat is now about {}K tokens, and every step re-reads all of it. Finish the step you are on, then end your job at once with a handoff note, \
-so a fresh helper goes on from it at a small start. Its first line: \"{HANDOFF_LINE} Start a fresh {kind} helper with the original job and this note.\" \
+so a fresh helper goes on from it at a small start. Its first line: \"{HANDOFF_LINE} Do not send this helper more (its chat is full): start a new {kind} helper with the Agent tool, giving it the original job and this note.\" \
 Then DONE: what is finished, with every file you changed and how; OPEN: what is left of the job; FACTS: every fact found so far that the final answer needs, exactly; NEXT: the next step.",
         size / 1000
     )
@@ -648,7 +648,7 @@ fn handed_off(b: &[u8]) -> Option<String> {
     }
     let kind = j.get("tool_input").and_then(|i| i.get("subagent_type")).and_then(Json::str).filter(|k| !k.is_empty()).unwrap_or("general-purpose");
     let note = format!(
-        "fewer: the helper above handed off (its chat had grown long), so its result is not the answer. Start a fresh {kind} helper now with the original job and its handoff note, and go on until a helper ends without one."
+        "fewer: the helper above handed off (its chat had grown long), so its result is not the answer. Do not send that helper more: start a new {kind} helper now with the Agent tool, giving it the original job and its handoff note, and go on until a helper ends without one."
     );
     Some(Json::o(vec![("hookSpecificOutput", Json::o(vec![("hookEventName", "PostToolUse".into()), ("additionalContext", note.into())]))]).to_string())
 }
@@ -730,7 +730,7 @@ mod tests {
         // past it: the note once, naming the helper's kind; then nothing
         let out = handoff(input("big").as_bytes(), &marks).unwrap();
         let note = json::parse(out.as_bytes()).unwrap().get("hookSpecificOutput").unwrap().get("additionalContext").and_then(Json::str).unwrap().to_string();
-        assert!(note.contains("about 120K tokens") && note.contains("HANDOFF: not finished. Start a fresh fewer-worker helper with the original job and this note.") && note.contains("every file you changed"), "{note}");
+        assert!(note.contains("about 120K tokens") && note.contains("HANDOFF: not finished. Do not send this helper more (its chat is full): start a new fewer-worker helper with the Agent tool, giving it the original job and this note.") && note.contains("every file you changed"), "{note}");
         assert_eq!(handoff(input("big").as_bytes(), &marks), None);
         // marks of helpers long done pruned when a new one is written
         let old = marks.join("old1");
@@ -750,11 +750,11 @@ mod tests {
         let result = |tool: &str, text: &str| format!(r#"{{"session_id":"s","tool_name":"{tool}","tool_input":{{"description":"x","prompt":"job","subagent_type":"fewer-worker"}},"tool_response":{{"content":[{{"type":"text","text":"{text}"}}]}}}}"#);
         let out = agent_done(result("Agent", "HANDOFF: not finished. Start a fresh fewer-worker helper with the original job and this note. DONE: ...").as_bytes()).unwrap();
         let note = json::parse(out.as_bytes()).unwrap().get("hookSpecificOutput").unwrap().get("additionalContext").and_then(Json::str).unwrap().to_string();
-        assert!(note.starts_with("fewer: the helper above handed off") && note.contains("Start a fresh fewer-worker helper now with the original job and its handoff note"), "{note}");
+        assert!(note.starts_with("fewer: the helper above handed off") && note.contains("start a new fewer-worker helper now with the Agent tool, giving it the original job and its handoff note"), "{note}");
         // (its first line after empty ones; the result given as one string too)
         assert!(agent_done(result("Agent", "\\n  HANDOFF: not finished. Start a fresh fewer-worker helper").as_bytes()).is_some());
         let plain = r#"{"tool_name":"Task","tool_input":{"subagent_type":"Explore"},"tool_response":"HANDOFF: not finished. Start a fresh Explore helper"}"#;
-        assert!(agent_done(plain.as_bytes()).unwrap().contains("Start a fresh Explore helper now"));
+        assert!(agent_done(plain.as_bytes()).unwrap().contains("start a new Explore helper now with the Agent tool"));
         // not a helper's result, no handoff in it, or the line only quoted later on: nothing
         assert_eq!(agent_done(result("Bash", "HANDOFF: not finished. echo").as_bytes()), None);
         assert_eq!(agent_done(result("Agent", "all done: 4 findings").as_bytes()), None);
