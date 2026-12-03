@@ -130,6 +130,10 @@ pub fn cmd_run(args: Vec<OsString>) -> i32 {
             );
             return 126;
         }
+        crate::perms::Verdict::Unseen(why) => {
+            eprintln!("fewer run: not run: fewer cannot see every permission rule of this Claude Code session ({why}); run it without fewer run, so that Claude Code checks it");
+            return 126;
+        }
     }
     // (--short: the output is saved, not shown; a short view is printed at the end)
     PASS_THROUGH.store(!short, std::sync::atomic::Ordering::Relaxed);

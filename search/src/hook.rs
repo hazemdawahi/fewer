@@ -14,7 +14,9 @@
 //!   a new, resumed, cleared or compacted session (`additionalContext`); nothing in a folder
 //!   with no memory. It also starts, in the background, the save of Claude Code's chats and,
 //!   when Fewer's Claude Code plugin is installed, at most every 10 minutes a new count of the
-//!   line the plugin shows above the prompt (tokens::refresh_line); it waits for neither.
+//!   line the plugin shows above the prompt (tokens::refresh_line); it waits for neither. It notes
+//!   the rules on Claude Code's command line for the session's commands, which Claude Code's
+//!   sandbox keeps from reading it (web::note_session_line).
 //! - `fewer hook precompact` (PreCompact): when fewer saves
 //!   Claude Code's sessions (`sessions = on`), it asks for a short summary (Claude Code adds a
 //!   PreCompact hook's output to its summary's instructions): the whole session is kept by fewer,
@@ -436,6 +438,9 @@ const SESSIONS_KEPT_DAYS: u64 = 30;
 fn start(b: &[u8]) -> Option<String> {
     let j = input(b)?;
     note_session_folder(&j);
+    // (the rules on the session's command line, for its commands that cannot read it: a hook runs
+    // outside Claude Code's sandbox, its commands inside)
+    crate::web::note_session_line(&j);
     // (Claude Code's chats saved in the background when sessions are on: the last session's whole
     // chat, for the token card and this card)
     if let Ok(home) = crate::store::home() {

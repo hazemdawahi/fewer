@@ -141,6 +141,7 @@ fn refusal(v: &Verdict, plain: &str) -> Option<String> {
             "fewer test: not run: your permission rule {rule} (in {}) says Claude Code asks you first; run the command itself, so that it asks: {plain}",
             crate::perms::tilde(file)
         )),
+        Verdict::Unseen(why) => Some(format!("fewer test: not run: fewer cannot see every permission rule of this Claude Code session ({why}); run the command itself, so that Claude Code checks it: {plain}")),
         _ => None,
     }
 }

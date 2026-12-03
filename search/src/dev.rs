@@ -18,9 +18,21 @@
 //!   rebuild-keys DIR                     a project folder's keys.cat and moments.jsonl made
 //!                                        again from its runs' catalogs, under its lock, as
 //!                                        `memory forget` makes them (checks/memory_check.py)
+//!   read-rule-cases                      each line of stdin a JSON list: ["M", PATTERN, PATH]
+//!                                        prints 1 when a Read deny rule's pattern (from its
+//!                                        folder) covers PATH below that folder, as perms.rs
+//!                                        asks it, else 0;
+//!                                        ["T", PATTERN] the regular expression Claude Code
+//!                                        makes of a pattern, as a JSON string (ccignore.rs,
+//!                                        compared with Claude Code's own matcher);
+//!                                        ["N", TEXT] TEXT in normalization form C, as a JSON
+//!                                        string (nfc.rs, compared with ICU's);
+//!                                        ["F", TEXT] TEXT's UTF-16 units, their letter case
+//!                                        folded as the matcher folds them, a JSON list
+//!                                        (compared with JavaScript's Canonicalize)
 
 use std::ffi::OsString;
-use std::io::{Read, Write};
+use std::io::{BufRead, Read, Write};
 use std::path::PathBuf;
 
 use crate::{capture, secrets, sessions, store};
@@ -194,5 +206,39 @@ pub fn sweep_serve(a: Vec<OsString>) -> i32 {
     let s = sessions::Sweeper::start(home, Box::new(|m| eprintln!("{m}")));
     std::thread::sleep(std::time::Duration::from_millis(ms));
     s.stop(std::time::Duration::from_secs(60));
+    0
+}
+
+/// `read-rule-cases`: Read rules' patterns against paths, a line each (see the module's list).
+pub fn read_rule_cases() -> i32 {
+    let mut out = std::io::stdout().lock();
+    for line in std::io::stdin().lock().lines() {
+        let Ok(line) = line else { return 1 };
+        let Ok(j) = crate::json::parse(line.as_bytes()) else {
+            eprintln!("read-rule-cases: not JSON: {line}");
+            return 2;
+        };
+        let a: Vec<&str> = j.arr().unwrap_or_default().iter().filter_map(crate::json::Json::str).collect();
+        let answer = match a[..] {
+            ["M", pattern, path] => {
+                // (as perms.rs asks it: the path normalized as Claude Code normalizes it and as it
+                // is spelled, one without a text every match holds not tried)
+                let root = std::path::Path::new("/f");
+                let full = root.join(path);
+                let hit = crate::ccignore::Pattern::deny(pattern).is_some_and(|p| p.covers(root, &full));
+                String::from(if hit { "1" } else { "0" })
+            }
+            ["T", pattern] => crate::json::Json::from(crate::ccignore::expression(pattern)).to_string(),
+            ["N", text] => crate::json::Json::from(crate::nfc::nfc(text).into_owned()).to_string(),
+            ["F", text] => crate::json::Json::Arr(crate::ccignore::folded(text).into_iter().map(|u| crate::json::Json::from(i64::from(u))).collect()).to_string(),
+            _ => {
+                eprintln!("read-rule-cases: not a case: {line}");
+                return 2;
+            }
+        };
+        if writeln!(out, "{answer}").is_err() {
+            return 1;
+        }
+    }
     0
 }

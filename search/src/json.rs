@@ -26,9 +26,13 @@ pub enum Json {
 /// Most levels of arrays and objects inside each other.
 pub const MAX_DEPTH: usize = 64;
 
+/// Most levels a settings file may have (parse_settings): JavaScript's JSON.parse takes far more
+/// than MAX_DEPTH, and a settings file is read as Claude Code reads it.
+pub const SETTINGS_DEPTH: usize = 1000;
+
 /// One JSON value, then only whitespace.
 pub fn parse(b: &[u8]) -> Result<Json, String> {
-    let mut p = Parser { b, i: 0 };
+    let mut p = Parser { b, i: 0, loose: false };
     p.ws();
     let v = p.value(0)?;
     p.ws();
@@ -36,6 +40,33 @@ pub fn parse(b: &[u8]) -> Result<Json, String> {
         return Err(p.err("more after the end of the value"));
     }
     Ok(v)
+}
+
+/// A settings file as Claude Code 2.1.332 reads one (`TC`, `et`, `Ei`): its bytes as UTF-8 text
+/// (a byte that is not UTF-8 read as U+FFFD), blank text (as JavaScript's trim sees it, a
+/// byte-order mark too) an empty object, else one leading byte-order mark taken off and the rest
+/// read as JavaScript's JSON.parse reads it: a lone surrogate in a `\u` escape is kept (here as
+/// U+FFFD, which no path holds), a key given twice keeps both (JavaScript keeps the last;
+/// `get_all` gives each), nesting up to SETTINGS_DEPTH levels.
+pub fn parse_settings(b: &[u8]) -> Result<Json, String> {
+    let text = String::from_utf8_lossy(b);
+    if text.chars().all(js_space) {
+        return Ok(Json::Obj(Vec::new()));
+    }
+    let t = text.strip_prefix('\u{feff}').unwrap_or(&text);
+    let mut p = Parser { b: t.as_bytes(), i: 0, loose: true };
+    p.ws();
+    let v = p.value(0)?;
+    p.ws();
+    if p.i != p.b.len() {
+        return Err(p.err("more after the end of the value"));
+    }
+    Ok(v)
+}
+
+/// JavaScript's whitespace, as String.prototype.trim takes it out (a byte-order mark too).
+fn js_space(c: char) -> bool {
+    matches!(c, '\t' | '\n' | '\u{b}' | '\u{c}' | '\r' | ' ' | '\u{a0}' | '\u{1680}' | '\u{2000}'..='\u{200a}' | '\u{2028}' | '\u{2029}' | '\u{202f}' | '\u{205f}' | '\u{3000}' | '\u{feff}')
 }
 
 /// Whether parse failed because the value is nested too deep (MCP answers it as a parse
@@ -48,6 +79,8 @@ pub fn too_deep(e: &str) -> bool {
 struct Parser<'a> {
     b: &'a [u8],
     i: usize,
+    /// parse_settings: JavaScript's JSON.parse (lone surrogates, SETTINGS_DEPTH)
+    loose: bool,
 }
 
 impl Parser<'_> {
@@ -76,10 +109,11 @@ impl Parser<'_> {
 
     fn value(&mut self, depth: usize) -> Result<Json, String> {
         let Some(&c) = self.b.get(self.i) else { return Err(self.err("the text ends where a value should be")) };
+        let most = if self.loose { SETTINGS_DEPTH } else { MAX_DEPTH };
         match c {
             b'{' => {
-                if depth >= MAX_DEPTH {
-                    return Err(format!("nested deeper than {MAX_DEPTH} levels at byte {}", self.i));
+                if depth >= most {
+                    return Err(format!("nested deeper than {most} levels at byte {}", self.i));
                 }
                 self.i += 1;
                 let mut fields = Vec::new();
@@ -114,8 +148,8 @@ impl Parser<'_> {
                 }
             }
             b'[' => {
-                if depth >= MAX_DEPTH {
-                    return Err(format!("nested deeper than {MAX_DEPTH} levels at byte {}", self.i));
+                if depth >= most {
+                    return Err(format!("nested deeper than {most} levels at byte {}", self.i));
                 }
                 self.i += 1;
                 let mut items = Vec::new();
@@ -240,19 +274,25 @@ impl Parser<'_> {
                         b't' => out.push('\t'),
                         b'u' => {
                             let hi = self.hex4()?;
+                            // (JSON.parse keeps a lone surrogate: U+FFFD here)
+                            let lone = |p: &Parser| if p.loose { Ok(0xFFFD) } else { Err(p.err("a lone surrogate in a \\u escape")) };
                             let cp = if (0xD800..0xDC00).contains(&hi) {
                                 // a high surrogate must be followed by a low one
-                                if self.b.get(self.i..self.i + 2) != Some(b"\\u") {
-                                    return Err(self.err("a lone surrogate in a \\u escape"));
-                                }
-                                self.i += 2;
-                                let lo = self.hex4()?;
-                                if !(0xDC00..0xE000).contains(&lo) {
-                                    return Err(self.err("a lone surrogate in a \\u escape"));
-                                }
-                                0x10000 + ((hi - 0xD800) << 10) + (lo - 0xDC00)
+                                let lo = if self.b.get(self.i..self.i + 2) == Some(b"\\u") {
+                                    let at = self.i;
+                                    self.i += 2;
+                                    let lo = self.hex4()?;
+                                    if !(0xDC00..0xE000).contains(&lo) {
+                                        // (the escape after it is read on its own)
+                                        self.i = at;
+                                    }
+                                    lo
+                                } else {
+                                    0
+                                };
+                                if (0xDC00..0xE000).contains(&lo) { 0x10000 + ((hi - 0xD800) << 10) + (lo - 0xDC00) } else { lone(self)? }
                             } else if (0xDC00..0xE000).contains(&hi) {
-                                return Err(self.err("a lone surrogate in a \\u escape"));
+                                lone(self)?
                             } else {
                                 hi
                             };
@@ -349,6 +389,22 @@ impl Json {
             Json::Obj(f) => f.iter().find(|(k, _)| k == key).map(|(_, v)| v),
             _ => None,
         }
+    }
+    /// The last field named `key` of an object: the one JavaScript keeps of a key given twice.
+    #[cfg(test)]
+    pub fn get_last(&self, key: &str) -> Option<&Json> {
+        match self {
+            Json::Obj(f) => f.iter().rev().find(|(k, _)| k == key).map(|(_, v)| v),
+            _ => None,
+        }
+    }
+    /// Every field named `key` of an object, in order.
+    pub fn get_all<'a>(&'a self, key: &'a str) -> impl Iterator<Item = &'a Json> + 'a {
+        let f: &[(String, Json)] = match self {
+            Json::Obj(f) => f,
+            _ => &[],
+        };
+        f.iter().filter(move |(k, _)| k == key).map(|(_, v)| v)
     }
     pub fn str(&self) -> Option<&str> {
         match self {
@@ -621,6 +677,47 @@ mod tests {
             assert!(!t.bytes().any(|c| c < 0x20), "{t:?}");
             assert_eq!(parse(t.as_bytes()).unwrap(), v);
         }
+    }
+
+    /// Settings files as Claude Code 2.1.332 reads them (JSON.parse after a byte-order mark is
+    /// taken off): what the strict reader refuses and JavaScript takes, and what both refuse.
+    #[test]
+    fn settings_as_javascript_reads_them() {
+        let s = |b: &[u8]| parse_settings(b);
+        let deny = |j: &Json| j.get_last("permissions").and_then(|p| p.get_last("deny")).map(|d| d.to_string());
+        let rule = br#"{"permissions":{"deny":["Read(x)"]}}"#;
+        assert_eq!(deny(&s(rule).unwrap()).as_deref(), Some("[\"Read(x)\"]"));
+        // a byte-order mark; blank text (a byte-order mark too) is an empty object
+        let mut bom = b"\xef\xbb\xbf".to_vec();
+        bom.extend_from_slice(rule);
+        assert!(parse(&bom).is_err() && deny(&s(&bom).unwrap()).is_some());
+        assert_eq!(s(b"").unwrap(), Json::Obj(Vec::new()));
+        assert_eq!(s(b" \n\xef\xbb\xbf\t").unwrap(), Json::Obj(Vec::new()));
+        // a lone surrogate anywhere, a high one before another escape
+        let lone = br#"{"permissions":{"deny":["Read(x)"]},"statusLine":{"command":"echo \ud800"},"y":"\udc00\ud800A"}"#;
+        assert!(parse(lone).is_err());
+        let v = s(lone).unwrap();
+        assert_eq!(v.get("y").and_then(Json::str), Some("\u{fffd}\u{fffd}A"));
+        assert!(deny(&v).is_some());
+        // a key given twice: both kept, the last JavaScript's
+        let twice = br#"{"permissions":{"deny":[]},"permissions":{"deny":["Read(x)"]}}"#;
+        let v = s(twice).unwrap();
+        assert_eq!((v.get("permissions").map(|p| p.to_string()), deny(&v)), (Some("{\"deny\":[]}".into()), Some("[\"Read(x)\"]".into())));
+        assert_eq!(v.get_all("permissions").count(), 2);
+        // bytes that are not UTF-8: U+FFFD
+        assert_eq!(s(b"{\"a\":\"\xff\"}").unwrap().get("a").and_then(Json::str), Some("\u{fffd}"));
+        // deeper than the strict reader takes; too deep for this one: an error that says so
+        let deep = "[".repeat(900) + &"]".repeat(900);
+        assert!(parse(deep.as_bytes()).is_err() && s(deep.as_bytes()).is_ok());
+        let deeper = "[".repeat(1001) + &"]".repeat(1001);
+        assert!(too_deep(&s(deeper.as_bytes()).unwrap_err()));
+        // what JSON.parse refuses too: comments, trailing commas, two byte-order marks, NaN
+        for bad in [&b"{/* c */}"[..], b"{\"a\":1,}", b"[1,]", b"\xef\xbb\xbf\xef\xbb\xbf{}", b"NaN", b"\xc2\xa0{}"] {
+            assert!(s(bad).is_err(), "{:?}", String::from_utf8_lossy(bad));
+        }
+        // (what the strict reader takes, this one takes the same way: never fewer rules)
+        let plain = br#"{"permissions":{"deny":["Read(a)","Bash(rm:*)"],"ask":["Read(a\/b)"]},"n":[1,2.5e3,{"k":null}],"t":"\t\"x\""}"#;
+        assert_eq!(s(plain).unwrap(), parse(plain).unwrap());
     }
 
     #[test]

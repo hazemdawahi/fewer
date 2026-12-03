@@ -13,11 +13,14 @@ organization's managed settings, made up too), that:
   an ask rule matches; a wrapper (env, timeout) or a shell's -c script does not hide it;
 - a command no rule names runs as before;
 - a rule in the managed settings counts too; settings that are not JSON are passed over;
+- a link to a folder, then `..`: the file the system opens is the one the rules are held to;
 - in a Claude Code session (CLAUDECODE set: fewer's install lets fewer's reading commands run
-  without asking), a file outside the project (a git repository's root, from a folder below too)
-  is not read, nor one a link in the project points to outside it, and the line says to use
-  Read, which asks; a folder `permissions.additionalDirectories` adds and a file a Read allow
-  rule names are read; outside a session, as before;
+  without asking; CLAUDE_PID naming a stand-in for the session's process, started in the
+  project, so that fewer never reads the Claude Code this check may run in), a file outside the
+  project (a git repository's root, from a folder below too) is not read, nor one a link in the
+  project points to outside it, nor one a link to a folder outside then `..` opens, and the line
+  says to use Read, which asks; a folder `permissions.additionalDirectories` adds and a file a
+  Read allow rule names are read; outside a session, as before;
 - `fewer changes` leaves out a changed file a Read deny rule names, and says so; a commit of only
   that file shows its header alone.
 
@@ -107,6 +110,14 @@ def main():
     ok(code == 0 and "fine" in out, "run: a command no rule names runs: %r %r" % (code, out + err))
     code, out, err = run(["run", "--", "rmdir", "--help"])
     ok("not run" not in err, "run: rmdir is not rm: %r" % err)
+    # (a link to a folder, then `..`: the file the system opens, src/.env through `deep`, which
+    # leads to src/inner; Read(./.env) names it at any depth)
+    if hasattr(os, "symlink") and os.name != "nt":
+        os.makedirs(os.path.join(sub, "inner"))
+        open(os.path.join(sub, ".env"), "w").write("API_KEY=sk-test-deep\n")
+        os.symlink(os.path.join("src", "inner"), os.path.join(proj, "deep"))
+        code, out, err = run(["read", "deep/../.env"])
+        ok(code == 1 and "sk-test-deep" not in out and "== deep/../.env: not read: your permission rule Read(./.env)" in out, "read: a link to a folder, then ..: %r %r" % (code, out))
     bounds(fewer, work, safe, store)
     print("all passed (%d checks)" % PASSES[0] if not FAILS else "%d FAILED of %d" % (len(FAILS), PASSES[0] + len(FAILS)))
     return 1 if FAILS else 0
@@ -131,11 +142,27 @@ def bounds(fewer, work, safe, store):
     env = safe.env(FEWER_HOME=store)
     git = lambda *a: subprocess.run(["git", "-c", "user.email=t@example.invalid", "-c", "user.name=t", "-C", proj] + list(a), env=env, capture_output=True, text=True, timeout=60)
     ok(git("init", "-q").returncode == 0, "bounds: git init")
+    # (the session's own process, which CLAUDE_PID names as Claude Code names its own: a stand-in
+    # started in the project, with no flags; without it fewer would walk up to the first claude
+    # above this check, and a check run in a Claude Code session would take that session's
+    # command line and its project's settings: the second check's finding 8)
+    holder = subprocess.Popen([sys.executable, "-I", "-c", "import sys; sys.stdin.read()"], cwd=proj, env=env, stdin=subprocess.PIPE)
 
     def run(args, cwd=proj, claude=True):
-        e = safe.env(FEWER_HOME=store, CLAUDECODE="1") if claude else env
+        e = safe.env(FEWER_HOME=store, CLAUDECODE="1", CLAUDE_PID=str(holder.pid)) if claude else env
         r = subprocess.run([fewer] + args, cwd=cwd, env=e, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60)
         return r.returncode, r.stdout, r.stderr
+
+    try:
+        session_bounds(run, git, work, proj, safe, store)
+    finally:
+        holder.stdin.close()
+        holder.wait(timeout=60)
+
+
+def session_bounds(run, git, work, proj, safe, store):
+    """bounds' cases, each run by `run` (in a Claude Code session unless claude=False)."""
+    put = lambda path, text: open(path, "w").write(text)
 
     far = os.path.join(work, "else", "far.txt")
     code, out, err = run(["read", "main.py", far])
@@ -149,6 +176,11 @@ def bounds(fewer, work, safe, store):
     ok(code == 0 and "shared text" in out and "docs text" in out, "bounds: an added folder and a Read allow rule: %r %r" % (code, out))
     code, out, err = run(["table", os.path.join(work, "else", "far.csv")])
     ok(code == 1 and "outside this project" in out and "far,1" not in out, "bounds: table outside: %r" % out)
+    # (a link to a folder outside, then `..`: the system opens else/far.txt, outside)
+    os.makedirs(os.path.join(work, "else", "sub"))
+    os.symlink(os.path.join(work, "else", "sub"), os.path.join(proj, "ext"))
+    code, out, err = run(["read", "ext/../far.txt"])
+    ok(code == 1 and "far away text" not in out and "outside this project" in out, "bounds: a link to a folder outside, then ..: %r" % out)
     code, out, err = run(["read", far], claude=False)
     ok(code == 0 and "far away text" in out, "bounds: outside a Claude Code session, as before: %r %r" % (code, out))
     # changes: the denied file left out, said

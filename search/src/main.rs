@@ -146,6 +146,10 @@ mod read; // `read FILE...`: files whole, repeated blocks folded, nothing lost (
 mod table; // `table FILE...`: a table's columns, sums and sums by category in one call (2026-11-24)
 mod look; // `look FILE... "QUESTION"`: pictures and documents answered in words (2026-11-25)
 mod perms; // Claude Code's permission rules, kept by `read`, `table`, `look` and `run` (2026-11-26)
+mod ccignore; // Claude Code's matcher for a Read rule's path pattern, ported (2026-12-02)
+mod nfc; // Unicode's normalization form C, as Claude Code applies it to the paths its Read rules test (2026-12-03)
+mod procargs; // another process's command line (Claude Code's, CLAUDE_PID), with no process started (2026-12-02)
+mod plist; // an organization's MDM profile (a binary property list) read as plutil gives it, with no process started (2026-12-03)
 mod page; // a web page read by fewer itself for `web`: curl, then its text (2026-11-25)
 mod route; // where to look for a question that names no page: free routes, no model (2026-11-25)
 
@@ -457,6 +461,7 @@ fn main() {
         "capture-lines" => dev::capture_lines(rest),
         "rebuild-keys" => dev::rebuild_keys(rest),
         "short-sizes" => dev::short_sizes(rest),
+        "read-rule-cases" => dev::read_rule_cases(),
         "hook" => hook::cmd_hook(rest),
         "tokens" => tokens::cmd_tokens(rest),
         "analyze" => analyze::cmd_analyze(rest),

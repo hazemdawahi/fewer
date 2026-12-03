@@ -125,6 +125,39 @@ pub fn session_rules() -> (Vec<Json>, Vec<String>, Vec<String>) {
 /// The command line of the claude this command runs under (the first claude above it): None when
 /// there is none (a command run by hand).
 fn session_claude_args() -> Option<Vec<String>> {
+    claude_above().map(|(_, words)| words)
+}
+
+/// Whether a command line, as `ps` shows it or word by word, is claude's: claude itself, or a
+/// script of that name run by its interpreter (node and its cli.js).
+fn claude_words(words: &[String]) -> bool {
+    let Some(first) = words.first() else { return false };
+    let name = |w: &String| Path::new(w).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let interpreter = ["node", "sh", "bash", "zsh", "python3", "python"].contains(&name(first).as_str());
+    name(first) == "claude" || (interpreter && words.get(1).is_some_and(|w| name(w) == "claude")) || words.iter().take(2).any(|w| w.ends_with("claude-code/cli.js") || w.ends_with("claude-code/cli.mjs"))
+}
+
+/// The same claude found with no process started (procargs: each step up and each command line
+/// read from the system, where `ps` takes a millisecond or more a step): its process id, and its
+/// words exactly as given. None when there is none, or a step cannot be read so (Windows, a
+/// process of another user): `claude_above` then.
+fn claude_above_exact() -> Option<(u32, Vec<String>)> {
+    let mut pid = crate::portable::parent_id();
+    for _ in 0..16 {
+        if pid <= 1 {
+            return None;
+        }
+        let words = crate::procargs::args(pid)?;
+        if claude_words(&words) {
+            return Some((pid, words));
+        }
+        pid = crate::procargs::parent(pid)?;
+    }
+    None
+}
+
+/// The first claude above this command: its process id, and its command line as `ps` shows it.
+fn claude_above() -> Option<(u32, Vec<String>)> {
     let mut pid = crate::portable::parent_id();
     for _ in 0..16 {
         if pid <= 1 {
@@ -134,13 +167,9 @@ fn session_claude_args() -> Option<Vec<String>> {
         let line = String::from_utf8_lossy(&out.stdout).trim().to_string();
         let (pp, args) = line.split_once(char::is_whitespace)?;
         let words: Vec<String> = args.split_whitespace().map(str::to_string).collect();
-        let first = words.first()?;
-        let name = |w: &String| Path::new(w).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        // (claude itself, or a script of that name run by its interpreter: node and its cli.js)
-        let interpreter = ["node", "sh", "bash", "zsh", "python3", "python"].contains(&name(first).as_str());
-        let is_claude = name(first) == "claude" || (interpreter && words.get(1).is_some_and(|w| name(w) == "claude")) || words.iter().take(2).any(|w| w.ends_with("claude-code/cli.js") || w.ends_with("claude-code/cli.mjs"));
-        if is_claude {
-            return Some(words);
+        words.first()?;
+        if claude_words(&words) {
+            return Some((pid, words));
         }
         pid = pp.trim().parse().ok()?;
     }
@@ -267,6 +296,423 @@ fn session_flags_of(words: &[String]) -> Result<SessionFlags, String> {
         i += 1;
     }
     Ok(f)
+}
+
+/// The session's own command line as fewer's reading commands and `fewer run` hold to it
+/// (session_line): the rules it gives that no settings file holds, and the folders it adds.
+pub struct Line {
+    /// the --settings Claude Code holds to (the last given) as it reads it (json::parse_settings),
+    /// with its file's folder, where its `/x` rules start (None: JSON given whole)
+    pub settings: Vec<(Json, Option<PathBuf>)>,
+    /// --managed-settings' settings (the last given)
+    pub managed: Vec<Json>,
+    /// --project-config-root: Claude Code reads the project's settings from there
+    pub project_config_root: Option<PathBuf>,
+    /// --disallowedTools' rules, each as written, in every reading of them (deny_rule_list)
+    pub disallowed: Vec<String>,
+    /// --add-dir's folders, as given and, a relative one, from the folder Claude Code works in
+    pub add_dirs: Vec<PathBuf>,
+    /// the folder Claude Code's own process works in, when known: the one it started in (its Bash
+    /// tool's `cd` moves the commands it runs, not Claude Code), whose project settings it holds to
+    pub start: Option<PathBuf>,
+    /// --tools' values, every one given (Claude Code takes them all): the tools the session has,
+    /// a tool left out of them as good as denied (Claude Code's `toolsNarrowing` deny rules); None
+    /// without --tools
+    pub tools: Option<Vec<String>>,
+    /// why fewer cannot see every rule the session holds to (its command line cannot be read, its
+    /// program sends rules over the initialize request): then nothing is read or run
+    pub unseen: Option<String>,
+}
+
+impl Line {
+    /// A session whose rules fewer cannot see, and why.
+    fn unseen(why: &str) -> Line {
+        Line { unseen: Some(why.to_string()), ..line_of(&[], None) }
+    }
+
+    /// Whether --tools leaves `tool` out of the session, as Claude Code 2.1.332 reads it (`udd`,
+    /// measured: its values joined, "default" in any letter case the usual tools, else the tools
+    /// named, apart at commas and spaces, each in its own letter case; no value, no change): its
+    /// values as given, to be shown; None when it does not.
+    pub fn left_out(&self, tool: &str) -> Option<String> {
+        let joined = self.tools.as_ref().filter(|v| !v.is_empty())?.join(" ");
+        let usual = joined.trim().eq_ignore_ascii_case("default");
+        (!usual && !rule_list(&joined).iter().any(|t| t == tool)).then(|| joined.trim().to_string())
+    }
+}
+
+/// The command line of the claude this command runs under, for the rules fewer's reading commands
+/// and `fewer run` hold to: the process CLAUDE_PID names (Claude Code 2.1.332 gives its own
+/// process id to every command and hook it runs, `But` @315582283), else (an older Claude Code)
+/// the first claude above this one; its words exactly as given, read with no process started
+/// (procargs.rs), else as `ps` shows them. None when this command does not run under Claude Code
+/// (CLAUDECODE unset: a command run by hand, a check) or no claude is found. When CLAUDE_PID's
+/// command line cannot be read (Claude Code's sandbox keeps a command from reading it, the second
+/// check's finding 2), the line fewer's SessionStart hook noted for that process and session,
+/// which runs outside the sandbox (note_session_line); with none, a line that says the rules
+/// cannot be seen, so that nothing is read or run (another claude's is never taken for it).
+pub fn session_line() -> Option<Line> {
+    if std::env::var_os("CLAUDECODE").is_none_or(|v| v.is_empty()) {
+        return None;
+    }
+    let exact = |p: u32| crate::procargs::args(p).filter(|w| !w.is_empty());
+    let (pid, words) = match claude_pid() {
+        Some(p) => match exact(p) {
+            Some(w) => (p, w),
+            None => {
+                return Some(noted_line(p).unwrap_or_else(|| {
+                    Line::unseen(if std::env::var_os("SANDBOX_RUNTIME").is_some() {
+                        "Claude Code's sandbox keeps fewer from reading its command line, and fewer's SessionStart hook noted none for this session"
+                    } else {
+                        "its command line cannot be read, and fewer's SessionStart hook noted none for this session"
+                    })
+                }));
+            }
+        },
+        None => claude_above_exact().or_else(|| claude_above().map(|(p, shown)| (p, exact(p).unwrap_or(shown))))?,
+    };
+    // (a relative path on its command line: from the folder Claude Code works in, else the one it
+    // started in)
+    let start = crate::procargs::cwd(pid);
+    let base = start.clone().or_else(|| std::env::var_os("CLAUDE_PROJECT_DIR").filter(|d| !d.is_empty()).map(PathBuf::from));
+    let mut line = line_of(&words, base.as_deref());
+    line.start = start;
+    Some(line)
+}
+
+/// The process id Claude Code gives the commands and hooks it runs (CLAUDE_PID).
+fn claude_pid() -> Option<u32> {
+    std::env::var("CLAUDE_PID").ok().and_then(|v| v.trim().parse::<u32>().ok()).filter(|&p| p > 1)
+}
+
+/// Where fewer's SessionStart hook notes a session's line: store/sessions-line/PID-SESSION (the
+/// process CLAUDE_PID names, the id Claude Code gives the hook and its commands); None without a
+/// store or a session id of the usual form.
+fn line_note(pid: u32, id: &str) -> Option<PathBuf> {
+    if id.is_empty() || id.len() > 100 || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
+        return None;
+    }
+    Some(crate::store::home().ok()?.join("sessions-line").join(format!("{pid}-{id}")))
+}
+
+/// SessionStart (hook.rs): the line of the claude this hook runs under (session_line), noted for
+/// the commands it runs where they cannot read it themselves (in Claude Code's sandbox): its rules
+/// and folders alone, never the other settings of its --settings, which may hold keys. Lines noted
+/// more than 30 days ago are taken away.
+pub fn note_session_line(j: &Json) {
+    let (Some(pid), Some(id)) = (claude_pid(), j.get("session_id").and_then(Json::str)) else { return };
+    let (Some(file), Some(line)) = (line_note(pid, id), session_line()) else { return };
+    let Some(dir) = file.parent() else { return };
+    if std::fs::create_dir_all(dir).is_err() {
+        return;
+    }
+    // (written whole, then put in place: a command never reads half of it; a part left behind
+    // when that fails is taken away)
+    let part = dir.join(format!(".{pid}-{id}.{}", std::process::id()));
+    if std::fs::write(&part, line.noted().to_string()).is_err() || std::fs::rename(&part, &file).is_err() {
+        let _ = std::fs::remove_file(&part);
+    }
+    let old = std::time::SystemTime::now().checked_sub(std::time::Duration::from_secs(30 * 86_400));
+    if let (Ok(rd), Some(old)) = (std::fs::read_dir(dir), old) {
+        for e in rd.filter_map(Result::ok) {
+            if e.metadata().and_then(|m| m.modified()).is_ok_and(|t| t < old) {
+                let _ = std::fs::remove_file(e.path());
+            }
+        }
+    }
+}
+
+/// The line noted for process `pid` in this session (CLAUDE_CODE_SESSION_ID), when there is one.
+fn noted_line(pid: u32) -> Option<Line> {
+    let id = std::env::var("CLAUDE_CODE_SESSION_ID").ok()?;
+    let text = std::fs::read(line_note(pid, &id)?).ok()?;
+    // (a note that cannot be read is as good as none: nothing is read or run)
+    Line::from_noted(&json::parse(&text).ok()?)
+}
+
+impl Line {
+    /// The line as noted (note_session_line): each settings' deny, ask and
+    /// additionalDirectories lists (perms::all_lists: every `permissions`, a key given twice
+    /// too), the folders and the rules as given. A folder whose name is not UTF-8, which JSON
+    /// cannot keep, makes the note say the rules cannot be seen.
+    fn noted(&self) -> Json {
+        let mut unseen = self.unseen.clone();
+        let mut path = |p: &Path| -> Json {
+            match p.to_str() {
+                Some(s) => s.into(),
+                None => {
+                    unseen = Some("a folder on its command line has a name fewer cannot note".to_string());
+                    Json::Null
+                }
+            }
+        };
+        let lists = |s: &Json| {
+            let keys = ["deny", "ask", "additionalDirectories"];
+            Json::o(vec![("permissions", Json::o(keys.iter().map(|k| (*k, strings(&crate::perms::all_lists(s, k)))).collect()))])
+        };
+        let settings = Json::Arr(self.settings.iter().map(|(s, d)| Json::o(vec![("rules", lists(s)), ("dir", d.as_deref().map_or(Json::Null, &mut path))])).collect());
+        let managed = Json::Arr(self.managed.iter().map(lists).collect());
+        let pcr = self.project_config_root.as_deref().map_or(Json::Null, &mut path);
+        let add_dirs = Json::Arr(self.add_dirs.iter().map(|d| path(d.as_path())).collect());
+        let start = self.start.as_deref().map_or(Json::Null, &mut path);
+        let tools = self.tools.as_ref().map_or(Json::Null, |t| strings(t));
+        Json::o(vec![
+            ("settings", settings),
+            ("managed", managed),
+            ("project_config_root", pcr),
+            ("disallowed", strings(&self.disallowed)),
+            ("add_dirs", add_dirs),
+            ("start", start),
+            ("tools", tools),
+            ("unseen", unseen.map_or(Json::Null, Json::from)),
+        ])
+    }
+
+    /// A noted line read back; None when it is not one.
+    fn from_noted(j: &Json) -> Option<Line> {
+        let texts = |v: &Json| -> Option<Vec<String>> { v.arr()?.iter().map(|x| x.str().map(str::to_string)).collect() };
+        let path = |v: Option<&Json>| -> Option<Option<PathBuf>> {
+            match v? {
+                Json::Null => Some(None),
+                Json::Str(s) => Some(Some(PathBuf::from(s))),
+                _ => None,
+            }
+        };
+        let settings = j.get("settings")?.arr()?.iter().map(|s| Some((s.get("rules")?.clone(), path(s.get("dir"))?))).collect::<Option<Vec<_>>>()?;
+        let managed = j.get("managed")?.arr()?.to_vec();
+        let add_dirs = texts(j.get("add_dirs")?)?.into_iter().map(PathBuf::from).collect();
+        let tools = match j.get("tools")? {
+            Json::Null => None,
+            t => Some(texts(t)?),
+        };
+        let unseen = match j.get("unseen")? {
+            Json::Null => None,
+            u => Some(u.str()?.to_string()),
+        };
+        Some(Line {
+            settings,
+            managed,
+            project_config_root: path(j.get("project_config_root"))?,
+            disallowed: texts(j.get("disallowed")?)?,
+            add_dirs,
+            start: path(j.get("start"))?,
+            tools,
+            unseen,
+        })
+    }
+}
+
+/// Texts as a JSON list.
+fn strings(v: &[String]) -> Json {
+    Json::Arr(v.iter().map(|s| Json::from(s.as_str())).collect())
+}
+
+/// The rules in values of --disallowedTools as Claude Code 2.1.332 takes them (`Jzo` @305063051):
+/// each value apart at commas and spaces outside a rule's parentheses (`Zf`), and, for a rule
+/// whose content holds `)` and a comma or a space, apart by its parentheses' depth with `\`
+/// escaping a character (`m`, `Xzo`); and as fewer took them before (rule_list): all of them, for
+/// deny rules (more refuse more).
+fn deny_rule_list(vals: &[String]) -> Vec<String> {
+    // (JavaScript's whitespace, as trim takes it out: a byte-order mark too)
+    let ws = |c: char| c.is_whitespace() || c == '\u{feff}';
+    let mut out: Vec<String> = Vec::new();
+    let mut add = |r: String| {
+        let r = r.trim_matches(ws).to_string();
+        if !r.is_empty() && !out.contains(&r) {
+            out.push(r);
+        }
+    };
+    for v in vals {
+        // Zf: `(` opens and `)` closes (no depth); leading blanks of a rule left out
+        let (mut cur, mut open) = (String::new(), false);
+        for c in v.chars() {
+            match c {
+                '(' => {
+                    open = true;
+                    cur.push(c);
+                }
+                ')' => {
+                    open = false;
+                    cur.push(c);
+                }
+                ',' | ' ' if !open => {
+                    add(cur.clone());
+                    cur.clear();
+                }
+                _ => {
+                    if !cur.is_empty() || !ws(c) {
+                        cur.push(c);
+                    }
+                }
+            }
+        }
+        add(cur.clone());
+        // m: by depth, `\` escaping, a part with a `)` at depth 0 left out
+        let b: Vec<char> = v.chars().collect();
+        let (mut start, mut depth, mut stray) = (0usize, 0usize, false);
+        let mut s = 0usize;
+        while s <= b.len() {
+            let c = b.get(s).copied();
+            if c == Some('\\') {
+                s += 1;
+            } else if c == Some('(') {
+                depth += 1;
+            } else if c == Some(')') {
+                stray |= depth == 0;
+                depth = depth.saturating_sub(1);
+            } else if c.is_none() || (depth == 0 && matches!(c, Some(',' | ' '))) {
+                if depth == 0 && !stray {
+                    add(b[start.min(b.len())..s.min(b.len())].iter().collect::<String>());
+                }
+                start = s + 1;
+                stray = false;
+            }
+            s += 1;
+        }
+    }
+    for r in rule_list(&vals.join(" ")) {
+        add(r);
+    }
+    out
+}
+
+/// The flags of a claude command line that give rules or working folders, up to `--`. A relative
+/// file a flag names is from `base` (None: from this command's own folder).
+pub(crate) fn line_of(words: &[String], base: Option<&Path>) -> Line {
+    let flag_file = |value: &str| -> PathBuf {
+        match base {
+            Some(b) if !Path::new(value).is_absolute() => b.join(value),
+            _ => PathBuf::from(value),
+        }
+    };
+    let mut l = Line { settings: Vec::new(), managed: Vec::new(), project_config_root: None, disallowed: Vec::new(), add_dirs: Vec::new(), start: None, tools: None, unseen: None };
+    let mut i = 0;
+    while i < words.len() {
+        let w = &words[i];
+        if w == "--" {
+            break;
+        }
+        let (flag, inline) = match w.split_once('=') {
+            Some((a, b)) if a.starts_with("--") => (a, Some(b.to_string())),
+            _ => (w.as_str(), None),
+        };
+        // (a flag's value: after its `=`, else the next word; and where the flags go on)
+        let value = || match &inline {
+            Some(v) => (v.clone(), i + 1),
+            None => (words.get(i + 1).cloned().unwrap_or_default(), i + 2),
+        };
+        match flag {
+            "--project-config-root" => {
+                let (v, next) = value();
+                if !v.is_empty() {
+                    l.project_config_root = Some(flag_file(&v));
+                }
+                i = next;
+            }
+            "--add-dir" => {
+                // (its folders up to the next option)
+                let mut dirs: Vec<String> = inline.into_iter().collect();
+                let mut j = i + 1;
+                while j < words.len() && !words[j].starts_with('-') {
+                    dirs.push(words[j].clone());
+                    j += 1;
+                }
+                for d in dirs {
+                    for p in [PathBuf::from(&d), flag_file(&d)] {
+                        if !l.add_dirs.contains(&p) {
+                            l.add_dirs.push(p);
+                        }
+                    }
+                }
+                i = j;
+            }
+            "--disallowedTools" | "--disallowed-tools" | "--disallowed_tools" => {
+                // (its values up to the next option, as Claude Code's own parser stops a list's
+                // values: at a word that starts with `-`, `-p` included, so that a prompt after
+                // it is no rule; a value after `=` is the only one, the next word the prompt;
+                // with words split at spaces by `ps`, when Claude Code gives no CLAUDE_PID, a
+                // word in a rule's open parentheses is still the rule's)
+                let given = inline.is_some();
+                let mut vals: Vec<String> = inline.into_iter().collect();
+                let open = |v: &[String]| v.iter().flat_map(|x| x.chars()).fold(0i64, |d, c| (d + i64::from(c == '(') - i64::from(c == ')')).max(0)) > 0;
+                let mut j = i + 1;
+                while j < words.len() && (open(&vals) || (!given && !(words[j].len() > 1 && words[j].starts_with('-')))) {
+                    vals.push(words[j].clone());
+                    j += 1;
+                }
+                // (every reading of the rules Claude Code or fewer before takes: more refuse more)
+                l.disallowed.extend(deny_rule_list(&vals));
+                i = j;
+            }
+            "--tools" => {
+                // (its values up to the next option, a value after `=` the only one, as for
+                // --disallowedTools; each time it is given, all of them, as Claude Code takes them)
+                let given = inline.is_some();
+                let mut vals: Vec<String> = inline.into_iter().collect();
+                let mut j = i + 1;
+                while !given && j < words.len() && !(words[j].len() > 1 && words[j].starts_with('-')) {
+                    vals.push(words[j].clone());
+                    j += 1;
+                }
+                l.tools.get_or_insert_with(Vec::new).extend(vals);
+                i = j;
+            }
+            // (the rules an Agent SDK program sends over the initialize request, which fewer
+            // cannot see: Claude Code takes settings, --disallowedTools' rules or managed settings
+            // from there with these, the second check's finding 4)
+            "--initialize-fields" => {
+                let (v, next) = value();
+                if !v.trim().is_empty() {
+                    l.unseen = Some(format!("its program sends it rules over the initialize request (--initialize-fields {})", v.trim()));
+                }
+                i = next;
+            }
+            "--managed-settings-in-initialize" => {
+                l.unseen = Some("its program sends it managed settings over the initialize request (--managed-settings-in-initialize)".to_string());
+                i += 1;
+            }
+            "--settings" | "--managed-settings" => {
+                let (value, next) = value();
+                let mut dir = None;
+                // (the text as Claude Code reads it, json::parse_settings)
+                let got = if value.trim_start().starts_with('{') {
+                    // (JSON given whole: its words as the process list shows them, joined again)
+                    let mut text = value;
+                    let mut k = next;
+                    loop {
+                        if let Ok(j) = json::parse_settings(text.as_bytes()) {
+                            i = k;
+                            break Some(j);
+                        }
+                        if k >= words.len() {
+                            i = next;
+                            break None;
+                        }
+                        text.push(' ');
+                        text.push_str(&words[k]);
+                        k += 1;
+                    }
+                } else if flag == "--settings" {
+                    i = next;
+                    let p = flag_file(&value);
+                    dir = Some(p.parent().map(Path::to_path_buf).unwrap_or_default());
+                    std::fs::read(&p).ok().and_then(|b| json::parse_settings(&b).ok())
+                } else {
+                    // (--managed-settings takes JSON alone: `--managed-settings <json>`)
+                    i = next;
+                    None
+                };
+                // (given again, the last is Claude Code's, as its option parser keeps it)
+                match got {
+                    Some(j) if flag == "--settings" => l.settings = vec![(j, dir)],
+                    Some(j) => l.managed = vec![j],
+                    None => {}
+                }
+            }
+            _ => i += 1,
+        }
+    }
+    l
 }
 
 /// The user's own settings as Claude Code applies them in this session: the user's file
@@ -3428,6 +3874,117 @@ mod tests {
         assert!(session_flags_of(&w("claude -p --input-format=stream-json")).is_err());
         assert!(session_flags_of(&w("claude -p job --input-format text")).is_ok());
         assert!(sdk_program("sdk-ts") && sdk_program("sdk-py") && !sdk_program("sdk-cli") && !sdk_program("cli") && !sdk_program("claude-vscode"));
+    }
+
+    #[test]
+    fn what_the_command_line_says_of_the_rules() {
+        // (exact words, as procargs reads them: a --settings JSON with spaces is one word)
+        let l = |s: &[&str]| line_of(&s.iter().map(|x| x.to_string()).collect::<Vec<_>>(), None);
+        let f = l(&["claude", "--settings", "{\"permissions\": {\"deny\": [\"Read(./x)\"]}}", "--add-dir", "../a", "b", "-p", "go", "--setting-sources=user,local", "--disallowedTools", "Read(./CLAUDE.local.md)"]);
+        assert_eq!((f.settings.len(), f.settings[0].1.clone(), f.add_dirs.clone()), (1, None, vec![PathBuf::from("../a"), "b".into()]));
+        assert_eq!(f.disallowed, ["Read(./CLAUDE.local.md)"]);
+        // (a relative --add-dir as given, and from the folder Claude Code works in)
+        let added = line_of(&["claude".to_string(), "--add-dir".into(), "x".into(), "/abs".into()], Some(Path::new("/w")));
+        assert_eq!(added.add_dirs, [PathBuf::from("x"), "/w/x".into(), "/abs".into()]);
+        // a settings file: its folder, where its `/x` rules start; a relative one from the folder
+        // Claude Code works in; one only Claude Code's own reading takes (a byte-order mark) too
+        let d = std::env::temp_dir().join(format!("fewer-line-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        std::fs::write(d.join("s.json"), r#"{"permissions":{"deny":["Read(/x.md)"]}}"#).unwrap();
+        std::fs::write(d.join("bom.json"), "\u{feff}{\"permissions\":{\"deny\":[\"Read(z)\"]}}").unwrap();
+        let dirs = |f: &Line| f.settings.iter().map(|x| x.1.clone()).collect::<Vec<_>>();
+        let f = l(&["claude", "--settings", &d.join("s.json").display().to_string(), "--managed-settings", "{\"permissions\":{\"deny\":[\"Read(y)\"]}}"]);
+        assert_eq!((dirs(&f), f.managed.len()), (vec![Some(d.clone())], 1));
+        let f = line_of(&["claude".to_string(), "--settings".into(), "s.json".into()], Some(&d));
+        assert_eq!(dirs(&f), vec![Some(d.clone())]);
+        let f = line_of(&["claude".to_string(), "--settings=bom.json".into()], Some(&d));
+        assert_eq!(f.settings.iter().map(|x| x.0.to_string()).collect::<Vec<_>>(), [r#"{"permissions":{"deny":["Read(z)"]}}"#]);
+        // (given twice, the last alone, as Claude Code 2.1.332 holds to it)
+        let f = line_of(&["claude".to_string(), "--settings".into(), "s.json".into(), "--settings".into(), "{\"permissions\":{}}".into(), "--managed-settings=bom.json".into(), "--managed-settings".into(), "{}".into()], Some(&d));
+        assert_eq!((dirs(&f), f.managed.iter().map(|j| j.to_string()).collect::<Vec<_>>()), (vec![None], vec!["{}".to_string()]));
+        // (--managed-settings takes JSON alone, as Claude Code's `--managed-settings <json>`: a
+        // file named there is not read, the fifth check's finding 7)
+        assert!(line_of(&["claude".to_string(), "--managed-settings".into(), "bom.json".into()], Some(&d)).managed.is_empty());
+        let _ = std::fs::remove_dir_all(&d);
+        assert!(l(&["claude", "--settings", "/nonexistent/x.json"]).settings.is_empty());
+        // (--project-config-root: the folder the project's settings come from)
+        assert_eq!(line_of(&["claude".to_string(), "--project-config-root".into(), "r".into()], Some(Path::new("/w"))).project_config_root, Some(PathBuf::from("/w/r")));
+        // a list's values end at the next word that starts with `-`, as in Claude Code: the prompt
+        // after -p is no rule (the third final check's finding 7)
+        let f = l(&["claude", "--disallowedTools", "Bash(rm:*)", "-p", "Read the README please"]);
+        assert_eq!(f.disallowed, ["Bash(rm:*)"]);
+        let f = l(&["claude", "--disallowed-tools", "Read(./a)", "Read(./b),Bash", "--model", "x"]);
+        assert_eq!(f.disallowed, ["Read(./a)", "Read(./b)", "Bash"]);
+        // (a value after `=` is the only one: the word after it is the prompt, as Claude Code's
+        // parser takes it, the fifth check's finding 7; unless `ps` split the rule at a space)
+        let f = l(&["claude", "--disallowed-tools=Read(./a)", "Read(./b),Bash", "--model", "x"]);
+        assert_eq!(f.disallowed, ["Read(./a)"]);
+        let f = l(&["claude", "--disallowedTools=Bash(rm", "-rf:*)", "Read", "-p", "x"]);
+        assert!(f.disallowed.contains(&"Bash(rm -rf:*)".to_string()) && !f.disallowed.contains(&"Read".to_string()), "{:?}", f.disallowed);
+        // (`ps`'s words: a rule split at its spaces is joined again, an option word in it too)
+        let f = l(&["claude", "--disallowedTools", "Bash(rm", "-rf:*)", "-p", "x"]);
+        assert!(f.disallowed.contains(&"Bash(rm -rf:*)".to_string()), "{:?}", f.disallowed);
+        // (every reading Claude Code takes of a rule: `\)` in it, a `(` inside it)
+        assert!(deny_rule_list(&["Read(a\\) b)".into()]).contains(&"Read(a\\) b)".to_string()));
+        let both = deny_rule_list(&["Read(a(b) c),Edit".into()]);
+        assert!(["Read(a(b)", "c)", "Read(a(b) c)", "Edit"].iter().all(|r| both.contains(&r.to_string())), "{both:?}");
+        // (after `--`, words, not flags)
+        assert!(l(&["claude", "--", "--disallowedTools", "Read"]).disallowed.is_empty());
+        // --tools: every value, each time it is given; a tool it leaves out, as Claude Code
+        // 2.1.332 measured (the second check's finding 3)
+        let out = |s: &[&str], tool: &str| l(s).left_out(tool);
+        assert_eq!(out(&["claude", "--tools", "Bash,Edit", "-p", "x"], "Read").as_deref(), Some("Bash,Edit"));
+        assert_eq!(out(&["claude", "--tools", "Bash,Edit"], "Bash"), None);
+        for s in [&["claude", "--tools", ""][..], &["claude", "--tools", "read"], &["claude", "--tools", "View,Bash"], &["claude", "--tools", "Read(*.md),Bash"], &["claude", "--tools", "default,Bash"], &["claude", "--tools", "Bash", "--tools", "default"], &["claude", "--tools=Bash", "Read"], &["claude", "--tools", "*"]] {
+            assert!(out(s, "Read").is_some(), "{s:?}");
+        }
+        for s in [&["claude", "--tools", "default"][..], &["claude", "--tools", "Default"], &["claude", "--tools", "Bash Read"], &["claude", "--tools", "Bash, Read"], &["claude", "--tools", "Bash", "--tools", "Read"], &["claude", "--tools", "Bash", "Read"], &["claude", "--tools=Bash,Read"], &["claude", "--tools", " Read ", "Bash"], &["claude"], &["claude", "--tools"]] {
+            assert_eq!(out(s, "Read"), None, "{s:?}");
+        }
+        // (rules sent over the initialize request: fewer cannot see them, the second check's
+        // finding 4)
+        assert!(l(&["claude", "--initialize-fields=settings"]).unseen.is_some() && l(&["claude", "--managed-settings-in-initialize"]).unseen.is_some());
+        assert!(l(&["claude", "--await-initialize", "--input-format", "stream-json"]).unseen.is_none());
+    }
+
+    #[test]
+    fn a_session_line_as_noted_for_its_commands() {
+        // (the second check's finding 2: the line fewer's SessionStart hook notes for the commands
+        // Claude Code's sandbox keeps from reading it: its rules and folders, read back the same;
+        // no other setting of its --settings, which may hold a key)
+        let words: Vec<String> = [
+            "claude",
+            "--settings",
+            r#"{"env":{"API_TOKEN":"tok-made-up-0123"},"permissions":{"deny":["Read(./a)"],"ask":["Bash(rm:*)"],"allow":["Read(//x/**)"],"additionalDirectories":["../s"]},"permissions":{"deny":["Read(b)"]}}"#,
+            "--managed-settings",
+            r#"{"permissions":{"deny":["Read(/m.txt)"]}}"#,
+            "--disallowedTools",
+            "Read(./cli.txt)",
+            "--add-dir",
+            "/w/more",
+            "--project-config-root",
+            "/w/pcr",
+            "--tools",
+            "Bash,Edit",
+        ]
+        .map(String::from)
+        .to_vec();
+        let mut line = line_of(&words, Some(Path::new("/w/p")));
+        line.start = Some(PathBuf::from("/w/p"));
+        let text = line.noted().to_string();
+        assert!(!text.contains("tok-made-up") && !text.contains("//x/**"), "{text}");
+        let back = Line::from_noted(&json::parse(text.as_bytes()).unwrap()).unwrap();
+        let lists = |l: &Line, k: &str| l.settings.iter().map(|(s, d)| (crate::perms::all_lists(s, k), d.clone())).collect::<Vec<_>>();
+        for k in ["deny", "ask", "additionalDirectories"] {
+            assert_eq!(lists(&back, k), lists(&line, k), "{k}");
+        }
+        assert_eq!(lists(&back, "deny")[0].0, ["Read(./a)", "Read(b)"]);
+        assert_eq!(back.managed.iter().map(|m| crate::perms::all_lists(m, "deny")).collect::<Vec<_>>(), [["Read(/m.txt)"]]);
+        assert_eq!((back.disallowed, back.add_dirs, back.project_config_root, back.start, back.tools, back.unseen), (line.disallowed, line.add_dirs, line.project_config_root, line.start, line.tools, None));
+        // (a line fewer cannot see, noted so; a note that is not one, none)
+        let unseen = line_of(&["claude".to_string(), "--managed-settings-in-initialize".into()], None);
+        assert!(Line::from_noted(&json::parse(unseen.noted().to_string().as_bytes()).unwrap()).unwrap().unseen.is_some());
+        assert!(Line::from_noted(&json::parse(br#"{"settings":[]}"#).unwrap()).is_none());
     }
 
     #[test]
