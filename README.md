@@ -87,10 +87,14 @@ On Sonnet, Haiku and Fable: 79–95% less in dollars.
 
 ## See it
 
-`/fewer-tokens` in my own Claude Code chat:
+`fewer analyze` shows where your Claude Code tokens go, and what to switch on to save more. Mine,
+from building Fewer, last 30 days:
 
 <p align="center">
-  <img src="assets/fewer-tokens.png" alt="/fewer-tokens in my own Claude Code chat" width="880">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/fewer-map-dark.png">
+    <img src="assets/fewer-map-light.png" alt="The Fewer map of my last 30 days: 35.9B tokens. Helpers and workflows 23.0B (1,346 agents, up to 37 at once), builds and logs 4.1B, chat replies 3.1B, fixing code 2.1B, searching 1.6B, reading code 1.3B, testing 657.4M, web 59.6M." width="720">
+  </picture>
 </p>
 
 ## Install
