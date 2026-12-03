@@ -246,6 +246,53 @@ fn needs_a_store_and_good_arguments() {
 }
 
 #[test]
+fn on_after_a_no_makes_installs_changes() {
+    // `fewer on` after a no to install's question, the store's config as the installer's no leaves
+    // it (where it put fewer, and the answer): a dry run changes nothing; then install's changes
+    // listed as install lists them, made, and fewer on, the Fewer map's line last; with stdin not
+    // a terminal nothing is asked (the plugin: how to add it). Then fewer on is fewer on again, and
+    // off and uninstall take it out as after a yes, the programs too
+    let c = Case::new("on-after-no");
+    let claude = c.base.join("claude");
+    let bin = c.base.join("bin");
+    fs::create_dir_all(&bin).unwrap();
+    for name in ["fewer", "fewer-pack"] {
+        fs::write(bin.join(name), "#!/bin/sh\n").unwrap();
+    }
+    fs::create_dir_all(&c.home).unwrap();
+    let record = format!("install.from = release\ninstall.bin = {}\ninstall.answer = no\n", bin.display());
+    fs::write(c.home.join("config"), &record).unwrap();
+    let cmd = |args: &[&str]| c.cmd(args).env("FEWER_CLAUDE_DIR", &claude).output().unwrap();
+    let flat = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ");
+    let why = "Fewer is not in Claude Code yet, as its install was answered no: fewer on makes these changes in Claude Code";
+    let out = ok(&cmd(&["on", "--dry-run"]));
+    assert!(flat(&out).starts_with(&format!("{why} (a dry run: nothing is changed now): 1. Register fewer's MCP server for all your projects (user scope): ")), "{out}");
+    assert!(out.ends_with("Dry run: nothing was changed. `fewer on` makes these changes; `fewer off` takes fewer back out.\n"), "{out}");
+    assert!(!claude.exists() && c.registered().is_none() && fs::read_to_string(c.home.join("config")).unwrap() == record);
+    let out = ok(&cmd(&["on"]));
+    assert!(flat(&out).starts_with(&format!("{why}: 1. Register fewer's MCP server for all your projects (user scope): ")) && !out.contains("[y/N]"), "{out}");
+    for said in ["\n✓ fewer's MCP server is registered.\n", "\n✓ Your Claude Code chats will be saved (sessions = on in ", "\n✓ fewer is on: new Claude Code chats get all of it;", "\n✓ fewer's slash commands are in Claude Code: "] {
+        assert!(out.contains(said), "{said}: {out}");
+    }
+    assert!(out.ends_with("  fewer off      turn fewer off (fewer on turns it back on)\nYour Fewer map: fewer analyze (after 10 chats; 0 so far)\n"), "{out}");
+    let get = strings(&["mcp", "get", "fewer"]);
+    let add = strings(&["mcp", "add", "--scope", "user", "fewer", "-e", &format!("FEWER_HOME={}", c.home.display()), "--", BIN, "mcp"]);
+    let list = strings(&["plugin", "list", "--json"]);
+    assert_eq!(c.calls(), [get.clone(), list.clone(), get.clone(), add, list]);
+    assert!(c.registered().is_some() && claude.join("commands").join("fewer-on.md").exists() && fs::read_to_string(claude.join("settings.json")).unwrap().contains("\"agent\": \"fewer-lean\""));
+    // (the answer forgotten, where fewer is kept; the chats saved, fewer on)
+    let cfg = fs::read_to_string(c.home.join("config")).unwrap();
+    assert!(cfg.starts_with(&format!("install.from = release\ninstall.bin = {}\nsessions = on\n", bin.display())) && !cfg.contains("install.answer") && cfg.contains("\nsavers.lean = lean:agent,"), "{cfg}");
+    assert_eq!(ok(&cmd(&["on"])), "Fewer is on already. To turn it off: fewer off\n");
+    assert!(ok(&cmd(&["off"])).starts_with("✓ Fewer is off. To turn it on: fewer on\n"));
+    assert_eq!(ok(&cmd(&["on"])), "✓ Fewer is on. To turn it off: fewer off\n");
+    let out = ok(&cmd(&["uninstall", "--yes"]));
+    assert!(out.contains("\nRemoved from Claude Code.\n") && out.contains(&format!("\n✓ Removed fewer and fewer-pack from {}.\n", bin.display())), "{out}");
+    assert!(c.registered().is_none() && !claude.join("commands").exists() && !claude.join("settings.json").exists() && fs::read_dir(&bin).unwrap().count() == 0);
+    c.done();
+}
+
+#[test]
 fn the_claude_md_switch_by_its_command() {
     // `fewer subagents claude-md [on|off]` from the command line (GitHub issue #1): the line set in
     // the store's config, every other line kept; with Fewer on (install, Claude Code's folder

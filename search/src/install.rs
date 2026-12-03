@@ -12,7 +12,16 @@
 //!    scope), so say so, show what claude says about it, and stop.
 //! 3. Show exactly what will change, and the command that changes it.
 //! 4. Ask "Register it? [y/N]": only y or yes (in any case) goes ahead. stdin is not a
-//!    terminal and there is no --yes: say why, exit 1. --dry-run prints only.
+//!    terminal and there is no --yes: say why, exit 1. --dry-run prints only. A no changes
+//!    nothing in Claude Code and names `fewer install` for later, as Fewer's plugin does
+//!    (said_no). Where the installer put fewer (install.sh, get.sh and get.ps1 say it, with
+//!    FEWER_FROM: by_installer) is kept in the store's config all the same, and while Fewer is
+//!    not set up (not_set_up) the answer too: `fewer on` is then the yes and makes these changes
+//!    first (By::On: these steps, its screen saying why), `fewer update` gets the new version and
+//!    leaves Claude Code as it is, and `fewer uninstall` asks about the programs
+//!    (uninstall_after_no). A plain `fewer install` gives no FEWER_FROM, and sudo (SUDO_UID) runs
+//!    it as root, perhaps with the person's HOME, whose store root would then own: nothing is
+//!    kept then, as before.
 //! 5. Run `claude mcp add --scope user fewer [-e FEWER_HOME=<path>] -- <abs>/fewer
 //!    mcp` and show its output. On failure, print the command so the developer can run it.
 //! 6. Save Claude Code's chats under the same yes (said with the other changes before the
@@ -46,7 +55,11 @@
 //! uninstall: steps 1 to 5 for `claude mcp remove --scope user fewer` ("Remove it? [y/N]"),
 //! and the same yes takes the token savers out of Claude Code's settings.json (a copy kept), and
 //! the plugin and marketplace fewer added (plugin_back); the store and its config stay as they
-//! are. It finds claude as install does. Once fewer is out
+//! are. After a no to install's question, nothing of fewer in Claude Code's settings, the same
+//! question covers the programs and the PATH line the installer put in (uninstall_after_no):
+//! claude, when it is found, looks for an MCP server named fewer added by hand; when it is not
+//! found, the command that removes one is said for later, and the exit status is 3, as without
+//! claude after a yes. It finds claude as install does. Once fewer is out
 //! of the settings, it says to start new chats (GONE_CHATS; `fewer off` too, OFF_CHATS): a chat
 //! begun with fewer keeps fewer's rules when it is reopened. `fewer off` leaves the plugin: it
 //! draws no line while fewer is off.
@@ -178,11 +191,14 @@ of settings.json is kept; fewer off takes it all back out). All of it is shown
 first, under one question: \"Register fewer and turn it on (the changes above)?\", and so is
 the last change the same yes makes: Claude Code's chats saved on this computer (with secrets
 hidden), for the token card and the start card (to stop: fewer memory sessions off).
-Nothing else in Claude Code changes. Then, in a terminal, it asks once more: whether to add
-Fewer's Claude Code plugin (one line above the prompt with what Fewer saved, and /fewer-install);
-with --yes it only says how to add it in a chat. Run again (fewer update does), it brings
-fewer's files up to this version and leaves fewer on or off as you set it. Its last line is
-your Fewer map (fewer analyze): its page once you have 10 chats, else how many so far.
+Nothing else in Claude Code changes. A no changes nothing there; fewer install asks again
+later. After a no to the one-line install or install.sh (not run with sudo), where it put fewer
+is noted in the store's config, and while Fewer is not set up (never on, or uninstalled) fewer
+on makes these changes. Then, after a yes, in a terminal, it asks once more: whether to add
+Fewer's Claude Code plugin (one line above the prompt with what Fewer saved, and
+/fewer-install); with --yes it only says how to add it in a chat. Run again (fewer update does),
+it brings fewer's files up to this version and leaves fewer on or off as you set it. Its last
+line is your Fewer map (fewer analyze): its page once you have 10 chats, else how many so far.
 
   --dry-run   print what would change; change nothing
   --yes       answer the question yes (for scripts and agents)
@@ -202,7 +218,9 @@ Code's settings.json (a copy of the file is kept), its agents' files and its sla
 and Fewer's plugin and its marketplace when install added them.
 Then it removes the programs install.sh put in (fewer and fewer-pack) and the PATH line it
 added, and asks whether to delete what fewer saved too (kept with --yes, or with no one to
-ask). When claude is not found, fewer is still taken out and it says how to remove the MCP
+ask). After a no to the one-line install or install.sh (not run with sudo), while Fewer is not
+set up, Fewer put nothing in Claude Code, and the same question covers the programs and the PATH
+line. When claude is not found, fewer is still taken out and it says how to remove the MCP
 server later. The exit status is 0 when all of it was taken out; 3 when Claude Code was not
 found; 1 for a no, or no one to ask.
 
@@ -241,6 +259,16 @@ pub struct Setup {
     pub home_var: Option<OsString>,
     /// the agents' folders, for the sessions question's words (never read here)
     pub places: Places,
+    /// where the installer put fewer, as the store's records name it (given_places), with where
+    /// it came from (by_installer); for a plain `fewer install` none, or a FEWER_BIN_DIR the
+    /// person exported
+    pub given: Vec<(&'static str, String)>,
+    /// `fewer update` runs this install (FEWER_UPDATE=1, which it sets for the installer it runs)
+    pub updating: bool,
+    /// sudo runs this (SUDO_UID, which sudo sets): as root, perhaps with the person's HOME, as in
+    /// `sudo sh install.sh /usr/local`; a no then keeps nothing in the store (said_no), which root
+    /// would own
+    pub under_sudo: bool,
 }
 
 impl Setup {
@@ -259,6 +287,9 @@ impl Setup {
             home: store::home(),
             home_var: std::env::var_os("FEWER_HOME").filter(|v| !v.is_empty()),
             places: Places::from_env(),
+            given: given_places(),
+            updating: std::env::var_os("FEWER_UPDATE").is_some_and(|v| v == "1"),
+            under_sudo: std::env::var_os("SUDO_UID").is_some(),
         }
     }
 }
@@ -393,21 +424,76 @@ fn map_line(s: &Setup, o: Opts, code: i32, wait: Duration) -> Option<String> {
     (code == 0 && !o.dry_run && set_up).then(|| crate::analyze::install_line(home, &s.places, wait))
 }
 
-/// Where fewer came from and where it was put (FEWER_FROM: the folder install.sh built it in, or
-/// "release" for the ready-made programs get.sh or get.ps1 downloaded; FEWER_BIN_DIR;
-/// FEWER_PATH_FILE when the folder was added to PATH in a shell's startup file, FEWER_PATH_USER
-/// when get.ps1 added it to the Windows user PATH), into the store's config once fewer is in
-/// Claude Code (a no to install's question changes nothing): `fewer update` builds or downloads
-/// again, `fewer uninstall` removes the programs and that PATH line or entry.
+/// Where fewer came from and where it was put (Setup::given), into the store's config once fewer
+/// is in Claude Code: `fewer update` builds or downloads again, `fewer uninstall` removes the
+/// programs and that PATH line or entry. (The installer's no to install's question keeps them
+/// too, and changes nothing in Claude Code: said_no.)
 fn record_places(s: &Setup) {
     let Ok(home) = &s.home else { return };
     if config::get(&config::read(home), "savers.on").is_none() {
         return;
     }
-    for (var, key) in [("FEWER_FROM", "install.from"), ("FEWER_BIN_DIR", "install.bin"), ("FEWER_PATH_FILE", "install.path_file"), ("FEWER_PATH_USER", "install.path_user")] {
-        if let Some(v) = std::env::var_os(var).and_then(|v| v.into_string().ok()).filter(|v| Path::new(v).is_absolute() || (key == "install.from" && v == "release")) {
-            let _ = config::set(home, key, &v);
-        }
+    for (key, v) in &s.given {
+        let _ = config::set(home, key, v);
+    }
+}
+
+/// Where fewer came from and where it was put, as the installer says it (FEWER_FROM: the folder
+/// install.sh built it in, or "release" for the ready-made programs get.sh or get.ps1 downloaded;
+/// FEWER_BIN_DIR; FEWER_PATH_FILE when the folder was added to PATH in a shell's startup file,
+/// FEWER_PATH_USER when get.ps1 added it to the Windows user PATH): each one given as an absolute
+/// path ("release" too for FEWER_FROM), with the store's key for it.
+fn given_places() -> Vec<(&'static str, String)> {
+    [("FEWER_FROM", "install.from"), ("FEWER_BIN_DIR", "install.bin"), ("FEWER_PATH_FILE", "install.path_file"), ("FEWER_PATH_USER", "install.path_user")]
+        .into_iter()
+        .filter_map(|(var, key)| std::env::var_os(var).and_then(|v| v.into_string().ok()).filter(|v| Path::new(v).is_absolute() || (key == "install.from" && v == "release")).map(|v| (key, v)))
+        .collect()
+}
+
+/// Whether an installer runs this install: install.sh, get.sh and get.ps1 (and so `fewer update`,
+/// which runs them) give FEWER_FROM, where fewer came from, with where they put it. A plain `fewer
+/// install` does not, FEWER_BIN_DIR exported or not: its no keeps nothing (said_no).
+fn by_installer(s: &Setup) -> bool {
+    s.given.iter().any(|(key, _)| *key == "install.from")
+}
+
+/// The store's record of a no to install's question ("no"), kept with where the installer put
+/// fewer (said_no); taken out once install's changes are made (forget_no). 1.0.0 to 1.2.13 never
+/// write it.
+const ANSWER: &str = "install.answer";
+
+/// Whether Fewer is not set up in Claude Code, by the store's record: never turned on (no
+/// savers.on), or taken out by an uninstall since (savers.on emptied).
+fn not_set_up(cfg: &[(String, String)]) -> bool {
+    config::get(cfg, "savers.on").is_none_or(str::is_empty)
+}
+
+/// Whether fewer install was answered no and Fewer was not set up since (not_set_up): `fewer on`
+/// is then the yes and makes install's changes first (By::On), an update leaves Claude Code as it
+/// is, and uninstall asks about the programs alone (uninstall_after_no). Never for the records
+/// 1.0.0 to 1.2.13 left, which hold no ANSWER.
+fn answered_no(cfg: &[(String, String)]) -> bool {
+    config::get(cfg, ANSWER) == Some("no") && not_set_up(cfg)
+}
+
+/// Where the installer put fewer (Setup::given) into the store's config, and with `answer` the
+/// answer no (ANSWER) too: the first error.
+fn keep_places(s: &Setup, home: &Path, answer: bool) -> io::Result<()> {
+    for (key, v) in &s.given {
+        config::set(home, key, v)?;
+    }
+    if answer {
+        config::set(home, ANSWER, "no")?;
+    }
+    Ok(())
+}
+
+/// The answer no forgotten once install's changes are made (by `fewer on`, or a later yes; also
+/// on fewer's MCP server registered already, or kept hidden): its line taken out, when there is
+/// one.
+fn forget_no(home: &Path) {
+    if config::get(&config::read(home), ANSWER).is_some() {
+        let _ = config::remove_lines(home, ANSWER, &|_| true);
     }
 }
 
@@ -429,7 +515,8 @@ pub fn cmd_uninstall(args: Vec<OsString>) -> i32 {
 
 /// After fewer is out of Claude Code: the programs install.sh put in (only fewer and fewer-pack,
 /// only in the folder it recorded), the PATH line it added (only its own two lines), and, asked
-/// in a terminal (never with --yes), what fewer saved (`memory clear`, then its settings).
+/// in a terminal (never with --yes), what fewer saved (`memory clear`, then its settings; after
+/// a no to install's question, their lock too).
 fn remove_the_rest(s: &Setup, o: Opts, cfg: &[(String, String)], t: &mut Talk) -> io::Result<i32> {
     if let Some(bin) = config::get(cfg, "install.bin").map(PathBuf::from) {
         let mut gone = Vec::new();
@@ -492,6 +579,12 @@ fn remove_the_rest(s: &Setup, o: Opts, cfg: &[(String, String)], t: &mut Talk) -
         let code = crate::memory::clear_all(home);
         if code == 0 {
             let _ = fs::remove_file(home.join("config"));
+            // (after a no to install's question, the lock its record was written under, which
+            // config::set leaves: with the config gone it guards nothing, and the folder goes, as
+            // a no made none before. After a yes the lock stays, as it always has)
+            if answered_no(cfg) {
+                let _ = fs::remove_file(home.join("config.lock"));
+            }
             let _ = fs::remove_dir(home);
             writeln!(t.out, "✓ Deleted what fewer saved.")?;
         }
@@ -499,6 +592,36 @@ fn remove_the_rest(s: &Setup, o: Opts, cfg: &[(String, String)], t: &mut Talk) -
     }
     writeln!(t.out, "Kept what fewer saved, in {} (to delete it: rm -r {}).", tilde(home), tilde(home))?;
     Ok(0)
+}
+
+/// What remove_the_rest takes away of what the installer put in, by the store's record (`cfg`),
+/// in words for uninstall's screen after a no (uninstall_after_no): the programs in the folder it
+/// recorded that are there, its PATH line while the startup file has it (path_line_in), and on
+/// Windows its entry in the user PATH. None when there is none of them.
+fn rest_said(cfg: &[(String, String)]) -> Option<String> {
+    let bin = PathBuf::from(config::get(cfg, "install.bin")?);
+    let mut parts = Vec::new();
+    let names: Vec<&str> = ["fewer", "fewer-pack"].into_iter().filter(|n| bin.join(format!("{n}{}", std::env::consts::EXE_SUFFIX)).is_file()).collect();
+    if !names.is_empty() {
+        parts.push(format!("{} from {}", names.join(" and "), tilde(&bin)));
+    }
+    if let Some(rc) = config::get(cfg, "install.path_file").map(Path::new)
+        && fs::read_to_string(rc).is_ok_and(|text| path_line_in(&text, &bin))
+    {
+        parts.push(format!("fewer's PATH line from {}", tilde(rc)));
+    }
+    #[cfg(windows)]
+    if let Some(entry) = config::get(cfg, "install.path_user") {
+        parts.push(format!("{} from your PATH", tilde(Path::new(entry))));
+    }
+    (!parts.is_empty()).then(|| parts.join(", and "))
+}
+
+/// Whether a shell's startup file (`text`) has the PATH line install.sh and get.sh add for the
+/// folder `bin`: their mark, then the line itself, as remove_the_rest takes them out.
+fn path_line_in(text: &str, bin: &Path) -> bool {
+    let line = format!("export PATH=\"{}:$PATH\"", bin.display());
+    text.lines().zip(text.lines().skip(1)).any(|(mark, next)| mark.starts_with("# fewer: its programs on PATH") && next == line)
 }
 
 /// Remove an installed program. On Windows a program that runs (this one, or fewer's MCP
@@ -564,7 +687,7 @@ pub fn get_line() -> String {
 /// fewer stays on or off as it was).
 pub fn cmd_update(args: Vec<OsString>) -> i32 {
     if args.iter().any(|a| a == "-h" || a == "--help") {
-        println!("usage: fewer update\n\nGets the new version of Fewer the way this one came: the ready-made programs downloaded from\nthe latest release ({GET_URL}), or a git pull and a build in the\nfolder install.sh built it from. Then it brings Claude Code's side up to it. Your settings and\nwhat Fewer saved are kept. It goes online only for that download or git pull.");
+        println!("usage: fewer update\n\nGets the new version of Fewer the way this one came: the ready-made programs downloaded from\nthe latest release ({GET_URL}), or a git pull and a build in the\nfolder install.sh built it from. Then it brings Claude Code's side up to it, except after a no\nto the installer's question (not run with sudo) given while Fewer was not set up (never on, or\nuninstalled): Claude Code is then left as it is until fewer install or fewer on puts Fewer in.\nYour settings and what Fewer saved are kept. It goes online only for that download or git pull.");
         return 0;
     }
     if !args.is_empty() {
@@ -601,6 +724,9 @@ pub fn cmd_update(args: Vec<OsString>) -> i32 {
         if let Some(bin) = config::get(&cfg, "install.bin") {
             sh.env("FEWER_BIN_DIR", bin);
         }
+        // (the install it runs knows it is an update: after a no to install's question, it leaves
+        // Claude Code as it is)
+        sh.env("FEWER_UPDATE", "1");
         return match sh.status() {
             Ok(st) => st.code().unwrap_or(1),
             Err(e) => {
@@ -626,7 +752,7 @@ pub fn cmd_update(args: Vec<OsString>) -> i32 {
         }
     }
     let mut sh = std::process::Command::new("sh");
-    sh.arg(from.join("install.sh")).arg("--yes");
+    sh.arg(from.join("install.sh")).arg("--yes").env("FEWER_UPDATE", "1");
     if let Some(prefix) = config::get(&cfg, "install.bin").map(Path::new).and_then(Path::parent) {
         sh.arg(prefix);
     }
@@ -1191,25 +1317,69 @@ fn chats_line(s: &Setup, home: &Path, file: &Path, saved_already: bool, saves: b
     wrapped("  3. ", "     ", &text)
 }
 
+/// Who makes install's changes (install_as): `fewer install` itself, or `fewer on` once install
+/// was answered no (answered_no). `fewer on` is the yes then: its screen says why first, nothing
+/// of the changes is asked, and its messages name it.
+#[derive(Clone, Copy, PartialEq)]
+enum By {
+    Install,
+    On,
+}
+
+impl By {
+    /// The command, as the messages name it.
+    fn cmd(self) -> &'static str {
+        match self {
+            By::Install => "install",
+            By::On => "on",
+        }
+    }
+}
+
+/// Said by the install an update runs (FEWER_UPDATE) after a no to install's question, the new
+/// version's programs in place: Claude Code is left as the no left it (claude is not run, so
+/// nothing is said of what it holds: an MCP server added by hand may be there), and the command
+/// named is the no's (said_no).
+const UPDATE_AFTER_NO: &str = "Fewer's install was answered no, so the update leaves Claude Code as it is. To put Fewer into Claude Code: fewer install";
+
 /// `install claude`, after its options: the exit status (0 registered, or nothing to do, or
 /// the developer said no; 1 not done; 2 no store, or in development no FEWER_CLAUDE_BIN).
 pub fn install(s: &Setup, o: Opts, t: &mut Talk) -> io::Result<i32> {
+    install_as(s, o, t, By::Install)
+}
+
+/// install's steps, made by `by`: By::On is `fewer on` after a no to install's question, with
+/// `o.yes` (it is the yes) and its own words where they name the command. Fewer's plugin: `fewer
+/// on` asks its question in a terminal, as install does after its yes (asked once, recorded), and
+/// with no one to ask says in one line how to add it, as install --yes does: it never waits.
+fn install_as(s: &Setup, o: Opts, t: &mut Talk, by: By) -> io::Result<i32> {
+    let cmd = by.cmd();
     let home = match &s.home {
         Ok(h) => h,
         Err(e) => {
-            writeln!(t.err, "fewer install: {e}")?;
+            writeln!(t.err, "fewer {cmd}: {e}")?;
             return Ok(2);
         }
     };
+    // (the install an update runs, after a no to install's question: its programs are in place;
+    // where they are is kept (not by root under sudo: said_no), and Claude Code is left as it is,
+    // so no claude is needed)
+    if by == By::Install && s.updating && o.yes && !o.dry_run && answered_no(&config::read(home)) {
+        if !s.under_sudo {
+            let _ = keep_places(s, home, false);
+        }
+        writeln!(t.out, "{}", wrapped("", "", UPDATE_AFTER_NO))?;
+        return Ok(0);
+    }
     // (in development, claude only from FEWER_CLAUDE_BIN)
     let Some(found) = &s.claude else {
-        writeln!(t.err, "{}", no_claude_bin("install"))?;
+        writeln!(t.err, "{}", no_claude_bin(cmd))?;
         return Ok(2);
     };
     let me = match &s.me {
         Ok(m) => m,
         Err(e) => {
-            writeln!(t.err, "fewer install: {e}")?;
+            writeln!(t.err, "fewer {cmd}: {e}")?;
             return Ok(1);
         }
     };
@@ -1219,7 +1389,7 @@ pub fn install(s: &Setup, o: Opts, t: &mut Talk) -> io::Result<i32> {
     let claude = match found {
         Ok(c) => c,
         Err(why) => {
-            writeln!(t.out, "{why}. When Claude Code is installed, run fewer install again (or, for fewer's MCP server alone: the command below).")?;
+            writeln!(t.out, "{why}. When Claude Code is installed, run fewer {cmd} again (or, for fewer's MCP server alone: the command below).")?;
             t.command(false, &line)?;
             return Ok(1);
         }
@@ -1247,6 +1417,10 @@ pub fn install(s: &Setup, o: Opts, t: &mut Talk) -> io::Result<i32> {
                 writeln!(t.out, "Dry run: nothing was changed.")?;
             } else {
                 slash_step(s, t, me)?;
+                // (an earlier no is forgotten, as below once install's changes are made)
+                if ok {
+                    forget_no(home);
+                }
             }
             return Ok(if ok { 0 } else { 1 });
         }
@@ -1260,18 +1434,27 @@ pub fn install(s: &Setup, o: Opts, t: &mut Talk) -> io::Result<i32> {
                 writeln!(t.out, "Dry run: nothing was changed.")?;
             } else {
                 slash_step(s, t, me)?;
+                if ok {
+                    forget_no(home);
+                }
             }
             return Ok(if ok { 0 } else { 1 });
         }
         Ok(None) => {}
         Err(e) => {
-            writeln!(t.err, "fewer install: cannot run {}: {e}. To register fewer yourself, run:", claude.display())?;
+            writeln!(t.err, "fewer {cmd}: cannot run {}: {e}. To register fewer yourself, run:", claude.display())?;
             t.command(true, &line)?;
             return Ok(1);
         }
     }
-    // 3. what will change, in three parts, before the one question that covers them
-    writeln!(t.out, "fewer will make these changes in Claude Code{}:", if o.dry_run { " (a dry run: nothing is changed now)" } else { "" })?;
+    // 3. what will change, in three parts, before the one question that covers them (`fewer on`
+    // after a no: why it makes them, then the same parts, which it makes without a question)
+    let dry = if o.dry_run { " (a dry run: nothing is changed now)" } else { "" };
+    if by == By::On {
+        writeln!(t.out, "{}", wrapped("", "", &format!("Fewer is not in Claude Code yet, as its install was answered no: fewer on makes these changes in Claude Code{dry}:")))?;
+    } else {
+        writeln!(t.out, "fewer will make these changes in Claude Code{dry}:")?;
+    }
     writeln!(t.out)?;
     writeln!(t.out, "  1. Register fewer's MCP server for all your projects (user scope):")?;
     t.command_under(&line)?;
@@ -1294,11 +1477,18 @@ pub fn install(s: &Setup, o: Opts, t: &mut Talk) -> io::Result<i32> {
         writeln!(t.out, "  4. Add fewer's slash commands to Claude Code ({}): /fewer-tokens,\n     /fewer-analyze, /fewer-off, /fewer-on, /fewer-memory and /fewer-subagents-claude-md[-on|-off].\n     Only you run them: Claude is not told about them.", tilde(&commands))?;
         writeln!(t.out)?;
     }
+    // (Fewer's plugin: `fewer on` asks in a terminal, as install does after its yes; with no one to
+    // ask, the line install --yes says)
+    let plugin_o = if by == By::On { Opts { yes: !t.asks, ..o } } else { o };
     // 4. the developer's yes
     if o.dry_run {
         // (and the question about Fewer's plugin, when it would be asked)
-        plugin_step(o, t, claude, home)?;
-        writeln!(t.out, "Dry run: nothing was changed. `fewer install` asks \"Register fewer and turn it on (the changes above)? [y/N]\" and makes them on a yes; `fewer off` takes fewer back out.")?;
+        plugin_step(plugin_o, t, claude, home)?;
+        if by == By::On {
+            writeln!(t.out, "Dry run: nothing was changed. `fewer on` makes these changes; `fewer off` takes fewer back out.")?;
+        } else {
+            writeln!(t.out, "Dry run: nothing was changed. `fewer install` asks \"Register fewer and turn it on (the changes above)? [y/N]\" and makes them on a yes; `fewer off` takes fewer back out.")?;
+        }
         return Ok(0);
     }
     if !o.yes {
@@ -1307,8 +1497,7 @@ pub fn install(s: &Setup, o: Opts, t: &mut Talk) -> io::Result<i32> {
             return Ok(1);
         }
         if !t.ask("Register fewer and turn it on (the changes above)?")? {
-            writeln!(t.out, "Not registered. Nothing was changed.")?;
-            return Ok(0);
+            return said_no(s, home, t);
         }
     }
     // 5. register
@@ -1316,14 +1505,14 @@ pub fn install(s: &Setup, o: Opts, t: &mut Talk) -> io::Result<i32> {
         Ok((said, st)) => {
             t.claude_said(&said)?;
             if !st.success() {
-                writeln!(t.err, "fewer install: claude mcp add failed ({}). To register fewer yourself, run:", ended(st))?;
+                writeln!(t.err, "fewer {cmd}: claude mcp add failed ({}). To register fewer yourself, run:", ended(st))?;
                 t.command(true, &line)?;
                 return Ok(1);
             }
             writeln!(t.out, "✓ fewer's MCP server is registered.")?;
         }
         Err(e) => {
-            writeln!(t.err, "fewer install: cannot run {}: {e}. To register fewer yourself, run:", claude.display())?;
+            writeln!(t.err, "fewer {cmd}: cannot run {}: {e}. To register fewer yourself, run:", claude.display())?;
             t.command(true, &line)?;
             return Ok(1);
         }
@@ -1342,7 +1531,7 @@ pub fn install(s: &Setup, o: Opts, t: &mut Talk) -> io::Result<i32> {
             }
         }
         if let Err(e) = r {
-            writeln!(t.err, "fewer install: registered, but `sessions = on` could not be written to {}: {e}", file.display())?;
+            writeln!(t.err, "fewer {cmd}: registered, but `sessions = on` could not be written to {}: {e}", file.display())?;
             return Ok(1);
         }
         writeln!(t.out, "✓ Your Claude Code chats will be saved (sessions = on in {}).", tilde(&file))?;
@@ -1352,10 +1541,42 @@ pub fn install(s: &Setup, o: Opts, t: &mut Talk) -> io::Result<i32> {
         return Ok(1);
     }
     slash_step(s, t, me)?;
+    // (install's changes made: an earlier no is forgotten, and `fewer on` only turns fewer on again)
+    forget_no(home);
     // 8. Fewer's plugin: one more question, once
-    plugin_step(o, t, claude, home)?;
+    plugin_step(plugin_o, t, claude, home)?;
     // 9. what to do next
     writeln!(t.out, "{USE_LINE}")?;
+    Ok(0)
+}
+
+/// What install says to a no. Nothing changes in Claude Code. An installer's no (by_installer)
+/// keeps where it put fewer in the store's config (keep_places), for `fewer update` and `fewer
+/// uninstall`, and, while Fewer is not set up (not_set_up), the answer too, for `fewer on`, which
+/// is the yes then, and the update; said exactly. It names `fewer install` for later, which shows
+/// these changes again and makes them on a yes whatever the store holds, as Fewer's plugin names
+/// it for a store with no savers.on (its /fewer-install, each version since 1.2.9). A plain
+/// `fewer install` keeps nothing, and says so as before; so does a no under sudo (as root, perhaps
+/// with the person's HOME: the store, and the lock config::set makes, would be root's, which the
+/// person's own fewer then cannot write).
+fn said_no(s: &Setup, home: &Path, t: &mut Talk) -> io::Result<i32> {
+    if !by_installer(s) || s.under_sudo {
+        writeln!(t.out, "Not registered. Nothing was changed.")?;
+        return Ok(0);
+    }
+    let file = config::path(home);
+    let answer = not_set_up(&config::read(home));
+    match keep_places(s, home, answer) {
+        Ok(()) => {
+            let noted = if answer { "this answer and where it is installed" } else { "where it is installed" };
+            let said = format!("Not registered: nothing was changed in Claude Code. Fewer noted {noted} in {} (for fewer update and fewer uninstall). To put Fewer into Claude Code later: fewer install", tilde(&file));
+            writeln!(t.out, "{}", wrapped("", "", &said))?;
+        }
+        Err(e) => {
+            writeln!(t.out, "Not registered: nothing was changed in Claude Code.")?;
+            writeln!(t.err, "fewer install: where fewer is installed could not be noted in {}: {e}", file.display())?;
+        }
+    }
     Ok(0)
 }
 
@@ -1850,7 +2071,11 @@ fn take_back(s: &Setup, (file, was, after, said, _): &TakeBack) -> Result<Option
 const TENX_HELP: &str = "\
 fewer on | off [--dry-run] - fewer in Claude Code
 
-  fewer on       turn it on (install does it by itself); when it is on, it says so
+  fewer on       turn it on (install does it by itself); when it is on, it says so.
+                 After a no to the one-line install or install.sh (not run with sudo),
+                 while Fewer is not set up (never on, or uninstalled), it is the yes: it
+                 makes install's changes first (fewer's MCP server, your chats saved, the
+                 slash commands), listed as install lists them
   fewer off      turn it off: what fewer put in Claude Code's settings.json comes out,
                  and its agents' files; a copy of the file is kept first (one of each
                  different file)
@@ -1877,6 +2102,16 @@ pub fn cmd_tenx(args: Vec<OsString>) -> i32 {
     let s = Setup::from_env();
     match rest.as_slice() {
         [] => with_terminal(|t| tenx_status(&s, t)),
+        // (fewer install was answered no: `fewer on` is the yes, and makes install's changes first,
+        // shown as install shows them; then the Fewer map's line, as install ends)
+        ["on"] if s.home.as_ref().is_ok_and(|h| answered_no(&config::read(h))) => {
+            let o = Opts { dry_run, yes: true };
+            let code = with_terminal(|t| install_as(&s, o, t, By::On));
+            if let Some(line) = map_line(&s, o, code, MAP_WAIT) {
+                let _ = writeln!(io::stdout(), "{line}");
+            }
+            code
+        }
         ["on"] => with_terminal(|t| {
             let me = match &s.me {
                 Ok(m) => m.clone(),
@@ -2095,13 +2330,24 @@ pub fn uninstall(s: &Setup, o: Opts, t: &mut Talk) -> io::Result<i32> {
     };
     let args = remove_args();
     let line = shell_line(&s.claude_shown, &args);
+    let cfg = s.home.as_ref().map(|h| config::read(h)).unwrap_or_default();
     // (what fewer added of its plugin, by its record: none for an install before it was offered)
-    let parts = plugin_added(&s.home.as_ref().map(|h| config::read(h)).unwrap_or_default());
+    let parts = plugin_added(&cfg);
+    // (fewer install was answered no and Fewer was not set up since, so fewer registered no MCP
+    // server: with nothing of it in Claude Code's settings and no plugin it added, nothing of
+    // fewer is in Claude Code but an MCP server named fewer added by hand, which claude finds)
+    let after_no = answered_no(&cfg) && parts.is_empty() && take_back_plan(s).is_none();
     // (claude not found: fewer is still taken out of settings.json, which needs no claude, and
     // the exit status says the MCP server was not: a program removed after a run that left Claude
     // Code wired to it broke every hook, the release check of 2026-11-25)
+    let mut not_found = None;
     let claude = match found {
         Ok(c) => Some(c),
+        // (after a no: said with what the installer put in, uninstall_after_no)
+        Err(why) if after_no => {
+            not_found = Some(why.split(": install Claude Code first").next().unwrap_or(why));
+            None
+        }
         Err(why) => {
             // (not "install Claude Code first", as install says it)
             let why = why.split(": install Claude Code first").next().unwrap_or(why);
@@ -2138,6 +2384,10 @@ pub fn uninstall(s: &Setup, o: Opts, t: &mut Talk) -> io::Result<i32> {
     // (Fewer's plugin, which fewer added: taken back with claude)
     let parts = if claude.is_some() { parts } else { Vec::new() };
     if !there && savers.is_none() && parts.is_empty() {
+        // (after a no: the programs and the PATH line, asked about as Claude Code's part is)
+        if after_no {
+            return uninstall_after_no(o, &cfg, not_found, &line, t);
+        }
         // (Claude Code not found, and no fewer settings in its settings: nothing of fewer runs; 3 says
         // the MCP server may still be registered, so that install.sh can remove the programs)
         if claude.is_none() {
@@ -2282,6 +2532,46 @@ pub fn uninstall(s: &Setup, o: Opts, t: &mut Talk) -> io::Result<i32> {
     Ok(0)
 }
 
+/// Uninstall after a no to install's question (answered_no), nothing of fewer in Claude Code's
+/// settings and no plugin it added: that said, and with claude found, no MCP server named fewer
+/// either. Claude not found (`not_found`: why), one added by hand cannot be looked for: the
+/// command that removes it (`line`) is said for later, as uninstall says it after a yes, and the
+/// exit status is 3. Then what remove_the_rest takes away (rest_said), asked about as Claude
+/// Code's part is after a yes: "Remove it? [y/N]", --yes, nothing removed with no one to ask
+/// (exit 1), a dry run listing it. The exit status, as uninstall's (0 or 3: remove_the_rest goes
+/// on). With none of it left, nothing is asked here: remove_the_rest has only the store to ask
+/// about.
+fn uninstall_after_no(o: Opts, cfg: &[(String, String)], not_found: Option<&str>, line: &[u8], t: &mut Talk) -> io::Result<i32> {
+    let go = match not_found {
+        None => {
+            writeln!(t.out, "{}", wrapped("", "", "Fewer's install was answered no, so it put nothing in Claude Code, and Claude Code has no MCP server named fewer: nothing to take out of it."))?;
+            0
+        }
+        Some(why) => {
+            writeln!(t.out, "{}", wrapped("", "", &format!("Fewer's install was answered no, so it put nothing in Claude Code. {why}: if you added fewer's MCP server yourself, run this when Claude Code is there:")))?;
+            t.command(false, line)?;
+            3
+        }
+    };
+    let Some(rest) = rest_said(cfg) else { return Ok(go) };
+    writeln!(t.out, "{}", wrapped("", "", &format!("What Fewer's installer put in: remove {rest}.")))?;
+    if o.dry_run {
+        writeln!(t.out, "Dry run: nothing was changed.")?;
+        return Ok(go);
+    }
+    if !o.yes {
+        if !t.asks {
+            writeln!(t.err, "fewer uninstall: not removed: stdin is not a terminal, so no one can answer \"Remove it? [y/N]\". Run it in a terminal, or add --yes.")?;
+            return Ok(1);
+        }
+        if !t.ask("Remove it?")? {
+            writeln!(t.out, "Not removed. Nothing was changed.")?;
+            return Ok(1);
+        }
+    }
+    Ok(go)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2325,6 +2615,9 @@ mod tests {
             home: Ok(home.clone()),
             home_var: Some(home.into_os_string()),
             places: places(&[("FEWER_CLAUDE_DIR", d.join("claude").to_str().unwrap())]),
+            given: Vec::new(),
+            updating: false,
+            under_sudo: false,
         };
         (d, s)
     }
@@ -2932,7 +3225,7 @@ mod tests {
         assert_eq!((crate::tokens::periods_of(&cfg).len(), config::get(&cfg, "savers.off")), (2, Some("")), "{cfg:?}");
         // uninstall where claude is not found (its MCP server left registered), then install
         // again: fewer on, as at a first install; both periods kept
-        let no_claude = Setup { claude: Some(Err("Claude Code (claude) is not on PATH".into())), claude_from: None, claude_shown: "claude".into(), me: Ok(PathBuf::from(ME)), home: Ok(home.clone()), home_var: Some(home.clone().into_os_string()), places: places(&[("FEWER_CLAUDE_DIR", d.join("claude").to_str().unwrap())]) };
+        let no_claude = Setup { claude: Some(Err("Claude Code (claude) is not on PATH".into())), claude_from: None, claude_shown: "claude".into(), me: Ok(PathBuf::from(ME)), home: Ok(home.clone()), home_var: Some(home.clone().into_os_string()), places: places(&[("FEWER_CLAUDE_DIR", d.join("claude").to_str().unwrap())]), given: Vec::new(), updating: false, under_sudo: false };
         let (code, out, _) = talk(uninstall, &no_claude, Opts::default(), true, "y\n");
         assert_eq!(code, 3, "{out}");
         let cfg = config::read(&home);
@@ -2940,6 +3233,417 @@ mod tests {
         let (code, out, _) = talk(install, &s, Opts { yes: true, ..Opts::default() }, false, "");
         assert!(code == 0 && !out.contains("as it was turned off") && flat(&out).contains("fewer is on"), "{out}");
         assert!(fs::read_to_string(&file).unwrap().contains("hook post-bash"));
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// A setup as the installer runs install (install.sh, get.sh and get.ps1): where it put fewer
+    /// given, as Setup::given holds it (the ready-made programs, their folder and the PATH line's
+    /// file in the test's folder).
+    fn from_installer(d: &Path, s: Setup) -> Setup {
+        let given = vec![("install.from", "release".to_string()), ("install.bin", d.join("bin").to_str().unwrap().to_string()), ("install.path_file", d.join("zshrc").to_str().unwrap().to_string())];
+        Setup { given, ..s }
+    }
+
+    /// Another setup for a test's folder that setup made: the same stub, store and Claude Code
+    /// folder (nothing written).
+    fn setup_again(d: &Path) -> Setup {
+        let stub = d.join("stub").join("claude");
+        #[cfg(windows)]
+        let stub = stub.with_extension("cmd");
+        let home = d.join("home");
+        Setup { claude: Some(Ok(stub)), claude_from: None, claude_shown: "claude".into(), me: Ok(PathBuf::from(ME)), home: Ok(home.clone()), home_var: Some(home.into_os_string()), places: places(&[("FEWER_CLAUDE_DIR", d.join("claude").to_str().unwrap())]), given: Vec::new(), updating: false, under_sudo: false }
+    }
+
+    /// The store's config after a no from the installer (from_installer), as said_no writes it.
+    fn no_record(d: &Path) -> String {
+        format!("install.from = release\ninstall.bin = {}\ninstall.path_file = {}\ninstall.answer = no\n", d.join("bin").display(), d.join("zshrc").display())
+    }
+
+    /// What install says to a no from the installer, after its question (`noted`: what the store's
+    /// config keeps, the answer too while Fewer is not set up).
+    fn no_said_of(d: &Path, noted: &str) -> String {
+        let said = format!("Not registered: nothing was changed in Claude Code. Fewer noted {noted} in {} (for fewer update and fewer uninstall). To put Fewer into Claude Code later: fewer install", shown(d, "home/config"));
+        format!("Register fewer and turn it on (the changes above)? [y/N] {}\n", wrapped("", "", &said))
+    }
+
+    /// The same, the answer kept with where fewer is.
+    fn no_said(d: &Path) -> String {
+        no_said_of(d, "this answer and where it is installed")
+    }
+
+    /// `fewer on` after a no to install's question, as cmd_tenx runs it then: its yes.
+    const ON_AFTER_NO: Flow = |s, o, t| install_as(s, Opts { yes: true, ..o }, t, By::On);
+
+    /// What install and `fewer on` leave in a test's folder, file by file: the stub's records (fewer's
+    /// MCP server, as Claude Code's ~/.claude.json holds it, and its plugins; not its calls), every
+    /// file in Claude Code's folder (settings.json and the copies kept of it, the agents' and the
+    /// slash commands' files) and the store's config. Two runs differ only in times: the config's
+    /// (savers.on, savers.off, savers.periods) and the copies' names are masked, and the config's
+    /// lines are sorted (each key is read wherever its line is).
+    fn left(d: &Path) -> Vec<(String, String)> {
+        fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
+            for e in fs::read_dir(dir).into_iter().flatten().flatten() {
+                let p = e.path();
+                if p.is_dir() { walk(&p, out) } else { out.push(p) }
+            }
+        }
+        let mut files = Vec::new();
+        walk(&d.join("stub"), &mut files);
+        walk(&d.join("claude"), &mut files);
+        files.push(d.join("home").join("config"));
+        let mut v: Vec<(String, String)> = files
+            .into_iter()
+            .filter(|p| p.is_file() && !matches!(p.file_name().and_then(OsStr::to_str), Some("calls" | "claude" | "claude.cmd")))
+            .map(|p| {
+                let rel = p.strip_prefix(d).unwrap().to_string_lossy().replace('\\', "/");
+                let text = fs::read_to_string(&p).unwrap();
+                if rel == "home/config" {
+                    let mut lines: Vec<String> = text
+                        .lines()
+                        .map(|l| match l.split_once(" = ") {
+                            Some((k @ ("savers.on" | "savers.off" | "savers.periods"), v)) if !v.is_empty() => format!("{k} = TIME"),
+                            _ => l.to_string(),
+                        })
+                        .collect();
+                    lines.sort();
+                    (rel, lines.join("\n"))
+                } else {
+                    (rel.find("before-fewer-").map_or(rel.clone(), |i| format!("{}TIME", &rel[..i + 13])), text)
+                }
+            })
+            .collect();
+        v.sort();
+        v
+    }
+
+    #[test]
+    fn a_no_from_the_installer_keeps_where_fewer_is() {
+        // (a plain `fewer install` names no places: its no writes nothing and says so, as before;
+        // also with FEWER_BIN_DIR exported, which get.sh and get.ps1 read, as no installer gives
+        // FEWER_FROM then)
+        let (d, s) = setup("no-kept");
+        let (code, out, _) = talk(install, &s, Opts::default(), true, "n\n");
+        assert!(code == 0 && out.ends_with("[y/N] Not registered. Nothing was changed.\n") && config_text(&d).is_none() && !d.join("home").exists(), "{out}");
+        let exported = Setup { given: vec![("install.bin", d.join("bin").to_str().unwrap().to_string())], ..setup_again(&d) };
+        let (code, out, _) = talk(install, &exported, Opts::default(), true, "n\n");
+        assert!(code == 0 && out.ends_with("[y/N] Not registered. Nothing was changed.\n") && config_text(&d).is_none() && !d.join("home").exists(), "{out}");
+        // (and the installer run by sudo, as `sudo sh install.sh /usr/local` runs it: as root,
+        // perhaps with the person's HOME, whose store root would own)
+        let by_sudo = Setup { under_sudo: true, ..from_installer(&d, setup_again(&d)) };
+        let (code, out, _) = talk(install, &by_sudo, Opts::default(), true, "n\n");
+        assert!(code == 0 && out.ends_with("[y/N] Not registered. Nothing was changed.\n") && config_text(&d).is_none() && !d.join("home").exists(), "{out}");
+        // from the installer: nothing changes in Claude Code; where fewer is, and the answer, are
+        // kept in the store's config, and said exactly (again: the same)
+        let s = from_installer(&d, s);
+        for _ in 0..2 {
+            let (code, out, err) = talk(install, &s, Opts::default(), true, "n\n");
+            assert_eq!((code, err.as_str()), (0, ""), "{out}");
+            assert!(out.ends_with(&no_said(&d)) && out.matches("[y/N]").count() == 1, "{out}");
+            assert_eq!(config_text(&d).as_deref(), Some(no_record(&d).as_str()));
+            assert!(answered_no(&config::read(&d.join("home"))));
+        }
+        // (claude was only asked whether fewer is registered; Claude Code's folder never made)
+        assert!(calls(&d).iter().all(|c| *c == get_call()) && !d.join("stub").join("server-fewer").exists() && !d.join("claude").exists());
+        // (the store's folder cannot be written: nothing kept, said; still a no that changed
+        // nothing. Mac and Linux, not as root, who writes there all the same)
+        if cfg!(unix) {
+            let (d, s) = setup("no-kept-readonly");
+            let s = from_installer(&d, s);
+            fs::create_dir_all(d.join("home")).unwrap();
+            fs::set_permissions(d.join("home"), fs::Permissions::from_mode(0o500)).unwrap();
+            if fs::write(d.join("home").join("probe"), "").is_err() {
+                let (code, out, err) = talk(install, &s, Opts::default(), true, "n\n");
+                assert!(code == 0 && out.ends_with("[y/N] Not registered: nothing was changed in Claude Code.\n") && err.starts_with("fewer install: where fewer is installed could not be noted in "), "{out}{err}");
+                assert!(config_text(&d).is_none());
+            }
+            fs::set_permissions(d.join("home"), fs::Permissions::from_mode(0o700)).unwrap();
+            fs::remove_dir_all(&d).unwrap();
+        }
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn fewer_on_after_a_no_is_the_yes() {
+        // `fewer on` after a no is the yes: install's changes listed as install lists them, then
+        // made as its yes makes them, then fewer on; the files left are a yes's, and off, on again
+        // and uninstall leave what they leave after a yes. In a terminal it asks the plugin's
+        // question, as install does after its yes; with no one to ask it says how to add it, as
+        // install --yes does. (Each run twice in one folder: the yes first, then the no)
+        for asks in [false, true] {
+            let name = format!("on-after-no-{asks}");
+            let yes = Opts { yes: true, ..Opts::default() };
+            let (d, s) = setup(&name);
+            let s = from_installer(&d, s);
+            // (in a terminal the plugin's question gets the end of input, a no)
+            let (code, out_yes, err) = if asks { talk(install, &s, Opts::default(), true, "y\n") } else { talk(install, &s, yes, false, "") };
+            assert_eq!((code, err.as_str()), (0, ""), "{out_yes}");
+            record_places(&s);
+            let after_yes = left(&d);
+            assert_eq!(talk(OFF, &s, Opts::default(), false, "").0, 0);
+            let off_yes = left(&d);
+            assert_eq!(talk(ON, &s, yes, false, "").0, 0);
+            let on_yes = left(&d);
+            let (code, gone_yes, _) = talk(uninstall, &s, yes, false, "");
+            assert_eq!(code, 0, "{gone_yes}");
+            let out_yes_left = left(&d);
+
+            let (d, s) = setup(&name);
+            let s = from_installer(&d, s);
+            let (code, out, _) = talk(install, &s, Opts::default(), true, "n\n");
+            assert!(code == 0 && out.ends_with(&no_said(&d)) && answered_no(&config::read(&d.join("home"))), "{out}");
+            let (code, out, err) = talk(ON_AFTER_NO, &s, Opts::default(), asks, "");
+            assert_eq!((code, err.as_str()), (0, ""), "{out}");
+            // (why first, then install's screen and what its yes says, the same words; no question
+            // of the changes; the plugin's in a terminal)
+            let why = wrapped("", "", "Fewer is not in Claude Code yet, as its install was answered no: fewer on makes these changes in Claude Code:");
+            let rest = out.strip_prefix(&format!("{why}\n")).unwrap_or_else(|| panic!("{out}"));
+            let rest_yes = out_yes.strip_prefix("fewer will make these changes in Claude Code:\n").unwrap();
+            assert_eq!(rest, rest_yes.replacen("Register fewer and turn it on (the changes above)? [y/N] ", "", 1));
+            assert_eq!(out.matches("[y/N]").count(), usize::from(asks), "{out}");
+            assert!(out.ends_with(&format!("{}{USE_LINE}\n", if asks { plugin_no() } else { plugin_hint() })), "{out}");
+            assert_eq!(calls(&d), [get_call(), get_call(), add_call(&d.join("home")), call(&PLIST)]);
+            // the files a yes leaves; the no forgotten, so `fewer on` only turns fewer on now
+            assert_eq!(left(&d), after_yes);
+            assert!(!answered_no(&config::read(&d.join("home"))) && !config_text(&d).unwrap().contains("install.answer"));
+            assert_eq!(talk(ON, &s, yes, false, ""), (0, "Fewer is on already. To turn it off: fewer off\n".to_string(), String::new()));
+            // off, on again and uninstall: as after the yes
+            assert_eq!(talk(OFF, &s, Opts::default(), false, ""), (0, off_said(), String::new()));
+            assert_eq!(left(&d), off_yes);
+            assert_eq!(talk(ON, &s, yes, false, ""), (0, "✓ Fewer is on. To turn it off: fewer off\n".to_string(), String::new()));
+            assert_eq!(left(&d), on_yes);
+            assert_eq!(talk(uninstall, &s, yes, false, ""), (0, gone_yes, String::new()));
+            assert_eq!(left(&d), out_yes_left);
+            fs::remove_dir_all(&d).unwrap();
+        }
+    }
+
+    #[test]
+    fn fewer_on_after_a_no_without_a_change() {
+        let (d, s) = setup("on-after-no-dry");
+        let s = from_installer(&d, s);
+        assert_eq!(talk(install, &s, Opts::default(), true, "n\n").0, 0);
+        let dry = Opts { dry_run: true, ..Opts::default() };
+        // a dry run lists what fewer on makes, and the plugin's question in a terminal; nothing changes
+        for asks in [false, true] {
+            let (code, out, _) = talk(ON_AFTER_NO, &s, dry, asks, "y\n");
+            let why = wrapped("", "", "Fewer is not in Claude Code yet, as its install was answered no: fewer on makes these changes in Claude Code (a dry run: nothing is changed now):");
+            let plugin = if asks { format!("{}\n", wrapped("", "", &format!("After the setup, one more question: \"{PLUGIN_QUESTION} [y/N]\""))) } else { plugin_hint() };
+            assert!(code == 0 && out.starts_with(&format!("{why}\n\n  1. Register fewer's MCP server for all your projects (user scope):\n")) && !out.contains("[y/N] "), "{out}");
+            assert!(out.ends_with(&format!("{plugin}Dry run: nothing was changed. `fewer on` makes these changes; `fewer off` takes fewer back out.\n")), "{out}");
+        }
+        assert_eq!(calls(&d), [get_call(), get_call(), call(&PLIST), get_call(), call(&PLIST)]);
+        assert!(config_text(&d) == Some(no_record(&d)) && !d.join("claude").exists() && !d.join("stub").join("server-fewer").exists());
+        // claude not found: said with the command, as install says it, nothing changed, the no kept
+        let missing = Setup { claude: Some(Err("FEWER_CLAUDE_BIN=claude was not found on PATH".into())), ..s };
+        let (code, out, _) = talk(ON_AFTER_NO, &missing, Opts::default(), false, "");
+        assert_eq!(code, 1);
+        assert_eq!(out, format!("FEWER_CLAUDE_BIN=claude was not found on PATH. When Claude Code is installed, run fewer on again (or, for fewer's MCP server alone: the command below).\n  claude mcp add --scope user fewer -e FEWER_HOME={} -- {ME} mcp\n", d.join("home").display()));
+        // in development without FEWER_CLAUDE_BIN: how to set it, for fewer on
+        let none = Setup { claude: None, ..missing };
+        let (code, out, err) = talk(ON_AFTER_NO, &none, Opts::default(), false, "");
+        assert_eq!((code, out.as_str(), err), (2, "", format!("{}\n", no_claude_bin("on"))));
+        assert!(config_text(&d) == Some(no_record(&d)) && !d.join("claude").exists());
+        assert_eq!(calls(&d).len(), 5);
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn an_update_after_a_no_leaves_claude_code_as_it_is() {
+        // (fewer update runs the new version's install --yes, FEWER_UPDATE set): after a no, the
+        // programs' new places are kept and Claude Code is left as it is, claude not run; an
+        // install --yes of the person's own makes the changes, as before
+        let (d, s) = setup("update-after-no");
+        let s = from_installer(&d, s);
+        assert_eq!(talk(install, &s, Opts::default(), true, "n\n").0, 0);
+        let yes = Opts { yes: true, ..Opts::default() };
+        let moved = vec![("install.from", "release".to_string()), ("install.bin", d.join("bin2").to_str().unwrap().to_string())];
+        let update = Setup { updating: true, given: moved, ..setup_again(&d) };
+        // (one run by sudo: the same words, nothing written, which root would own)
+        let by_sudo = Setup { under_sudo: true, updating: true, given: update.given.clone(), ..setup_again(&d) };
+        assert_eq!(talk(install, &by_sudo, yes, false, ""), (0, format!("{}\n", wrapped("", "", UPDATE_AFTER_NO)), String::new()));
+        assert_eq!(config_text(&d), Some(no_record(&d)));
+        let (code, out, err) = talk(install, &update, yes, false, "");
+        assert_eq!((code, out, err), (0, format!("{}\n", wrapped("", "", UPDATE_AFTER_NO)), String::new()));
+        assert_eq!(config_text(&d), Some(no_record(&d).replace(&d.join("bin").display().to_string(), &d.join("bin2").display().to_string())));
+        assert!(calls(&d).iter().all(|c| *c == get_call()) && !d.join("claude").exists() && !d.join("stub").join("server-fewer").exists());
+        // (a dry run of it, or an update in a terminal without --yes, as no update runs it: as before)
+        let (code, out, _) = talk(install, &update, Opts { dry_run: true, yes: true }, false, "");
+        assert!(code == 0 && out.starts_with("fewer will make these changes in Claude Code (a dry run: nothing is changed now):\n"), "{out}");
+        // then fewer on; an update after it is an update of fewer that is on
+        let (code, _, _) = talk(ON_AFTER_NO, &s, Opts::default(), false, "");
+        assert_eq!(code, 0);
+        let (code, out, err) = talk(install, &update, yes, false, "");
+        assert!(code == 0 && err.is_empty() && out.starts_with("Claude Code has an MCP server named fewer already (claude mcp get fewer):\n") && out.contains("fewer is on already in ") && !out.contains(UPDATE_AFTER_NO), "{out}");
+        // (an update of an install answered yes: as before, FEWER_UPDATE or not)
+        let (_, plain, _) = talk(install, &setup_again(&d), yes, false, "");
+        assert_eq!(talk(install, &update, yes, false, "").1, plain);
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn the_old_records_are_never_a_no() {
+        // (1.0.0 to 1.2.13 never write install.answer: `fewer on` and an update take none of their
+        // records for a no, on, off, or after an uninstall)
+        let (d, s) = setup("old-records");
+        let home = d.join("home");
+        for (v, set, start, lean, ..) in golden(&home) {
+            put_golden(&d, &set, start, &lean);
+            assert!(!answered_no(&config::read(&home)), "{v}");
+            fs::remove_dir_all(&home).unwrap();
+            fs::remove_dir_all(d.join("claude")).unwrap();
+        }
+        let s = from_installer(&d, s);
+        let yes = Opts { yes: true, ..Opts::default() };
+        assert_eq!(talk(install, &s, yes, false, "").0, 0);
+        record_places(&s);
+        let no = |what: &str| assert!(!answered_no(&config::read(&home)), "{what}: {:?}", config_text(&d));
+        no("on");
+        assert_eq!(talk(OFF, &s, Opts::default(), false, "").0, 0);
+        no("off");
+        assert_eq!(talk(uninstall, &s, yes, false, "").0, 0);
+        assert_eq!(config::get(&config::read(&home), "savers.on"), Some(""));
+        no("uninstalled");
+        // a no after the uninstall: fewer on is the yes again
+        let (code, out, _) = talk(install, &s, Opts::default(), true, "n\n");
+        assert!(code == 0 && out.ends_with(&no_said(&d)) && answered_no(&config::read(&home)), "{out}");
+        assert_eq!(talk(ON_AFTER_NO, &s, Opts::default(), false, "").0, 0);
+        assert!(!answered_no(&config::read(&home)) && d.join("stub").join("server-fewer").exists() && d.join("claude").join("commands").join("fewer-on.md").exists());
+        // the answer by itself, the store saying fewer went on since: not a no
+        config::set(&home, ANSWER, "no").unwrap();
+        no("on since");
+        // (forget_no: the answer's line alone goes, every other line as it was)
+        let before = config_text(&d).unwrap().replace("install.answer = no\n", "");
+        forget_no(&home);
+        assert_eq!(config_text(&d).unwrap(), before);
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn a_no_after_fewer_was_on_keeps_no_answer() {
+        // (Fewer was set up before the installer's no: on alone, then off. `fewer on` there turns
+        // fewer on again and nothing more, so the no keeps where fewer is but not the answer; as
+        // every no it names fewer install, whose yes makes install's changes)
+        let (d, s) = setup("no-after-on");
+        let s = from_installer(&d, s);
+        assert_eq!(talk(ON, &s, Opts { yes: true, ..Opts::default() }, false, "").0, 0);
+        assert_eq!(talk(OFF, &s, Opts::default(), false, "").0, 0);
+        let (code, out, err) = talk(install, &s, Opts::default(), true, "n\n");
+        assert!(code == 0 && err.is_empty() && out.ends_with(&no_said_of(&d, "where it is installed")), "{out}{err}");
+        let cfg = config::read(&d.join("home"));
+        assert!(!answered_no(&cfg) && config::get(&cfg, ANSWER).is_none() && config::get(&cfg, "install.bin").is_some(), "{cfg:?}");
+        // (the plugin's question gets the end of input, a no)
+        let (code, out, _) = talk(install, &s, Opts::default(), true, "y\n");
+        assert!(code == 0 && out.ends_with(&format!("{}{USE_LINE}\n", plugin_no())), "{out}");
+        assert!(d.join("stub").join("server-fewer").exists() && d.join("claude").join("commands").join("fewer-on.md").exists());
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn fewer_on_after_a_no_forgets_it_over_a_server_there_already() {
+        // (after the no, fewer's MCP server registered by hand, with the command the screen gave:
+        // `fewer on` goes through install's step for a server there already, turns fewer on, and
+        // forgets the no, so that after an uninstall `fewer on` turns fewer on alone, as after a
+        // yes; a dry run forgets nothing)
+        let (d, s) = setup("no-then-registered");
+        let s = from_installer(&d, s);
+        let home = d.join("home");
+        assert_eq!(talk(install, &s, Opts::default(), true, "n\n").0, 0);
+        let stub = s.claude.clone().unwrap().unwrap();
+        assert!(run_claude(&stub, &add_args(s.home_var.as_deref(), Path::new(ME))).unwrap().1.success());
+        let (code, out, _) = talk(ON_AFTER_NO, &s, Opts { dry_run: true, yes: false }, false, "");
+        assert!(code == 0 && out.ends_with("Dry run: nothing was changed.\n") && answered_no(&config::read(&home)), "{out}");
+        let (code, out, err) = talk(ON_AFTER_NO, &s, Opts::default(), false, "");
+        assert!(code == 0 && err.is_empty() && out.starts_with("Claude Code has an MCP server named fewer already (claude mcp get fewer):\n") && out.contains("\nIt is left as it is.\n"), "{out}{err}");
+        assert!(!answered_no(&config::read(&home)) && !config_text(&d).unwrap().contains("install.answer"));
+        assert_eq!(talk(uninstall, &s, Opts { yes: true, ..Opts::default() }, false, "").0, 0);
+        assert!(!answered_no(&config::read(&home)));
+        fs::remove_dir_all(&d).unwrap();
+        // the same where Claude Code's settings hide fewer's own MCP server (written by hand here),
+        // so Claude Code shows none
+        let (d, s) = setup("no-then-hidden");
+        let s = from_installer(&d, s);
+        assert_eq!(talk(install, &s, Opts::default(), true, "n\n").0, 0);
+        fs::create_dir_all(d.join("claude")).unwrap();
+        fs::write(d.join("claude").join("settings.json"), "{\"deniedMcpServers\": [{\"serverName\": \"fewer\"}]}\n").unwrap();
+        let (code, out, err) = talk(ON_AFTER_NO, &s, Opts::default(), false, "");
+        assert!(code == 0 && err.is_empty() && out.starts_with("fewer's MCP server is left as it is: fewer keeps it off"), "{out}{err}");
+        assert!(!answered_no(&config::read(&d.join("home"))) && !config_text(&d).unwrap().contains("install.answer"));
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn uninstall_after_a_no_asks_about_the_programs() {
+        // (after the installer's no nothing of fewer is in Claude Code: uninstall says so, then
+        // shows what the installer put in and asks about it as it asks about Claude Code's part
+        // after a yes. Claude not found, an MCP server named fewer added by hand cannot be looked
+        // for: the command that removes one is said, and the exit status is 3, as without claude
+        // after a yes. On its yes, remove_the_rest takes the programs and the PATH line out, and
+        // the store with its lock when the person says to)
+        let (d, s) = setup("uninstall-after-no");
+        let s = from_installer(&d, s);
+        let bin = d.join("bin");
+        let program = |name: &str| bin.join(format!("{name}{}", std::env::consts::EXE_SUFFIX));
+        fs::create_dir_all(&bin).unwrap();
+        for name in ["fewer", "fewer-pack"] {
+            fs::write(program(name), "#!/bin/sh\n").unwrap();
+        }
+        let mine = "alias ll='ls -l'\n";
+        fs::write(d.join("zshrc"), format!("{mine}\n# fewer: its programs on PATH (fewer uninstall takes this out)\nexport PATH=\"{}:$PATH\"\n", bin.display())).unwrap();
+        assert_eq!(talk(install, &s, Opts::default(), true, "n\n").0, 0);
+        let put = format!("{}\n", wrapped("", "", &format!("What Fewer's installer put in: remove fewer and fewer-pack from {}, and fewer's PATH line from {}.", shown(&d, "bin"), shown(&d, "zshrc"))));
+        let said = format!("{}\n{put}", wrapped("", "", "Fewer's install was answered no, so it put nothing in Claude Code, and Claude Code has no MCP server named fewer: nothing to take out of it."));
+        // no one to ask and no --yes: nothing removed, exit 1, as after a yes
+        let no_one = "fewer uninstall: not removed: stdin is not a terminal, so no one can answer \"Remove it? [y/N]\". Run it in a terminal, or add --yes.\n";
+        let (code, out, err) = talk(uninstall, &s, Opts::default(), false, "");
+        assert_eq!((code, out.as_str(), err.as_str()), (1, said.as_str(), no_one));
+        assert_eq!(talk(uninstall, &s, Opts::default(), true, "n\n"), (1, format!("{said}Remove it? [y/N] Not removed. Nothing was changed.\n"), String::new()));
+        assert_eq!(talk(uninstall, &s, Opts { dry_run: true, yes: false }, true, "y\n"), (0, format!("{said}Dry run: nothing was changed.\n"), String::new()));
+        // claude not found: the command that removes an MCP server named fewer added by hand, for
+        // later (fewer registered none), and exit 3 once the rest goes on, as without claude after
+        // a yes (a dry run too); no one to ask, or a no: exit 1, nothing removed
+        let missing = Setup { claude: Some(Err("FEWER_CLAUDE_BIN=claude was not found on PATH".into())), ..from_installer(&d, setup_again(&d)) };
+        let said = format!("{}\n  claude mcp remove --scope user fewer\n{put}", wrapped("", "", "Fewer's install was answered no, so it put nothing in Claude Code. FEWER_CLAUDE_BIN=claude was not found on PATH: if you added fewer's MCP server yourself, run this when Claude Code is there:"));
+        assert_eq!(talk(uninstall, &missing, Opts::default(), false, ""), (1, said.clone(), no_one.to_string()));
+        assert_eq!(talk(uninstall, &missing, Opts::default(), true, "n\n"), (1, format!("{said}Remove it? [y/N] Not removed. Nothing was changed.\n"), String::new()));
+        assert_eq!(talk(uninstall, &missing, Opts { dry_run: true, yes: false }, true, "y\n"), (3, format!("{said}Dry run: nothing was changed.\n"), String::new()));
+        assert_eq!(talk(uninstall, &missing, Opts { yes: true, ..Opts::default() }, false, ""), (3, said.clone(), String::new()));
+        assert!(calls(&d).iter().all(|c| *c == get_call()) && program("fewer").exists() && answered_no(&config::read(&d.join("home"))));
+        // the yes, then the rest: the programs, the PATH line, and the store deleted, its lock too
+        assert_eq!(talk(uninstall, &missing, Opts::default(), true, "y\n"), (3, format!("{said}Remove it? [y/N] "), String::new()));
+        let cfg = config::read(&d.join("home"));
+        let mut input = Cursor::new(b"y\n".to_vec());
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        let code = remove_the_rest(&missing, Opts::default(), &cfg, &mut Talk { input: &mut input, out: &mut out, err: &mut err, asks: true }).unwrap();
+        let out = String::from_utf8(out).unwrap();
+        assert!(code == 0 && err.is_empty() && out.ends_with("? [y/N] ✓ Deleted what fewer saved.\n"), "{out}");
+        assert!(fs::read_dir(&bin).unwrap().count() == 0 && fs::read_to_string(d.join("zshrc")).unwrap() == mine && !d.join("home").exists(), "{out}");
+        // (nothing of the installer's left: nothing asked, as remove_the_rest has only the store)
+        assert!(rest_said(&cfg).is_none());
+        fs::remove_dir_all(&d).unwrap();
+        // fewer's MCP server added by hand after the no (the command the screen gave): claude
+        // finds it, and uninstall takes it out as it does after a yes
+        let (d, s) = setup("uninstall-after-no-by-hand");
+        let s = from_installer(&d, s);
+        assert_eq!(talk(install, &s, Opts::default(), true, "n\n").0, 0);
+        let stub = s.claude.clone().unwrap().unwrap();
+        assert!(run_claude(&stub, &add_args(s.home_var.as_deref(), Path::new(ME))).unwrap().1.success());
+        let (code, out, err) = talk(uninstall, &s, Opts { yes: true, ..Opts::default() }, false, "");
+        assert!(code == 0 && err.is_empty() && out.starts_with("Claude Code has an MCP server named fewer (claude mcp get fewer):\n") && out.ends_with("\nRemoved from Claude Code.\n"), "{out}");
+        assert!(!stub_has(&d, "server-fewer"), "{out}");
+        fs::remove_dir_all(&d).unwrap();
+        // after a yes (its record holds no answer), deleting what fewer saved leaves the lock, and
+        // so the store's folder, as it always has
+        let (d, s) = setup("uninstall-after-yes-lock");
+        let home = d.join("home");
+        config::set(&home, "savers.on", "").unwrap();
+        let cfg = config::read(&home);
+        let mut input = Cursor::new(b"y\n".to_vec());
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        let code = remove_the_rest(&s, Opts::default(), &cfg, &mut Talk { input: &mut input, out: &mut out, err: &mut err, asks: true }).unwrap();
+        let out = String::from_utf8(out).unwrap();
+        assert!(code == 0 && err.is_empty() && out.ends_with("? [y/N] ✓ Deleted what fewer saved.\n"), "{out}");
+        let names: Vec<String> = fs::read_dir(&home).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+        assert_eq!(names, ["config.lock"], "{out}");
         fs::remove_dir_all(&d).unwrap();
     }
 

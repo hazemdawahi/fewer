@@ -78,6 +78,27 @@ it says otherwise:
   with the two chat commands, and nothing is recorded; `fewer off` leaves it; uninstall takes
   back only what fewer added (a marketplace of the person's stays), and nothing without fewer's
   record;
+- a no from the installer (FEWER_FROM, FEWER_BIN_DIR and FEWER_PATH_FILE given, as install.sh
+  and get.sh give them): nothing changes in Claude Code; where fewer is and the answer are kept
+  in the store's config, and said, with fewer install named for later (as Fewer's plugin names
+  it); after Fewer was on and off, the answer is not kept; a plain no keeps nothing, with
+  FEWER_BIN_DIR exported too, and so does a no under sudo (SUDO_UID set, without root here),
+  whose store root would own. Then `fewer on` is the yes: install's changes listed as
+  install lists them (the same words, why first), made, fewer turned on, the map's line last;
+  it leaves what a yes leaves, file by file (the stub's records, Claude Code's folder, the
+  store's config, times aside), and off, on and uninstall then say and leave what they do after
+  a yes (the programs and the PATH line out too); in a terminal it asks the plugin's question,
+  as install does after its yes, else says how to add it; `fewer update` after the no (from a
+  made-up source folder: a git clone, install.sh and the builds) installs the programs again
+  and leaves Claude Code as it is, and after `fewer on` updates as usual; uninstall after the no
+  says Fewer put nothing in Claude Code (claude not found: the command that removes an MCP
+  server named fewer added by hand, for later, and exit 3, as without claude after a yes) and
+  asks about the programs and the PATH line as it asks after a yes (no one to ask, or a no:
+  kept, exit 1), then removes them, and the store's folder with its lock on a yes to deleting
+  what Fewer saved (after a yes the lock stays, as in 1.2.13); with fewer's MCP server
+  registered by hand after the no, `fewer on` forgets the no, and uninstall without claude says
+  the command that removes it; records without the answer (a yes, after off, after an
+  uninstall, a plain no) keep `fewer on` and the update as they were;
 - with a BIN that has the MCP server (fewer, wired): the command the stub registered,
   run with its arguments and environment as Claude Code runs it, answers initialize and
   tools/list (what `claude mcp get` checks). Lane B's own test program has no `mcp`
@@ -101,6 +122,8 @@ import time
 MARK = ".laneb-check-scratch"
 HERE = os.path.dirname(os.path.abspath(__file__))
 STUB = os.path.normpath(os.path.join(HERE, "..", "tests", "data", "claude-stub"))
+# the installer that builds fewer from the source (`fewer update` runs it again there)
+INSTALL_SH = os.path.normpath(os.path.join(HERE, "..", "..", "install.sh"))
 SYSTEM_PATH = "/usr/bin:/bin"
 USE_LINE = "\nNext: in Claude Code, open a new chat and ask it to run your tests and tell you what fails\n  fewer tokens   the tokens fewer saved\n  fewer off      turn fewer off (fewer on turns it back on)"
 # the "timeout" fewer's read-ahead hook gets (ahead::HOOK_SECS; Claude Code's own is 30)
@@ -1303,6 +1326,345 @@ def check_map(ctx):
     c.done()
 
 
+# install's question, as the screen shows it before the answer
+QUESTION = "Register fewer and turn it on (the changes above)? [y/N] "
+# the person's own line in a made-up shell startup file, which uninstall keeps
+RC_MINE = "alias ll='ls -l'\n"
+# what `fewer on` says first after a no to install's question, before install's list of changes
+ON_WHY = wrapped("", "", "Fewer is not in Claude Code yet, as its install was answered no: fewer on makes these changes in Claude Code:")
+# what the install an update runs says after that no, the new programs in place
+UPDATE_AFTER_NO = wrapped("", "", "Fewer's install was answered no, so the update leaves Claude Code as it is. To put Fewer into Claude Code: fewer install") + "\n"
+# uninstall's first lines after that no, claude found (and no MCP server named fewer)
+NOTHING_IN = wrapped("", "", "Fewer's install was answered no, so it put nothing in Claude Code, and Claude Code has no MCP server named fewer: nothing to take out of it.") + "\n"
+
+
+def nothing_in_without(claude):
+    """Uninstall's first lines after that no, CLAUDE (FEWER_CLAUDE_BIN) not a program: the command
+    that removes an MCP server named fewer added by hand, for later."""
+    return wrapped("", "", "Fewer's install was answered no, so it put nothing in Claude Code. FEWER_CLAUDE_BIN=%s is not a program: if you added fewer's MCP server yourself, run this when Claude Code is there:" % claude) + "\n  %s mcp remove --scope user fewer\n" % claude
+# what uninstall says with no one to answer its question (and no --yes)
+NO_ONE = "fewer uninstall: not removed: stdin is not a terminal, so no one can answer \"Remove it? [y/N]\". Run it in a terminal, or add --yes.\n"
+
+
+def no_said(c, noted="this answer and where it is installed"):
+    """What install says to a no from the installer: nothing changed in Claude Code, where fewer is
+    noted in the store's config (NOTED: the answer too, while Fewer is not set up), and fewer
+    install named, as Fewer's plugin names it."""
+    return wrapped("", "", "Not registered: nothing was changed in Claude Code. Fewer noted %s in %s/config (for fewer update and fewer uninstall). To put Fewer into Claude Code later: fewer install" % (noted, c.home)) + "\n"
+
+
+def installer_env(c, frm="release"):
+    """The environment an installer gives `fewer install` (get.sh, install.sh): where Fewer came
+    from (FRM), the folder it put the programs in (two made-up ones there, which uninstall
+    removes) and the shell startup file it added that folder to PATH in (the person's own line,
+    then fewer's two). (the environment, the folder, the file)"""
+    bindir = os.path.join(c.base, "prefix", "bin")
+    os.makedirs(bindir, exist_ok=True)
+    for n in ("fewer", "fewer-pack"):
+        open(os.path.join(bindir, n), "w").write("#!/bin/sh\n")
+    rc = os.path.join(c.base, "zshrc")
+    open(rc, "w").write(RC_MINE + "\n# fewer: its programs on PATH (fewer uninstall takes this out)\nexport PATH=\"%s:$PATH\"\n" % bindir)
+    return c.env(FEWER_FROM=frm, FEWER_BIN_DIR=bindir, FEWER_PATH_FILE=rc), bindir, rc
+
+
+def end_state(c):
+    """What a case left in Claude Code and in Fewer's store, file by file, to compare with another
+    case's: the stub's records (fewer's MCP server, as Claude Code's ~/.claude.json holds it, and
+    its plugins; not its calls), every file in the made-up Claude Code folder (settings.json and
+    the copies kept of it, the agents' and the slash commands' files) and the store's config. Two
+    runs differ only in times, which are masked (the config's savers.on, savers.off and
+    savers.periods, the copies' names); the config's lines are sorted (each key is read wherever
+    its line is), and the case's folder is written BASE."""
+    out = {}
+    for root in (c.stub_dir, c.agent_dir("FEWER_CLAUDE_DIR")):
+        for folder, _, names in os.walk(root):
+            for n in names:
+                if folder == c.stub_dir and n in ("calls", "claude"):
+                    continue
+                p = os.path.join(folder, n)
+                rel = re.sub(r"before-fewer-.*$", "before-fewer-TIME", os.path.relpath(p, c.base))
+                out[rel] = open(p, encoding="utf-8", errors="surrogateescape").read().replace(c.base, "BASE")
+    cfg = (c.config() or b"").decode("utf-8", "surrogateescape").replace(c.base, "BASE")
+    out["config"] = sorted(re.sub(r"^(savers\.(?:on|off|periods)) = .+$", r"\1 = TIME", l) for l in cfg.splitlines())
+    return out
+
+
+def diff(a, b):
+    """Where two end states differ: each file in one only, or with other text in each."""
+    return dict((k, (a.get(k), b.get(k))) for k in sorted(set(a) | set(b)) if a.get(k) != b.get(k))
+
+
+def check_no_then_on(ctx):
+    """After a no from the installer, `fewer on` is the yes (the module's docstring): through a pipe
+    beside a yes with --yes, and in a terminal beside a yes in one (no to the plugin's question in
+    both)."""
+    steps = (["off"], ["on"], ["uninstall", "claude", "--yes"])
+    for run in ("pipe", "tty"):
+        ref = Case(ctx, "yes-ref-" + run)
+        env, _, _ = installer_env(ref)
+        if run == "tty":
+            code, out_yes, asked = ref.tty(["install", "claude"], ["y", "n"], env=env)
+        else:
+            code, out_yes, _ = ref.pipe(["install", "claude", "--yes"], env=env)
+        ok(code == 0 and out_yes.startswith("fewer will make these changes in Claude Code:\n"), "no then on (%s): the yes: %r\n%s" % (run, code, out_yes))
+        states_yes, outs_yes = [end_state(ref)], []
+        for args in steps:
+            outs_yes.append(ref.pipe(args))
+            states_yes.append(end_state(ref))
+        ref.done()
+
+        c = Case(ctx, "no-then-on-" + run)
+        env, bindir, rc = installer_env(c)
+        code, out, asked = c.tty(["install", "claude"], ["n"], env=env)
+        ok(code == 0 and asked == 1 and out.endswith(QUESTION + "n\n" + no_said(c)), "no then on (%s): the no:\n%s" % (run, out))
+        ok(c.calls() == [GET] and c.server() is None and not os.path.exists(c.agent_dir("FEWER_CLAUDE_DIR")), "no then on (%s): the no changed Claude Code: %r" % (run, c.calls()))
+        ok(c.config() == ("install.from = release\ninstall.bin = %s\ninstall.path_file = %s\ninstall.answer = no\n" % (bindir, rc)).encode(), "no then on (%s): the record: %r" % (run, c.config()))
+        if run == "tty":
+            code, out, asked = c.tty(["on"], ["n"])
+        else:
+            code, out, _ = c.pipe(["on"])
+            asked = 0
+        # (why, then install's screen and what its yes says, in the same words: its question aside)
+        rest = out[len(ON_WHY) + 1:] if out.startswith(ON_WHY + "\n") else None
+        rest_yes = out_yes.split("\n", 1)[1].replace(QUESTION + "y\n", "", 1)
+        ok(code == 0 and asked == (1 if run == "tty" else 0) and rest is not None and rest.replace(c.base, "BASE") == rest_yes.replace(ref.base, "BASE"), "no then on (%s): fewer on said:\n%s\nthe yes said:\n%s" % (run, out, out_yes))
+        ok(c.calls() == [GET, GET, add_call(c, ctx.bin), PLIST], "no then on (%s): calls %r" % (run, c.calls()))
+        ok(end_state(c) == states_yes[0], "no then on (%s): not what the yes left: %r" % (run, diff(end_state(c), states_yes[0])))
+        ok(b"install.answer" not in (c.config() or b""), "no then on (%s): the answer kept: %r" % (run, c.config()))
+        code, out, _ = c.pipe(["on"])
+        ok(code == 0 and out == "Fewer is on already. To turn it off: fewer off\n", "no then on (%s): on again: %r" % (run, out))
+        # off, on and uninstall: what they say and leave after the yes
+        for args, (code_yes, said_yes, err_yes), state_yes in zip(steps, outs_yes, states_yes[1:]):
+            code, said, err = c.pipe(args)
+            same = code == code_yes and said.replace(c.base, "BASE") == said_yes.replace(ref.base, "BASE") and err == err_yes == ""
+            ok(same and end_state(c) == state_yes, "no then on (%s), then %s: %r %r\n%s\nafter the yes:\n%s\n%r" % (run, " ".join(args), code, err, said, said_yes, diff(end_state(c), state_yes)))
+        ok(os.listdir(bindir) == [] and open(rc).read() == RC_MINE, "no then on (%s), uninstall: the programs and the PATH line: %r %r" % (run, os.listdir(bindir), open(rc).read()))
+        c.done()
+
+
+def make_source(c, binary):
+    """A folder install.sh builds fewer in, as `fewer update` finds it: a git clone of a made-up
+    repository beside it (so that git pull has where to pull from), with install.sh and the builds
+    it puts in place (cargo is not on the checks' PATH, so it takes them; BINARY stands in for
+    fewer-pack too). Git gets a home folder of its own in the case's folder."""
+    up, src, ghome = os.path.join(c.base, "upstream"), os.path.join(c.base, "src"), os.path.join(c.base, "git-home")
+    os.makedirs(ghome)
+    git = ["git", "-c", "user.name=check", "-c", "user.email=check@example.invalid", "-c", "commit.gpgsign=false", "-c", "init.defaultBranch=main"]
+    genv = c.env(HOME=ghome)
+    quiet = dict(env=genv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
+    subprocess.run(git + ["init", "-q", up], **quiet)
+    open(os.path.join(up, "README"), "w").write("a made-up source of fewer\n")
+    subprocess.run(git + ["-C", up, "add", "README"], **quiet)
+    subprocess.run(git + ["-C", up, "commit", "-q", "-m", "a made-up source"], **quiet)
+    subprocess.run(git + ["clone", "-q", up, src], **quiet)
+    shutil.copyfile(INSTALL_SH, os.path.join(src, "install.sh"))
+    for rel in ("target/release/fewer-pack", "search/target/release/fewer"):
+        p = os.path.join(src, rel)
+        os.makedirs(os.path.dirname(p))
+        shutil.copyfile(binary, p)
+        os.chmod(p, 0o755)
+    return src, ghome
+
+
+def check_no_then_update(ctx):
+    """`fewer update` after a no from install.sh: the programs installed again from the source
+    folder (its install.sh --yes, FEWER_UPDATE set by update), Claude Code left as the no left it
+    (said; claude not run), the record kept; then `fewer on` is the yes, and an update after it
+    updates Fewer that is on, as usual."""
+    # (install.sh builds with a cargo it finds on PATH, and the made-up source has nothing to build)
+    if any(os.path.exists(os.path.join(d, "cargo")) for d in SYSTEM_PATH.split(":")):
+        print("check_no_then_update: skipped (cargo is in %s: install.sh would build the made-up source)" % SYSTEM_PATH, flush=True)
+        return
+    c = Case(ctx, "no-then-update")
+    src, ghome = make_source(c, ctx.bin)
+    bindir = os.path.join(c.base, "prefix", "bin")
+    rc = os.path.join(c.base, "zshrc")
+    open(rc, "w").write(RC_MINE)
+    code, out, asked = c.tty(["install", "claude"], ["n"], env=c.env(FEWER_FROM=src, FEWER_BIN_DIR=bindir, FEWER_PATH_FILE=rc))
+    ok(code == 0 and asked == 1 and out.endswith(no_said(c)), "no then update: the no:\n%s" % out)
+    record = c.config()
+    # (the programs' folder on the update's PATH, so install.sh adds no PATH line; git's HOME)
+    uenv = c.env(PATH=bindir + ":" + SYSTEM_PATH, HOME=ghome)
+    code, out, err = c.pipe(["update"], env=uenv)
+    ok(code == 0 and out.startswith("Getting the new version (git pull in %s)...\n" % src) and "\nInstalled fewer " in out and out.endswith("\n" + UPDATE_AFTER_NO), "no then update: %r %r\n%s" % (code, err, out))
+    ok(sorted(os.listdir(bindir)) == ["fewer", "fewer-pack"], "no then update: the programs: %r" % os.listdir(bindir))
+    ok(c.calls() == [GET] and c.server() is None and not os.path.exists(c.agent_dir("FEWER_CLAUDE_DIR")) and c.config() == record, "no then update: Claude Code changed, or the record: %r %r" % (c.calls(), c.config()))
+    # fewer on, then an update: as after a yes
+    code, out, err = c.pipe(["on"])
+    ok(code == 0 and out.startswith(ON_WHY + "\n") and c.server() is not None and b"install.answer" not in (c.config() or b""), "no then update, on: %r %r\n%s" % (code, err, out))
+    code, out, err = c.pipe(["update"], env=uenv)
+    ok(code == 0 and "[y/N]" not in out and UPDATE_AFTER_NO.strip() not in out and out.endswith(SLASH_ON + MAP_NONE) and (c.settings() or {}).get("agent") == "fewer-lean", "no then update, on, update: %r %r\n%s" % (code, err, out))
+    c.done()
+
+
+def check_no_then_uninstall(ctx):
+    """`fewer uninstall` after a no from the installer: nothing of Fewer in Claude Code to take out
+    (said; claude not found, the command that removes an MCP server named fewer added by hand, for
+    later, and exit 3 once the rest goes on, as without claude after a yes), then what the
+    installer put in, asked about as uninstall asks after a yes: kept with no one to ask (no
+    --yes) and on a no (exit 1), listed by a dry run, out on a yes or --yes; and what Fewer saved
+    kept (--yes) or deleted (a yes in a terminal), the store's folder with its config's lock."""
+    for run in ("pipe", "tty", "no-claude"):
+        c = Case(ctx, "no-then-uninstall-" + run)
+        env, bindir, rc = installer_env(c)
+        code, out, asked = c.tty(["install", "claude"], ["n"], env=env)
+        ok(code == 0 and out.endswith(no_said(c)), "no then uninstall (%s): the no:\n%s" % (run, out))
+        nowhere = os.path.join(c.base, "nowhere", "claude")
+        uenv = c.env(FEWER_CLAUDE_BIN=nowhere) if run == "no-claude" else c.env()
+        go = 3 if run == "no-claude" else 0
+        said = (nothing_in_without(nowhere) if run == "no-claude" else NOTHING_IN) + wrapped("", "", "What Fewer's installer put in: remove fewer and fewer-pack from %s, and fewer's PATH line from %s." % (bindir, rc)) + "\n"
+        code, out, err = c.pipe(["uninstall", "claude"], env=uenv)
+        ok(code == 1 and out == said and err == NO_ONE, "no then uninstall (%s), no one to ask: %r %r\n%s" % (run, code, err, out))
+        code, out, asked = c.tty(["uninstall", "claude"], ["n"], env=uenv)
+        ok(code == 1 and asked == 1 and out == said + "Remove it? [y/N] n\nNot removed. Nothing was changed.\n", "no then uninstall (%s), a no: %r\n%s" % (run, code, out))
+        code, out, err = c.pipe(["uninstall", "claude", "--dry-run"], env=uenv)
+        ok(code == go and out == said + "Dry run: nothing was changed.\n" and err == "", "no then uninstall (%s), a dry run: %r %r\n%s" % (run, code, err, out))
+        ok(sorted(os.listdir(bindir)) == ["fewer", "fewer-pack"] and open(rc).read() != RC_MINE and c.config() is not None, "no then uninstall (%s): not kept: %r" % (run, os.listdir(bindir)))
+        if run == "tty":
+            code, out, asked = c.tty(["uninstall", "claude"], ["y", "y"], env=uenv)
+            # (memory clear's own words first: a no saves nothing)
+            last = "Remove it? [y/N] y\n✓ Removed fewer and fewer-pack from %s.\n✓ Took fewer's PATH line out of %s.\nAlso delete what fewer saved in %s? [y/N] y\nNothing is saved.\n✓ Deleted what fewer saved.\n" % (bindir, rc, c.home)
+        else:
+            code, out, _ = c.pipe(["uninstall", "claude", "--yes"], env=uenv)
+            last = "✓ Removed fewer and fewer-pack from %s.\n✓ Took fewer's PATH line out of %s.\nKept what fewer saved, in %s (to delete it: rm -r %s).\n" % (bindir, rc, c.home, c.home)
+        ok(code == go and out == said + last, "no then uninstall (%s): %r\n%s\nwanted\n%s" % (run, code, out, said + last))
+        calls = [GET] if run == "no-claude" else [GET] * 5
+        ok(os.listdir(bindir) == [] and open(rc).read() == RC_MINE and c.calls() == calls and c.server() is None and not os.path.exists(c.agent_dir("FEWER_CLAUDE_DIR")), "no then uninstall (%s): %r %r" % (run, os.listdir(bindir), c.calls()))
+        ok(os.path.exists(c.home) == (run != "tty") and (c.config() is None) == (run == "tty"), "no then uninstall (%s): the store %r" % (run, os.listdir(c.home) if os.path.exists(c.home) else None))
+        c.done()
+
+
+def check_no_after_on(ctx):
+    """A no that `fewer on` would not follow, Fewer set up before it (`fewer on` alone, then `fewer
+    off`; there `fewer on` turns fewer on and nothing more): where fewer is kept, the answer not,
+    and fewer install named, whose yes makes install's changes. And a plain `fewer install`'s no
+    keeps nothing with FEWER_BIN_DIR exported too (get.sh and get.ps1 read it; no installer gives
+    FEWER_FROM then)."""
+    c = Case(ctx, "no-after-on")
+    env, bindir, rc = installer_env(c)
+    code, out, err = c.pipe(["on"])
+    ok(code == 0 and out == "✓ Fewer is on. To turn it off: fewer off\n", "no after on: on: %r %r" % (out, err))
+    code, out, err = c.pipe(["off"])
+    ok(code == 0 and out == OFF_SAID, "no after on: off: %r %r" % (out, err))
+    # (the Fewer map's line after it, as 1.2.13 prints it there: the store says Fewer was set up)
+    code, out, asked = c.tty(["install", "claude"], ["n"], env=env)
+    ok(code == 0 and asked == 1 and out.endswith(QUESTION + "n\n" + no_said(c, "where it is installed") + MAP_NONE), "no after on: the no:\n%s" % out)
+    cfg = c.config() or b""
+    ok(b"install.answer" not in cfg and ("install.bin = %s\n" % bindir).encode() in cfg and c.server() is None, "no after on: the record %r" % cfg)
+    # (fewer install, as named: its yes makes install's changes)
+    code, out, asked = c.tty(["install", "claude"], ["y", "n"])
+    ok(code == 0 and asked == 2 and c.server() is not None and b"\nsessions = on\n" in (c.config() or b"") and os.path.exists(os.path.join(c.agent_dir("FEWER_CLAUDE_DIR"), "commands", "fewer-on.md")), "no after on, then fewer install: %r\n%s" % (code, out))
+    c.done()
+    c = Case(ctx, "plain-no-bin-dir")
+    code, out, asked = c.tty(["install", "claude"], ["n"], env=c.env(FEWER_BIN_DIR=os.path.join(c.base, "prefix", "bin")))
+    ok(code == 0 and asked == 1 and out.endswith(QUESTION + "n\nNot registered. Nothing was changed.\n") and not os.path.exists(c.home), "a plain no, FEWER_BIN_DIR exported:\n%s" % out)
+    c.done()
+
+
+def check_no_then_registered(ctx):
+    """After a no from the installer, fewer's MCP server registered by hand (the command the screen
+    gave): `fewer on` turns fewer on through install's step for a server there already and forgets
+    the no, so that after an uninstall `fewer on` turns fewer on alone, as after a yes."""
+    c = Case(ctx, "no-then-registered")
+    env, bindir, rc = installer_env(c)
+    code, out, asked = c.tty(["install", "claude"], ["n"], env=env)
+    ok(code == 0 and out.endswith(no_said(c)), "no then registered: the no:\n%s" % out)
+    r = c.register(["mcp", "add", "--scope", "user", "fewer", "-e", "FEWER_HOME=" + c.home, "--", ctx.bin, "mcp"])
+    ok(r.returncode == 0 and c.server() is not None, "no then registered: the stub: %r" % (r,))
+    code, out, err = c.pipe(["on"])
+    ok(code == 0 and out.startswith("Claude Code has an MCP server named fewer already (claude mcp get fewer):\n") and (c.settings() or {}).get("agent") == "fewer-lean" and b"install.answer" not in (c.config() or b""), "no then registered, on: %r %r\n%s\n%r" % (code, err, out, c.config()))
+    code, out, err = c.pipe(["uninstall", "claude", "--yes"])
+    ok(code == 0 and "\nRemoved from Claude Code.\n" in out and c.server() is None and os.listdir(bindir) == [], "no then registered, uninstall: %r %r\n%s" % (code, err, out))
+    code, out, err = c.pipe(["on"])
+    ok(code == 0 and out == "✓ Fewer is on. To turn it off: fewer off\n" and c.server() is None, "no then registered, uninstall, on: %r %r" % (out, err))
+    c.done()
+
+
+def check_no_then_registered_without_claude(ctx):
+    """After a no from the installer, fewer's MCP server registered by hand, then uninstall where
+    claude is not found: it cannot look for that server, so it says the command that removes it,
+    then takes the programs and the PATH line out (--yes) and exits 3, as without claude after a
+    yes; the server stays for that command."""
+    c = Case(ctx, "no-then-registered-no-claude")
+    env, bindir, rc = installer_env(c)
+    code, out, asked = c.tty(["install", "claude"], ["n"], env=env)
+    ok(code == 0 and out.endswith(no_said(c)), "no, registered, no claude: the no:\n%s" % out)
+    r = c.register(["mcp", "add", "--scope", "user", "fewer", "-e", "FEWER_HOME=" + c.home, "--", ctx.bin, "mcp"])
+    ok(r.returncode == 0 and c.server() is not None, "no, registered, no claude: the stub: %r" % (r,))
+    nowhere = os.path.join(c.base, "nowhere", "claude")
+    code, out, err = c.pipe(["uninstall", "claude", "--yes"], env=c.env(FEWER_CLAUDE_BIN=nowhere))
+    want = nothing_in_without(nowhere) + wrapped("", "", "What Fewer's installer put in: remove fewer and fewer-pack from %s, and fewer's PATH line from %s." % (bindir, rc)) + "\n"
+    want += "✓ Removed fewer and fewer-pack from %s.\n✓ Took fewer's PATH line out of %s.\nKept what fewer saved, in %s (to delete it: rm -r %s).\n" % (bindir, rc, c.home, c.home)
+    ok(code == 3 and out == want and err == "", "no, registered, no claude: uninstall: %r %r\n%s\nwanted\n%s" % (code, err, out, want))
+    ok(c.server() is not None and os.listdir(bindir) == [] and open(rc).read() == RC_MINE, "no, registered, no claude: %r %r" % (c.server(), os.listdir(bindir)))
+    c.done()
+
+
+def check_no_under_sudo(ctx):
+    """The installer run by sudo (SUDO_UID set, as `sudo sh install.sh /usr/local` sets it; here
+    without root): a no keeps nothing, as every no of 1.2.13, so root never writes the person's
+    store; a record the person's own no left stays as it was."""
+    c = Case(ctx, "no-under-sudo")
+    env, bindir, rc = installer_env(c)
+    code, out, asked = c.tty(["install", "claude"], ["n"], env=dict(env, SUDO_UID="501"))
+    ok(code == 0 and asked == 1 and out.endswith(QUESTION + "n\nNot registered. Nothing was changed.\n") and not os.path.exists(c.home), "no under sudo:\n%s" % out)
+    code, out, asked = c.tty(["install", "claude"], ["n"], env=env)
+    record = c.config()
+    ok(code == 0 and out.endswith(no_said(c)) and record is not None, "no under sudo: the person's own no:\n%s" % out)
+    code, out, asked = c.tty(["install", "claude"], ["n"], env=dict(env, SUDO_UID="501", FEWER_BIN_DIR=os.path.join(c.base, "usr-local", "bin")))
+    ok(code == 0 and out.endswith(QUESTION + "n\nNot registered. Nothing was changed.\n") and c.config() == record and c.calls() == [GET] * 3 and c.server() is None, "no under sudo, after the person's no: %r\n%s" % (c.config(), out))
+    c.done()
+
+
+def check_uninstall_deletes_the_store(ctx):
+    """A yes to uninstall's question about what Fewer saved: after a yes from the installer the
+    store's config goes and its lock stays, as in 1.2.13; after a no from the installer the store's
+    folder goes whole, its config's lock too (the programs and the PATH line out first)."""
+    c = Case(ctx, "uninstall-store")
+    env, bindir, rc = installer_env(c)
+    code, out, err = c.pipe(["install", "claude", "--yes"], env=env)
+    ok(code == 0 and "config.lock" in os.listdir(c.home), "store: the yes: %r %r %r" % (code, err, os.listdir(c.home)))
+    code, out, asked = c.tty(["uninstall", "claude"], ["y", "y"])
+    ok(code == 0 and asked == 2 and out.endswith("\n✓ Deleted what fewer saved.\n") and os.listdir(c.home) == ["config.lock"] and os.listdir(bindir) == [], "store: uninstall after a yes: %r %r\n%s" % (code, os.listdir(c.home) if os.path.exists(c.home) else None, out))
+    c.done()
+    c = Case(ctx, "uninstall-store-no")
+    env, bindir, rc = installer_env(c)
+    code, out, asked = c.tty(["install", "claude"], ["n"], env=env)
+    ok(code == 0 and sorted(os.listdir(c.home)) == ["config", "config.lock"], "store: the no: %r %r" % (code, os.listdir(c.home)))
+    code, out, asked = c.tty(["uninstall", "claude"], ["y", "y"])
+    ok(code == 0 and asked == 2 and out.endswith("\n✓ Deleted what fewer saved.\n") and not os.path.exists(c.home) and os.listdir(bindir) == [], "store: uninstall after a no: %r %r\n%s" % (code, os.listdir(c.home) if os.path.exists(c.home) else None, out))
+    c.done()
+
+
+def check_old_records(ctx):
+    """Records 1.0.0 to 1.2.13 leave hold no answer: `fewer on` turns fewer on alone and the install
+    an update runs (FEWER_UPDATE) says what it said, after a yes with the installer's places, after
+    off, after an uninstall, and after a no that noted nothing (a plain fewer install, as every no
+    of 1.2.13 and before)."""
+    c = Case(ctx, "old-records")
+    env, bindir, rc = installer_env(c)
+    code, out, err = c.pipe(["install", "claude", "--yes"], env=env)
+    ok(code == 0 and b"install.answer" not in (c.config() or b""), "old records: the yes: %r %r\n%s" % (code, err, out))
+    upd = [c.pipe(["install", "claude", "--yes"], env=dict(env, FEWER_UPDATE="1")), c.pipe(["install", "claude", "--yes"], env=env)]
+    ok(upd[0] == upd[1] and upd[0][0] == 0 and ("fewer is on already in %s.\n" % c.settings_file()) in upd[0][1], "old records: an update: %r" % upd)
+    for args, want in ((["off"], OFF_SAID), (["on"], "✓ Fewer is on. To turn it off: fewer off\n"), (["on"], "Fewer is on already. To turn it off: fewer off\n")):
+        code, out, err = c.pipe(args)
+        ok(code == 0 and out == want, "old records: %s: %r %r" % (" ".join(args), out, err))
+    code, out, err = c.pipe(["uninstall", "claude", "--yes"])
+    ok(code == 0 and os.listdir(bindir) == [], "old records: uninstall: %r %r\n%s" % (code, err, out))
+    # (after the uninstall, its record kept and savers.on emptied: fewer on alone, claude not run)
+    n = len(c.calls())
+    code, out, err = c.pipe(["on"])
+    ok(code == 0 and out == "✓ Fewer is on. To turn it off: fewer off\n" and len(c.calls()) == n and c.server() is None, "old records: on after uninstall: %r %r" % (out, c.calls()[n:]))
+    c.done()
+    c = Case(ctx, "old-no")
+    code, out, asked = c.tty(["install", "claude"], ["n"])
+    ok(code == 0 and out.endswith(QUESTION + "n\nNot registered. Nothing was changed.\n") and c.config() is None, "old records: a plain no:\n%s" % out)
+    code, out, err = c.pipe(["on"])
+    ok(code == 0 and out == "✓ Fewer is on. To turn it off: fewer off\n" and c.calls() == [GET] and c.server() is None, "old records: on after a plain no: %r %r" % (out, c.calls()))
+    c.done()
+
+
 def main():
     if len(sys.argv) != 3:
         sys.exit(__doc__)
@@ -1317,7 +1679,7 @@ def main():
     # WORK (safe_env.py)
     safe = safe_env.setup(work)
     ctx = Ctx(binary, work)
-    checks = [check_yes, check_no, check_dry_run, check_already, check_missing, check_claude_bin_required, check_editor_claude, check_not_terminal, check_exact_args, check_sessions_config, check_uninstall, check_savers, check_update_adds_new_rules, check_old_window, check_ahead_time, check_install_places, check_add_fails, check_misc, check_registered_command_serves, check_plugin, check_map]
+    checks = [check_yes, check_no, check_dry_run, check_already, check_missing, check_claude_bin_required, check_editor_claude, check_not_terminal, check_exact_args, check_sessions_config, check_uninstall, check_savers, check_update_adds_new_rules, check_old_window, check_ahead_time, check_install_places, check_add_fails, check_misc, check_registered_command_serves, check_plugin, check_map, check_no_then_on, check_no_then_update, check_no_then_uninstall, check_old_records, check_no_after_on, check_no_then_registered, check_no_then_registered_without_claude, check_no_under_sudo, check_uninstall_deletes_the_store]
     only = safe.caller.get("CHECK_ONLY")
     for c in checks:
         if only and only not in c.__name__:
