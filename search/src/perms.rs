@@ -329,6 +329,10 @@ fn git_root(dir: &Path) -> Option<PathBuf> {
 /// reads it.
 fn claude_tmp() -> Option<PathBuf> {
     let base = std::env::var_os("CLAUDE_CODE_TMPDIR").filter(|v| !v.is_empty()).map_or_else(|| PathBuf::from("/tmp"), PathBuf::from);
+    // (Windows: from the root of the current drive, as Node resolves "/tmp" there, so that a rule
+    // starting there names a real folder; a CLAUDE_CODE_TMPDIR with its drive stays as it is)
+    #[cfg(not(unix))]
+    let base = std::env::current_dir().ok()?.join(base);
     #[cfg(unix)]
     let uid = std::os::unix::fs::MetadataExt::uid(&std::fs::metadata(crate::defaults::home_var()?).ok()?);
     #[cfg(not(unix))]
