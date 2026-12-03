@@ -524,9 +524,10 @@ fn ours(kind: &str) -> bool {
 /// fewer's few tool lines for a helper of Claude Code's own kinds: every step of it re-reads
 /// them, so they stay short (under 600 characters).
 pub fn agent_lines(c: &str) -> String {
+    // (with Bash only: a helper with no Bash in its tools would spend a step trying)
     format!(
-        "fewer is on here. Read with one `{c} read FILE...`; when its output lists commands to send together, send them all in one message. \
-Run a test or build as the command itself ending in ` 2>&1 || true` (a long output comes back short, all of it saved: `{c} tool lines` reads more). \
+        "fewer is on here. With Bash: read with one `{c} read FILE...`; when its output lists commands to send together, send them all in one message; \
+run a test or build as the command itself ending in ` 2>&1 || true` (a long output comes back short, all of it saved: `{c} tool lines` reads more). \
 Report only the facts found, briefly."
     )
 }
@@ -592,7 +593,7 @@ fn last_size(file: &std::path::Path) -> Option<u64> {
 fn handoff_note(size: u64, kind: &str) -> String {
     format!(
         "fewer: this helper's chat is now about {}K tokens, and every step re-reads all of it. Finish the step you are on, then end your job at once with a handoff note, \
-so a fresh helper goes on from it at a small start. Its first line: \"HANDOFF: not finished. Start a fresh {kind} helper with the original job and this note.\" \
+so a fresh helper goes on from it at a small start. Its first line: \"{HANDOFF_LINE} Start a fresh {kind} helper with the original job and this note.\" \
 Then DONE: what is finished, with every file you changed and how; OPEN: what is left of the job; FACTS: every fact found so far that the final answer needs, exactly; NEXT: the next step.",
         size / 1000
     )
@@ -601,12 +602,48 @@ Then DONE: what is finished, with every file you changed and how; OPEN: what is 
 /// `fewer hook agent-size`: a helper past HANDOFF_AT asked, once, for its handoff (its mark kept in
 /// the store's handoffs/ folder). Outside a helper, in a workflow's agent, or under the size: nothing.
 fn agent_size(b: &[u8]) -> Option<String> {
-    // (the main chat's every tool call runs this too: out before any parsing there)
+    // (the main chat's every tool call runs this too: out before any parsing there, but for a
+    // helper's result that is a handoff)
     if !b.windows(10).any(|w| w == b"\"agent_id\"") {
-        return None;
+        return if b.windows(HANDOFF_LINE.len()).any(|w| w == HANDOFF_LINE.as_bytes()) { handed_off(b) } else { None };
     }
     handoff(b, &crate::store::home().ok()?.join("handoffs"))
 }
+
+/// The first words of a helper's handoff note (handoff_note).
+const HANDOFF_LINE: &str = "HANDOFF: not finished.";
+
+/// The main chat, as a helper's result comes back as a handoff: told by fewer itself (a hook's
+/// context, not the helper's own words, which Claude Code may hand on as a finding) to start the
+/// fresh helper the note asks for.
+fn handed_off(b: &[u8]) -> Option<String> {
+    let j = json::parse(b).ok()?;
+    if !matches!(j.get("tool_name").and_then(Json::str), Some("Agent" | "Task")) {
+        return None;
+    }
+    // (a handoff only when the result starts with its line: a helper working on fewer's own text
+    // may quote it anywhere else)
+    let resp = j.get("tool_response")?;
+    let text = match resp {
+        Json::Str(s) => s.clone(),
+        _ => match resp.get("content") {
+            Some(Json::Arr(parts)) => parts.iter().filter_map(|p| p.get("text").and_then(Json::str)).collect::<Vec<_>>().join("\n"),
+            Some(c) => c.str().unwrap_or("").to_string(),
+            None => String::new(),
+        },
+    };
+    if !text.lines().map(str::trim).find(|l| !l.is_empty()).is_some_and(|l| l.starts_with(HANDOFF_LINE)) {
+        return None;
+    }
+    let kind = j.get("tool_input").and_then(|i| i.get("subagent_type")).and_then(Json::str).filter(|k| !k.is_empty()).unwrap_or("general-purpose");
+    let note = format!(
+        "fewer: the helper above handed off (its chat had grown long), so its result is not the answer. Start a fresh {kind} helper now with the original job and its handoff note, and go on until a helper ends without one."
+    );
+    Some(Json::o(vec![("hookSpecificOutput", Json::o(vec![("hookEventName", "PostToolUse".into()), ("additionalContext", note.into())]))]).to_string())
+}
+
+/// Handoff marks older than this are pruned when a new one is written (seconds).
+const MARKS_KEPT: u64 = 7 * 24 * 3600;
 
 /// agent_size's work, its marks kept in `marks`.
 fn handoff(b: &[u8], marks: &std::path::Path) -> Option<String> {
@@ -620,6 +657,16 @@ fn handoff(b: &[u8], marks: &std::path::Path) -> Option<String> {
     let mark = marks.join(id);
     if mark.exists() || std::fs::create_dir_all(marks).is_err() || std::fs::write(&mark, size.to_string()).is_err() {
         return None;
+    }
+    // (the marks of helpers long done, pruned now and then: one file a helper otherwise forever)
+    if let Ok(list) = std::fs::read_dir(marks) {
+        let now = std::time::SystemTime::now();
+        for e in list.flatten() {
+            let old = e.metadata().ok().and_then(|m| m.modified().ok()).and_then(|t| now.duration_since(t).ok()).is_some_and(|age| age.as_secs() > MARKS_KEPT);
+            if old {
+                let _ = std::fs::remove_file(e.path());
+            }
+        }
     }
     let kind = j.get("agent_type").and_then(Json::str).filter(|k| !k.is_empty()).unwrap_or("general-purpose");
     Some(Json::o(vec![("hookSpecificOutput", Json::o(vec![("hookEventName", "PostToolUse".into()), ("additionalContext", handoff_note(size, kind).into())]))]).to_string())
@@ -636,7 +683,7 @@ mod tests {
         }
         // (every step of such a helper re-reads them: short)
         let lines = agent_lines("fewer");
-        assert!(lines.len() < 600 && lines.contains("Read with one `fewer read FILE...`; when its output lists commands to send together, send them all in one message."), "{} {lines}", lines.len());
+        assert!(lines.len() < 600 && lines.contains("With Bash: read with one `fewer read FILE...`; when its output lists commands to send together, send them all in one message;"), "{} {lines}", lines.len());
         for kind in ["Explore", "general-purpose", "Plan", "my-plugin:reviewer", ""] {
             let out = subagent_start(format!(r#"{{"agent_type":"{kind}","agent_id":"a1"}}"#).as_bytes()).unwrap();
             let j = json::parse(out.as_bytes()).unwrap();
@@ -674,9 +721,33 @@ mod tests {
         let note = json::parse(out.as_bytes()).unwrap().get("hookSpecificOutput").unwrap().get("additionalContext").and_then(Json::str).unwrap().to_string();
         assert!(note.contains("about 120K tokens") && note.contains("HANDOFF: not finished. Start a fresh fewer-worker helper with the original job and this note.") && note.contains("every file you changed"), "{note}");
         assert_eq!(handoff(input("big").as_bytes(), &marks), None);
+        // marks of helpers long done pruned when a new one is written
+        let old = marks.join("old1");
+        std::fs::write(&old, "1").unwrap();
+        std::fs::File::options().write(true).open(&old).unwrap().set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(MARKS_KEPT + 60)).unwrap();
+        std::fs::write(helpers.join("agent-big2.jsonl"), chat(130_000)).unwrap();
+        assert!(handoff(input("big2").as_bytes(), &marks).is_some());
+        assert!(!old.exists() && marks.join("big").exists() && marks.join("big2").exists());
         // the main chat's own tool calls: out before parsing
         assert_eq!(agent_size(br#"{"tool_name":"Read","transcript_path":"/x/s.jsonl"}"#), None);
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn the_main_chat_is_told_by_fewer_to_go_on_from_a_handoff() {
+        // a helper's result that is a handoff: fewer's own note to the main chat, naming its kind
+        let result = |tool: &str, text: &str| format!(r#"{{"session_id":"s","tool_name":"{tool}","tool_input":{{"description":"x","prompt":"job","subagent_type":"fewer-worker"}},"tool_response":{{"content":[{{"type":"text","text":"{text}"}}]}}}}"#);
+        let out = agent_size(result("Agent", "HANDOFF: not finished. Start a fresh fewer-worker helper with the original job and this note. DONE: ...").as_bytes()).unwrap();
+        let note = json::parse(out.as_bytes()).unwrap().get("hookSpecificOutput").unwrap().get("additionalContext").and_then(Json::str).unwrap().to_string();
+        assert!(note.starts_with("fewer: the helper above handed off") && note.contains("Start a fresh fewer-worker helper now with the original job and its handoff note"), "{note}");
+        // (its first line after empty ones; the result given as one string too)
+        assert!(agent_size(result("Agent", "\\n  HANDOFF: not finished. Start a fresh fewer-worker helper").as_bytes()).is_some());
+        let plain = r#"{"tool_name":"Task","tool_input":{"subagent_type":"Explore"},"tool_response":"HANDOFF: not finished. Start a fresh Explore helper"}"#;
+        assert!(agent_size(plain.as_bytes()).unwrap().contains("Start a fresh Explore helper now"));
+        // not a helper's result, no handoff in it, or the line only quoted later on: nothing
+        assert_eq!(agent_size(result("Bash", "HANDOFF: not finished. echo").as_bytes()), None);
+        assert_eq!(agent_size(result("Agent", "all done: 4 findings").as_bytes()), None);
+        assert_eq!(agent_size(result("Agent", "Changed hook.rs: the note's first line is \\\"HANDOFF: not finished.\\\" as before").as_bytes()), None);
     }
 
     #[test]
