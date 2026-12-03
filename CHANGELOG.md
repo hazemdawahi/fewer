@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- Fixed: a workflow's agents spent more tokens with Fewer than without it. Each agent read its
+  long files with one `fewer read`, which stopped when they did not fit, and each "read on" was a
+  step of its own that read the agent's whole chat again (a workflow of 4 agents reviewing 20
+  files: 31% more tokens than without Fewer). Now `fewer read` shows the first files that fit
+  whole and lists the rest as commands to send together in one message: 16% fewer tokens than
+  without Fewer on the same job. A file a Read deny rule blocks is still refused, never listed.
+- Benchmark: `--claude-md` gives the made-up project a CLAUDE.md, and the `fewer-rules` setup
+  measures Fewer's agents loading it too (`subagents_claude_md = on`); the helpers' table shows
+  each run's time, CPU seconds and most memory.
+
 ## 1.2.13 (2026-12-02)
 
 - New: `fewer analyze`, and `/fewer-analyze` in a chat: the Fewer map of your last 30 days. It

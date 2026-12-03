@@ -68,3 +68,48 @@ fn several_files_with_a_line_cut_get_the_outline() {
     assert!(v.starts_with("2 files,") && v.contains("--max 28000") && !v.contains("shown up to character"), "{v}");
     let _ = fs::remove_dir_all(&base);
 }
+
+#[test]
+fn files_past_one_output_listed_to_send_together_and_a_denied_one_refused() {
+    // a workflow agent's 5 modules past one output (2026-12-03, M2): the first that fit, then the
+    // rest as commands to send in one message; a file a Read deny rule blocks gets its refusal
+    // line and is in none of the commands
+    let base = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("read-{}-together", std::process::id()));
+    let _ = fs::remove_dir_all(&base);
+    let proj = base.join("proj");
+    fs::create_dir_all(base.join("home")).unwrap();
+    fs::create_dir_all(proj.join(".claude")).unwrap();
+    fs::create_dir_all(proj.join("ledger")).unwrap();
+    fs::write(proj.join(".claude").join("settings.json"), r#"{"permissions":{"deny":["Read(./ledger/l03.py)"]}}"#).unwrap();
+    for k in 1..=5usize {
+        // (about 15,000 characters each: the 4 not refused take 4 outputs)
+        let text: String = (0..250)
+            .map(|i| {
+                let w: String = (0..9).map(|j| (b'a' + ((i * 7 + j * 13 + k * 5 + i / 26) % 26) as u8) as char).collect();
+                format!("{w} = settle('{w}', rate=RATE) # owner {w}\n")
+            })
+            .collect();
+        fs::write(proj.join("ledger").join(format!("l{k:02}.py")), text).unwrap();
+    }
+    let names: Vec<String> = (1..=5).map(|k| format!("ledger/l{k:02}.py")).collect();
+    let read = |max: bool| {
+        let mut c = Command::new(BIN);
+        c.env_clear().envs(windows_keep()).env("FEWER_DEV", "1").env("HOME", base.join("home")).env("PATH", sys_path()).current_dir(&proj).arg("read");
+        if max {
+            c.args(["--max", "28000"]);
+        }
+        String::from_utf8(c.args(&names).output().unwrap().stdout).unwrap()
+    };
+    let v = read(true);
+    let tail = v.lines().last().unwrap();
+    assert!(v.len() <= 28_000 && v.starts_with("== ledger/l03.py: not read: your permission rule Read(./ledger/l03.py)"), "{}", &v[..300.min(v.len())]);
+    assert!(tail.contains("more files did not fit in this output: read them with these ") && tail.contains("sent together in one message") && !tail.contains("l03"), "{tail}");
+    for n in ["l02", "l04", "l05"] {
+        assert!(tail.contains(&format!("ledger/{n}.py")), "{n}: {tail}");
+    }
+    // the outline of the 5 (no --max) names the same commands, without the refused one
+    let o = read(false);
+    let at = o.find("sent together in one message").expect("the commands");
+    assert!(!o[at..].contains("l03") && o[at..].contains("ledger/l01.py"), "{}", &o[at..]);
+    let _ = fs::remove_dir_all(&base);
+}
