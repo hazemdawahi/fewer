@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+- Fixed: Fewer's reading commands (`fewer read`, `table`, `look`, `changes`, `test`, read-ahead)
+  and `fewer run` now refuse every file and command Claude Code's own permission rules refuse.
+  Before, Fewer matched your Read deny and ask rules more narrowly than Claude Code does, so it
+  could show a file Claude Code's Read would refuse: a rule in another letter case (`*.pem` and
+  `Prod.PEM`), `./secrets/**` in a subfolder, a `[a-z]` class or a `\` escape, a rule in managed
+  settings or on Claude Code's own command line (`--settings`, `--disallowedTools`, `--tools`), a
+  path through a link and `..`, or a command given by path (`/bin/cat` under `Bash(cat:*)`). Fewer
+  now matches them with Claude Code's own rules, and still refuses everything it refused before.
+  Inside Claude Code's sandbox, where Fewer cannot see Claude Code's command line, the start of a
+  chat keeps that chat's rules in Fewer's store; without them Fewer reads nothing and points to
+  Claude Code's Read. Reading a file takes about 1 ms longer.
+- Fixed: if you answered no to the install's question, `fewer on` now sets Fewer up completely, as
+  a yes does (its MCP server, your chats saved, the slash commands); before, it only turned Fewer
+  on. The no still changes nothing in Claude Code and names `fewer install` for later. It notes
+  where the one-line install put Fewer, so `fewer update` leaves Claude Code as it is and
+  `fewer uninstall` asks before it removes the programs and the PATH line.
 - Fixed: a workflow's agents spent more tokens with Fewer than without it. Each agent read its
   long files with one `fewer read`, which stopped when they did not fit, and each "read on" was a
   step of its own that read the agent's whole chat again (a workflow of 4 agents reviewing 20
