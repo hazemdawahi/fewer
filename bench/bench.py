@@ -720,11 +720,12 @@ def calls_of(res, config):
     return calls
 
 
-def replies_of(fn, seen, main=False):
+def replies_of(fn, seen, main=False, stats=None):
     """One chat file's replies: their input and cache tokens, each reply once (Claude Code writes
     a line a content block, each with its reply's usage; `seen` holds the message ids counted),
     and the first and last times of its lines (seconds; None when it has none). `main`: the main
-    chat's file, without any agent's lines (isSidechain)."""
+    chat's file, without any agent's lines (isSidechain). `stats`, a dict: given its "steps" (the
+    replies counted) and "most" (the most one reply read)."""
     n, times = 0, []
     with open(fn, encoding="utf-8", errors="replace") as f:
         for line in f:
@@ -746,7 +747,11 @@ def replies_of(fn, seen, main=False):
                 continue
             seen.add(key)
             u = m["usage"]
-            n += sum(int(u.get(k) or 0) for k in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"))
+            one = sum(int(u.get(k) or 0) for k in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"))
+            n += one
+            if stats is not None:
+                stats["steps"] = stats.get("steps", 0) + 1
+                stats["most"] = max(stats.get("most", 0), one)
     return n, (min(times), max(times)) if times else None
 
 
@@ -775,11 +780,13 @@ def agents_of(res, config):
     own = replies_of(main[0], seen, main=True)[0] if main else 0
     agents, workflows = [], set()
     for fn in sorted(glob.glob(os.path.join(glob.escape(main[0][:-len(".jsonl")]), "subagents", "**", "agent-*.jsonl"), recursive=True)) if main else []:
-        n, when = replies_of(fn, seen)
+        st = dict()
+        n, when = replies_of(fn, seen, stats=st)
         parts = fn.replace(os.sep, "/").split("/subagents/")[-1].split("/")
         if parts[0] == "workflows" and len(parts) > 2:
             workflows.add(parts[1])
-        agents.append(dict(kind="workflow agent" if parts[0] == "workflows" else "subagent", tokens=n, when=when))
+        # (and its steps and the most one of them read: how long a helper's chat grew)
+        agents.append(dict(kind="workflow agent" if parts[0] == "workflows" else "subagent", tokens=n, when=when, steps=st.get("steps", 0), most=st.get("most", 0)))
     # (the replies of the main chat and its agents, against what the run's modelUsage counts)
     usage = sum(int(m.get("inputTokens") or 0) + int(m.get("cacheReadInputTokens") or 0) + int(m.get("cacheCreationInputTokens") or 0)
                 for m in (res.get("modelUsage") or {}).values())
@@ -815,6 +822,7 @@ def agents_of(res, config):
     for a in agents:
         kinds[a["kind"]] = kinds.get(a["kind"], 0) + 1
     return dict(n=len(agents), kinds=kinds, tokens=sum(a["tokens"] for a in agents), main=own, model_usage=usage,
+                steps=sum(a.get("steps", 0) for a in agents), most_read=max([a.get("most", 0) for a in agents] or [0]),
                 uncounted=uncounted, most_at_once=most, workflows=len(workflows) + runs, found=bool(main))
 
 
