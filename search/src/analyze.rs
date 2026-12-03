@@ -66,6 +66,26 @@
 //! run (chats for main), and what Fewer's short outputs kept out of its replies. The most at once:
 //! each agent's stretches of work from its replies' times (a new one after a pause of more than
 //! PAUSE, or when the person sent a message), the most of them at one moment.
+//!
+//! The helpers on another model (the model estimate, 2026-12-03; the founder: "should we add
+//! estimate based on changing model for your work ??"): the replies of every agent but the chats
+//! themselves (Claude Code's helpers, workflows' agents, Fewer's own), each at the list prices of
+//! the model its line names (PRICES: the Claude API's, per kind of token), and the same tokens at
+//! the prices of each model Fewer's model benchmark measured (with Fewer, about the same tokens on
+//! every model). In dollars at API list prices, about, a part of its own: never in the tokens saved,
+//! and never the chats themselves (there Fewer's promise is the same answers). With the settings
+//! that put Claude Code's helpers, and Fewer's, on another model: CLAUDE_CODE_SUBAGENT_MODEL, and
+//! CLAUDE_CODE_SUBAGENT_MODEL_FORCE for Explore, Plan and the helpers given a model of their own
+//! (the person's choice, which Fewer only names, as answers may differ; said to be set already when
+//! Claude Code's settings.json or fewer's environment sets them). What no setting moves is at its
+//! own price on every model: a fork of a chat, and the own session of a `fewer workflow` run, run
+//! on the chat's model. A model PRICES does not know is not priced, nor is a run of fewer's own
+//! whose transcript is not kept (its model is not known): their tokens are said, left out. Nothing
+//! at all when no helper ran on a priced model in the window, when they cost less than FLOOR as
+//! they ran (said to the cent, the models could not be told apart), or when none of the
+//! benchmark's models would cost less (they all ran on the cheapest, or the rest is work no setting
+//! moves). Amounts are counted in hundredths of a cent, so that the page's "N% less" holds for a
+//! few cents too.
 
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
@@ -91,7 +111,10 @@ Code's helpers, Fewer's own helpers and your own agents (counted, never named), 
 worked at once. It prints a short summary, writes the map in Fewer's store (map/index.html: one
 page, nothing is sent anywhere) and opens it in your browser (--no-open: not); --json prints only
 the map's numbers. In a terminal it then asks before turning on each of Fewer's switches that
-could save more.";
+could save more. For your helpers and workflows (never your chats themselves), it also says about
+what they cost at API list prices, and would on another Claude model, with the Claude Code settings
+that change their model (CLAUDE_CODE_SUBAGENT_MODEL and CLAUDE_CODE_SUBAGENT_MODEL_FORCE: your
+choice, as answers may differ).";
 
 /// The activities, in the map's order: an activity's number is its place in each array here.
 pub const IDS: [&str; 8] = ["test", "fix", "read", "chat", "search", "build", "help", "web"];
@@ -178,6 +201,16 @@ pub struct Totals {
     pub agent_short: [f64; 7],
     /// every agent's stretches of work, from and until (seconds), for the most at once
     pub spans: Vec<(i64, i64)>,
+    /// the replies of the helpers and workflows' agents by model, for the model estimate: their
+    /// tokens on each model PRICES knows and what they cost there (dollars), their tokens on any
+    /// other model or one not known, what the priced ones would cost on each model the benchmark
+    /// measured (PRICES' first BENCHED; the work no setting moves at its own price), and the
+    /// priced tokens of that work (`stays`)
+    pub model_tokens: [u64; PRICED],
+    pub model_cost: [f64; PRICED],
+    pub unpriced: u64,
+    pub cost_on: [f64; BENCHED],
+    pub stays: u64,
 }
 
 impl Totals {
@@ -194,6 +227,15 @@ impl Totals {
             self.agent_count[k] += o.agent_count[k];
             self.agent_short[k] += o.agent_short[k];
         }
+        for m in 0..PRICED {
+            self.model_tokens[m] += o.model_tokens[m];
+            self.model_cost[m] += o.model_cost[m];
+        }
+        for j in 0..BENCHED {
+            self.cost_on[j] += o.cost_on[j];
+        }
+        self.unpriced += o.unpriced;
+        self.stays += o.stays;
         self.spans.extend_from_slice(&o.spans);
         self.chats += o.chats;
         self.messages += o.messages;
@@ -205,12 +247,34 @@ impl Totals {
     pub fn total(&self) -> u64 {
         self.tokens.iter().sum()
     }
+
+    /// A reply of a helper or a workflow's agent, for the model estimate: at the list prices of
+    /// the model it ran on and of each model the benchmark measured, or, when no setting moves
+    /// it (`moves` false: a fork of a chat, a `fewer workflow` run's own session), at its own
+    /// model's on each; on a model without a price, its tokens alone.
+    fn helper_reply(&mut self, r: &Reply, moves: bool) {
+        let tokens = r.tok.iter().sum::<u64>();
+        let Some(m) = r.model else {
+            self.unpriced += tokens;
+            return;
+        };
+        let here = cost(&PRICES[m], r.tok, r.hour);
+        self.model_tokens[m] += tokens;
+        self.model_cost[m] += here;
+        if !moves {
+            self.stays += tokens;
+        }
+        for j in 0..BENCHED {
+            self.cost_on[j] += if moves { cost(&PRICES[j], r.tok, r.hour) } else { here };
+        }
+    }
 }
 
 /// One reply as its lines say it: whether a helper's, its time, its usage (input, cache writes,
 /// cache reads, output: its first line's) and its tool calls' activities; whether it is the first
 /// of its thread after a message the person sent; a helper's reply in a chat's own file: the
-/// helper's agentId and the type its line names (attributionAgent).
+/// helper's agentId and the type its line names (attributionAgent). The model it ran on, as PRICES
+/// knows it (None: another, or none named), and how many of its cache writes are kept for an hour.
 struct Reply {
     side: bool,
     ts: String,
@@ -218,6 +282,8 @@ struct Reply {
     kinds: Vec<usize>,
     turn: bool,
     agent: Option<(String, String)>,
+    model: Option<usize>,
+    hour: u64,
 }
 
 /// A reply added to the totals: a helper's all to help; else its tokens split evenly among its
@@ -415,7 +481,10 @@ impl FileRead {
                     let tok = [n("input_tokens"), n("cache_creation_input_tokens"), n("cache_read_input_tokens"), n("output_tokens")];
                     let turn = !side && std::mem::take(&mut self.turn);
                     let agent = (side && !self.helper).then(|| (named("agentId"), named("attributionAgent")));
-                    self.replies.insert(id.to_string(), Reply { side, ts: ts.to_string(), tok, kinds: Vec::new(), turn, agent });
+                    // (the model that answered, and its cache writes by how long they are kept)
+                    let model = m.get("model").and_then(Json::str).and_then(priced);
+                    let hour = u.and_then(|u| u.get("cache_creation")).and_then(|c| c.get("ephemeral_1h_input_tokens")).and_then(Json::int).unwrap_or(0).max(0) as u64;
+                    self.replies.insert(id.to_string(), Reply { side, ts: ts.to_string(), tok, kinds: Vec::new(), turn, agent, model, hour });
                     self.order.push(id.to_string());
                     // (a reply of this file's own thread reads again all that came before it)
                     if inside && side == self.helper {
@@ -547,10 +616,23 @@ impl Helper {
         if self.workflow {
             return WORKFLOW;
         }
-        let call = self.call.as_ref().or_else(|| launched.get(&self.id)).and_then(|c| calls.get(c));
-        let ty = self.ty.as_deref().or(call.map(String::as_str)).or(attribution).unwrap_or("");
-        agent_kind(ty, self.built_in)
+        agent_kind(self.type_of(calls, launched, attribution), self.built_in)
     }
+
+    /// Its type: from its .meta.json, else the call that started it, else what its lines name.
+    fn type_of<'a>(&'a self, calls: &'a HashMap<String, String>, launched: &HashMap<String, String>, attribution: Option<&'a str>) -> &'a str {
+        let call = self.call.as_ref().or_else(|| launched.get(&self.id)).and_then(|c| calls.get(c));
+        self.ty.as_deref().or(call.map(String::as_str)).or(attribution).unwrap_or("")
+    }
+}
+
+/// Whether a helper of this type is a fork of the chat (Claude Code's `fork`: the Agent tool's
+/// subagent_type, /subtask): it runs on the model of the chat it copies, whatever
+/// CLAUDE_CODE_SUBAGENT_MODEL and its FORCE say (sub-agents.md, 2026-11-30). (A fork a helper
+/// started runs on the helper's model, which they move; counted with the others all the same, it
+/// makes the estimate say less, never more.)
+fn forked(ty: &str) -> bool {
+    ty.trim().eq_ignore_ascii_case("fork")
 }
 
 /// An agent type's kind: workflow-subagent a workflow's; Explore; Claude Code's own types,
@@ -648,12 +730,25 @@ fn whole_parts(parts: &[f64; 7], total: u64) -> [u64; 7] {
     out
 }
 
+/// Whose a chat is: the person's, or one Claude Code kept of one of fewer's own runs, Fewer's
+/// agents' work (`Workflow`: a `fewer workflow` run's, whose own session runs on the chat's model,
+/// ondemand::cmd_workflow; its agents follow CLAUDE_CODE_SUBAGENT_MODEL).
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Whose {
+    Person,
+    Fewer,
+    Workflow,
+}
+
 /// One chat being counted, a file at a time; each reply once by its message id. A chat Claude Code
-/// kept of one of fewer's own runs (`own`) is Fewer's agents' work, not the person's chat.
+/// kept of one of fewer's own runs (`own`) is Fewer's agents' work, not the person's chat; a
+/// `fewer workflow` run's (`flow`) has its own session's replies at their own price in the model
+/// estimate.
 struct ChatCount<'a> {
     since: &'a str,
     runs: &'a Runs,
     own: bool,
+    flow: bool,
     t: Totals,
     seen: HashSet<String>,
     cwd: String,
@@ -665,8 +760,9 @@ struct ChatCount<'a> {
 }
 
 impl<'a> ChatCount<'a> {
-    fn new(since: &'a str, runs: &'a Runs, own: bool) -> ChatCount<'a> {
-        ChatCount { since, runs, own, t: Totals::default(), seen: HashSet::new(), cwd: String::new(), any: false, long: false, calls: HashMap::new(), launched: HashMap::new(), workflow: false }
+    fn new(since: &'a str, runs: &'a Runs, whose: Whose) -> ChatCount<'a> {
+        let (own, flow) = (whose != Whose::Person, whose == Whose::Workflow);
+        ChatCount { since, runs, own, flow, t: Totals::default(), seen: HashSet::new(), cwd: String::new(), any: false, long: false, calls: HashMap::new(), launched: HashMap::new(), workflow: false }
     }
 
     /// The kind of a helper whose replies a chat's own file holds (fewer's saved copy of a chat
@@ -679,6 +775,12 @@ impl<'a> ChatCount<'a> {
             None if self.workflow && !agent.is_empty() => WORKFLOW,
             None => agent_kind(ty, None),
         }
+    }
+
+    /// The type of a helper whose replies a chat's own file holds: the call that started it, else
+    /// the type its lines name.
+    fn side_type<'b>(&'b self, agent: &str, ty: &'b str) -> &'b str {
+        self.launched.get(agent).and_then(|c| self.calls.get(c)).map_or(ty, String::as_str)
     }
 
     /// One file's lines, as `feed` gives them (a helper's own file: `helper`).
@@ -699,6 +801,12 @@ impl<'a> ChatCount<'a> {
             None => MAIN,
             Some(h) => h.kind(&self.calls, &self.launched, fr.attribution.as_deref()),
         };
+        // (whether the file's own thread is work no setting moves to another model, for the model
+        // estimate: a fork, or the own session of a `fewer workflow` run)
+        let stays = match helper {
+            Some(h) => !h.workflow && forked(h.type_of(&self.calls, &self.launched, fr.attribution.as_deref())),
+            None => self.flow,
+        };
         let (mut times, mut got) = (Vec::new(), false);
         let mut sides: HashMap<String, (usize, Vec<(i64, bool)>)> = HashMap::new();
         for id in &fr.order {
@@ -712,18 +820,23 @@ impl<'a> ChatCount<'a> {
             self.any = true;
             self.long |= add_reply(&mut self.t, r);
             let at = seconds(&r.ts);
-            match &r.agent {
+            let (k, moves) = match &r.agent {
                 Some((agent, ty)) => {
                     let k = self.side_kind(agent, ty);
-                    self.t.agent_tokens[k] += r.tok.iter().sum::<u64>();
                     let e = sides.entry(agent.clone()).or_insert((k, Vec::new()));
                     e.1.extend(at.map(|s| (s, false)));
+                    (k, !forked(self.side_type(agent, ty)))
                 }
                 None => {
-                    self.t.agent_tokens[kind] += r.tok.iter().sum::<u64>();
                     times.extend(at.map(|s| (s, r.turn)));
                     got = true;
+                    (kind, !stays)
                 }
+            };
+            self.t.agent_tokens[k] += r.tok.iter().sum::<u64>();
+            // (every agent's reply but the chat's own, for the model estimate)
+            if k != MAIN {
+                self.t.helper_reply(r, moves);
             }
         }
         // (an agent run: a helper's file with a reply in the window, a helper in the chat's own
@@ -756,9 +869,9 @@ impl<'a> ChatCount<'a> {
 }
 
 /// One chat counted from Claude Code's files (its own transcript first: without it, none). A chat
-/// none of whose files changed since the window began (`cutoff`) is not read. `own`: a chat Claude
-/// Code kept of one of fewer's own runs.
-fn read_chat(files: &[PathBuf], since: &str, cutoff: SystemTime, runs: &Runs, own: bool) -> Option<Totals> {
+/// none of whose files changed since the window began (`cutoff`) is not read. `own`: whose it is
+/// (the person's, or one Claude Code kept of one of fewer's own runs).
+fn read_chat(files: &[PathBuf], since: &str, cutoff: SystemTime, runs: &Runs, own: Whose) -> Option<Totals> {
     if !files.iter().any(|p| std::fs::metadata(p).and_then(|m| m.modified()).is_ok_and(|t| t >= cutoff)) {
         return None;
     }
@@ -793,7 +906,7 @@ fn read_chat(files: &[PathBuf], since: &str, cutoff: SystemTime, runs: &Runs, ow
 /// marked as a helper's); a chat whose pieces were all saved before the window (`cutoff_ms`) is
 /// not read. Their totals, added, and every chat the store holds (by id). `own`: the chats Claude
 /// Code kept of fewer's own runs.
-fn store_chats(home: &Path, skip: &HashSet<String>, since: &str, cutoff_ms: i64, runs: &Runs, own: &HashSet<String>) -> (Totals, HashSet<String>) {
+fn store_chats(home: &Path, skip: &HashSet<String>, since: &str, cutoff_ms: i64, runs: &Runs, own: &HashMap<String, Whose>) -> (Totals, HashSet<String>) {
     let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
     let (mut total, mut ids) = (Totals::default(), HashSet::new());
     for p in crate::store::list_projects(home) {
@@ -807,7 +920,7 @@ fn store_chats(home: &Path, skip: &HashSet<String>, since: &str, cutoff_ms: i64,
                 continue;
             }
             pieces.sort_by_key(|r| r.id());
-            let mut c = ChatCount::new(since, runs, own.contains(&id));
+            let mut c = ChatCount::new(since, runs, own.get(&id).copied().unwrap_or(Whose::Person));
             c.file(None, &mut |line| {
                 for r in &pieces {
                     let n = r.i("lines").unwrap_or(0).max(0) as u64;
@@ -830,7 +943,7 @@ fn store_chats(home: &Path, skip: &HashSet<String>, since: &str, cutoff_ms: i64,
 
 /// The chats counted on all cores; their totals added in the chats' order (the same sums on
 /// every run). `own`: the chats Claude Code kept of fewer's own runs.
-fn count_chats(chats: &[(String, Vec<PathBuf>)], since: &str, cutoff: SystemTime, runs: &Runs, own: &HashSet<String>) -> Totals {
+fn count_chats(chats: &[(String, Vec<PathBuf>)], since: &str, cutoff: SystemTime, runs: &Runs, own: &HashMap<String, Whose>) -> Totals {
     let threads = std::thread::available_parallelism().map_or(1, |n| n.get()).clamp(1, 16);
     let next = AtomicUsize::new(0);
     let mut each: Vec<Option<Totals>> = vec![None; chats.len()];
@@ -842,7 +955,7 @@ fn count_chats(chats: &[(String, Vec<PathBuf>)], since: &str, cutoff: SystemTime
                     loop {
                         let i = next.fetch_add(1, Ordering::Relaxed);
                         let Some((id, files)) = chats.get(i) else { break };
-                        if let Some(t) = read_chat(files, since, cutoff, runs, own.contains(id)) {
+                        if let Some(t) = read_chat(files, since, cutoff, runs, own.get(id).copied().unwrap_or(Whose::Person)) {
                             got.push((i, t));
                         }
                     }
@@ -864,14 +977,15 @@ fn count_chats(chats: &[(String, Vec<PathBuf>)], since: &str, cutoff: SystemTime
 }
 
 /// The sessions of fewer's own runs (helpers.jsonl's `session`): a chat Claude Code kept of one
-/// is Fewer's agents' work.
-fn own_sessions(text: &[u8]) -> HashSet<String> {
-    let mut out = HashSet::new();
+/// is Fewer's agents' work, a `fewer workflow` run's (its `kind`) Whose::Workflow.
+fn own_sessions(text: &[u8]) -> HashMap<String, Whose> {
+    let mut out = HashMap::new();
     for l in text.split(|&c| c == b'\n').filter(|l| !l.trim_ascii().is_empty()) {
         if let Ok(o) = json::parse(l)
             && let Some(s) = o.get("session").and_then(Json::str).filter(|s| !s.is_empty())
         {
-            out.insert(s.to_string());
+            let whose = if o.get("kind").and_then(Json::str) == Some("workflow") { Whose::Workflow } else { Whose::Fewer };
+            out.insert(s.to_string(), whose);
         }
     }
     out
@@ -879,8 +993,9 @@ fn own_sessions(text: &[u8]) -> HashSet<String> {
 
 /// fewer's own runs in the window (helpers.jsonl): helper and workflow runs to help, web to web,
 /// look to read; their tokens (input and output) and turns; each one agent run of Fewer's, working
-/// at its time. A run Claude Code kept as a chat of its own (one of `ids`) is that chat (its
-/// tokens and its stretches of work counted there, as Fewer's).
+/// at its time; its model not known (helpers.jsonl does not name it), so not priced. A run Claude
+/// Code kept as a chat of its own (one of `ids`) is that chat (its tokens, its models and its
+/// stretches of work counted there, as Fewer's).
 fn own_runs(text: &[u8], since: &str, ids: &HashSet<String>, t: &mut Totals) {
     for l in text.split(|&c| c == b'\n').filter(|l| !l.trim_ascii().is_empty()) {
         let Ok(o) = json::parse(l) else { continue };
@@ -900,6 +1015,7 @@ fn own_runs(text: &[u8], since: &str, ids: &HashSet<String>, t: &mut Totals) {
         };
         t.tokens[k] += n("tokens") + n("output");
         t.agent_tokens[FEWER] += n("tokens") + n("output");
+        t.unpriced += n("tokens") + n("output");
         t.replies += n("turns");
         t.spans.extend(seconds(time).map(|s| (s, s)));
     }
@@ -2183,6 +2299,234 @@ fn est_chats(chats: &[(String, Vec<PathBuf>)], since: &str, cutoff: SystemTime) 
     total
 }
 
+// ---------------------------------------------------------------------------- the model estimate
+
+/// A model's list prices in dollars per million tokens: input, cache writes kept 5 minutes, cache
+/// writes kept an hour, cache reads, output.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Rates {
+    input: f64,
+    write: f64,
+    write_hour: f64,
+    read: f64,
+    output: f64,
+}
+
+const fn rates(input: f64, write: f64, write_hour: f64, read: f64, output: f64) -> Rates {
+    Rates { input, write, write_hour, read, output }
+}
+
+/// A model the estimate knows the prices of: its id (as a reply's line and the API name it, and
+/// CLAUDE_CODE_SUBAGENT_MODEL takes it), its name as the summary says it, its prices, and for a
+/// model whose longer prompts cost more (Claude Haiku 5.5) the prompt past which they do (input
+/// and cache, in tokens) and its prices there.
+struct Price {
+    id: &'static str,
+    name: &'static str,
+    rates: Rates,
+    long: Option<(u64, Rates)>,
+}
+
+/// The models PRICES knows; its first BENCHED are those Fewer's model benchmark measured, dearest
+/// first: the helpers' work is put on each of them. With Fewer, the same 9 tasks took about the
+/// same tokens on each, on GitHub's Linux machine: Sonnet 5.5 176,784, Haiku 5.5 177,022, Fable 5.2
+/// 176,768 (README, "Other Claude models"), Opus 5.5 176,494 (bench/results/linux-1 and linux-2,
+/// `bench.py report`; the README's 208,591 adds its Windows runs, 241,974 alone).
+pub const PRICED: usize = 12;
+pub const BENCHED: usize = 4;
+
+/// The month of PRICES, as the summary and the map's page say it (the page's own words: a test
+/// holds them to it).
+const PRICES_AS_OF: &str = "December 2026";
+
+/// Anthropic's list prices for the Claude API, from the Claude API guide (the claude-api skill of
+/// Claude Code 2.1.332: shared/models.md), as of 2026-12-03 (PRICES_AS_OF). Where models.md names no price, cache
+/// writes cost 1.25 times the input price (kept 5 minutes) or 2 times (kept an hour), and cache
+/// reads 0.1 times (shared/prompt-caching.md, "Economics"); Claude Mythos 5.2, 5.1 and 5 cost what
+/// Claude Fable 5.2, 5.1 and 5 do (models.md). The same as Claude Code's own cost of the
+/// benchmark's runs (their costUSD) for Opus 5.5, Sonnet 5.5, Fable 5.2, and Haiku 5.5's prompts
+/// of 100K tokens or fewer. A model not here is not priced, never guessed.
+const PRICES: [Price; PRICED] = [
+    Price { id: "claude-fable-5-2", name: "Fable 5.2", rates: rates(8.0, 10.0, 16.0, 0.20, 40.0), long: None },
+    Price { id: "claude-opus-5-5", name: "Opus 5.5", rates: rates(4.0, 5.0, 8.0, 0.20, 20.0), long: None },
+    Price { id: "claude-sonnet-5-5", name: "Sonnet 5.5", rates: rates(2.0, 2.5, 4.0, 0.10, 10.0), long: None },
+    Price { id: "claude-haiku-5-5", name: "Haiku 5.5", rates: rates(0.10, 0.125, 0.20, 0.01, 0.50), long: Some((100_000, rates(0.50, 0.625, 1.0, 0.05, 2.50))) },
+    Price { id: "claude-mythos-5-2", name: "Mythos 5.2", rates: rates(8.0, 10.0, 16.0, 0.20, 40.0), long: None },
+    Price { id: "claude-fable-5-1", name: "Fable 5.1", rates: rates(10.0, 12.5, 20.0, 0.25, 50.0), long: None },
+    Price { id: "claude-mythos-5-1", name: "Mythos 5.1", rates: rates(10.0, 12.5, 20.0, 0.25, 50.0), long: None },
+    Price { id: "claude-fable-5", name: "Fable 5", rates: rates(10.0, 12.5, 20.0, 1.0, 50.0), long: None },
+    Price { id: "claude-mythos-5", name: "Mythos 5", rates: rates(10.0, 12.5, 20.0, 1.0, 50.0), long: None },
+    Price { id: "claude-opus-5", name: "Opus 5", rates: rates(5.0, 6.25, 10.0, 0.50, 25.0), long: None },
+    Price { id: "claude-opus-4-8", name: "Opus 4.8", rates: rates(5.0, 6.25, 10.0, 0.50, 25.0), long: None },
+    Price { id: "claude-sonnet-5", name: "Sonnet 5", rates: rates(2.0, 2.5, 4.0, 0.20, 10.0), long: None },
+];
+
+/// The model a reply's line names, as PRICES knows it: its id, or its id with a date after it
+/// ("claude-opus-5-5-20261201"); None for any other, and for Claude Code's own rows ("<synthetic>").
+fn priced(model: &str) -> Option<usize> {
+    PRICES.iter().position(|p| model.strip_prefix(p.id).is_some_and(|rest| rest.is_empty() || (rest.len() == 9 && rest.starts_with('-') && rest[1..].bytes().all(|b| b.is_ascii_digit()))))
+}
+
+/// What one reply cost at a model's list prices, in dollars: its tokens by kind (input, cache
+/// writes, cache reads, output), `hour` of its cache writes kept an hour (the rest 5 minutes); a
+/// prompt (input and cache) past the model's long size at its prices there, every kind.
+fn cost(p: &Price, tok: [u64; 4], hour: u64) -> f64 {
+    let r = match p.long {
+        Some((past, long)) if tok[0] + tok[1] + tok[2] > past => long,
+        _ => p.rates,
+    };
+    let hour = hour.min(tok[1]);
+    (tok[0] as f64 * r.input + (tok[1] - hour) as f64 * r.write + hour as f64 * r.write_hour + tok[2] as f64 * r.read + tok[3] as f64 * r.output) / 1e6
+}
+
+/// The model estimate as the map shows it, in hundredths of a cent: the priced models the helpers
+/// ran on (most tokens first: each one's index in PRICES, tokens and what they cost there), what
+/// they cost in all as they ran (`now`: those added), the tokens on other models or with none
+/// recorded (left out), what the same priced tokens would cost on each of the benchmark's models,
+/// and how many of them no setting moves (`stays`: on each model at what they cost as they ran).
+#[derive(Clone, Debug, PartialEq)]
+pub struct ModelEst {
+    pub ran: Vec<(usize, u64, u64)>,
+    pub now: u64,
+    pub unpriced: u64,
+    pub on: [u64; BENCHED],
+    pub stays: u64,
+}
+
+/// The least the helpers must have cost as they ran for the estimate to be shown, in hundredths of
+/// a cent: 10 cents. Below it, its dollars, said to the cent, could not tell the models apart (the
+/// page has the same floor, MODEL_FLOOR, in cents).
+const FLOOR: u64 = 1_000;
+
+impl ModelEst {
+    /// The benchmark's model that would cost the least (of two the same, the cheaper one's,
+    /// later in PRICES).
+    fn cheapest(&self) -> usize {
+        (0..BENCHED).fold(0, |best, j| if self.on[j] <= self.on[best] { j } else { best })
+    }
+}
+
+/// Dollars as the estimate says them, from hundredths of a cent: "$0.87", "$26.17", "$412" from
+/// $100 on (about, so whole dollars), "under $0.01".
+fn dollars(units: u64) -> String {
+    let cents = (units + 50) / 100;
+    match cents {
+        0 => "under $0.01".to_string(),
+        10_000.. => format!("${}", group((units + 5_000) / 10_000)),
+        _ => format!("${}.{:02}", cents / 100, cents % 100),
+    }
+}
+
+/// Hundredths of a cent as the map's data gives them, in cents: 83071 is 830.71, 150 is 1.5, 100
+/// is 1.
+fn cents_json(units: u64) -> Json {
+    let text = format!("{}.{:02}", units / 100, units % 100);
+    Json::Num(text.trim_end_matches('0').trim_end_matches('.').to_string())
+}
+
+impl Totals {
+    /// The model estimate, or None when there is nothing to show: no reply of a helper or a
+    /// workflow's agent on a priced model in the window, less than FLOOR as they ran, or none of
+    /// the benchmark's models would cost less than they did (they all ran on the cheapest already,
+    /// or the rest is work no setting moves).
+    pub fn model_est(&self) -> Option<ModelEst> {
+        let units = |d: f64| (d.max(0.0) * 10_000.0).round() as u64;
+        let mut ran: Vec<(usize, u64, u64)> = (0..PRICED).filter(|&m| self.model_tokens[m] > 0).map(|m| (m, self.model_tokens[m], units(self.model_cost[m]))).collect();
+        ran.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+        let now = ran.iter().map(|r| r.2).sum::<u64>();
+        let on = self.cost_on.map(units);
+        (now >= FLOOR && on.iter().any(|&c| c < now)).then_some(ModelEst { ran, now, unpriced: self.unpriced, on, stays: self.stays })
+    }
+}
+
+/// The estimate's block in the map's data: the priced models the helpers ran on (id, tokens,
+/// cents), their tokens on other models or with none recorded, those of their tokens no setting
+/// moves, the same work on each of the benchmark's models (id, cents), dearest first; and for the
+/// line for another model, the system fewer runs on (`os`: "windows" has PowerShell's form of it),
+/// Claude Code's folder (`claudeDir`: "usual", ~/.claude, or "set", the one CLAUDE_CONFIG_DIR
+/// names), and what is set already (`setModel`: the model CLAUDE_CODE_SUBAGENT_MODEL names, an id
+/// of PRICES, "other" or ""; `setForce`: CLAUDE_CODE_SUBAGENT_MODEL_FORCE on; `setModelFrom` and
+/// `setForceFrom`: where each is set, "settings", "shell" or "": the last keys, added later, so a
+/// page of before passes them over).
+fn models_json(e: &ModelEst, m: &Map) -> Json {
+    let ran = e.ran.iter().map(|&(k, tokens, units)| Json::o(vec![("id", PRICES[k].id.into()), ("tokens", Json::from(tokens)), ("cents", cents_json(units))])).collect();
+    let on = (0..BENCHED).map(|j| Json::o(vec![("id", PRICES[j].id.into()), ("cents", cents_json(e.on[j]))])).collect();
+    Json::o(vec![
+        ("ran", Json::Arr(ran)),
+        ("unpriced", Json::from(e.unpriced)),
+        ("stays", Json::from(e.stays)),
+        ("on", Json::Arr(on)),
+        ("os", m.os.into()),
+        ("claudeDir", m.claude_dir.into()),
+        ("setModel", m.set_model.into()),
+        ("setForce", Json::Bool(m.set_force)),
+        ("setModelFrom", m.set_model_from.into()),
+        ("setForceFrom", m.set_force_from.into()),
+    ])
+}
+
+/// CLAUDE_CODE_SUBAGENT_MODEL and CLAUDE_CODE_SUBAGENT_MODEL_FORCE as Claude Code gets them: the
+/// "env" of its settings.json (in its folder, `claude`), else fewer's own environment (`var`: a
+/// shell's export reaches both; inside Claude Code, settings.json's "env" is there too). The model
+/// as the map names it: an id of PRICES (its own, dated, or the Claude API's alias for it: haiku,
+/// sonnet, opus or best, fable), "other" for any other, "" for none ("inherit" and "default" name
+/// none); FORCE on as Claude Code turns a switch on: "1", "true", "yes" or "on", in any letter case
+/// (env-vars.md); and where each is set, the model's and FORCE's, whatever it says: "settings"
+/// (settings.json's "env": a value there takes the place of a shell's, so a shell's line for it
+/// would do nothing, and a line for it there takes the place of the one it has), "shell" (fewer's
+/// own environment) or "" (neither).
+fn subagent_set(claude: Option<&Path>, var: &dyn Fn(&str) -> Option<String>) -> (&'static str, bool, &'static str, &'static str) {
+    let settings = claude.and_then(|d| std::fs::read(d.join("settings.json")).ok()).and_then(|t| json::parse(&t).ok());
+    let get = |k: &str| match settings.as_ref().and_then(|s| s.get("env")).and_then(|e| e.get(k)) {
+        Some(Json::Str(v) | Json::Num(v)) => Some((v.clone(), "settings")),
+        _ => var(k).map(|v| (v, "shell")),
+    };
+    let (model, model_from) = get("CLAUDE_CODE_SUBAGENT_MODEL").unwrap_or_default();
+    let model = model.trim().to_ascii_lowercase();
+    let id = match model.strip_suffix("[1m]").unwrap_or(&model) {
+        "" | "inherit" | "default" => "",
+        "haiku" => "claude-haiku-5-5",
+        "sonnet" => "claude-sonnet-5-5",
+        "opus" | "best" => "claude-opus-5-5",
+        "fable" => "claude-fable-5-2",
+        other => priced(other).map_or("other", |k| PRICES[k].id),
+    };
+    let (force, force_from) = get("CLAUDE_CODE_SUBAGENT_MODEL_FORCE").unwrap_or_default();
+    let on = matches!(force.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes" | "on");
+    (id, on, model_from, force_from)
+}
+
+/// Claude Code's folder, for where the page says its settings.json is: "usual" (~/.claude in the
+/// home folder `home`, and when it is not known) or "set" (another, as CLAUDE_CONFIG_DIR names it).
+fn claude_dir(claude: &Result<PathBuf, String>, home: Option<PathBuf>) -> &'static str {
+    match claude {
+        Ok(d) if home.map(|h| h.join(".claude")).as_ref() != Some(d) => "set",
+        _ => "usual",
+    }
+}
+
+/// The estimate in the summary, one line: what the helpers cost as they ran and on each of the
+/// benchmark's models that would cost less, at API list prices (PRICES_AS_OF), about; the work no
+/// setting moves, when there is some; that answers may differ, and that on a plan (no dollars a
+/// token) a smaller model uses less of its limits; and the settings for the cheapest that are not
+/// set already, as they go in Claude Code's settings.json (whose "env" takes the place of a
+/// shell's), or that both are set already (`set`: the model CLAUDE_CODE_SUBAGENT_MODEL names, as
+/// subagent_set says it; `force`: its FORCE on).
+fn models_line(e: &ModelEst, set: &str, force: bool) -> String {
+    let names: Vec<String> = e.ran.iter().map(|&(m, _, _)| PRICES[m].name.to_string()).collect();
+    let left = if e.unpriced > 0 { format!("; left out: {} tokens whose model has no list price here or is not recorded", human(e.unpriced)) } else { String::new() };
+    let less: Vec<String> = (0..BENCHED).filter(|&j| e.on[j] < e.now).map(|j| format!("{} on {}", dollars(e.on[j]), PRICES[j].name)).collect();
+    let stays = if e.stays > 0 { format!(" Forks of your chats and fewer workflow's own sessions ({} tokens) stay on the chat's model, so each amount has them as they ran.", human(e.stays)) } else { String::new() };
+    let pick = &PRICES[e.cheapest()];
+    let try_it = match (set == pick.id, force) {
+        (true, true) => format!("CLAUDE_CODE_SUBAGENT_MODEL and CLAUDE_CODE_SUBAGENT_MODEL_FORCE put them on {} already: what ran on another model most likely ran before they were set.", pick.name),
+        (true, false) => format!("CLAUDE_CODE_SUBAGENT_MODEL names {} already; to move Explore, Plan and the helpers given a model of their own too: \"CLAUDE_CODE_SUBAGENT_MODEL_FORCE\": \"1\" in the \"env\" of Claude Code's settings.json.", pick.name),
+        (false, true) => format!("To try {}: \"CLAUDE_CODE_SUBAGENT_MODEL\": \"{}\" in the \"env\" of Claude Code's settings.json (CLAUDE_CODE_SUBAGENT_MODEL_FORCE is on already: it moves Explore, Plan and the helpers given a model of their own too).", pick.name, pick.id),
+        (false, false) => format!("To try {}: \"CLAUDE_CODE_SUBAGENT_MODEL\": \"{}\" and \"CLAUDE_CODE_SUBAGENT_MODEL_FORCE\": \"1\" in the \"env\" of Claude Code's settings.json (the second moves Explore, Plan and the helpers given a model of their own too).", pick.name, pick.id),
+    };
+    format!("  Helpers and workflows on another model, at API list prices ({PRICES_AS_OF}): about {} as they ran ({}{left}), {}.{stays} Answers may differ. On a Claude plan, a smaller model also uses less of its limits. {try_it}\n", dollars(e.now), and_list(&names), and_list(&less))
+}
+
 // ---------------------------------------------------------------------------- the map
 
 /// One switch the map shows: its id, whether it is on now, who turns it ("fewer" or "claude"),
@@ -2231,6 +2575,17 @@ pub struct Map {
     /// Fewer is off now, after it was on: what it saved in the window while it was on (the
     /// summary says it; the map's switches are the ones on now)
     pub off_saved: Option<u64>,
+    /// for where the model estimate's line goes: the system fewer runs on (std::env::consts::OS;
+    /// "windows" has PowerShell's form of it), and Claude Code's folder ("usual" or "set": the
+    /// one CLAUDE_CONFIG_DIR names); and what is set already (subagent_set): the model
+    /// CLAUDE_CODE_SUBAGENT_MODEL names (an id of PRICES, "other", "" for none), whether
+    /// CLAUDE_CODE_SUBAGENT_MODEL_FORCE is on, and where each is set ("settings", "shell" or "")
+    pub os: &'static str,
+    pub claude_dir: &'static str,
+    pub set_model: &'static str,
+    pub set_force: bool,
+    pub set_model_from: &'static str,
+    pub set_force_from: &'static str,
 }
 
 /// Tokens by activity, rounded.
@@ -2250,7 +2605,8 @@ impl Map {
         s
     }
 
-    /// The map's data, as the contract says it.
+    /// The map's data, as the contract says it: the model estimate's block last, only when there is
+    /// one (the contract's version 1 all the same: a page that does not know it passes it over).
     pub fn json(&self) -> Json {
         let saved = self.saved();
         let acts = (0..8).map(|k| Json::o(vec![("id", IDS[k].into()), ("tokens", Json::from(self.t.tokens[k])), ("count", Json::from(self.t.count[k])), ("saved", Json::from(saved[k]))])).collect();
@@ -2262,7 +2618,7 @@ impl Map {
                 Json::o(vec![("id", s.id.into()), ("on", Json::Bool(s.on)), ("by", s.by.into()), ("effect", Json::Obj(effect))])
             })
             .collect();
-        Json::o(vec![
+        let mut fields = vec![
             ("v", Json::from(1u64)),
             ("made", self.made.as_str().into()),
             ("days", Json::from(self.days)),
@@ -2276,7 +2632,9 @@ impl Map {
             // (every switch's tokens are estimates: bytes/4, or what would have been)
             ("estimate", Json::Bool(!self.switches.is_empty())),
             ("agents", self.agents_json(saved.iter().sum())),
-        ])
+        ];
+        fields.extend(self.t.model_est().map(|e| ("models", models_json(&e, self))));
+        Json::o(fields)
     }
 
     /// The agents block: the most at once, and each kind (all of them, in KINDS' order) with its
@@ -2291,7 +2649,9 @@ impl Map {
     }
 
     /// The summary in the terminal: the total, the biggest activities with their share, what
-    /// Fewer saved, and each switch that could save more with its tokens.
+    /// Fewer saved, each switch that could save more with its tokens, and apart from them, after a
+    /// blank line (no saving of Fewer's), the helpers on another model (the model estimate's line,
+    /// when there is one).
     pub fn summary(&self) -> String {
         let days = if self.days == 1 { "day".to_string() } else { format!("{} days", self.days) };
         let mut out = format!("Your Claude Code chats of the last {days}, on this computer:\n");
@@ -2327,6 +2687,10 @@ impl Map {
             for s in more {
                 out.push_str(&format!("    {}: about {} tokens in {days} ({})\n", switch_name(s.id), human(s.total()), s.detail));
             }
+        }
+        if let Some(e) = self.t.model_est() {
+            out.push('\n');
+            out.push_str(&models_line(&e, self.set_model, self.set_force));
         }
         out
     }
@@ -2471,7 +2835,9 @@ pub fn analyze(home: &Path, places: &Places, days: u64, now_secs: i64) -> Map {
         }
     }
     let off_saved = (!on && !periods.is_empty()).then(|| short.iter().sum());
-    Map { made: format!("{}Z", utc(now_secs)), days, t, fewer_since: periods.first().map(|(s, _)| with_z(s)), switches, not_read: !reading, off_saved }
+    let claude_dir = claude_dir(&places.claude, crate::defaults::home_var().map(PathBuf::from).filter(|h| h.is_absolute()));
+    let (set_model, set_force, set_model_from, set_force_from) = subagent_set(places.claude.as_ref().ok().map(PathBuf::as_path), &|k| std::env::var(k).ok());
+    Map { made: format!("{}Z", utc(now_secs)), days, t, fewer_since: periods.first().map(|(s, _)| with_z(s)), switches, not_read: !reading, off_saved, os: std::env::consts::OS, claude_dir, set_model, set_force, set_model_from, set_force_from }
 }
 
 // ---------------------------------------------------------------------------- the page
@@ -2737,7 +3103,7 @@ mod tests {
             std::fs::write(&p, text).unwrap();
             p
         }).collect();
-        let t = read_chat(&paths, since, UNIX_EPOCH, runs, false).unwrap_or_default();
+        let t = read_chat(&paths, since, UNIX_EPOCH, runs, Whose::Person).unwrap_or_default();
         std::fs::remove_dir_all(&d).unwrap();
         t
     }
@@ -2958,6 +3324,9 @@ mod tests {
         let mut t = Totals::default();
         own_runs(text.as_bytes(), "2026-11-01T00:00:00", &HashSet::from(["chat-1".to_string()]), &mut t);
         assert_eq!((t.tokens[HELP], t.tokens[WEB], t.tokens[READ], t.replies), (12_500, 9_300, 7_200, 6));
+        // (helpers.jsonl names no model: their tokens are not priced; the run kept as a chat is
+        // that chat's)
+        assert_eq!((t.unpriced, t.model_tokens.iter().sum::<u64>()), (29_000, 0));
     }
 
     #[test]
@@ -2984,7 +3353,7 @@ mod tests {
             Switch { id: "short-output", on: true, by: "fewer", effect: [18_900_000, 0, 0, 0, 0, 5_200_000, 0, 0], detail: "41 outputs".into() },
             Switch { id: "clear-reminder", on: false, by: "fewer", effect: [9_600_000, 8_100_000, 0, 0, 0, 0, 0, 0], detail: "3 chats re-read over 150K tokens a reply".into() },
         ];
-        Map { made: "2026-12-01T19:50:00Z".into(), days: 30, t, fewer_since: Some("2026-11-28T15:09:00Z".into()), switches, not_read: false, off_saved: None }
+        Map { made: "2026-12-01T19:50:00Z".into(), days: 30, t, fewer_since: Some("2026-11-28T15:09:00Z".into()), switches, not_read: false, off_saved: None, os: "macos", claude_dir: "usual", set_model: "", set_force: false, set_model_from: "", set_force_from: "" }
     }
 
     #[test]
@@ -3479,5 +3848,303 @@ mod tests {
         std::fs::write(home.join("config"), "sessions = on\nsavers.on = 2026-11-20T10:00:00\nsavers.off = 2026-11-30T10:00:00\n").unwrap();
         assert!(ids(&analyze(&home, &places, 30, now)).is_empty());
         std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// A reply on a model as Claude Code writes it, `hour` of its cache writes kept an hour (its
+    /// usage's cache_creation, by how long).
+    fn reply_on(model: &str, id: &str, ts: &str, side: bool, u: [u64; 4], hour: u64) -> String {
+        let by_time = Json::o(vec![("ephemeral_5m_input_tokens", Json::from(u[1] - hour)), ("ephemeral_1h_input_tokens", Json::from(hour))]);
+        let usage = Json::o(vec![("input_tokens", Json::from(u[0])), ("cache_creation_input_tokens", Json::from(u[1])), ("cache_read_input_tokens", Json::from(u[2])), ("output_tokens", Json::from(u[3])), ("cache_creation", by_time)]);
+        let text = Json::o(vec![("type", "text".into()), ("text", "done".into())]);
+        line(Json::o(vec![("type", "assistant".into()), ("timestamp", ts.into()), ("isSidechain", Json::Bool(side)), ("message", Json::o(vec![("id", id.into()), ("model", model.into()), ("content", Json::Arr(vec![text])), ("usage", usage)]))]))
+    }
+
+    #[test]
+    fn prices_from_the_api_guide() {
+        // the models the benchmark measured first, dearest first; every id once
+        assert_eq!(PRICES[..BENCHED].iter().map(|p| p.id).collect::<Vec<_>>(), ["claude-fable-5-2", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"]);
+        assert!(PRICES.iter().enumerate().all(|(i, p)| PRICES.iter().position(|q| q.id == p.id) == Some(i)));
+        // (models.md: Opus 5.5 $4 in, $20 out, cache reads $0.20; Sonnet 5.5 $2 and $10, reads
+        // $0.10; Haiku 5.5 $0.10 and $0.50 to 100K tokens, $0.50 and $2.50 past it; Fable 5.2 $8
+        // and $40, reads $0.20, writes $10 for 5 minutes and $16 for an hour)
+        let r = |id: &str| PRICES[priced(id).unwrap()].rates;
+        assert_eq!(r("claude-opus-5-5"), rates(4.0, 5.0, 8.0, 0.20, 20.0));
+        assert_eq!(r("claude-sonnet-5-5"), rates(2.0, 2.5, 4.0, 0.10, 10.0));
+        assert_eq!((r("claude-haiku-5-5"), PRICES[3].long), (rates(0.10, 0.125, 0.20, 0.01, 0.50), Some((100_000, rates(0.50, 0.625, 1.0, 0.05, 2.50)))));
+        assert_eq!(r("claude-fable-5-2"), rates(8.0, 10.0, 16.0, 0.20, 40.0));
+        // a model by its id or its dated id; not another one that begins the same, nor one the
+        // table does not know
+        assert_eq!((priced("claude-opus-5-5"), priced("claude-opus-5-5-20261201"), priced("claude-opus-5"), priced("claude-fable-5-2"), priced("claude-mythos-5-2")), (Some(1), Some(1), Some(9), Some(0), Some(4)));
+        for other in ["claude-opus-5-55", "claude-opus-5-5-x", "claude-opus-5-5-2026120", "claude-haiku-4-5", "claude-haiku-4-5-20251001", "claude-opus-4-7", "<synthetic>", "", "opus"] {
+            assert_eq!(priced(other), None, "{other}");
+        }
+        // a reply as Claude Code's own cost says it (the benchmark's T1 with Fewer, round 1: its
+        // costUSD 0.0462708, its cache writes kept an hour)
+        assert!((cost(&PRICES[1], [2, 4_387, 12_434, 434], 4_387) - 0.046_270_8).abs() < 1e-12);
+        // (an hour's writes no more than the writes; Haiku past 100K tokens of prompt, every kind
+        // at its dearer price)
+        assert_eq!(cost(&PRICES[1], [0, 1_000, 0, 0], 5_000), cost(&PRICES[1], [0, 1_000, 0, 0], 1_000));
+        assert!((cost(&PRICES[3], [1_000, 9_000, 90_000, 3_000], 0) - 0.003_625).abs() < 1e-12);
+        assert!((cost(&PRICES[3], [1_000, 9_000, 90_001, 3_000], 0) - 0.018_125_05).abs() < 1e-12);
+        // (dollars from hundredths of a cent, to the cent; whole dollars from $100)
+        let said: Vec<String> = [0, 49, 50, 8_700, 8_749, 261_700, 999_949, 999_950, 1_004_950, 4_124_949, 4_125_000, 12_345_600].map(dollars).to_vec();
+        assert_eq!(said, ["under $0.01", "under $0.01", "$0.01", "$0.87", "$0.87", "$26.17", "$99.99", "$100", "$100", "$412", "$413", "$1,235"]);
+        // (the data's cents, to the hundredth, as short as they go)
+        let data: Vec<String> = [0, 5, 100, 150, 83_071, 100_000, 100_010].map(|u| cents_json(u).to_string()).to_vec();
+        assert_eq!(data, ["0", "0.05", "1", "1.5", "830.71", "1000", "1000.1"]);
+    }
+
+    #[test]
+    fn the_page_knows_the_priced_models() {
+        // (the page's own names of the models, the benchmark's in PRICES' order and the floor: a
+        // model the page did not know would be left out of how they ran, its percentages wrong)
+        let at = TEMPLATE.find("const MODEL = {").unwrap();
+        let table = &TEMPLATE[at..at + TEMPLATE[at..].find("};").unwrap()];
+        assert_eq!(table.matches("\": \"").count(), PRICED);
+        for p in &PRICES {
+            assert!(table.contains(&format!("\"{}\": \"{}\"", p.id, p.name)), "{}", p.id);
+        }
+        let benched: Vec<String> = PRICES[..BENCHED].iter().map(|p| format!("\"{}\"", p.id)).collect();
+        assert_eq!(TEMPLATE.matches(&format!("const BENCHED = [{}];", benched.join(", "))).count(), 1);
+        assert_eq!(TEMPLATE.matches(&format!("const MODEL_FLOOR = {};", FLOOR / 100)).count(), 1);
+        // (the month of the prices, as the summary says it)
+        assert_eq!(TEMPLATE.matches(&format!("list prices for the Claude API (Anthropic's, {PRICES_AS_OF})")).count(), 1);
+    }
+
+    #[test]
+    fn claude_code_s_folder_for_the_line() {
+        let home = || Some(PathBuf::from("/h"));
+        assert_eq!(claude_dir(&Ok(PathBuf::from("/h/.claude")), home()), "usual");
+        assert_eq!(claude_dir(&Ok(PathBuf::from("/h/.claude/")), home()), "usual");
+        assert_eq!(claude_dir(&Ok(PathBuf::from("/h/work/claude")), home()), "set");
+        assert_eq!(claude_dir(&Ok(PathBuf::from("/h/.claude")), None), "set");
+        assert_eq!(claude_dir(&Err("not known".into()), home()), "usual");
+    }
+
+    #[test]
+    fn helpers_on_another_model() {
+        let since = "2026-11-01T00:00:00";
+        let ts = "2026-11-25T10:00:05Z";
+        // the chat itself on Opus 5.5: never in the estimate
+        let main = [said("2026-11-25T10:00:00Z", "go"), reply_on("claude-opus-5-5", "m1", ts, false, [5, 50_000, 400_000, 2_000], 50_000)].concat();
+        // helpers on Opus 5.5 (cache writes for an hour, and for 5 minutes), Sonnet 5.5, Haiku 5.5
+        // (a prompt of 100K tokens, and one past it), Fable 5.2; one on a model the table does not
+        // know, one naming none, and Claude Code's own row
+        let opus = [reply_on("claude-opus-5-5", "e1a", ts, true, [100, 20_000, 80_000, 4_000], 20_000), reply_on("claude-opus-5-5", "e1b", ts, true, [50, 10_000, 100_000, 6_000], 0)].concat();
+        let sonnet = reply_on("claude-sonnet-5-5", "w1a", ts, true, [200, 30_000, 150_000, 8_000], 30_000);
+        let haiku = [reply_on("claude-haiku-5-5", "g1a", ts, true, [1_000, 9_000, 90_000, 3_000], 0), reply_on("claude-haiku-5-5", "g1b", ts, true, [1_000, 9_000, 90_001, 3_000], 0)].concat();
+        let fable = reply_on("claude-fable-5-2", "r1a", ts, true, [10, 5_000, 45_000, 1_000], 5_000);
+        let other = [reply_on("claude-opus-4-7", "o1a", ts, true, [7, 700, 7_000, 70], 0), reply_on("", "o1b", ts, true, [1, 2, 3, 4], 0), reply_on("<synthetic>", "o1c", ts, true, [0, 0, 0, 0], 0)].concat();
+        let t = count("models", &[main, opus.clone(), sonnet, haiku, fable, other], since, &Runs::default());
+        assert_eq!(t.model_tokens[..BENCHED], [51_010, 220_150, 188_200, 206_001]);
+        assert_eq!((t.model_tokens[BENCHED..].iter().sum::<u64>(), t.unpriced), (0, 7_787));
+        let e = t.model_est().unwrap();
+        // (each at its own prices: Opus $0.4466, Sonnet $0.2154, Haiku $0.003625 + $0.01812505,
+        // Fable $0.12908; all of them at Fable's, Opus', Sonnet's and Haiku's, each prompt past
+        // 100K tokens at Haiku's dearer price: $2.2898802, $1.2004402, $0.6002201, $0.14162605; in
+        // hundredths of a cent)
+        assert_eq!((e.ran.clone(), e.now, e.unpriced, e.on, e.stays), (vec![(1, 220_150, 4_466), (3, 206_001, 218), (2, 188_200, 2_154), (0, 51_010, 1_291)], 8_129, 7_787, [22_899, 12_004, 6_002, 1_416], 0));
+        assert_eq!(e.cheapest(), 3);
+        // the map's data: the block last, in cents to the hundredth, with where the line goes and
+        // what is set already; the summary's line, after what could save more and a blank line
+        let m = Map { t: Totals { model_tokens: t.model_tokens, model_cost: t.model_cost, unpriced: t.unpriced, cost_on: t.cost_on, ..sample().t }, ..sample() };
+        let j = m.json();
+        assert_eq!(j.obj().unwrap().iter().map(|(k, _)| k.as_str()).collect::<Vec<_>>(), ["v", "made", "days", "tokens", "chats", "messages", "replies", "fewerSince", "activities", "switches", "estimate", "agents", "models"]);
+        assert_eq!(
+            j.get("models").unwrap().to_string(),
+            r#"{"ran":[{"id":"claude-opus-5-5","tokens":220150,"cents":44.66},{"id":"claude-haiku-5-5","tokens":206001,"cents":2.18},{"id":"claude-sonnet-5-5","tokens":188200,"cents":21.54},{"id":"claude-fable-5-2","tokens":51010,"cents":12.91}],"unpriced":7787,"stays":0,"on":[{"id":"claude-fable-5-2","cents":228.99},{"id":"claude-opus-5-5","cents":120.04},{"id":"claude-sonnet-5-5","cents":60.02},{"id":"claude-haiku-5-5","cents":14.16}],"os":"macos","claudeDir":"usual","setModel":"","setForce":false,"setModelFrom":"","setForceFrom":""}"#
+        );
+        let elsewhere = Map { os: "windows", claude_dir: "set", set_model: "claude-haiku-5-5", set_force: true, set_model_from: "settings", set_force_from: "shell", ..m.clone() }.json();
+        assert!(elsewhere.get("models").unwrap().to_string().ends_with(r#""os":"windows","claudeDir":"set","setModel":"claude-haiku-5-5","setForce":true,"setModelFrom":"settings","setForceFrom":"shell"}"#));
+        let s = m.summary();
+        assert!(
+            s.ends_with("about 17.7M tokens in 30 days (3 chats re-read over 150K tokens a reply)\n\n  Helpers and workflows on another model, at API list prices (December 2026): about $0.81 as they ran (Opus 5.5, Haiku 5.5, Sonnet 5.5 and Fable 5.2; left out: 7,787 tokens whose model has no list price here or is not recorded), $0.60 on Sonnet 5.5 and $0.14 on Haiku 5.5. Answers may differ. On a Claude plan, a smaller model also uses less of its limits. To try Haiku 5.5: \"CLAUDE_CODE_SUBAGENT_MODEL\": \"claude-haiku-5-5\" and \"CLAUDE_CODE_SUBAGENT_MODEL_FORCE\": \"1\" in the \"env\" of Claude Code's settings.json (the second moves Explore, Plan and the helpers given a model of their own too).\n"),
+            "{s}"
+        );
+        // (never in the tokens saved)
+        assert_eq!((m.saved(), m.json().get("activities")), (sample().saved(), sample().json().get("activities")));
+        // all on one model: the same on it as they ran, so not said again; nothing left out
+        let one = count("models-one", &[said("2026-11-25T10:00:00Z", "go"), opus], since, &Runs::default());
+        let e = one.model_est().unwrap();
+        assert_eq!((e.now, e.on, e.unpriced), (4_466, [8_572, 4_466, 2_233, 603], 0));
+        let head = "  Helpers and workflows on another model, at API list prices (December 2026): about $0.45 as they ran (Opus 5.5), $0.22 on Sonnet 5.5 and $0.06 on Haiku 5.5. Answers may differ. On a Claude plan, a smaller model also uses less of its limits. ";
+        let to_try = "To try Haiku 5.5: \"CLAUDE_CODE_SUBAGENT_MODEL\": \"claude-haiku-5-5\" and \"CLAUDE_CODE_SUBAGENT_MODEL_FORCE\": \"1\" in the \"env\" of Claude Code's settings.json (the second moves Explore, Plan and the helpers given a model of their own too).\n";
+        assert_eq!(models_line(&e, "", false), format!("{head}{to_try}"));
+        // (CLAUDE_CODE_SUBAGENT_MODEL naming another model: the same two lines; with FORCE on
+        // already, the first alone, whatever the model named)
+        assert_eq!(models_line(&e, "claude-sonnet-5-5", false), format!("{head}{to_try}"));
+        assert_eq!(models_line(&e, "other", false), format!("{head}{to_try}"));
+        let model_alone = "To try Haiku 5.5: \"CLAUDE_CODE_SUBAGENT_MODEL\": \"claude-haiku-5-5\" in the \"env\" of Claude Code's settings.json (CLAUDE_CODE_SUBAGENT_MODEL_FORCE is on already: it moves Explore, Plan and the helpers given a model of their own too).\n";
+        for set in ["claude-sonnet-5-5", "other", ""] {
+            assert_eq!(models_line(&e, set, true), format!("{head}{model_alone}"), "{set}");
+        }
+        // (naming the cheapest already: only FORCE is left to say; both set: nothing to add)
+        assert_eq!(
+            models_line(&e, "claude-haiku-5-5", false),
+            format!("{head}CLAUDE_CODE_SUBAGENT_MODEL names Haiku 5.5 already; to move Explore, Plan and the helpers given a model of their own too: \"CLAUDE_CODE_SUBAGENT_MODEL_FORCE\": \"1\" in the \"env\" of Claude Code's settings.json.\n")
+        );
+        assert_eq!(
+            models_line(&e, "claude-haiku-5-5", true),
+            format!("{head}CLAUDE_CODE_SUBAGENT_MODEL and CLAUDE_CODE_SUBAGENT_MODEL_FORCE put them on Haiku 5.5 already: what ran on another model most likely ran before they were set.\n")
+        );
+    }
+
+    #[test]
+    fn forks_and_a_fewer_workflows_own_session_stay_on_the_chats_model() {
+        let since = "2026-11-01T00:00:00";
+        let ts = "2026-11-25T10:00:10Z";
+        let u = [100, 20_000, 80_000, 4_000];
+        // a fork and a general-purpose helper by the calls that started them (f1, f2), on Opus 5.5
+        // as the chat; a fork's reply in the chat's own file, by the type its line names
+        let side = reply_on("claude-opus-5-5", "x1", ts, true, [10, 0, 1_000, 100], 0).replace(r#""isSidechain":true"#, r#""isSidechain":true,"agentId":"k9","attributionAgent":"fork""#);
+        let chat = |second: Option<&str>| {
+            [
+                said("2026-11-25T10:00:00Z", "go"),
+                reply("m1", "2026-11-25T10:00:05Z", false, [1, 0, 99, 0], vec![agent_call("a1", "Agent", Some("fork")), agent_call("a2", "Agent", second)]),
+                started("2026-11-25T10:00:06Z", "a1", "f1"),
+                started("2026-11-25T10:00:07Z", "a2", "f2"),
+                side.clone(),
+            ]
+            .concat()
+        };
+        let fork = reply_on("claude-opus-5-5", "k1", ts, true, u, 20_000);
+        let general = reply_on("claude-opus-5-5", "g1", ts, true, u, 20_000);
+        let t = count("models-fork", &[chat(None), fork.clone(), general], since, &Runs::default());
+        assert_eq!((t.model_tokens[1], t.stays, t.agent_tokens[GENERAL]), (2 * 104_100 + 1_110, 104_100 + 1_110, 2 * 104_100 + 1_110));
+        // (the forks at Opus 5.5's prices, $0.2564 and $0.00224, on every model; the general helper
+        // at each one's: $0.4968, $0.2564, $0.1282, and Haiku's dearer price past 100K tokens of
+        // prompt, $0.03405)
+        let e = t.model_est().unwrap();
+        assert_eq!((e.ran.clone(), e.now, e.on, e.stays), (vec![(1, 209_310, 5_150)], 5_150, [7_554, 5_150, 3_868, 2_927], 105_210));
+        let m = Map { t: Totals { model_tokens: t.model_tokens, model_cost: t.model_cost, unpriced: t.unpriced, cost_on: t.cost_on, stays: t.stays, ..sample().t }, ..sample() };
+        assert!(m.json().get("models").unwrap().to_string().starts_with(r#"{"ran":[{"id":"claude-opus-5-5","tokens":209310,"cents":51.5}],"unpriced":0,"stays":105210,"on":[{"id":"claude-fable-5-2","cents":75.54},"#));
+        assert!(m.summary().contains("about $0.52 as they ran (Opus 5.5), $0.39 on Sonnet 5.5 and $0.29 on Haiku 5.5. Forks of your chats and fewer workflow's own sessions (105K tokens) stay on the chat's model, so each amount has them as they ran. Answers may differ."), "{}", m.summary());
+        // all of it forks: no setting would change what it costs, so none of it
+        let forks = count("models-forks", &[chat(Some("fork")), fork.clone(), fork.replace("\"k1\"", "\"k2\"")], since, &Runs::default());
+        assert_eq!((forks.stays, forks.model_est()), (104_100 * 2 + 1_110, None));
+        // a chat Claude Code kept of a `fewer workflow` run: its own session (m1 on Opus 5.5, 1,000
+        // tokens at $0.0002038) stays, its agent's reply (on Sonnet 5.5) moves; a fewer helper's
+        // own session moves too
+        let d = tmp("models-flow");
+        let agent = reply_on("claude-sonnet-5-5", "w1", ts, true, [1, 0, 99, 0], 0).replace(r#""isSidechain":true"#, r#""isSidechain":true,"agentId":"w1""#);
+        std::fs::write(d.join("flow.jsonl"), [said("2026-11-25T10:00:00Z", "go"), reply_on("claude-opus-5-5", "m1", "2026-11-25T10:00:05Z", false, [1, 0, 999, 0], 0), agent].concat()).unwrap();
+        let flow = read_chat(&[d.join("flow.jsonl")], since, UNIX_EPOCH, &Runs::default(), Whose::Workflow).unwrap();
+        let helper = read_chat(&[d.join("flow.jsonl")], since, UNIX_EPOCH, &Runs::default(), Whose::Fewer).unwrap();
+        assert_eq!((flow.agent_tokens[FEWER], flow.model_tokens[1], flow.model_tokens[2], flow.stays, helper.stays), (1_100, 1_000, 100, 1_000, 0));
+        let agent_on = [27.8e-6, 23.8e-6, 11.9e-6, 1.09e-6];
+        let session_on = [207.8e-6, 203.8e-6, 101.9e-6, 10.09e-6];
+        for j in 0..BENCHED {
+            assert!((flow.cost_on[j] - (203.8e-6 + agent_on[j])).abs() < 1e-12, "{j}: {:?}", flow.cost_on);
+            assert!((helper.cost_on[j] - (session_on[j] + agent_on[j])).abs() < 1e-12, "{j}: {:?}", helper.cost_on);
+        }
+        std::fs::remove_dir_all(&d).unwrap();
+        // (helpers.jsonl: a workflow run's session, a helper's; none named, none)
+        let runs = "{\"kind\":\"workflow\",\"session\":\"s-1\"}\n{\"kind\":\"helper\",\"session\":\"s-2\"}\n{\"kind\":\"web\",\"session\":\"\"}\nnot json\n";
+        assert_eq!(own_sessions(runs.as_bytes()), HashMap::from([("s-1".to_string(), Whose::Workflow), ("s-2".to_string(), Whose::Fewer)]));
+    }
+
+    #[test]
+    fn what_is_set_already() {
+        let d = tmp("models-set");
+        let put = |text: &str| std::fs::write(d.join("settings.json"), text).unwrap();
+        let none = |_: &str| -> Option<String> { None };
+        // in settings.json's "env": an alias, the Claude API's model for it; FORCE as Claude Code
+        // takes it (1, true, yes or on, in any letter case); each one's setting there, whatever it
+        // says (a value there takes the place of a shell's)
+        put(r#"{"env":{"CLAUDE_CODE_SUBAGENT_MODEL":"haiku","CLAUDE_CODE_SUBAGENT_MODEL_FORCE":"1"}}"#);
+        assert_eq!(subagent_set(Some(d.as_path()),&none), ("claude-haiku-5-5", true, "settings", "settings"));
+        for (model, id) in [("sonnet", "claude-sonnet-5-5"), ("Opus", "claude-opus-5-5"), ("best", "claude-opus-5-5"), ("opus[1m]", "claude-opus-5-5"), ("fable", "claude-fable-5-2"), ("claude-sonnet-5-5-20261201", "claude-sonnet-5-5"), (" claude-opus-5 ", "claude-opus-5"), ("claude-haiku-4-5", "other"), ("opusplan", "other"), ("inherit", ""), ("default", ""), ("", "")] {
+            put(&format!(r#"{{"env":{{"CLAUDE_CODE_SUBAGENT_MODEL":"{model}"}}}}"#));
+            assert_eq!(subagent_set(Some(d.as_path()),&none), (id, false, "settings", ""), "{model}");
+        }
+        for (force, on) in [("\"true\"", true), ("\" TRUE \"", true), ("1", true), ("\"yes\"", true), ("\"Yes\"", true), ("\"on\"", true), ("\"ON\"", true), ("\"0\"", false), ("\"no\"", false), ("\"off\"", false), ("\"2\"", false), ("\"\"", false)] {
+            put(&format!(r#"{{"env":{{"CLAUDE_CODE_SUBAGENT_MODEL":"haiku","CLAUDE_CODE_SUBAGENT_MODEL_FORCE":{force}}}}}"#));
+            let (_, got, _, from) = subagent_set(Some(d.as_path()),&none);
+            assert_eq!((got, from), (on, "settings"), "{force}");
+        }
+        // what settings.json does not set, from fewer's own environment; settings.json first
+        let shell = |k: &str| match k {
+            "CLAUDE_CODE_SUBAGENT_MODEL" => Some("claude-sonnet-5-5".to_string()),
+            "CLAUDE_CODE_SUBAGENT_MODEL_FORCE" => Some("1".to_string()),
+            _ => None,
+        };
+        put(r#"{"env":{"CLAUDE_CODE_SUBAGENT_MODEL":"haiku"}}"#);
+        assert_eq!(subagent_set(Some(d.as_path()),&shell), ("claude-haiku-5-5", true, "settings", "shell"));
+        for text in [r#"{"model":"opus"}"#, "not json", r#"{"env":{"CLAUDE_CODE_SUBAGENT_MODEL":null}}"#] {
+            put(text);
+            assert_eq!(subagent_set(Some(d.as_path()),&shell), ("claude-sonnet-5-5", true, "shell", "shell"), "{text}");
+            assert_eq!(subagent_set(Some(d.as_path()),&none), ("", false, "", ""), "{text}");
+        }
+        assert_eq!(subagent_set(None, &shell), ("claude-sonnet-5-5", true, "shell", "shell"));
+        assert_eq!(subagent_set(Some(d.join("none").as_path()), &none), ("", false, "", ""));
+        // (FORCE off in settings.json's "env", on in the environment: settings.json's, off; the
+        // model "inherit", "default" or "" there: none named, but set there)
+        for force in ["\"no\"", "\"0\"", "\"off\"", "\"false\"", "\"\"", "2"] {
+            put(&format!(r#"{{"env":{{"CLAUDE_CODE_SUBAGENT_MODEL_FORCE":{force}}}}}"#));
+            assert_eq!(subagent_set(Some(d.as_path()),&shell), ("claude-sonnet-5-5", false, "shell", "settings"), "{force}");
+        }
+        for model in ["inherit", "default", ""] {
+            put(&format!(r#"{{"env":{{"CLAUDE_CODE_SUBAGENT_MODEL":"{model}","CLAUDE_CODE_SUBAGENT_MODEL_FORCE":"no"}}}}"#));
+            assert_eq!(subagent_set(Some(d.as_path()),&shell), ("", false, "settings", "settings"), "{model}");
+        }
+        // (FORCE alone, in the environment: on, no model set)
+        for v in ["yes", "On", "TRUE"] {
+            assert_eq!(subagent_set(None, &|k: &str| (k == "CLAUDE_CODE_SUBAGENT_MODEL_FORCE").then(|| v.to_string())), ("", true, "", "shell"), "{v}");
+        }
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn helpers_in_a_chats_own_file_and_fewers_own_chats_on_their_models() {
+        let since = "2026-11-01T00:00:00";
+        // (a helper's reply in the chat's own file, as fewer's saved copy holds it, on a dated id)
+        let side = reply_on("claude-sonnet-5-5-20261201", "x1", "2026-11-25T10:00:06Z", true, [1, 0, 99, 0], 0).replace(r#""isSidechain":true"#, r#""isSidechain":true,"agentId":"e1""#);
+        let chat = [said("2026-11-25T10:00:00Z", "go"), reply_on("claude-opus-5-5", "m1", "2026-11-25T10:00:05Z", false, [1, 0, 999, 0], 0), side].concat();
+        let t = count("models-side", std::slice::from_ref(&chat), since, &Runs::default());
+        assert_eq!((t.model_tokens[2], t.model_tokens.iter().sum::<u64>(), t.unpriced), (100, 100, 0));
+        // a chat Claude Code kept of one of fewer's own runs: all of it Fewer's helper's work
+        let d = tmp("models-own");
+        std::fs::write(d.join("own.jsonl"), &chat).unwrap();
+        let own = read_chat(&[d.join("own.jsonl")], since, UNIX_EPOCH, &Runs::default(), Whose::Fewer).unwrap();
+        assert_eq!((own.model_tokens[1], own.model_tokens[2]), (1_000, 100));
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn no_estimate_without_helpers_or_with_all_on_the_cheapest() {
+        let since = "2026-11-01T00:00:00";
+        let ts = "2026-11-25T10:00:05Z";
+        let main = [said("2026-11-25T10:00:00Z", "go"), reply_on("claude-opus-5-5", "m1", ts, false, [5, 50_000, 400_000, 2_000], 0)].concat();
+        let big = [100, 20_000, 80_000, 40_001];
+        for (name, files) in [
+            // the chat alone, however big
+            ("no-helpers", vec![main.clone()]),
+            // helpers all on Haiku 5.5, the cheapest, also past 100K tokens of prompt
+            ("all-haiku", vec![main.clone(), reply_on("claude-haiku-5-5", "h1", ts, true, big, 0), reply_on("claude-haiku-5-5", "h2", ts, true, [9, 9, 9, 9], 0)]),
+            // on models the table does not know, or naming none
+            ("unpriced", vec![main.clone(), reply_on("claude-haiku-4-5-20251001", "u1", ts, true, big, 0), reply_on("", "u2", ts, true, big, 0)]),
+            // on Opus 5.5, but less than a cent anywhere
+            ("tiny", vec![main.clone(), reply_on("claude-opus-5-5", "o1", ts, true, [1, 10, 100, 10], 0)]),
+            // on Opus 5.5, under the floor: $0.00554 (82% more on Fable 5.2, half on Sonnet 5.5,
+            // too little to say so to the cent), and $0.0999
+            ("little", vec![main.clone(), reply_on("claude-opus-5-5", "o1", ts, true, [10, 100, 5_000, 200], 0)]),
+            ("under-the-floor", vec![main.clone(), reply_on("claude-opus-5-5", "o1", ts, true, [0, 0, 0, 4_995], 0)]),
+        ] {
+            let t = count(&format!("models-{name}"), &files, since, &Runs::default());
+            assert_eq!(t.model_est(), None, "{name}");
+            let m = Map { t: Totals { model_tokens: t.model_tokens, model_cost: t.model_cost, unpriced: t.unpriced, cost_on: t.cost_on, ..sample().t }, ..sample() };
+            assert!(m.json().get("models").is_none() && !m.summary().contains("another model"), "{name}");
+        }
+        // (on Haiku 5.5 and some on Sonnet 5.5: Haiku would cost less)
+        let mixed = count("models-mixed", &[main.clone(), reply_on("claude-haiku-5-5", "h1", ts, true, big, 0), reply_on("claude-sonnet-5-5", "s1", ts, true, big, 0)], since, &Runs::default());
+        assert_eq!(mixed.model_est().map(|e| (e.now, e.on[3])), Some((1_166 + 4_582, 2_331)));
+        // (a helper on Opus 5.5 for 4 cents and a fork of the chat on it for 9: 13 cents as they
+        // ran, over the floor; the fork's 9 cents on every model, so Haiku 5.5 is 3.9 cents less)
+        let forked = [main.clone(), reply("f0", ts, false, [0, 0, 0, 0], vec![agent_call("a1", "Agent", Some("fork"))]), started(ts, "a1", "f2")].concat();
+        let some = count("models-some-forked", &[forked, reply_on("claude-opus-5-5", "o1", ts, true, [0, 0, 0, 2_000], 0), reply_on("claude-opus-5-5", "o2", ts, true, [0, 0, 0, 4_500], 0)], since, &Runs::default());
+        assert_eq!(some.model_est().map(|e| (e.now, e.on, e.stays)), Some((1_300, [1_700, 1_300, 1_100, 910], 4_500)));
+        // (at the floor, 10 cents on Opus 5.5: shown)
+        let floor = count("models-floor", &[main, reply_on("claude-opus-5-5", "o1", ts, true, [0, 0, 0, 5_000], 0)], since, &Runs::default());
+        assert_eq!(floor.model_est().map(|e| (e.now, e.on)), Some((FLOOR, [2_000, 1_000, 500, 25])));
     }
 }

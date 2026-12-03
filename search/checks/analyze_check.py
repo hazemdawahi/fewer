@@ -26,8 +26,17 @@ handoff card; not what read-ahead did not give whole, a `fewer web --help`, a `f
 background, a `fewer read` Claude Code showed in part), each switch on with Python's own estimate
 (capped), the summary's "about" and "estimated"; read-ahead turned off, Fewer off: not theirs. Then
 the page's own tests (map_page/run.js) with node or bun when one is found (passed over, and said,
-when neither is). Every process gets a made-up HOME and agents' folders (safe_env.py); WORK is a new
-scratch folder.
+when neither is). Then the helpers on another model (the model estimate), in a store and a Claude
+Code folder of their own: helpers and a workflow's agent on Opus 5.5, Sonnet 5.5, Haiku 5.5 (a
+prompt of 100K tokens and one past it), Fable 5.2 and a model with no list price, cache writes kept
+an hour, a fork of the chat and a `fewer workflow` run's own session (on their own model's prices
+on every model: no setting moves them), a fewer helper run with no transcript, the chat itself never
+counted: --json's block (cents to the hundredth, the system, Claude Code's folder the usual one or
+another, what CLAUDE_CODE_SUBAGENT_MODEL and its FORCE set already, from settings.json or the
+environment, and which of the two holds each, whatever it says) against Python's own copy of the API
+list prices, the summary's line (only the lines not set already), the page;
+nothing with all that moves on Haiku 5.5, no helper, or under 10 cents. Every process gets a
+made-up HOME and agents' folders (safe_env.py); WORK is a new scratch folder.
 """
 import datetime, importlib.util, json, math, os, pty, re, select, shutil, subprocess, sys, time
 
@@ -639,6 +648,234 @@ if runner:
     ok(r.returncode == 0 and re.fullmatch(r"\d+ passed, 0 failed", last) is not None, "the page's tests (%s): exit %d\n%s%s" % (runner, r.returncode, r.stdout[-4000:], r.stderr[-2000:]))
 else:
     print("the page's tests: passed over, as neither node nor bun is on PATH (map_page/run.js runs with either)")
+
+# 10. the helpers on another model: what the helpers' and workflows' replies cost at the API's list
+# prices on the model each ran on, and the same tokens on each model the benchmark measured, in
+# cents to the hundredth; never the chat itself. In a store and a Claude Code folder of their own
+# (in a made-up home folder of its own, as ~/.claude: "usual" with that home, "set" with another).
+PRICES = {  # dollars per million tokens: input, cache writes kept 5 minutes, kept an hour, cache reads, output
+    "claude-fable-5-2": (8, 10, 16, 0.20, 40), "claude-opus-5-5": (4, 5, 8, 0.20, 20),
+    "claude-sonnet-5-5": (2, 2.5, 4, 0.10, 10), "claude-haiku-5-5": (0.10, 0.125, 0.20, 0.01, 0.50),
+}
+HAIKU_PAST = (0.50, 0.625, 1.00, 0.05, 2.50)  # Haiku 5.5, a prompt past 100K tokens
+BENCHED = ["claude-fable-5-2", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"]
+NAMES = {"claude-fable-5-2": "Fable 5.2", "claude-opus-5-5": "Opus 5.5", "claude-sonnet-5-5": "Sonnet 5.5", "claude-haiku-5-5": "Haiku 5.5"}
+
+
+def price(model, u, hour):
+    r = HAIKU_PAST if model == "claude-haiku-5-5" and u[0] + u[1] + u[2] > 100000 else PRICES[model]
+    return (u[0] * r[0] + (u[1] - hour) * r[1] + hour * r[2] + u[2] * r[3] + u[3] * r[4]) / 1e6
+
+
+def units(d):
+    """Dollars in whole hundredths of a cent, as fewer counts the estimate."""
+    return int(d * 10000 + 0.5)
+
+
+def dollars(u):
+    c = (u + 50) // 100
+    return "under $0.01" if c == 0 else "$%s" % format((u + 5000) // 10000, ",") if c >= 10000 else "$%d.%02d" % (c // 100, c % 100)
+
+
+def and_list(v):
+    return v[0] if len(v) == 1 else ", ".join(v[:-1]) + " and " + v[-1]
+
+
+# (the system fewer runs on, as its data names it: Rust's std::env::consts::OS)
+OS_ID = {"darwin": "macos", "win32": "windows"}.get(sys.platform, sys.platform)
+M_WORK = WORK + "/models"
+M_HOME, M_CLAUDE = M_WORK + "/store", M_WORK + "/home/.claude"
+M_FOLDER = os.path.join(M_CLAUDE, "projects", "-made-up-proj")
+os.makedirs(M_HOME)
+os.makedirs(M_FOLDER)
+with open(M_HOME + "/config", "w") as f:
+    f.write("dna = off\nsessions = on\nsavers.on = %s\n" % ON)
+SID_M = "12121212-0000-4000-8000-000000000012"
+m = Chat(SID_M)
+m.said(when(1), "look into the parser, review it, and run the release workflow")
+m.reply("mm1", when(1, 5), (3, 40000, 300000, 2000), [tool("z1", "Agent", "help", prompt="look", subagent_type="Explore"), tool("z2", "Workflow", "help", script="release"),
+                                                       tool("z3", "Agent", "help", prompt="try it", subagent_type="fork")])
+with open(os.path.join(M_FOLDER, SID_M + ".jsonl"), "w") as f:
+    f.write("".join(json.dumps(o) + "\n" for o in m.lines))
+
+
+def helper_on(rel, model, replies, meta, moves=True, sid=SID_M):
+    """A helper's own file in Claude Code's layout (of chat `sid`), each reply on `model`, its cache writes by how long they
+    are kept: its replies as (model, usage, hour, whether a setting moves them)."""
+    p = os.path.join(M_FOLDER, sid, rel)
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    with open(p, "w") as f:
+        for mid, t, u, hour in replies:
+            usage = {"input_tokens": u[0], "cache_creation_input_tokens": u[1], "cache_read_input_tokens": u[2], "output_tokens": u[3],
+                     "cache_creation": {"ephemeral_5m_input_tokens": u[1] - hour, "ephemeral_1h_input_tokens": hour}}
+            f.write(json.dumps({"type": "assistant", "cwd": PROJ, "sessionId": sid, "isSidechain": True, "timestamp": t,
+                                "message": {"id": mid, "model": model, "role": "assistant", "content": [{"type": "text", "text": "x"}], "usage": usage}}) + "\n")
+    with open(p[:-len(".jsonl")] + ".meta.json", "w") as f:
+        json.dump(meta, f)
+    return [(model, u, hour, moves) for _, _, u, hour in replies]
+
+
+def helpers_on(models):
+    """The helpers, each on the model `models` gives it (by its kind; a fork of the chat by the call that started it, which
+    no setting moves): their replies as (model, usage, hour, moves)."""
+    return (helper_on("subagents/agent-e1.jsonl", models["explore"], [("e1a", when(1, 10), (120, 24000, 90000, 5000), 24000), ("e1b", when(1, 20), (60, 12000, 110000, 7000), 0)], {"agentType": "Explore", "isBuiltIn": True})
+            + helper_on("subagents/workflows/wf_1/agent-w1.jsonl", models["workflow"], [("w1a", when(1, 30), (250, 35000, 160000, 9000), 35000)], {"agentType": "workflow-subagent", "inWorkflowRun": True})
+            + helper_on("subagents/agent-g1.jsonl", models["general"], [("g1a", when(1, 40), (1000, 9000, 90000, 3000), 0), ("g1b", when(1, 50), (1000, 9000, 95000, 3000), 0)], {"agentType": "general-purpose", "isBuiltIn": True})
+            + helper_on("subagents/agent-r1.jsonl", models["review"], [("r1a", when(1, 60), (20, 6000, 50000, 1500), 6000)], {"agentType": "code-reviewer"})
+            + helper_on("subagents/agent-o1.jsonl", models["own"], [("o1a", when(1, 70), (9, 900, 9000, 90), 0)], {"agentType": "my-agent", "isBuiltIn": False})
+            + helper_on("subagents/agent-k1.jsonl", models["fork"], [("k1a", when(1, 75), (30, 8000, 60000, 2500), 8000)], {"toolUseId": "z3"}, moves=False))
+
+
+replies = helpers_on({"explore": "claude-opus-5-5", "workflow": "claude-sonnet-5-5", "general": "claude-haiku-5-5", "review": "claude-fable-5-2", "own": "claude-opus-4-7", "fork": "claude-opus-5-5"})
+# (a `fewer workflow` run Claude Code kept as a chat of its own: its own session's reply on Opus 5.5, on the chat's model
+# whatever the settings say, and its workflow agent's, which they move)
+SID_F = "13131313-0000-4000-8000-000000000013"
+fw = Chat(SID_F)
+fw.said(when(1, 85), "run the release workflow")
+fw.reply("fm1", when(1, 86), (5, 12000, 70000, 1500), [tool("y1", "Workflow", "help", script="release")])
+with open(os.path.join(M_FOLDER, SID_F + ".jsonl"), "w") as f:
+    f.write("".join(json.dumps(o) + "\n" for o in fw.lines))
+
+
+def flow_agent(model):
+    """The workflow run's agent, on `model`."""
+    return helper_on("subagents/workflows/wf_2/agent-w9.jsonl", model, [("w9a", when(1, 90), (40, 9000, 80000, 2000), 0)], {"agentType": "workflow-subagent", "inWorkflowRun": True}, sid=SID_F)
+
+
+replies += [("claude-opus-5-5", (5, 12000, 70000, 1500), 0, False)] + flow_agent("claude-opus-5-5")
+# (a fewer helper run of which no transcript is kept: helpers.jsonl names no model; the workflow run's line, its tokens
+# counted from its chat)
+with open(M_HOME + "/helpers.jsonl", "w") as f:
+    f.write(json.dumps({"time": when(1, 80, z=False), "kind": "helper", "ok": True, "turns": 2, "tokens": 30000, "output": 1000, "session": "", "parent": SID_M}) + "\n")
+    f.write(json.dumps({"time": when(1, 95, z=False), "kind": "workflow", "ok": True, "turns": 2, "tokens": 180000, "output": 3500, "session": SID_F, "parent": SID_M}) + "\n")
+ran, unpriced, stays, on = {}, 31000, 0, [0.0] * 4
+for model, u, hour, moves in replies:
+    if model not in PRICES:
+        unpriced += sum(u)
+        continue
+    tokens, cost = ran.get(model, (0, 0.0))
+    here = price(model, u, hour)
+    ran[model] = (tokens + sum(u), cost + here)
+    stays += 0 if moves else sum(u)
+    for j, other in enumerate(BENCHED):
+        on[j] += price(other, u, hour) if moves else here
+ran_list = sorted(([BENCHED.index(k), k, t, units(c)] for k, (t, c) in ran.items()), key=lambda x: (-x[2], x[0]))
+now = sum(x[3] for x in ran_list)
+on_units = [units(x) for x in on]
+# (cents to the hundredth; Claude Code's folder not the one in the safe home folder: "set")
+want_models = {"ran": [{"id": k, "tokens": t, "cents": u / 100} for _, k, t, u in ran_list], "unpriced": unpriced, "stays": stays,
+               "on": [{"id": BENCHED[j], "cents": on_units[j] / 100} for j in range(4)], "os": OS_ID, "claudeDir": "set", "setModel": "", "setForce": False,
+               "setModelFrom": "", "setForceFrom": ""}
+# (no hundredth of a cent of it near a half, where the two sums could round apart)
+ok(all(abs(x * 10000 - math.floor(x * 10000) - 0.5) > 0.01 for x in on + [c for _, c in ran.values()]), "the made-up costs are clear of half a hundredth of a cent: %r" % on)
+m_env = safe.env(FEWER_HOME=M_HOME, FEWER_CLAUDE_DIR=M_CLAUDE, FEWER_OPEN_BIN=WORK + "/bin/opener")
+code, out, err = run("--json", e=m_env)
+got = json.loads(out) if code == 0 else {}
+ok(got.get("models") == want_models, "the model estimate:\n%r\nwant\n%r" % (got.get("models"), want_models))
+# (the same with the home folder the Claude Code folder is in, as ~/.claude: "usual")
+code, out, err = run("--json", e=safe.env(FEWER_HOME=M_HOME, FEWER_CLAUDE_DIR=M_CLAUDE, FEWER_OPEN_BIN=WORK + "/bin/opener", HOME=M_WORK + "/home"))
+ok(code == 0 and json.loads(out).get("models") == dict(want_models, claudeDir="usual"), "Claude Code's folder in the home folder: %s" % out[-400:])
+SAMPLE_MODELS = json.load(open(os.path.join(HERE, "map_page", "sample_models.json")))
+ok(list(got) == list(SAMPLE_MODELS) == list(SAMPLE) + ["models"], "the data's keys, the block last: %r" % list(got))
+ok(list(got.get("models", {})) == list(SAMPLE_MODELS["models"]), "the block's keys in the sample's order, where each is set last: %r" % list(got.get("models", {})))
+helper_tokens = sum(k["tokens"] for k in got.get("agents", {}).get("kinds", []) if k["id"] != "main")
+ok(sum(x["tokens"] for x in got.get("models", {}).get("ran", [])) + got.get("models", {}).get("unpriced", -1) == helper_tokens, "priced or not, the helpers' tokens: %r" % got.get("agents"))
+print("the model estimate: %s" % json.dumps(got.get("models")))
+less = ["%s on %s" % (dollars(on_units[j]), NAMES[BENCHED[j]]) for j in range(4) if on_units[j] < now]
+cheapest = max((j for j in range(4) if on_units[j] == min(on_units)))
+# (after a blank line below what could save more: no saving of Fewer's)
+head = ("\n\n  Helpers and workflows on another model, at API list prices (December 2026): about %s as they ran (%s; left out: %sK tokens whose model has no list price here or is not recorded), %s. "
+        "Forks of your chats and fewer workflow's own sessions (%sK tokens) stay on the chat's model, so each amount has them as they ran. Answers may differ. On a Claude plan, a smaller model also uses less of its limits. ") % (
+    dollars(now), and_list([NAMES[k] for _, k, _, _ in ran_list]), round(unpriced / 1000), and_list(less), round(stays / 1000))
+want_line = head + ("To try %s: \"CLAUDE_CODE_SUBAGENT_MODEL\": \"%s\" and \"CLAUDE_CODE_SUBAGENT_MODEL_FORCE\": \"1\" in the \"env\" of Claude Code's settings.json "
+                    "(the second moves Explore, Plan and the helpers given a model of their own too).\n") % (NAMES[BENCHED[cheapest]], BENCHED[cheapest])
+code, out, err = run("--no-open", e=m_env)
+print(out)
+ok(code == 0 and out.count(want_line) == 1 and out.index(want_line) < out.index("Your Fewer map: "), "the summary's line:\n%s\nwant\n%s" % (out, want_line))
+page = open(M_HOME + "/map/index.html").read()
+ok(json.loads(data_of(page) or "{}").get("models") == want_models, "the page holds the block")
+# what is set already: CLAUDE_CODE_SUBAGENT_MODEL in the "env" of Claude Code's settings.json (an alias), FORCE's line
+# alone; FORCE in fewer's environment too (on as Claude Code takes it: 1, true, yes or on, in any letter case), or both
+# in settings.json, nothing to add; another model there and one in the environment: settings.json's (its value takes the
+# place of a shell's), both lines; FORCE there not on ("no") and on in the environment: settings.json's, so off, both
+# lines; the model "inherit" there: none named, but set there; both in the environment alone (a dated id, FORCE on): the
+# model's line alone; FORCE alone: the same
+def m_env_with(**v):
+    return safe.env(FEWER_HOME=M_HOME, FEWER_CLAUDE_DIR=M_CLAUDE, FEWER_OPEN_BIN=WORK + "/bin/opener", **v)
+
+
+with open(M_CLAUDE + "/settings.json", "w") as f:
+    json.dump({"env": {"CLAUDE_CODE_SUBAGENT_MODEL": "haiku"}}, f)
+code, out, err = run("--json", e=m_env)
+ok(code == 0 and json.loads(out).get("models") == dict(want_models, setModel="claude-haiku-5-5", setModelFrom="settings"), "set in settings.json: %s" % out[-400:])
+code, out, err = run("--no-open", e=m_env)
+force_line = head + "CLAUDE_CODE_SUBAGENT_MODEL names Haiku 5.5 already; to move Explore, Plan and the helpers given a model of their own too: \"CLAUDE_CODE_SUBAGENT_MODEL_FORCE\": \"1\" in the \"env\" of Claude Code's settings.json.\n"
+ok(code == 0 and out.count(force_line) == 1, "set in settings.json: FORCE's line alone:\n%s" % out)
+both_line = head + "CLAUDE_CODE_SUBAGENT_MODEL and CLAUDE_CODE_SUBAGENT_MODEL_FORCE put them on Haiku 5.5 already: what ran on another model most likely ran before they were set.\n"
+for force in ["1", "yes", "On", "TRUE"]:
+    code, out, err = run("--no-open", e=m_env_with(CLAUDE_CODE_SUBAGENT_MODEL_FORCE=force))
+    ok(code == 0 and out.count(both_line) == 1, "both set (FORCE %r): nothing to add:\n%s" % (force, out))
+with open(M_CLAUDE + "/settings.json", "w") as f:
+    json.dump({"env": {"CLAUDE_CODE_SUBAGENT_MODEL": "haiku", "CLAUDE_CODE_SUBAGENT_MODEL_FORCE": "yes"}}, f)
+code, out, err = run("--json", e=m_env)
+ok(code == 0 and json.loads(out).get("models") == dict(want_models, setModel="claude-haiku-5-5", setForce=True, setModelFrom="settings", setForceFrom="settings"),
+   "both in settings.json, FORCE yes: %s" % out[-400:])
+with open(M_CLAUDE + "/settings.json", "w") as f:
+    json.dump({"env": {"CLAUDE_CODE_SUBAGENT_MODEL": "sonnet"}}, f)
+e_other = m_env_with(CLAUDE_CODE_SUBAGENT_MODEL="haiku")
+code, out, err = run("--json", e=e_other)
+ok(code == 0 and json.loads(out).get("models") == dict(want_models, setModel="claude-sonnet-5-5", setModelFrom="settings"), "settings.json's model, not the environment's: %s" % out[-400:])
+code, out, err = run("--no-open", e=e_other)
+ok(code == 0 and out.count(want_line) == 1 and "export " not in out, "settings.json's model, not the environment's: both lines, in settings.json:\n%s" % out)
+ok(json.loads(data_of(open(M_HOME + "/map/index.html").read()) or "{}").get("models", {}).get("setModelFrom") == "settings", "the page holds where it is set")
+with open(M_CLAUDE + "/settings.json", "w") as f:
+    json.dump({"env": {"CLAUDE_CODE_SUBAGENT_MODEL_FORCE": "no"}}, f)
+e_force_off = m_env_with(CLAUDE_CODE_SUBAGENT_MODEL_FORCE="1")
+code, out, err = run("--json", e=e_force_off)
+ok(code == 0 and json.loads(out).get("models") == dict(want_models, setForceFrom="settings"), "FORCE off in settings.json, on in the environment: %s" % out[-400:])
+code, out, err = run("--no-open", e=e_force_off)
+ok(code == 0 and out.count(want_line) == 1 and "export " not in out, "FORCE off in settings.json: both lines, in settings.json:\n%s" % out)
+ok(json.loads(data_of(open(M_HOME + "/map/index.html").read()) or "{}").get("models", {}).get("setForceFrom") == "settings", "the page holds where FORCE is set")
+with open(M_CLAUDE + "/settings.json", "w") as f:
+    json.dump({"env": {"CLAUDE_CODE_SUBAGENT_MODEL": "inherit"}}, f)
+code, out, err = run("--json", e=e_other)
+ok(code == 0 and json.loads(out).get("models") == dict(want_models, setModelFrom="settings"), "\"inherit\" in settings.json, a model in the environment: %s" % out[-400:])
+code, out, err = run("--no-open", e=e_other)
+ok(code == 0 and out.count(want_line) == 1, "\"inherit\" in settings.json: both lines:\n%s" % out)
+os.remove(M_CLAUDE + "/settings.json")
+e_both = m_env_with(CLAUDE_CODE_SUBAGENT_MODEL="claude-sonnet-5-5-20261201", CLAUDE_CODE_SUBAGENT_MODEL_FORCE="true")
+code, out, err = run("--json", e=e_both)
+ok(code == 0 and json.loads(out).get("models") == dict(want_models, setModel="claude-sonnet-5-5", setForce=True, setModelFrom="shell", setForceFrom="shell"),
+   "set in the environment: %s" % out[-400:])
+model_line = head + ("To try %s: \"CLAUDE_CODE_SUBAGENT_MODEL\": \"%s\" in the \"env\" of Claude Code's settings.json (CLAUDE_CODE_SUBAGENT_MODEL_FORCE is on already: "
+                     "it moves Explore, Plan and the helpers given a model of their own too).\n") % (NAMES[BENCHED[cheapest]], BENCHED[cheapest])
+code, out, err = run("--no-open", e=e_both)
+ok(code == 0 and out.count(model_line) == 1, "FORCE on already, another model: the model's line alone:\n%s" % out)
+e_force = m_env_with(CLAUDE_CODE_SUBAGENT_MODEL_FORCE="on")
+code, out, err = run("--json", e=e_force)
+ok(code == 0 and json.loads(out).get("models") == dict(want_models, setForce=True, setForceFrom="shell"), "FORCE alone, on: %s" % out[-400:])
+code, out, err = run("--no-open", e=e_force)
+ok(code == 0 and out.count(model_line) == 1, "FORCE alone: the model's line alone:\n%s" % out)
+# all of them a setting moves on Haiku 5.5, the cheapest (the one past 100K tokens at its dearer price too), the fork and
+# the workflow run's own session on Opus 5.5 still: none of it
+helpers_on({"explore": "claude-haiku-5-5", "workflow": "claude-haiku-5-5", "general": "claude-haiku-5-5", "review": "claude-haiku-5-5", "own": "claude-opus-4-7", "fork": "claude-opus-5-5"})
+flow_agent("claude-haiku-5-5")
+code, out, err = run("--json", e=m_env)
+ok(code == 0 and "models" not in json.loads(out), "all on Haiku 5.5: no block: %s" % out[-300:])
+code, out, err = run("--no-open", e=m_env)
+ok(code == 0 and "another model" not in out, "all on Haiku 5.5: no line:\n%s" % out)
+# no helper at all (the chat on Opus 5.5 alone, and the fewer runs with no model): none of it
+shutil.rmtree(os.path.join(M_FOLDER, SID_M))
+shutil.rmtree(os.path.join(M_FOLDER, SID_F))
+os.remove(os.path.join(M_FOLDER, SID_F + ".jsonl"))
+code, out, err = run("--json", e=m_env)
+ok(code == 0 and "models" not in json.loads(out) and "another model" not in run("--no-open", e=m_env)[1], "no helper: none of it: %s" % out[-300:])
+# one Explore helper on Opus 5.5 for $0.00554, under 10 cents (82% more on Fable 5.2, half on
+# Sonnet 5.5: too little to tell apart to the cent): none of it
+little = helper_on("subagents/agent-e1.jsonl", "claude-opus-5-5", [("e1a", when(1, 10), (10, 100, 5000, 200), 0)], {"agentType": "Explore", "isBuiltIn": True})
+ok(units(price(*little[0][:3])) == 55, "the little helper's cost: %r" % (price(*little[0][:3]),))
+code, out, err = run("--json", e=m_env)
+ok(code == 0 and "models" not in json.loads(out) and "another model" not in run("--no-open", e=m_env)[1], "under 10 cents: none of it: %s" % out[-300:])
 
 print("FAILED: %d" % len(fails) if fails else "ALL PASSED")
 sys.exit(1 if fails else 0)

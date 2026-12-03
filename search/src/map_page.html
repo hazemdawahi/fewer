@@ -7,8 +7,8 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
 <title>Fewer map</title>
 <style>
-:root{--bg:#F6F6FB;--card:#FFFFFF;--line:#E4E4EF;--ink:#1E1B4B;--text:#1F2937;--muted:#5B6474;--brand:#4F46E5;--save:#0F766E;--mark:#1E1B4B}
-@media (prefers-color-scheme: dark){:root{--bg:#0B0A1A;--card:#15142E;--line:#2A2850;--ink:#EEF2FF;--text:#E5E7EB;--muted:#A3ACC2;--brand:#A5B4FC;--save:#2DD4BF;--mark:#312E81}}
+:root{--bg:#F6F6FB;--card:#FFFFFF;--line:#E4E4EF;--ink:#1E1B4B;--text:#1F2937;--muted:#5B6474;--brand:#4F46E5;--save:#0F766E;--mark:#1E1B4B;--more:#B91C1C;--pick:rgba(15,118,110,.07);--code:#F1F1F8}
+@media (prefers-color-scheme: dark){:root{--bg:#0B0A1A;--card:#15142E;--line:#2A2850;--ink:#EEF2FF;--text:#E5E7EB;--muted:#A3ACC2;--brand:#A5B4FC;--save:#2DD4BF;--mark:#312E81;--more:#FCA5A5;--pick:rgba(45,212,191,.08);--code:#0E0D22}}
 *,*::before,*::after{box-sizing:border-box}
 [hidden]{display:none!important}
 html,body{margin:0;background:var(--bg)}
@@ -162,6 +162,31 @@ h2:focus:not(:focus-visible){outline:none}
 .kind-s{font-size:12px;font-weight:800;color:#5EEAD4}
 .kind.zero .kind-s{color:#A5B4FC}
 .pn-foot{margin:0;font-size:12px;line-height:1.5;color:#A5B4FC}
+.models{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:20px 22px 18px;display:flex;flex-direction:column;gap:14px;animation:tmRise .5s ease-out .1s backwards}
+.models-head{display:flex;flex-direction:column;gap:4px}
+.models h2{margin:0;font-size:18px;line-height:1.3;color:var(--ink)}
+.models-head p{margin:0;font-size:14px;line-height:1.45;color:var(--muted);overflow-wrap:anywhere}
+.mrows{display:flex;flex-direction:column;gap:4px}
+.mrow{-webkit-appearance:none;appearance:none;width:100%;margin:0;display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px;padding:8px 10px;border-radius:12px;border:1px solid transparent;background:transparent;color:var(--text);text-align:left}
+button.mrow{cursor:pointer}
+button.mrow:hover{border-color:var(--line)}
+button.mrow:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
+.mrow[aria-pressed="true"]{border-color:var(--save);background:var(--pick)}
+.mrow-l{flex:0 0 220px;min-width:0;display:flex;flex-direction:column;gap:1px}
+.mrow-n{font-size:14px;font-weight:700;color:var(--ink)}
+.mrow-s{font-size:12px;font-weight:700;color:var(--muted)}
+.mrow-s.less{color:var(--save)}
+.mrow-s.more{color:var(--more)}
+.mrow-t{flex:1 1 200px;min-width:120px;height:12px;border-radius:6px;background:var(--line);overflow:hidden;display:flex}
+.mrow-b{display:block;height:100%;border-radius:6px;background:var(--brand)}
+.mrow-b.less{background:var(--save)}
+.mrow-b.more{background:var(--more)}
+.mrow-v{flex:0 0 auto;min-width:108px;margin-left:auto;text-align:right;font-size:14px;font-weight:800;color:var(--ink)}
+.mtry{display:flex;flex-direction:column;gap:6px;padding:12px 14px;border-radius:14px;background:var(--pick)}
+.mtry p{margin:0;font-size:13px;line-height:1.45;color:var(--text);overflow-wrap:anywhere}
+.mtry .mtry-n{font-size:12px;color:var(--muted)}
+.mcode{display:block;white-space:pre-wrap;overflow-wrap:anywhere;padding:8px 10px;border-radius:8px;border:1px solid var(--line);background:var(--code);color:var(--ink);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:13px;line-height:1.4}
+.mfoot{margin:0;font-size:12px;line-height:1.5;color:var(--muted);overflow-wrap:anywhere}
 .foot{display:flex;flex-wrap:wrap;justify-content:center;gap:6px 14px;font-size:13px;line-height:1.5;color:var(--muted);text-align:center}
 .none{max-width:640px;margin:48px auto;padding:0 16px;font-size:16px;line-height:1.5;color:var(--text)}
 @media (prefers-reduced-motion: reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
@@ -244,6 +269,22 @@ h2:focus:not(:focus-visible){outline:none}
 <div class="group" id="fm-groups"></div>
 <p class="pn-foot" id="fm-pfoot"></p>
 </aside>
+</section>
+
+<section class="models" id="fm-models" aria-labelledby="fm-models-title" hidden>
+<div class="models-head">
+<h2 id="fm-models-title">Your helpers on another model</h2>
+<p id="fm-models-lead"></p>
+</div>
+<div class="mrows" id="fm-mrows"></div>
+<div class="mtry">
+<p id="fm-mtry"></p>
+<code class="mcode" id="fm-mset"></code>
+<p id="fm-mshell">Or in a terminal, before you start Claude Code:</p>
+<code class="mcode" id="fm-mexport"></code>
+<p class="mtry-n" id="fm-mnote"></p>
+</div>
+<p class="mfoot" id="fm-mfoot"></p>
 </section>
 
 <footer class="foot">
@@ -341,6 +382,17 @@ h2:focus:not(:focus-visible){outline:none}
     fewer: { name: "Fewer's helpers", short: "Fewer", one: "agent", many: "agents" },
     own: { name: "Your own agents", short: "Your own", one: "agent", many: "agents" }
   };
+  // The models the helpers' work is priced on (the map's "models" block, by the API's ids): the
+  // four Fewer's model benchmark measured, dearest first, then the others the price table knows.
+  const BENCHED = ["claude-fable-5-2", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"];
+  const MODEL = {
+    "claude-fable-5-2": "Fable 5.2", "claude-opus-5-5": "Opus 5.5", "claude-sonnet-5-5": "Sonnet 5.5", "claude-haiku-5-5": "Haiku 5.5",
+    "claude-mythos-5-2": "Mythos 5.2", "claude-fable-5-1": "Fable 5.1", "claude-mythos-5-1": "Mythos 5.1", "claude-fable-5": "Fable 5", "claude-mythos-5": "Mythos 5",
+    "claude-opus-5": "Opus 5", "claude-opus-4-8": "Opus 4.8", "claude-sonnet-5": "Sonnet 5"
+  };
+  // The least the helpers must have cost as they ran for the model part to show, in cents (fewer
+  // analyze's FLOOR): below it, dollars said to the cent could not tell the models apart.
+  const MODEL_FLOOR = 10;
   const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   const HEAT = [
     { min: 30e6, c: "#EF4444", dot: "#FCA5A5", line: "rgba(239,68,68,.5)", glow: "rgba(239,68,68,.55)", hot: true },
@@ -376,6 +428,17 @@ h2:focus:not(:focus-visible){outline:none}
     return r === 0 && a > 0 ? "under 1%" : r + "%";
   }
   function cap(s) { return s.charAt(0).toUpperCase() + s.slice(1); }
+  // Cents (to the hundredth) as dollars, as fewer analyze's summary says them: "$0.87", "$26.17",
+  // "$412" from $100 on, "under $0.01".
+  function fmtUsd(c) {
+    const x = num(c), whole = Math.round(x);
+    if (whole === 0) return "under $0.01";
+    if (whole >= 10000) return "$" + fmtCount(Math.round(x / 100));
+    return "$" + Math.floor(whole / 100) + "." + (whole % 100 < 10 ? "0" : "") + (whole % 100);
+  }
+  function aboutUsd(c) { return Math.round(num(c)) > 0 ? "about " + fmtUsd(c) : fmtUsd(c); }
+  // The data's cents in whole hundredths of a cent, so that sums and comparisons are exact.
+  function units(c) { return Math.round(num(c) * 100); }
   function period(days) {
     if (days === 30 || days === 31) return "last month";
     if (days === 7) return "last week";
@@ -424,10 +487,35 @@ h2:focus:not(:focus-visible){outline:none}
       });
       if (kinds.length) agents = { peak: num(o.agents.peak), kinds: kinds };
     }
+    // (the model estimate, when the data has it: the models the page knows, each once, their
+    // amounts in hundredths of a cent; whether fewer ran on Windows, and whether Claude Code's
+    // folder is the one CLAUDE_CONFIG_DIR names, for where the lines go; what
+    // CLAUDE_CODE_SUBAGENT_MODEL names already, a model the page knows or "other", else none,
+    // whether CLAUDE_CODE_SUBAGENT_MODEL_FORCE is on, and whether settings.json's "env" sets
+    // CLAUDE_CODE_SUBAGENT_MODEL, and CLAUDE_CODE_SUBAGENT_MODEL_FORCE: data of before does not
+    // say, so as not)
+    let models = null;
+    if (isObj(o.models) && Array.isArray(o.models.ran) && Array.isArray(o.models.on)) {
+      const ran = [], rseen = [];
+      o.models.ran.forEach(function (m) {
+        if (!isObj(m) || typeof m.id !== "string" || !own(MODEL, m.id) || rseen.indexOf(m.id) >= 0) return;
+        rseen.push(m.id);
+        ran.push({ id: m.id, tokens: num(m.tokens), units: units(m.cents) });
+      });
+      const on = [];
+      BENCHED.forEach(function (id) {
+        const m = o.models.on.filter(function (x) { return isObj(x) && x.id === id; })[0];
+        if (m) on.push({ id: id, units: units(m.cents) });
+      });
+      if (ran.length && on.length) {
+        const set = o.models.setModel === "other" || (typeof o.models.setModel === "string" && own(MODEL, o.models.setModel)) ? o.models.setModel : "";
+        models = { ran: ran, unpriced: num(o.models.unpriced), stays: num(o.models.stays), on: on, windows: o.models.os === "windows", dirSet: o.models.claudeDir === "set", setModel: set, setForce: o.models.setForce === true, setInSettings: o.models.setModelFrom === "settings", forceInSettings: o.models.setForceFrom === "settings" };
+      }
+    }
     return {
       days: Math.round(num(o.days)), chats: num(o.chats), messages: num(o.messages), replies: num(o.replies),
       made: parseDate(o.made), since: parseDate(o.fewerSince), estimate: o.estimate === true,
-      acts: acts, switches: switches, agents: agents
+      acts: acts, switches: switches, agents: agents, models: models
     };
   }
 
@@ -521,6 +609,41 @@ h2:focus:not(:focus-visible){outline:none}
   function agentsLine(info) {
     if (Math.round(info.runs) < 1) return "No agents";
     return plural(info.runs, "agent", "agents") + (Math.round(info.peak) > 1 ? " · up to " + fmtCount(info.peak) + " at once" : "");
+  }
+
+  // How much dearer, from hundredths of a cent: "N% more" below twice as much, then "N times as
+  // much" (to a tenth below 10: "4.8 times as much", "38 times as much").
+  function dearer(c, now) {
+    if (Math.round(((c - now) / now) * 100) < 100) return pct(c - now, now) + " more";
+    const x = c / now;
+    return (x < 9.95 ? String(Math.round(x * 10) / 10) : fmtCount(x)) + " times as much";
+  }
+
+  // The model part: what the helpers cost as they ran (the models they ran on, each with its share
+  // of their tokens when more than one) and the same work on each model the benchmark measured
+  // (not the one they all ran on: that is how they ran), each cheaper or dearer, from hundredths of
+  // a cent; the cheapest picked for the lines. Null when they cost less than MODEL_FLOOR as they
+  // ran, or no model would cost less: then the page shows none of it.
+  function modelsView(d) {
+    const m = d.models;
+    if (!m) return null;
+    const now = m.ran.reduce(function (s, x) { return s + x.units; }, 0);
+    if (now < MODEL_FLOOR * 100) return null;
+    const tokens = m.ran.reduce(function (s, x) { return s + x.tokens; }, 0);
+    const only = m.ran.length === 1 ? m.ran[0].id : null;
+    const rows = m.on.filter(function (x) { return x.id !== only; }).map(function (x) {
+      const c = x.units;
+      const tone = c < now ? "less" : c > now ? "more" : "";
+      const diff = c < now ? pct(now - c, now) + " less" : c > now ? dearer(c, now) : "the same";
+      return { id: x.id, name: MODEL[x.id], units: c, tone: tone, diff: diff };
+    });
+    if (!rows.some(function (r) { return r.units < now; })) return null;
+    let pick = rows[0];
+    rows.forEach(function (r) { if (r.units <= pick.units) pick = r; });
+    // (the shares are of the tokens, not of the dollars)
+    const ran = only ? MODEL[only] : m.ran.map(function (x, i) { return pct(x.tokens, tokens) + (i === 0 ? " of tokens on " : " on ") + MODEL[x.id]; }).join(" · ");
+    const top = rows.reduce(function (t, r) { return Math.max(t, r.units); }, now);
+    return { now: now, ran: ran, rows: rows, pick: pick.id, top: top, unpriced: m.unpriced, stays: m.stays, windows: m.windows, dirSet: m.dirSet, setModel: m.setModel, setForce: m.setForce, setInSettings: m.setInSettings, forceInSettings: m.forceInSettings };
   }
 
   function at(ang) {
@@ -746,7 +869,85 @@ h2:focus:not(:focus-visible){outline:none}
       select(ui, "you");
       if (inPanel) byId("fm-ptitle").focus();
     });
+    buildModels(ui);
     return ui;
+  }
+
+  // The model part, apart from the map: it never changes with a preview, and nothing in it is a
+  // switch (Fewer never sets the model: the line is the person's to add).
+  function buildModels(ui) {
+    const d = ui.d, E = ui.E, v = modelsView(d);
+    ui.byId("fm-models").hidden = !v;
+    ui.mrows = [];
+    if (!v) return;
+    const per = period(d.days);
+    ui.byId("fm-models-lead").textContent = "About what your helpers and workflows cost " + (/^the /.test(per) ? "in " + per : per) + " at API list prices, and what the same work would cost on another Claude model. Answers may differ.";
+    const list = ui.byId("fm-mrows");
+    const fill = function (el, name, sub, tone, u) {
+      const l = el.appendChild(E("span", "mrow-l"));
+      l.appendChild(E("span", "mrow-n", name));
+      l.appendChild(E("span", "mrow-s" + (tone ? " " + tone : ""), sub));
+      const t = el.appendChild(E("span", "mrow-t"));
+      t.setAttribute("aria-hidden", "true");
+      const b = t.appendChild(E("span", "mrow-b" + (tone ? " " + tone : "")));
+      b.style.width = (v.top > 0 ? Math.max(0.8, (u / v.top) * 100) : 0).toFixed(2) + "%";
+      el.appendChild(E("span", "mrow-v", aboutUsd(u / 100)));
+      return list.appendChild(el);
+    };
+    fill(E("div", "mrow now"), "As they ran", v.ran, "", v.now);
+    v.rows.forEach(function (r) {
+      const btn = fill(E("button", "mrow"), "On " + r.name, r.diff, r.tone, r.units);
+      btn.type = "button";
+      btn.addEventListener("click", function () { pickModel(ui, v, r.id); });
+      ui.mrows.push({ id: r.id, btn: btn });
+    });
+    // (the benchmark's tokens with Fewer on GitHub's Linux machine: Opus 5.5 176,494, Sonnet 5.5
+    // 176,784, Haiku 5.5 177,022, Fable 5.2 176,768; fewer analyze's PRICED)
+    ui.byId("fm-mfoot").textContent = "About: the same tokens at each model's list prices for the Claude API (Anthropic's, December 2026). It rests on one benchmark: with Fewer, the same 9 tasks on GitHub's Linux machine took about the same tokens on Opus 5.5, Sonnet 5.5, Haiku 5.5 and Fable 5.2 (176K to 177K). Your chats themselves are not in it: they stay on their model. Forks of your chats and fewer workflow's own sessions stay on the chat's model too, so every row has them as they ran" +
+      (v.stays > 0 ? " (" + fmtTok(v.stays) + " tokens)" : "") + ". On a Claude plan you pay no dollars per token, and a smaller model also uses less of your plan's limits." +
+      (v.unpriced > 0 ? " Left out: " + fmtTok(v.unpriced) + " tokens whose model has no list price here or is not recorded." : "");
+    pickModel(ui, v, v.pick);
+  }
+
+  // The lines for one model, as they go in the "env" of Claude Code's settings.json (in ~/.claude,
+  // on Windows %USERPROFILE%\.claude, or in the folder CLAUDE_CONFIG_DIR names) and in a shell (on
+  // Windows, PowerShell's form): CLAUDE_CODE_SUBAGENT_MODEL, and CLAUDE_CODE_SUBAGENT_MODEL_FORCE
+  // for Explore, Plan and the helpers given a model of their own; only what is not set already, and
+  // the shell's form only when settings.json's "env" sets neither of them (a value there takes the
+  // place of a shell's, so a shell's line would do nothing). A line for one "env" has already,
+  // whatever its value, says it takes the place of that one (so it is not there twice); else
+  // CLAUDE_CODE_SUBAGENT_MODEL's, that it takes the place of the model it names now.
+  function pickModel(ui, v, id) {
+    ui.mpick = id;
+    ui.mrows.forEach(function (r) { r.btn.setAttribute("aria-pressed", r.id === id ? "true" : "false"); });
+    const file = v.dirSet ? "in the folder CLAUDE_CONFIG_DIR names" : v.windows ? "%USERPROFILE%\\.claude\\settings.json" : "~/.claude/settings.json";
+    const name = MODEL[id], has = v.setModel === id, done = has && v.setForce;
+    const vars = (has ? [] : [["CLAUDE_CODE_SUBAGENT_MODEL", id]]).concat(v.setForce ? [] : [["CLAUDE_CODE_SUBAGENT_MODEL_FORCE", "1"]]);
+    const inEnv = " takes the place of the one in \"env\" now.", named = " takes the place of the model CLAUDE_CODE_SUBAGENT_MODEL names now.";
+    const placeM = v.setInSettings ? inEnv : v.setModel ? named : "";
+    let tryText, note;
+    if (done) {
+      tryText = "CLAUDE_CODE_SUBAGENT_MODEL and CLAUDE_CODE_SUBAGENT_MODEL_FORCE put your helpers and workflows on " + name + " already: what ran on another model most likely ran before you set them.";
+      note = "Answers may differ.";
+    } else if (has) {
+      tryText = "CLAUDE_CODE_SUBAGENT_MODEL names " + name + " already, but Explore, Plan and the helpers given a model of their own keep theirs. To move them too, add this line to \"env\" in Claude Code's settings.json (" + file + "):";
+      note = "It needs Claude Code 2.1.257 or later." + (v.forceInSettings ? " The line" + inEnv : "") + " Your choice: Fewer never sets it, and answers may differ.";
+    } else if (v.setForce) {
+      tryText = "To try " + name + " for your helpers and workflows, add this line to \"env\" in Claude Code's settings.json (" + file + "):";
+      note = "CLAUDE_CODE_SUBAGENT_MODEL_FORCE is on already: it moves Explore, Plan and the helpers given a model of their own too." + (placeM ? " The line" + placeM : "") + " Your choice: Fewer never sets it, and answers may differ.";
+    } else {
+      tryText = "To try " + name + " for your helpers and workflows, add these two lines to \"env\" in Claude Code's settings.json (" + file + "):";
+      note = "The second line moves Explore, Plan and the helpers given a model of their own too (Claude Code 2.1.257 or later)." +
+        (v.setInSettings && v.forceInSettings ? " Each" + inEnv : (placeM ? " The first" + placeM : "") + (v.forceInSettings ? " The second" + inEnv : "")) +
+        " Your choice: Fewer never sets them, and answers may differ.";
+    }
+    ui.byId("fm-mtry").textContent = tryText;
+    ui.byId("fm-mset").textContent = vars.map(function (x) { return "\"" + x[0] + "\": \"" + x[1] + "\""; }).join(",\n");
+    ui.byId("fm-mshell").textContent = v.windows ? "Or in PowerShell, before you start Claude Code:" : "Or in a terminal, before you start Claude Code:";
+    ui.byId("fm-mexport").textContent = vars.map(function (x) { return v.windows ? "$env:" + x[0] + " = \"" + x[1] + "\"" : "export " + x[0] + "=" + x[1]; }).join("\n");
+    ui.byId("fm-mset").hidden = done;
+    ["fm-mshell", "fm-mexport"].forEach(function (k) { ui.byId(k).hidden = done || v.setInSettings || v.forceInSettings; });
+    ui.byId("fm-mnote").textContent = note + " Pick another model above for its lines.";
   }
 
   function select(ui, sel) {
@@ -969,7 +1170,7 @@ h2:focus:not(:focus-visible){outline:none}
     num: num, fmtTok: fmtTok, fmtCount: fmtCount, plural: plural, period: period, heat: heat, parseData: parseData,
     sums: sums, preview: preview, bannerView: bannerView, bars: bars, rowView: rowView, agentsInfo: agentsInfo,
     agentsLine: agentsLine, agentSpots: agentSpots, panelView: panelView, at: at, dOf: dOf, sizeScale: sizeScale,
-    centerOnYou: centerOnYou, start: start, render: render
+    centerOnYou: centerOnYou, start: start, render: render, MODEL: MODEL, BENCHED: BENCHED, MODEL_FLOOR: MODEL_FLOOR, fmtUsd: fmtUsd, modelsView: modelsView
   };
   root.FewerMap = api;
   if (root.document) api.ui = start(root.document);

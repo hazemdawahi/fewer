@@ -3,8 +3,9 @@
 // Run: node search/checks/map_page/run.js  or  bun search/checks/map_page/run.js
 // (analyze_check.py runs them when node or bun is found). The page's own script runs against a
 // tiny fake DOM (fake_dom.js); nothing is loaded from anywhere. sample.json is the data contract's
-// example (version 1, agents included); FEWER_MAP_CONTRACT, when set, names the contract's text to
-// check it against.
+// example (version 1, agents included); sample_models.json is the same with the model estimate's
+// block (helpers and workflows on another model); FEWER_MAP_CONTRACT, when set, names the
+// contract's text to check them against.
 
 const fs = require("fs");
 const path = require("path");
@@ -14,6 +15,7 @@ const { parseHTML, all } = require("./fake_dom.js");
 const HTML = fs.readFileSync(path.join(__dirname, "..", "..", "src", "map_page.html"), "utf8");
 const SAMPLE_TEXT = fs.readFileSync(path.join(__dirname, "sample.json"), "utf8");
 const SAMPLE = JSON.parse(SAMPLE_TEXT);
+const SAMPLE_MODELS = JSON.parse(fs.readFileSync(path.join(__dirname, "sample_models.json"), "utf8"));
 const CONTRACT = process.env.FEWER_MAP_CONTRACT || "";
 
 let passed = 0, failed = 0;
@@ -101,6 +103,8 @@ test("sample.json has the contract's shape, agents included (and is its example 
   const main = JSON.parse(blocks[0]);
   main.agents = JSON.parse("{" + blocks[1] + "}").agents;
   same(SAMPLE, main, "sample.json");
+  // (the model estimate's block, when the contract has it: sample_models.json's)
+  if (blocks.length >= 3) same(SAMPLE_MODELS.models, JSON.parse("{" + blocks[2] + "}").models, "sample_models.json's models");
 });
 
 test("the page ships with the sample in its data element", () => {
@@ -535,6 +539,437 @@ test("a narrow screen starts the map's scroll with You in the middle; a wide one
   const plain = boot();
   eq(plain.errors.length, 0);
   eq(plain.$("fm-scroll").scrollLeft, undefined, "no sizes: not touched");
+});
+
+// ---- The model estimate: helpers and workflows on another model ----
+
+function modelRows(b) { return byClass(b.$("fm-models"), "mrow").map((r) => shownText(r).trim()).join(" | "); }
+
+test("sample_models.json is sample.json with the model estimate's block last; its tokens are the helpers'", () => {
+  const rest = clone(SAMPLE_MODELS);
+  delete rest.models;
+  same(rest, SAMPLE, "the rest of it is sample.json");
+  eq(Object.keys(SAMPLE_MODELS).join(","), Object.keys(SAMPLE).join(",") + ",models", "the block last, as fewer analyze writes it");
+  eq(Object.keys(SAMPLE_MODELS.models).join(","), "ran,unpriced,stays,on,os,claudeDir,setModel,setForce,setModelFrom,setForceFrom", "its keys");
+  eq(SAMPLE_MODELS.models.on.map((m) => m.id).join(","), "claude-fable-5-2,claude-opus-5-5,claude-sonnet-5-5,claude-haiku-5-5", "the benchmark's models, dearest first");
+  const cents = SAMPLE_MODELS.models.ran.concat(SAMPLE_MODELS.models.on).map((m) => m.cents);
+  ok(cents.every((c) => Math.abs(c * 100 - Math.round(c * 100)) < 1e-6) && cents.some((c) => c !== Math.round(c)), "cents to the hundredth: " + cents.join(","));
+  const helpers = SAMPLE_MODELS.agents.kinds.filter((k) => k.id !== "main").reduce((s, k) => s + k.tokens, 0);
+  eq(SAMPLE_MODELS.models.ran.reduce((s, m) => s + m.tokens, 0) + SAMPLE_MODELS.models.unpriced, helpers, "priced or not, the helpers' and workflows' tokens");
+  const b = boot();
+  ok(hidden(b.$("fm-models")) && !shownText(b.doc).includes("another model"), "version 1 data without the block, as before: none of it");
+});
+
+const TWO_LINES = "\"CLAUDE_CODE_SUBAGENT_MODEL\": \"claude-haiku-5-5\",\n\"CLAUDE_CODE_SUBAGENT_MODEL_FORCE\": \"1\"";
+const MODEL_LINE = "\"CLAUDE_CODE_SUBAGENT_MODEL\": \"claude-haiku-5-5\"";
+
+test("the model part: how they ran, each model the benchmark measured, the lines for the cheapest, the small print", () => {
+  const b = withData(SAMPLE_MODELS);
+  eq(b.errors.length, 0, b.errors.join(" | "));
+  const part = b.$("fm-models");
+  ok(visible(part), "the part shows");
+  // (how they ran: each model's share of the tokens, said to be of the tokens, beside the dollars)
+  eq(modelRows(b), "As they ran 93% of tokens on Opus 5.5 · 7% on Sonnet 5.5 about $8.61 | On Fable 5.2 92% more about $16.49 | On Opus 5.5 3% more about $8.91 | On Sonnet 5.5 48% less about $4.45 | On Haiku 5.5 97% less about $0.26");
+  const rows = byClass(part, "mrow");
+  eq(rows.map((r) => r.localName).join(","), "div,button,button,button,button", "how they ran is no button");
+  eq(rows.slice(1).map((r) => r.getAttribute("aria-pressed")).join(","), "false,false,false,true", "the cheapest picked");
+  // (both settings: the second moves Explore, Plan and the helpers given a model of their own,
+  // which the first alone leaves on theirs, and the estimate puts all of them on the model)
+  eq(b.$("fm-mtry").textContent, "To try Haiku 5.5 for your helpers and workflows, add these two lines to \"env\" in Claude Code's settings.json (~/.claude/settings.json):");
+  eq(b.$("fm-mset").textContent, TWO_LINES);
+  eq(b.$("fm-mshell").textContent, "Or in a terminal, before you start Claude Code:");
+  eq(b.$("fm-mexport").textContent, "export CLAUDE_CODE_SUBAGENT_MODEL=claude-haiku-5-5\nexport CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1");
+  eq(b.$("fm-mnote").textContent, "The second line moves Explore, Plan and the helpers given a model of their own too (Claude Code 2.1.257 or later). Your choice: Fewer never sets them, and answers may differ. Pick another model above for its lines.");
+  const text = shownText(part);
+  for (const w of ["Your helpers on another model", "About what your helpers and workflows cost last month at API list prices, and what the same work would cost on another Claude model. Answers may differ.",
+    "It rests on one benchmark: with Fewer, the same 9 tasks on GitHub's Linux machine took about the same tokens on Opus 5.5, Sonnet 5.5, Haiku 5.5 and Fable 5.2 (176K to 177K).",
+    "Your chats themselves are not in it", "Forks of your chats and fewer workflow's own sessions stay on the chat's model too, so every row has them as they ran.",
+    "On a Claude plan you pay no dollars per token, and a smaller model also uses less of your plan's limits.",
+    "Left out: 200K tokens whose model has no list price here or is not recorded."]) ok(text.includes(w), "the part says " + w + " in: " + text);
+  // (bars by cost, the dearest whole; a cheaper one teal, a dearer one red)
+  const bars = byClass(part, "mrow-b");
+  eq(bars.map((x) => x.style.width).join(","), (86083 / 164895 * 100).toFixed(2) + "%,100.00%," + (89095 / 164895 * 100).toFixed(2) + "%," + (44548 / 164895 * 100).toFixed(2) + "%," + (2587 / 164895 * 100).toFixed(2) + "%");
+  ok(bars[3].hasClass("less") && bars[1].hasClass("more") && !bars[0].hasClass("less") && !bars[0].hasClass("more"), "tones");
+  // (no switch, and nothing in the map's tokens or savings changes)
+  eq(all(part, (n) => n.nodeType === 1 && n.getAttribute("role") === "switch").length, 0, "no switch in it");
+  eq(shownText(b.$("fm-totals")), shownText(boot().$("fm-totals")), "the totals as without it");
+  eq(b.ui.youV.textContent, "153.6M");
+  ok(b.doc.created.every((e) => ["span", "div", "button", "p", "h3"].indexOf(e.localName) >= 0), "plain elements only");
+  for (const bad of ["undefined", "NaN", "Infinity", "null", "[object"]) ok(!shownText(b.doc).includes(bad), "no " + bad);
+});
+
+test("picking another model shows its lines; nothing else changes", () => {
+  const b = withData(SAMPLE_MODELS);
+  const sonnet = b.ui.mrows.find((r) => r.id === "claude-sonnet-5-5").btn;
+  sonnet.click();
+  eq(b.ui.mrows.map((r) => r.btn.getAttribute("aria-pressed")).join(","), "false,false,true,false");
+  eq(b.$("fm-mset").textContent, TWO_LINES.replace("claude-haiku-5-5", "claude-sonnet-5-5"));
+  eq(b.$("fm-mexport").textContent, "export CLAUDE_CODE_SUBAGENT_MODEL=claude-sonnet-5-5\nexport CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1");
+  ok(b.$("fm-mtry").textContent.startsWith("To try Sonnet 5.5 for your helpers"), b.$("fm-mtry").textContent);
+  ok(hidden(b.$("fm-banner-box")) && b.ui.youV.textContent === "153.6M", "no preview of the map");
+  b.ui.mrows.find((r) => r.id === "claude-fable-5-2").btn.click();
+  eq(b.$("fm-mset").textContent, TWO_LINES.replace("claude-haiku-5-5", "claude-fable-5-2"), "a dearer one has its lines too");
+});
+
+test("what is set already: the lines for the model it names, FORCE alone, or nothing to add", () => {
+  const data = clone(SAMPLE_MODELS);
+  // (CLAUDE_CODE_SUBAGENT_MODEL naming Haiku 5.5 without FORCE: FORCE's line alone, for it)
+  data.models.setModel = "claude-haiku-5-5";
+  let b = withData(data);
+  eq(b.errors.length, 0, b.errors.join(" | "));
+  eq(b.$("fm-mtry").textContent, "CLAUDE_CODE_SUBAGENT_MODEL names Haiku 5.5 already, but Explore, Plan and the helpers given a model of their own keep theirs. To move them too, add this line to \"env\" in Claude Code's settings.json (~/.claude/settings.json):");
+  eq(b.$("fm-mset").textContent, "\"CLAUDE_CODE_SUBAGENT_MODEL_FORCE\": \"1\"");
+  eq(b.$("fm-mexport").textContent, "export CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1");
+  eq(b.$("fm-mnote").textContent, "It needs Claude Code 2.1.257 or later. Your choice: Fewer never sets it, and answers may differ. Pick another model above for its lines.");
+  // (another model picked: both its lines, the first in place of the one set)
+  b.ui.mrows.find((r) => r.id === "claude-sonnet-5-5").btn.click();
+  eq(b.$("fm-mset").textContent, TWO_LINES.replace("claude-haiku-5-5", "claude-sonnet-5-5"));
+  ok(b.$("fm-mnote").textContent.includes("The first takes the place of the model CLAUDE_CODE_SUBAGENT_MODEL names now."), b.$("fm-mnote").textContent);
+  // (both set for Haiku 5.5: nothing to add, and why other models still show)
+  data.models.setForce = true;
+  b = withData(data);
+  eq(b.$("fm-mtry").textContent, "CLAUDE_CODE_SUBAGENT_MODEL and CLAUDE_CODE_SUBAGENT_MODEL_FORCE put your helpers and workflows on Haiku 5.5 already: what ran on another model most likely ran before you set them.");
+  ok(hidden(b.$("fm-mset")) && hidden(b.$("fm-mshell")) && hidden(b.$("fm-mexport")), "no lines to add");
+  eq(b.$("fm-mnote").textContent, "Answers may differ. Pick another model above for its lines.");
+  ok(!shownText(b.$("fm-models")).includes("export "), "no export shown");
+  b.ui.mrows.find((r) => r.id === "claude-sonnet-5-5").btn.click();
+  ok(visible(b.$("fm-mset")) && visible(b.$("fm-mexport")), "another model: its line shown again");
+  // (FORCE on already: the model's line alone)
+  eq(b.$("fm-mexport").textContent, "export CLAUDE_CODE_SUBAGENT_MODEL=claude-sonnet-5-5");
+  eq(b.$("fm-mset").textContent, "\"CLAUDE_CODE_SUBAGENT_MODEL\": \"claude-sonnet-5-5\"");
+  ok(b.$("fm-mnote").textContent.includes("The line takes the place of the model CLAUDE_CODE_SUBAGENT_MODEL names now."), b.$("fm-mnote").textContent);
+  // (on Windows, PowerShell's form of FORCE alone)
+  data.models.setForce = false;
+  data.models.os = "windows";
+  b = withData(data);
+  eq(b.$("fm-mexport").textContent, "$env:CLAUDE_CODE_SUBAGENT_MODEL_FORCE = \"1\"");
+  // (FORCE on already, no model named: the model's line alone, in both forms)
+  const forceOn = clone(SAMPLE_MODELS);
+  forceOn.models.setForce = true;
+  b = withData(forceOn);
+  eq(b.errors.length, 0, b.errors.join(" | "));
+  eq(b.$("fm-mtry").textContent, "To try Haiku 5.5 for your helpers and workflows, add this line to \"env\" in Claude Code's settings.json (~/.claude/settings.json):");
+  eq(b.$("fm-mset").textContent, MODEL_LINE);
+  eq(b.$("fm-mexport").textContent, "export CLAUDE_CODE_SUBAGENT_MODEL=claude-haiku-5-5");
+  eq(b.$("fm-mnote").textContent, "CLAUDE_CODE_SUBAGENT_MODEL_FORCE is on already: it moves Explore, Plan and the helpers given a model of their own too. Your choice: Fewer never sets it, and answers may differ. Pick another model above for its lines.");
+  ok(!/_FORCE": "1"|_FORCE=1/.test(shownText(b.$("fm-models"))), "no FORCE line");
+  // (and another model named already: the line in its place; on Windows, PowerShell's form)
+  forceOn.models.setModel = "claude-sonnet-5-5";
+  forceOn.models.os = "windows";
+  b = withData(forceOn);
+  eq(b.$("fm-mset").textContent, MODEL_LINE);
+  eq(b.$("fm-mexport").textContent, "$env:CLAUDE_CODE_SUBAGENT_MODEL = \"claude-haiku-5-5\"");
+  ok(b.$("fm-mnote").textContent.includes("The line takes the place of the model CLAUDE_CODE_SUBAGENT_MODEL names now."), b.$("fm-mnote").textContent);
+  // (a model the page does not know, "other", or anything else: as none set, the note aside; FORCE
+  // on already: the model's line alone)
+  for (const [set, force, note] of [["other", true, true], ["claude-opus-5", false, true], ["<b>x</b>", true, false], [7, true, false], [null, "true", false], ["constructor", true, false]]) {
+    const d = clone(SAMPLE_MODELS);
+    d.models.setModel = set;
+    d.models.setForce = force;
+    b = withData(d);
+    eq(b.errors.length, 0, String(set));
+    eq(b.$("fm-mset").textContent, force === true ? MODEL_LINE : TWO_LINES, String(set));
+    eq(b.$("fm-mnote").textContent.includes("takes the place"), note, String(set));
+    ok(!shownText(b.doc).includes("<b>"), "nothing of it shown");
+  }
+});
+
+test("set in settings.json's \"env\": its form alone, as a shell's line would do nothing", () => {
+  // (CLAUDE_CODE_SUBAGENT_MODEL naming Sonnet 5.5 there: both lines for Haiku 5.5, the first in the
+  // place of the one there; no terminal's lines, which the value in settings.json would take the
+  // place of)
+  const data = clone(SAMPLE_MODELS);
+  data.models.setModel = "claude-sonnet-5-5";
+  data.models.setModelFrom = "settings";
+  let b = withData(data);
+  eq(b.errors.length, 0, b.errors.join(" | "));
+  eq(b.$("fm-mtry").textContent, "To try Haiku 5.5 for your helpers and workflows, add these two lines to \"env\" in Claude Code's settings.json (~/.claude/settings.json):");
+  eq(b.$("fm-mset").textContent, TWO_LINES);
+  ok(visible(b.$("fm-mset")) && hidden(b.$("fm-mshell")) && hidden(b.$("fm-mexport")), "settings.json's lines alone");
+  eq(b.$("fm-mnote").textContent, "The second line moves Explore, Plan and the helpers given a model of their own too (Claude Code 2.1.257 or later). The first takes the place of the one in \"env\" now. Your choice: Fewer never sets them, and answers may differ. Pick another model above for its lines.");
+  const text = shownText(b.$("fm-models"));
+  for (const w of ["export ", "$env:", "in a terminal", "PowerShell"]) ok(!text.includes(w), "no " + w + " in: " + text);
+  // (another model picked, or the one named already: settings.json's alone still)
+  b.ui.mrows.find((r) => r.id === "claude-fable-5-2").btn.click();
+  eq(b.$("fm-mset").textContent, TWO_LINES.replace("claude-haiku-5-5", "claude-fable-5-2"));
+  ok(hidden(b.$("fm-mshell")) && hidden(b.$("fm-mexport")), "another model picked");
+  b.ui.mrows.find((r) => r.id === "claude-sonnet-5-5").btn.click();
+  eq(b.$("fm-mset").textContent, "\"CLAUDE_CODE_SUBAGENT_MODEL_FORCE\": \"1\"");
+  ok(visible(b.$("fm-mset")) && hidden(b.$("fm-mshell")) && hidden(b.$("fm-mexport")), "FORCE's line alone, in settings.json");
+  // ("env" has no FORCE: nothing for it to take the place of)
+  eq(b.$("fm-mnote").textContent, "It needs Claude Code 2.1.257 or later. Your choice: Fewer never sets it, and answers may differ. Pick another model above for its lines.");
+  // (on Windows: no PowerShell's lines; FORCE on already too: the model's line alone, in the place
+  // of the one there)
+  data.models.os = "windows";
+  b = withData(data);
+  ok(hidden(b.$("fm-mshell")) && hidden(b.$("fm-mexport")) && !shownText(b.$("fm-models")).includes("$env:"), "no PowerShell's lines");
+  data.models.setForce = true;
+  b = withData(data);
+  eq(b.$("fm-mset").textContent, MODEL_LINE);
+  ok(visible(b.$("fm-mset")) && hidden(b.$("fm-mshell")) && hidden(b.$("fm-mexport")), "the model's line alone, in settings.json");
+  eq(b.$("fm-mnote").textContent, "CLAUDE_CODE_SUBAGENT_MODEL_FORCE is on already: it moves Explore, Plan and the helpers given a model of their own too. The line takes the place of the one in \"env\" now. Your choice: Fewer never sets it, and answers may differ. Pick another model above for its lines.");
+  // (set in a shell, data that does not say (fewer analyze's of before), or anything else: both
+  // forms, as before, the first in the place of the model named)
+  for (const from of ["shell", "", undefined, "Settings", "<b>settings</b>", 7, null, true]) {
+    const d = clone(SAMPLE_MODELS);
+    d.models.setModel = "claude-sonnet-5-5";
+    if (from === undefined) delete d.models.setModelFrom;
+    else d.models.setModelFrom = from;
+    b = withData(d);
+    eq(b.errors.length, 0, String(from));
+    ok(visible(b.$("fm-mset")) && visible(b.$("fm-mshell")) && visible(b.$("fm-mexport")), "both forms: " + String(from));
+    eq(b.$("fm-mexport").textContent, "export CLAUDE_CODE_SUBAGENT_MODEL=claude-haiku-5-5\nexport CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1", String(from));
+    eq(b.$("fm-mnote").textContent, "The second line moves Explore, Plan and the helpers given a model of their own too (Claude Code 2.1.257 or later). The first takes the place of the model CLAUDE_CODE_SUBAGENT_MODEL names now. Your choice: Fewer never sets them, and answers may differ. Pick another model above for its lines.", String(from));
+    ok(!shownText(b.doc).includes("<b>"), "nothing of it shown");
+  }
+});
+
+test("CLAUDE_CODE_SUBAGENT_MODEL_FORCE in settings.json's \"env\": its form alone, FORCE's line in the place of the one there", () => {
+  // (FORCE there, not on ("no", say), whatever a shell exports: both lines, the second in the place
+  // of the one there; no terminal's lines, which the value in settings.json would take the place of)
+  const data = clone(SAMPLE_MODELS);
+  data.models.setForceFrom = "settings";
+  let b = withData(data);
+  eq(b.errors.length, 0, b.errors.join(" | "));
+  eq(b.$("fm-mtry").textContent, "To try Haiku 5.5 for your helpers and workflows, add these two lines to \"env\" in Claude Code's settings.json (~/.claude/settings.json):");
+  eq(b.$("fm-mset").textContent, TWO_LINES);
+  ok(visible(b.$("fm-mset")) && hidden(b.$("fm-mshell")) && hidden(b.$("fm-mexport")), "settings.json's lines alone");
+  eq(b.$("fm-mnote").textContent, "The second line moves Explore, Plan and the helpers given a model of their own too (Claude Code 2.1.257 or later). The second takes the place of the one in \"env\" now. Your choice: Fewer never sets them, and answers may differ. Pick another model above for its lines.");
+  const text = shownText(b.$("fm-models"));
+  for (const w of ["export ", "$env:", "in a terminal", "PowerShell", "_FORCE=1"]) ok(!text.includes(w), "no " + w + " in: " + text);
+  // (another model picked: the same)
+  b.ui.mrows.find((r) => r.id === "claude-fable-5-2").btn.click();
+  eq(b.$("fm-mset").textContent, TWO_LINES.replace("claude-haiku-5-5", "claude-fable-5-2"));
+  ok(hidden(b.$("fm-mshell")) && hidden(b.$("fm-mexport")), "another model picked");
+  ok(b.$("fm-mnote").textContent.includes(" The second takes the place of the one in \"env\" now. "), b.$("fm-mnote").textContent);
+  // (on Windows: no PowerShell's lines)
+  data.models.os = "windows";
+  b = withData(data);
+  ok(hidden(b.$("fm-mshell")) && hidden(b.$("fm-mexport")) && !shownText(b.$("fm-models")).includes("$env:"), "no PowerShell's lines");
+  // (the model picked named already, in a shell: FORCE's line alone, in settings.json, in the place
+  // of the one there)
+  data.models.os = "macos";
+  data.models.setModel = "claude-haiku-5-5";
+  data.models.setModelFrom = "shell";
+  b = withData(data);
+  eq(b.$("fm-mset").textContent, "\"CLAUDE_CODE_SUBAGENT_MODEL_FORCE\": \"1\"");
+  ok(visible(b.$("fm-mset")) && hidden(b.$("fm-mshell")) && hidden(b.$("fm-mexport")), "FORCE's line alone, in settings.json");
+  eq(b.$("fm-mnote").textContent, "It needs Claude Code 2.1.257 or later. The line takes the place of the one in \"env\" now. Your choice: Fewer never sets it, and answers may differ. Pick another model above for its lines.");
+  // (another model picked: the first in the place of the model the shell names, the second of the
+  // one in "env")
+  b.ui.mrows.find((r) => r.id === "claude-sonnet-5-5").btn.click();
+  eq(b.$("fm-mset").textContent, TWO_LINES.replace("claude-haiku-5-5", "claude-sonnet-5-5"));
+  ok(hidden(b.$("fm-mshell")) && hidden(b.$("fm-mexport")), "settings.json's lines alone");
+  eq(b.$("fm-mnote").textContent, "The second line moves Explore, Plan and the helpers given a model of their own too (Claude Code 2.1.257 or later). The first takes the place of the model CLAUDE_CODE_SUBAGENT_MODEL names now. The second takes the place of the one in \"env\" now. Your choice: Fewer never sets them, and answers may differ. Pick another model above for its lines.");
+  // (FORCE on there: the model's line alone, in settings.json; nothing of FORCE's place)
+  const on = clone(SAMPLE_MODELS);
+  on.models.setForce = true;
+  on.models.setForceFrom = "settings";
+  b = withData(on);
+  eq(b.$("fm-mset").textContent, MODEL_LINE);
+  ok(visible(b.$("fm-mset")) && hidden(b.$("fm-mshell")) && hidden(b.$("fm-mexport")), "the model's line alone, in settings.json");
+  eq(b.$("fm-mnote").textContent, "CLAUDE_CODE_SUBAGENT_MODEL_FORCE is on already: it moves Explore, Plan and the helpers given a model of their own too. Your choice: Fewer never sets it, and answers may differ. Pick another model above for its lines.");
+  // (set in a shell, data that does not say (fewer analyze's of before, or of the first data with
+  // setModelFrom), or anything else: both forms, as before, and no line in the place of another)
+  for (const from of ["shell", "", undefined, "Settings", "<b>settings</b>", 7, null, true]) {
+    const d = clone(SAMPLE_MODELS);
+    if (from === undefined) delete d.models.setForceFrom;
+    else d.models.setForceFrom = from;
+    b = withData(d);
+    eq(b.errors.length, 0, String(from));
+    ok(visible(b.$("fm-mset")) && visible(b.$("fm-mshell")) && visible(b.$("fm-mexport")), "both forms: " + String(from));
+    eq(b.$("fm-mexport").textContent, "export CLAUDE_CODE_SUBAGENT_MODEL=claude-haiku-5-5\nexport CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1", String(from));
+    ok(!b.$("fm-mnote").textContent.includes("takes the place"), String(from) + ": " + b.$("fm-mnote").textContent);
+    ok(!shownText(b.doc).includes("<b>"), "nothing of it shown");
+  }
+  // (data of before: neither key)
+  const before = clone(SAMPLE_MODELS);
+  delete before.models.setModelFrom;
+  delete before.models.setForceFrom;
+  b = withData(before);
+  ok(visible(b.$("fm-mset")) && visible(b.$("fm-mshell")) && visible(b.$("fm-mexport")), "data of before: both forms");
+  eq(b.$("fm-mset").textContent, TWO_LINES);
+});
+
+test("CLAUDE_CODE_SUBAGENT_MODEL in settings.json's \"env\" naming none (\"inherit\", \"default\", \"\"): its line in the place of the one there", () => {
+  // (no model named, but the variable there: the first line in its place, so it is not there twice)
+  const data = clone(SAMPLE_MODELS);
+  data.models.setModelFrom = "settings";
+  let b = withData(data);
+  eq(b.errors.length, 0, b.errors.join(" | "));
+  eq(b.$("fm-mset").textContent, TWO_LINES);
+  ok(visible(b.$("fm-mset")) && hidden(b.$("fm-mshell")) && hidden(b.$("fm-mexport")), "settings.json's lines alone");
+  eq(b.$("fm-mnote").textContent, "The second line moves Explore, Plan and the helpers given a model of their own too (Claude Code 2.1.257 or later). The first takes the place of the one in \"env\" now. Your choice: Fewer never sets them, and answers may differ. Pick another model above for its lines.");
+  // (another model picked: the same)
+  b.ui.mrows.find((r) => r.id === "claude-opus-5-5").btn.click();
+  eq(b.$("fm-mset").textContent, TWO_LINES.replace("claude-haiku-5-5", "claude-opus-5-5"));
+  ok(b.$("fm-mnote").textContent.includes(" The first takes the place of the one in \"env\" now. "), b.$("fm-mnote").textContent);
+  // (FORCE on already: the model's line alone, in its place)
+  data.models.setForce = true;
+  b = withData(data);
+  eq(b.$("fm-mset").textContent, MODEL_LINE);
+  eq(b.$("fm-mnote").textContent, "CLAUDE_CODE_SUBAGENT_MODEL_FORCE is on already: it moves Explore, Plan and the helpers given a model of their own too. The line takes the place of the one in \"env\" now. Your choice: Fewer never sets it, and answers may differ. Pick another model above for its lines.");
+  // (FORCE there too, not on: both lines, each in the place of the one there; on Windows the same)
+  data.models.setForce = false;
+  data.models.setForceFrom = "settings";
+  data.models.os = "windows";
+  b = withData(data);
+  eq(b.$("fm-mtry").textContent, "To try Haiku 5.5 for your helpers and workflows, add these two lines to \"env\" in Claude Code's settings.json (%USERPROFILE%\\.claude\\settings.json):");
+  eq(b.$("fm-mset").textContent, TWO_LINES);
+  ok(visible(b.$("fm-mset")) && hidden(b.$("fm-mshell")) && hidden(b.$("fm-mexport")), "settings.json's lines alone");
+  eq(b.$("fm-mnote").textContent, "The second line moves Explore, Plan and the helpers given a model of their own too (Claude Code 2.1.257 or later). Each takes the place of the one in \"env\" now. Your choice: Fewer never sets them, and answers may differ. Pick another model above for its lines.");
+  // (a model named there and picked, FORCE there not on: FORCE's line alone, in its place)
+  data.models.setModel = "claude-haiku-5-5";
+  b = withData(data);
+  eq(b.$("fm-mset").textContent, "\"CLAUDE_CODE_SUBAGENT_MODEL_FORCE\": \"1\"");
+  eq(b.$("fm-mnote").textContent, "It needs Claude Code 2.1.257 or later. The line takes the place of the one in \"env\" now. Your choice: Fewer never sets it, and answers may differ. Pick another model above for its lines.");
+  // (and both on it there: nothing to add)
+  data.models.setForce = true;
+  b = withData(data);
+  ok(hidden(b.$("fm-mset")) && hidden(b.$("fm-mshell")) && hidden(b.$("fm-mexport")), "no lines to add");
+  eq(b.$("fm-mnote").textContent, "Answers may differ. Pick another model above for its lines.");
+});
+
+test("much dearer: so many times as much", () => {
+  // (a mix mostly on Haiku 5.5: Fable 5.2 37.9 times as much, Opus 5.5 19 times, Sonnet 5.5 9.5)
+  const data = clone(SAMPLE_MODELS);
+  data.models.ran = [{ id: "claude-haiku-5-5", tokens: 7000000, cents: 30 }, { id: "claude-sonnet-5-5", tokens: 400000, cents: 13.5 }];
+  data.models.on = [{ id: "claude-fable-5-2", cents: 1648.95 }, { id: "claude-opus-5-5", cents: 826.5 }, { id: "claude-sonnet-5-5", cents: 413.25 }, { id: "claude-haiku-5-5", cents: 24.13 }];
+  const b = withData(data);
+  eq(modelRows(b), "As they ran 95% of tokens on Haiku 5.5 · 5% on Sonnet 5.5 about $0.44 | On Fable 5.2 38 times as much about $16.49 | On Opus 5.5 19 times as much about $8.27 | On Sonnet 5.5 9.5 times as much about $4.13 | On Haiku 5.5 45% less about $0.24");
+  // (twice as much, and below it: 99.3% more)
+  data.models.on[2].cents = 86.7;
+  data.models.on[1].cents = 87;
+  eq(modelRows(withData(data)).split(" | ").slice(2, 4).join(" | "), "On Opus 5.5 2 times as much about $0.87 | On Sonnet 5.5 99% more about $0.87");
+});
+
+test("the lead names the days shown", () => {
+  for (const [days, words] of [[30, "cost last month at"], [7, "cost last week at"], [1, "cost in the last day at"], [90, "cost in the last 90 days at"]]) {
+    const data = clone(SAMPLE_MODELS);
+    data.days = days;
+    const lead = withData(data).$("fm-models-lead").textContent;
+    ok(lead.includes("About what your helpers and workflows " + words + " API list prices"), lead);
+  }
+});
+
+test("forks and fewer workflow's own sessions: their tokens said", () => {
+  const data = clone(SAMPLE_MODELS);
+  data.models.stays = 1250000;
+  const foot = withData(data).$("fm-mfoot").textContent;
+  ok(foot.includes("Forks of your chats and fewer workflow's own sessions stay on the chat's model too, so every row has them as they ran (1.3M tokens)."), foot);
+  data.models.stays = "<b>9</b>";
+  ok(withData(data).$("fm-mfoot").textContent.includes("as they ran. On a Claude plan"), "no number when it is none");
+});
+
+test("all on one model: its own row is how they ran; nothing left out, not said", () => {
+  const data = clone(SAMPLE_MODELS);
+  data.models.ran = [{ id: "claude-opus-5-5", tokens: 7600000, cents: 891 }];
+  data.models.unpriced = 0;
+  const b = withData(data);
+  eq(modelRows(b), "As they ran Opus 5.5 about $8.91 | On Fable 5.2 85% more about $16.49 | On Sonnet 5.5 50% less about $4.45 | On Haiku 5.5 97% less about $0.26");
+  ok(!shownText(b.$("fm-models")).includes("Left out"), "no left-out line");
+});
+
+test("a few cents: how much less or more from hundredths of a cent, as it is", () => {
+  // (Opus 5.5 at $0.1108; the same tokens at $0.2016 on Fable 5.2, half on Sonnet 5.5, and on
+  // Haiku 5.5 at its dearer price past 100K tokens of prompt: in whole cents, 45% and 82% less)
+  const data = clone(SAMPLE_MODELS);
+  data.models.ran = [{ id: "claude-opus-5-5", tokens: 106200, cents: 11.08 }];
+  data.models.on = [{ id: "claude-fable-5-2", cents: 20.16 }, { id: "claude-opus-5-5", cents: 11.08 }, { id: "claude-sonnet-5-5", cents: 5.54 }, { id: "claude-haiku-5-5", cents: 1.64 }];
+  data.models.unpriced = 0;
+  const b = withData(data);
+  eq(modelRows(b), "As they ran Opus 5.5 about $0.11 | On Fable 5.2 82% more about $0.20 | On Sonnet 5.5 50% less about $0.06 | On Haiku 5.5 85% less about $0.02");
+  // (under 10 cents as they ran: none of it, as fewer analyze writes none)
+  eq(b.api.MODEL_FLOOR, 10, "the floor, in cents");
+  data.models.ran[0].cents = 9.99;
+  ok(hidden(withData(data).$("fm-models")), "under the floor: hidden");
+  data.models.ran[0].cents = 10;
+  ok(visible(withData(data).$("fm-models")), "at the floor: shown");
+});
+
+test("where the lines go: Windows has PowerShell's form, a folder CLAUDE_CONFIG_DIR names is said so", () => {
+  const data = clone(SAMPLE_MODELS);
+  data.models.os = "windows";
+  let b = withData(data);
+  eq(b.errors.length, 0, b.errors.join(" | "));
+  eq(b.$("fm-mtry").textContent, "To try Haiku 5.5 for your helpers and workflows, add these two lines to \"env\" in Claude Code's settings.json (%USERPROFILE%\\.claude\\settings.json):");
+  eq(b.$("fm-mset").textContent, TWO_LINES, "settings.json's lines, the same everywhere");
+  eq(b.$("fm-mshell").textContent, "Or in PowerShell, before you start Claude Code:");
+  eq(b.$("fm-mexport").textContent, "$env:CLAUDE_CODE_SUBAGENT_MODEL = \"claude-haiku-5-5\"\n$env:CLAUDE_CODE_SUBAGENT_MODEL_FORCE = \"1\"");
+  b.ui.mrows.find((r) => r.id === "claude-sonnet-5-5").btn.click();
+  eq(b.$("fm-mexport").textContent, "$env:CLAUDE_CODE_SUBAGENT_MODEL = \"claude-sonnet-5-5\"\n$env:CLAUDE_CODE_SUBAGENT_MODEL_FORCE = \"1\"", "another model picked");
+  ok(!shownText(b.$("fm-models")).includes("export "), "no export on Windows");
+  data.models.claudeDir = "set";
+  b = withData(data);
+  eq(b.$("fm-mtry").textContent, "To try Haiku 5.5 for your helpers and workflows, add these two lines to \"env\" in Claude Code's settings.json (in the folder CLAUDE_CONFIG_DIR names):");
+  data.models.os = "linux";
+  b = withData(data);
+  eq(b.$("fm-mtry").textContent, "To try Haiku 5.5 for your helpers and workflows, add these two lines to \"env\" in Claude Code's settings.json (in the folder CLAUDE_CONFIG_DIR names):");
+  eq(b.$("fm-mexport").textContent, "export CLAUDE_CODE_SUBAGENT_MODEL=claude-haiku-5-5\nexport CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1");
+  // (anything else than these ids: the usual folder, and a terminal's form)
+  for (const [os, dir] of [[7, "<b>set</b>"], ["<img src=x onerror=alert(1)>", null], [undefined, undefined]]) {
+    data.models.os = os;
+    data.models.claudeDir = dir;
+    b = withData(data);
+    eq(b.errors.length, 0, b.errors.join(" | "));
+    ok(b.$("fm-mtry").textContent.endsWith("(~/.claude/settings.json):") && b.$("fm-mexport").textContent.startsWith("export "), String(os) + " " + String(dir));
+    ok(!shownText(b.doc).includes("onerror"), "nothing of it shown");
+  }
+});
+
+test("none of it when no model would cost less, or the block is broken", () => {
+  const cases = [
+    ["all on the cheapest", (m) => { m.ran = [{ id: "claude-haiku-5-5", tokens: 7400000, cents: 25.87 }]; }],
+    ["less than 10 cents as they ran", (m) => { m.ran = [{ id: "claude-opus-5-5", tokens: 5310, cents: 0.55 }]; m.on = [{ id: "claude-fable-5-2", cents: 1 }, { id: "claude-opus-5-5", cents: 0.55 }, { id: "claude-sonnet-5-5", cents: 0.28 }, { id: "claude-haiku-5-5", cents: 0.02 }]; }],
+    ["a dearer one only", (m) => { m.on = m.on.filter((x) => x.id === "claude-fable-5-2"); }],
+    ["no model it ran on", (m) => { m.ran = []; }],
+    ["only models the page does not know", (m) => { m.ran = [{ id: "claude-opus-4-7", tokens: 5, cents: 900 }]; }],
+    ["no benchmark models", (m) => { m.on = [{ id: "gpt", cents: 1 }]; }],
+    ["not an object", (m, d) => { d.models = "<b>x</b>"; }],
+    ["no lists", (m, d) => { d.models = { ran: {}, on: 3 }; }],
+  ];
+  for (const [what, change] of cases) {
+    const data = clone(SAMPLE_MODELS);
+    change(data.models, data);
+    const b = withData(data);
+    eq(b.errors.length, 0, what);
+    ok(hidden(b.$("fm-models")), what + ": hidden");
+    ok(!shownText(b.doc).includes("another model"), what + ": no words of it");
+    ok(visible(b.$("fm-app")), what + ": the map still shows");
+  }
+});
+
+test("model ids the page does not know, and values that are no number, never reach the page", () => {
+  const data = clone(SAMPLE_MODELS);
+  data.models.ran.push({ id: "<img src=x onerror=alert(1)>", tokens: 5, cents: 5 }, { id: "claude-opus-4-7", tokens: 9, cents: 9 }, { id: "constructor", tokens: 1, cents: 1 }, { id: "claude-opus-5-5", tokens: 1, cents: 99999 });
+  data.models.on.push({ id: "gpt", cents: 1 }, { id: "__proto__", cents: 1 }, { id: "claude-haiku-5-5", cents: 1 });
+  data.models.on[3].cents = "<b>26</b>";
+  data.models.unpriced = -5;
+  const b = withData(data);
+  eq(b.errors.length, 0, b.errors.join(" | "));
+  // (the first of each id counts; a string is 0: less than a cent)
+  eq(modelRows(b), "As they ran 93% of tokens on Opus 5.5 · 7% on Sonnet 5.5 about $8.61 | On Fable 5.2 92% more about $16.49 | On Opus 5.5 3% more about $8.91 | On Sonnet 5.5 48% less about $4.45 | On Haiku 5.5 100% less under $0.01");
+  const text = shownText(b.doc);
+  for (const w of ["<", "onerror", "claude-opus-4-7", "gpt", "constructor", "__proto__", "Left out"]) ok(!text.includes(w), "does not show " + w);
+  const made = b.doc.created.map((e) => e.localName);
+  for (const tag of ["img", "b", "script"]) ok(made.indexOf(tag) < 0, "no " + tag + " element made");
+});
+
+test("dollars as the summary says them", () => {
+  const { fmtUsd } = boot().api;
+  // (cents to the hundredth, as the data gives them; fewer analyze's own cases, from hundredths of
+  // a cent)
+  const cases = [[0, "under $0.01"], [0.49, "under $0.01"], [0.5, "$0.01"], [1, "$0.01"], [87, "$0.87"], [87.49, "$0.87"], [2617, "$26.17"], [9999.49, "$99.99"], [9999.5, "$100"],
+    [10000, "$100"], [10049.5, "$100"], [10050, "$101"], [41249.49, "$412"], [41250, "$413"], [123456, "$1,235"], [-5, "under $0.01"], [NaN, "under $0.01"], ["12", "under $0.01"]];
+  for (const [c, want] of cases) eq(fmtUsd(c), want, "fmtUsd(" + c + ")");
+});
+
+test("the model part in light and dark: the page's own colours", () => {
+  ok(/\.models\{background:var\(--card\);border:1px solid var\(--line\)/.test(HTML), "a card like the totals");
+  // (a long name, CLAUDE_CODE_SUBAGENT_MODEL_FORCE, wraps on a narrow screen rather than run past it)
+  for (const cls of ["models-head p", "mtry p", "mfoot", "mcode"]) ok(new RegExp("\\." + cls + "\\{[^}]*overflow-wrap:anywhere").test(HTML), cls + " wraps");
+  const dark = /@media \(prefers-color-scheme: dark\)\{:root\{([^}]*)\}\}/.exec(HTML);
+  for (const v of ["--more", "--pick", "--code"]) ok(new RegExp(v + ":").test(/:root\{([^}]*)\}/.exec(HTML)[1]) && dark && new RegExp(v + ":").test(dark[1]), v + " in light and dark");
 });
 
 // ---- The file itself ----
