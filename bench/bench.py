@@ -800,8 +800,12 @@ def agents_of(res, config):
         parts = fn.replace(os.sep, "/").split("/subagents/")[-1].split("/")
         if parts[0] == "workflows" and len(parts) > 2:
             workflows.add(parts[1])
-        # (and its steps and the most one of them read: how long a helper's chat grew)
-        agents.append(dict(kind="workflow agent" if parts[0] == "workflows" else "subagent", tokens=n, when=when, steps=st.get("steps", 0), most=st.get("most", 0)))
+        # (and its steps and the most one of them read: how long a helper's chat grew; whether
+        # Fewer asked it for a handoff, and whether it ended with one: its file's text, counted)
+        with open(fn, encoding="utf-8", errors="replace") as f:
+            text = f.read()
+        agents.append(dict(kind="workflow agent" if parts[0] == "workflows" else "subagent", tokens=n, when=when, steps=st.get("steps", 0), most=st.get("most", 0),
+                           asked=text.count("this helper's chat is now about"), handed=text.count("HANDOFF: not finished.") > text.count("this helper's chat is now about")))
     # (the replies of the main chat and its agents, against what the run's modelUsage counts)
     usage = sum(int(m.get("inputTokens") or 0) + int(m.get("cacheReadInputTokens") or 0) + int(m.get("cacheCreationInputTokens") or 0)
                 for m in (res.get("modelUsage") or {}).values())
@@ -838,6 +842,7 @@ def agents_of(res, config):
         kinds[a["kind"]] = kinds.get(a["kind"], 0) + 1
     return dict(n=len(agents), kinds=kinds, tokens=sum(a["tokens"] for a in agents), main=own, model_usage=usage,
                 steps=sum(a.get("steps", 0) for a in agents), most_read=max([a.get("most", 0) for a in agents] or [0]),
+                asked=sum(1 for a in agents if a.get("asked")), handed=sum(1 for a in agents if a.get("handed")),
                 uncounted=uncounted, most_at_once=most, workflows=len(workflows) + runs, found=bool(main))
 
 
