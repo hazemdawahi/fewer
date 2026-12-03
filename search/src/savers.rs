@@ -470,6 +470,9 @@ mod tests {
         assert!(!main.contains("mcp__*"), "every add-on but fewer's own stays: {main}");
         // (the agents it starts are lean; a tool the user turned off stays off)
         assert!(main.contains("subagent_type 'fewer-worker'") && main.contains("agentType: 'fewer-worker' for every"), "{main}");
+        // (a helper's handoff, hook.rs agent-size: the main chat starts a new helper from it; its
+        // own words may be handed on as a finding, so the main chat's rules say it)
+        assert!(main.contains("A helper's result that starts with HANDOFF: is not the answer: start a new helper of its kind with the Agent tool, giving it the original job and that note."), "{main}");
         assert!(main.contains("A tool the user turned off is off"), "{main}");
         // (every file change through Edit and Write: rewind and the permission rules cover it)
         assert!(main.contains("Change files only with Edit and Write, never with python3 or the shell"), "{main}");
@@ -1368,7 +1371,8 @@ PDF: `{c} look FILE... \"question\"`; a skill: `{c} skill NAME \"the job\"` (the
 Subagents and workflows only when the user asks or a job needs several agents at once, then every agent lean, its job with \
 the CLAUDE.md rules it must keep: the Agent \
 tool's subagent_type 'fewer-worker', and in a Workflow script agentType: 'fewer-worker' for every agent() call (each \
-agent's job as the facts to find; agent() with no schema). A tool the user turned off is off: use it no other way. An \
+agent's job as the facts to find; agent() with no schema). A helper's result that starts with HANDOFF: is not the answer: \
+start a new helper of its kind with the Agent tool, giving it the original job and that note. A tool the user turned off is off: use it no other way. An \
 add-on (MCP server) or a claude.ai connector: its tools, as usual (ToolSearch loads them)."
     )
 }
