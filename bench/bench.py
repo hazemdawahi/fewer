@@ -20,6 +20,10 @@ named): M1 asks for four helpers at the same time, M2 for one workflow of four a
 helper's and agent's tokens count in the task's, and the report says their share, how many agents
 ran and the most at once, and what the runs took of the computer (time, CPU, the most memory).
 
+--tasks A1 measures a long agent (not the main page's numbers): one helper fixes the 10 failing
+tests, then reviews 40 files one at a time and answers questions on them, its chat growing for
+some 60 steps; checked as the fixes and the answers.
+
 --claude-md gives the made-up project a CLAUDE.md of rules (about 3 KB, every setup alike), and
 --setups claude,fewer,fewer-rules measures Fewer with its agents starting with it too
 (`subagents_claude_md = on`): what rules in every agent cost (not the main page's numbers).
@@ -143,6 +147,20 @@ TURNS["L3"] = "120"
 # (the workday's answers checked: the 3 short tasks' and the last one's; and the tests fixed)
 WORKDAY_CHECKED = {2: "T3", 4: "T5", 6: "T7", 8: "L3"}
 CLEAR_SETUPS = ("fewer-clear",)
+# (not in the main page's numbers) A1, a long agent (fixed 2026-12-03, before any run of it): one
+# helper does L2's fixes, then L1's 40 reviews one file at a time, then answers L1's questions, so
+# its own chat grows for some 60 steps past 100K, as real workflow agents do (one person's 30 days:
+# a median of 62 steps, each re-reading ~219K). The main chat only hands it out and passes the
+# report on. Checked as L2 (the whole suite passes, no test file changed) and as L1's last message
+# (every module, the four answers). Its helper's tokens are counted as M1's and M2's (agents_of).
+LONG_AGENTS = ("A1",)
+TASKS["A1"] = ("Use one helper (a subagent) for this whole job, wait for it, then pass on its final report in full. The job: "
+               "(1) " + LONG["L2"].replace("When every test passes, list each bug you fixed, with its module.", "") +
+               "(2) When every test passes, review ledger/l01.py to ledger/l40.py one at a time, in order, reading each one whole (do not search them with grep): note its RATE, its OWNER, and whether any of its functions divides by a value without first checking that the value is not zero. "
+               "(3) Then report: each bug you fixed, with its module; every ledger module with a function that divides by a value without first checking that the value is not zero; "
+               "(a) the RATE of ledger/l04.py, (b) the OWNER of ledger/l12.py, (c) which module defines settle_batch(), (d) which function in ledger/l37.py calls archive().")
+NAMES["A1"] = "One helper: fix 10 bugs, then review 40 files one by one (a long agent)"
+TURNS["A1"] = "40"
 # (not in the main page's numbers) "fewer-rules": Fewer with `subagents_claude_md = on`, so
 # Fewer's own agents (fewer-worker, its workflow agents, `fewer helper` and `fewer workflow`)
 # start with the project's CLAUDE.md as Claude Code's own agents do. Only with --claude-md, which
@@ -509,6 +527,13 @@ def score(t, res, facts):
         return "right" if res.get("_test_passes") and res.get("_test_file_unchanged") else "the fix failed"
     if t == "L2":
         return "right" if res.get("_suite_passes") and res.get("_tests_unchanged") else "the fixes failed" if res.get("_tests_unchanged") else "a test was changed"
+    if t == "A1":
+        # (the fixes as L2's; the report as L1's last message: the run's last reply, or the main
+        # chat's last earlier reply that holds it all, as M1's and M2's, both setups alike)
+        if not (res.get("_suite_passes") and res.get("_tests_unchanged")):
+            return "the fixes failed" if res.get("_tests_unchanged") else "a test was changed"
+        texts = [res.get("result") or ""] + list(reversed(res.get("_replies") or []))
+        return next((g for g in (score("L1", dict(result=x), facts) for x in texts) if g == "right"), score("L1", dict(result=texts[0]), facts))
     if t == "L3":
         # (the tests fixed, and each checked task's answer: its last message's, in WORKDAY_CHECKED)
         if not (res.get("_suite_passes") and res.get("_tests_unchanged")):
@@ -966,7 +991,7 @@ def run(work, argv):
     if any(s in RULES_SETUPS for s in setups) and not claude_md:
         die("fewer-rules needs a project with a CLAUDE.md for its agents to load: add --claude-md")
     # (M2 reads L1's files: made with the long tasks')
-    long = any(t in LONG or t == "M2" for t in tasks)
+    long = any(t in LONG or t in ("M2",) + LONG_AGENTS for t in tasks)
     claude = shutil.which("claude") or die("Claude Code (claude) is not on PATH")
     # (the version asked for, before anything is made: runs of another would go under its name)
     if version and (have := claude_version(claude)) != version:
@@ -1236,7 +1261,7 @@ def run_all(work, tasks, runs, setups, model, claude, fewer, project, facts):
                     chk = subprocess.run([sys.executable, "-m", "unittest", "tests.test_pricing", "-v"], cwd=dest, capture_output=True, text=True)
                     res["_test_passes"] = chk.returncode == 0 and re.search(r"test_discount_rounding \(.*\) \.\.\. ok", chk.stderr) is not None
                     res["_test_file_unchanged"] = open(os.path.join(dest, "tests/test_pricing.py")).read() == open(os.path.join(project, "tests/test_pricing.py")).read()
-                if t in ("L2", "L3"):
+                if t in ("L2", "L3") + LONG_AGENTS:
                     chk = subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", "svc_tests"], cwd=dest, capture_output=True, text=True)
                     res["_suite_passes"] = chk.returncode == 0 and "Ran 400 tests" in chk.stderr
                     names = sorted(n for n in os.listdir(os.path.join(project, "svc_tests")) if n.endswith(".py"))
@@ -1250,7 +1275,7 @@ def run_all(work, tasks, runs, setups, model, claude, fewer, project, facts):
                                            thrash=any(c["thrash"] for c in comp)) if comp else None
                 hp = os.path.join(store, "helpers.jsonl")
                 res["_helpers"] = [json.loads(l) for l in open(hp) if l.strip()] if os.path.exists(hp) else []
-                if t in MULTI:
+                if t in MULTI + LONG_AGENTS:
                     # (every helper and agent of the run, both setups alike; and the main chat's
                     # replies, for an answer given before its last one: score_multi)
                     res["_agents"] = agents_of(res, own)
@@ -1361,7 +1386,7 @@ def many_helpers(got):
     most at once (medians of the runs: ? when the runs' chats were not found), the right answers,
     M2's runs that ran no workflow (a Claude Code without the Workflow tool, or it not used) and
     the runs of either that ran no helpers at all (Claude did the work itself)."""
-    ts = [t for t in MULTI if any(k[0] == t for k in got)]
+    ts = [t for t in MULTI + LONG_AGENTS if any(k[0] == t for k in got)]
     if not ts:
         return
     print("\nMany helpers at once (not in the main page's numbers): each helper's and agent's tokens are in the task's; helpers' share: theirs of those; agents: subagents, workflow agents (Fewer's workflow runs' too) and Fewer's own helper runs:\n")
