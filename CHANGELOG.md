@@ -27,6 +27,14 @@
 - Benchmark: `--claude-md` gives the made-up project a CLAUDE.md, and the `fewer-rules` setup
   measures Fewer's agents loading it too (`subagents_claude_md = on`); the helpers' table shows
   each run's time, CPU seconds and most memory.
+- New: helpers of Claude Code's own kinds (Explore, general-purpose, Plan, a plugin's agents) get
+  Fewer's few tool lines when they start (a SubagentStart hook, under 600 characters); Fewer's own
+  helpers already carry them.
+- New: a helper's handoff. Claude Code never shortens a helper's chat while it works, and every
+  step re-reads all of it. Past about 100,000 tokens, Fewer asks the helper once to finish its
+  step and end with a handoff note (what is done, with every file changed; what is left; the
+  facts found; the next step), which tells the main chat to start a fresh helper from it. Only
+  helpers the main chat starts, never a workflow's agents.
 
 ## 1.2.13 (2026-12-02)
 
