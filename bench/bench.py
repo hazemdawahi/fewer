@@ -18,7 +18,11 @@ is Fewer.
 --tasks M1,M2 measures many helpers working at once (not the main page's numbers, run only when
 named): M1 asks for four helpers at the same time, M2 for one workflow of four agents. Every
 helper's and agent's tokens count in the task's, and the report says their share, how many agents
-ran and the most at once.
+ran and the most at once, and what the runs took of the computer (time, CPU, the most memory).
+
+--claude-md gives the made-up project a CLAUDE.md of rules (about 3 KB, every setup alike), and
+--setups claude,fewer,fewer-rules measures Fewer with its agents starting with it too
+(`subagents_claude_md = on`): what rules in every agent cost (not the main page's numbers).
 
 The same setup for everyone: the model is fixed (Claude Opus 5.5 unless --model), and none of
 your own Claude Code is loaded (no CLAUDE.md, settings, add-ons, skills or claude.ai
@@ -36,7 +40,12 @@ where it stopped. Fewer must be installed (`fewer` on PATH), or name it with FEW
 uses your Claude usage: the whole benchmark is 54 runs (9 tasks, 3 runs each, 2 setups). It
 stops by itself when your plan's usage limit is reached; `run` again later goes on.
 """
-import datetime, glob, json, os, platform, random, re, shutil, statistics, subprocess, sys, time
+import datetime, glob, json, os, platform, random, re, shutil, statistics, subprocess, sys, threading, time
+try:
+    import resource
+except ImportError:
+    # (Windows: no CPU seconds of a run's processes there)
+    resource = None
 
 # the model and the Claude Code version of the numbers on the main page
 MODEL = "claude-opus-5-5"
@@ -134,6 +143,63 @@ TURNS["L3"] = "120"
 # (the workday's answers checked: the 3 short tasks' and the last one's; and the tests fixed)
 WORKDAY_CHECKED = {2: "T3", 4: "T5", 6: "T7", 8: "L3"}
 CLEAR_SETUPS = ("fewer-clear",)
+# (not in the main page's numbers) "fewer-rules": Fewer with `subagents_claude_md = on`, so
+# Fewer's own agents (fewer-worker, its workflow agents, `fewer helper` and `fewer workflow`)
+# start with the project's CLAUDE.md as Claude Code's own agents do. Only with --claude-md, which
+# gives the project PROJECT_RULES as its CLAUDE.md (every setup alike; without one the switch
+# loads nothing). For M1, M2: what rules in every agent cost.
+RULES_SETUPS = ("fewer-rules",)
+ALL_SETUPS = SETUPS + OLD_SETUPS + SHORT_SETUPS + CLEAR_SETUPS + RULES_SETUPS
+PROJECT_RULES = """# Working in this repository
+
+Small Python services for pricing, ledgers and reports. Python 3.11, standard library only: do not
+add dependencies, and do not add a requirements file.
+
+## Layout
+
+- `calc/`: pricing, parsing and the n01-n20 batch modules
+- `ledger/`: the ledger modules (l01 and on); each module has a RATE and an OWNER
+- `svc/` and `svc_tests/`: the service code and its tests (when present)
+- `tests/`: the unit tests of `calc/`
+- `logs/` and `data/`: sample inputs; never edit them
+
+## Commands
+
+- All tests: `python3 -m unittest discover -s tests -v`
+- One test: `python3 -m unittest tests.test_pricing -v`
+- The service tests: `python3 -m unittest discover -s svc_tests -v`
+
+Run the tests you touched before you say a change works, and show the command's last lines.
+
+## Code style
+
+- Four spaces, no tabs; lines up to 100 characters.
+- Names: `snake_case` for functions and variables, `UPPER_CASE` for module constants.
+- Every module starts with a one-line docstring saying what it holds.
+- Prefer small functions with one job. No global state outside module constants.
+- Money is in cents (int) inside the code; format it only at the edges (reports, logs).
+- Division: check a divisor is not zero first, and say what happens when it is (raise ValueError
+  with a clear message, or return 0 when the caller expects a rate).
+- Errors: raise ValueError for bad input, never return None for it; never catch bare `except:`.
+- No print() in library code: return values, and let the caller print.
+
+## Tests
+
+- Never change a test to make it pass: fix the code. If a test is wrong, say why and stop.
+- A new function gets at least one test in the matching `tests/` file.
+- Tests must not touch the network or the clock: pass times and senders in as arguments.
+
+## Git
+
+- One change per commit, with a message in the imperative ("Fix rounding in tax()").
+- Do not rewrite history, force-push or commit generated files.
+
+## Reviews
+
+When reviewing modules, read each one whole and report findings per module: the module, the
+function, what is wrong and the line it is on. Say plainly when a module has nothing to report.
+Keep answers short: lists over paragraphs, exact names and values over descriptions.
+"""
 # the tools both setups may use without asking (a `-p` run cannot ask)
 ALLOWED = ["Read", "Grep", "Glob", "Edit", "Write"] + ["Bash(%s:*)" % c for c in (
     "python3", "python", "git", "cat", "head", "tail", "grep", "wc", "sort", "uniq", "awk", "cut", "ls", "find", "jq", "sed", "echo")]
@@ -793,19 +859,23 @@ def fewer_env(dest, store, fewer):
     return env
 
 
-def prepare_fewer(dest, store, fewer, claude, web, window=None, allow=()):
+def prepare_fewer(dest, store, fewer, claude, web, window=None, allow=(), rules=False):
     """Fewer installed into the run's own folder (its .claude), as `fewer install` writes it, and
     the environment and settings of the run; with `window`, Claude Code's autoCompactWindow set to
     it in both settings files (fewer-short); `allow`: the task's tools allowed in both setups
-    (ALLOW_MORE)."""
+    (ALLOW_MORE); `rules`: Fewer's agents start with the CLAUDE.md files (fewer-rules: the config
+    line `subagents_claude_md = on`, so the install writes fewer-worker without omitClaudeMd)."""
     os.makedirs(store, exist_ok=True)
     with open(os.path.join(store, "config"), "w") as f:
-        f.write("dna = off\nsessions = off\n")
+        f.write("dna = off\nsessions = off\n" + ("subagents_claude_md = on\n" if rules else ""))
     claude_dir = os.path.join(dest, ".claude")
     env = fewer_env(dest, store, fewer)
     r = subprocess.run([fewer, "install", "claude", "--yes"], cwd=dest, env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=120)
     if r.returncode != 0 or not os.path.exists(os.path.join(claude_dir, "agents", "fewer-lean.md")):
         die("Fewer's install into %s failed (exit %d): %s %s" % (dest, r.returncode, r.stdout[-600:], r.stderr[-600:]))
+    worker = os.path.join(claude_dir, "agents", "fewer-worker.md")
+    if os.path.exists(worker) and rules == ("omitClaudeMd: true" in open(worker).read()):
+        die("Fewer's install into %s wrote fewer-worker %s the CLAUDE.md files: the setup would not measure what it says" % (dest, "without" if rules else "with"))
     perms = os.path.join(store, "perms.json")
     settings = {"permissions": {"allow": ALLOWED + ["Bash(fewer:*)"] + list(allow)}}
     if window:
@@ -853,16 +923,17 @@ def claude_version(claude):
     return (r.stdout.split() or ["unknown"])[0]
 
 
-def setup_of(work, claude, model):
+def setup_of(work, claude, model, claude_md=False):
     """How the runs in WORK are made (saved with the first run; later runs must match):
-    Claude Code's version, the model, whether your own Claude Code is left out, the system."""
-    now = {"claude_code": claude_version(claude), "model": model, "clean": bool(clean_claude(work)), "system": platform.system()}
+    Claude Code's version, the model, whether your own Claude Code is left out, the system, and
+    whether the project has a CLAUDE.md (--claude-md)."""
+    now = {"claude_code": claude_version(claude), "model": model, "clean": bool(clean_claude(work)), "system": platform.system(), "claude_md": claude_md}
     p = os.path.join(work, "setup.json")
     if os.path.exists(p):
         was = json.load(open(p))
         if was.get("claude_code") != now["claude_code"]:
             die("the runs in %s were made with Claude Code %s, and this is %s: each Claude Code version's runs go in a folder of their own (use a new folder)" % (work, was.get("claude_code"), now["claude_code"]))
-        if (was.get("model"), was.get("clean")) != (now["model"], now["clean"]):
+        if (was.get("model"), was.get("clean"), bool(was.get("claude_md"))) != (now["model"], now["clean"], now["claude_md"]):
             die("the runs in %s were made another way (%s); these would not compare: use a new folder" % (work, json.dumps(was)))
     else:
         with open(p, "w") as f:
@@ -871,10 +942,12 @@ def setup_of(work, claude, model):
 
 
 def run(work, argv):
-    tasks, runs, setups, model, version = list(MAIN), 3, list(SETUPS), MODEL, None
+    tasks, runs, setups, model, version, claude_md = list(MAIN), 3, list(SETUPS), MODEL, None, False
     it = iter(argv)
     for a in it:
-        if a == "--tasks":
+        if a == "--claude-md":
+            claude_md = True
+        elif a == "--tasks":
             tasks = next(it, "").split(",")
         elif a == "--runs":
             runs = int(next(it, "3"))
@@ -886,10 +959,12 @@ def run(work, argv):
             version = next(it, "") or die("--claude-code takes a version: 2.1.332")
         else:
             die("unknown argument %s" % a)
-    if bad := [t for t in tasks if t not in TASKS and t not in LONG] + [s for s in setups if s not in SETUPS + OLD_SETUPS + SHORT_SETUPS + CLEAR_SETUPS]:
-        die("unknown task or setup: %s (tasks: %s; setups: %s)" % (", ".join(bad), ", ".join(list(TASKS) + list(LONG)), ", ".join(SETUPS + OLD_SETUPS + SHORT_SETUPS + CLEAR_SETUPS)))
+    if bad := [t for t in tasks if t not in TASKS and t not in LONG] + [s for s in setups if s not in ALL_SETUPS]:
+        die("unknown task or setup: %s (tasks: %s; setups: %s)" % (", ".join(bad), ", ".join(list(TASKS) + list(LONG)), ", ".join(ALL_SETUPS)))
     if any(s in CLEAR_SETUPS for s in setups) and tasks != ["L3"]:
         die("fewer-clear is for the workday only: --tasks L3")
+    if any(s in RULES_SETUPS for s in setups) and not claude_md:
+        die("fewer-rules needs a project with a CLAUDE.md for its agents to load: add --claude-md")
     # (M2 reads L1's files: made with the long tasks')
     long = any(t in LONG or t == "M2" for t in tasks)
     claude = shutil.which("claude") or die("Claude Code (claude) is not on PATH")
@@ -902,20 +977,82 @@ def run(work, argv):
     project = os.path.join(work, "project")
     if not os.path.exists(project):
         facts = make_project(project, long)
+        if claude_md:
+            # (not committed: the project's history, and T7's last commit, stay the same)
+            write(project, "CLAUDE.md", PROJECT_RULES)
         with open(os.path.join(work, "facts.json"), "w") as f:
             json.dump(facts, f, indent=1)
         print("made the project in %s" % project, flush=True)
+    if os.path.exists(os.path.join(project, "CLAUDE.md")) != claude_md:
+        die("the project in %s was made %s a CLAUDE.md: use a new folder %s --claude-md" % (work, "with" if not claude_md else "without", "with" if claude_md else "without"))
     facts = json.load(open(os.path.join(work, "facts.json")))
     if long and "L1" not in facts:
         die("the project in %s was made without the long tasks' files: use a new folder for them" % work)
     if missing := [t for t in tasks if t in MULTI and t not in facts]:
         die("the project in %s was made before %s: use a new folder for them" % (work, ", ".join(missing)))
-    how = setup_of(work, claude, model)
+    how = setup_of(work, claude, model, claude_md)
     print("Claude Code %s, %s, %s" % (how["claude_code"], how["model"], "none of your own Claude Code loaded" if how["clean"] else "your own login and Claude Code setup (no login token given)"), flush=True)
     return run_all(work, tasks, runs, setups, model, claude, fewer, project, facts)
 
 
 LIMIT_WORDS = ("usage limit", "limit reached", "rate limit", "out of extra usage")
+
+
+def tree_rss(root):
+    """The resident memory (bytes) of process ROOT and all its descendants now, from Linux's /proc
+    (each process's stat: its parent and its resident pages)."""
+    kids, rss, page = {}, {}, os.sysconf("SC_PAGE_SIZE")
+    for d in os.listdir("/proc"):
+        if d.isdigit():
+            try:
+                with open("/proc/%s/stat" % d) as f:
+                    st = f.read()
+            except OSError:
+                continue
+            # (after the name in parentheses: state, parent, ..., the 24th field, resident pages)
+            rest = st[st.rfind(")") + 2:].split()
+            if len(rest) > 21:
+                kids.setdefault(int(rest[1]), []).append(int(d))
+                rss[int(d)] = int(rest[21]) * page
+    total, todo = 0, [root]
+    while todo:
+        p = todo.pop()
+        total += rss.get(p, 0)
+        todo += kids.get(p, [])
+    return total
+
+
+def measured(argv, cwd, env, timeout):
+    """subprocess.run(argv, capture_output=True, text=True), and what the run took of the computer:
+    the CPU seconds of it and of the processes it started and waited for (getrusage of the
+    children; None on Windows), and on Linux the most memory it and its processes held at once
+    (MB: their resident memory added up, read every 0.2 s; None elsewhere). A process that left
+    the run's tree (a daemon) is not counted in either."""
+    before = resource.getrusage(resource.RUSAGE_CHILDREN) if resource else None
+    p = subprocess.Popen(argv, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    peak, stop = [0], threading.Event()
+
+    def watch():
+        while not stop.wait(0.2):
+            try:
+                peak[0] = max(peak[0], tree_rss(p.pid))
+            except (OSError, ValueError):
+                pass
+
+    watcher = threading.Thread(target=watch, daemon=True) if os.path.isdir("/proc/self") else None
+    if watcher:
+        watcher.start()
+    try:
+        out, err = p.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        p.kill()
+        p.communicate()
+        raise
+    finally:
+        stop.set()
+    after = resource.getrusage(resource.RUSAGE_CHILDREN) if resource else None
+    cpu = round(after.ru_utime + after.ru_stime - before.ru_utime - before.ru_stime, 1) if resource else None
+    return subprocess.CompletedProcess(argv, p.returncode, out, err), cpu, (round(peak[0] / 2**20) if watcher else None)
 
 
 def workday(args, dest, env, clear):
@@ -1026,7 +1163,7 @@ def run_all(work, tasks, runs, setups, model, claude, fewer, project, facts):
                 args = [claude, "-p", msgs[0], "--output-format", "json", "--max-turns", TURNS.get(t, "30"), "--setting-sources", "project,local", "--strict-mcp-config", "--model", model]
                 first = None
                 if s.startswith("fewer"):
-                    more, run_env = prepare_fewer(dest, store, fewer, claude, t in WEB, SHORT_WINDOW if s in SHORT_SETUPS else None, ALLOW_MORE.get(t, []))
+                    more, run_env = prepare_fewer(dest, store, fewer, claude, t in WEB, SHORT_WINDOW if s in SHORT_SETUPS else None, ALLOW_MORE.get(t, []), s in RULES_SETUPS)
                     args += more
                     env.update(run_env)
                     if t == "L3":
@@ -1050,7 +1187,7 @@ def run_all(work, tasks, runs, setups, model, claude, fewer, project, facts):
                     # have the same tools; Windows has both on either side)
                     args += ["--allowedTools", *([a for a in ALLOWED if a not in ("Grep", "Glob")] + (["WebFetch", "WebSearch"] if t in WEB else []) + ALLOW_MORE.get(t, []))]
                 t0 = time.time()
-                parts, res = [], {}
+                parts, res, took = [], {}, dict(cpu=None, mb=None)
                 if t == "L3":
                     # (typed into one running Claude Code, as a person does; the same for every setup)
                     stream = [claude, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"] + args[5:]
@@ -1064,7 +1201,10 @@ def run_all(work, tasks, runs, setups, model, claude, fewer, project, facts):
                     a[2] = msg
                     if k:
                         a += ["--resume", res.get("session_id") or "none"]
-                    r = subprocess.run(a, cwd=dest, capture_output=True, text=True, timeout=3600, env=env)
+                    r, cpu, mb = measured(a, dest, env, 3600)
+                    # (a chat of many messages: the CPU seconds added up, the most memory of any)
+                    took["cpu"] = None if cpu is None else (took["cpu"] or 0) + cpu
+                    took["mb"] = None if mb is None else max(took["mb"] or 0, mb)
                     try:
                         res = json.loads(r.stdout)
                     except ValueError:
@@ -1088,6 +1228,7 @@ def run_all(work, tasks, runs, setups, model, claude, fewer, project, facts):
                     if len(parts) < len(msgs) and not res.get("error"):
                         res["error"] = "stopped after %d of %d messages" % (len(parts), len(msgs))
                 res["_seconds"] = round(time.time() - t0, 1)
+                res["_cpu_seconds"], res["_peak_mb"] = took["cpu"], took["mb"]
                 if first is not None:
                     # (the first message's run, kept apart: the task's tokens are the reopened chat's)
                     res["_first"] = {"session_id": first.get("session_id"), "tokens": tokens(first), "error": first.get("error")}
@@ -1124,6 +1265,8 @@ def run_all(work, tasks, runs, setups, model, claude, fewer, project, facts):
                     json.dump(res, f, indent=1)
                 ag = res.get("_agents")
                 said = ", %d agents (%s at once), helpers %d%%" % (ag["n"], "?" if ag["most_at_once"] is None else ag["most_at_once"], round(100 * ag["tokens"] / max(1, tokens(res)))) if ag else ""
+                said += "" if res["_cpu_seconds"] is None else ", %.0f CPU s" % res["_cpu_seconds"]
+                said += "" if res["_peak_mb"] is None else ", %s MB at most" % "{:,}".format(res["_peak_mb"])
                 print("%-12s %-8s %s tokens%s, %s steps, %.0f s, answer: %s" % (name, "", "{:,}".format(tokens(res)), said, res.get("num_turns"), res["_seconds"], res["_score"]), flush=True)
     return report(work)
 
@@ -1150,7 +1293,9 @@ def load(work):
             right = not res.get("error") and score(t, res, facts) == "right"
             # (whether a web task's run has the record of its calls the web check reads)
             checked = t not in WEB or res.get("_calls") is not None
-            got.setdefault((t, s), []).append((tokens(res), right, cost(res), checked, res.get("_compactions"), res.get("_agents")))
+            # (and what the run took of the computer: seconds, CPU seconds, the most memory in MB)
+            got.setdefault((t, s), []).append((tokens(res), right, cost(res), checked, res.get("_compactions"), res.get("_agents"),
+                                              res.get("_seconds"), res.get("_cpu_seconds"), res.get("_peak_mb")))
     return got
 
 
@@ -1220,13 +1365,16 @@ def many_helpers(got):
     if not ts:
         return
     print("\nMany helpers at once (not in the main page's numbers): each helper's and agent's tokens are in the task's; helpers' share: theirs of those; agents: subagents, workflow agents (Fewer's workflow runs' too) and Fewer's own helper runs:\n")
-    print("| Task | Setup | Tokens | Helpers' share | Agents | Most at once | Right |")
-    print("|---|---|--:|--:|--:|--:|--:|")
+    print("| Task | Setup | Tokens | Helpers' share | Agents | Most at once | Right | Time | CPU | Most memory |")
+    print("|---|---|--:|--:|--:|--:|--:|--:|--:|--:|")
     med = lambda xs: "?" if not xs else "%g" % statistics.median(xs)
+    # (what the runs took of the computer, medians: "-" for runs made before it was recorded, and
+    # on a system that has no such count: CPU on Windows, memory off Linux)
+    took = lambda v, i, unit: "-" if not [x[i] for x in v if len(x) > i and x[i] is not None] else "{:,}".format(round(statistics.median(x[i] for x in v if len(x) > i and x[i] is not None))) + unit
     for t in ts:
         base = got.get((t, "claude"))
         mb = statistics.median(x[0] for x in base) if base else None
-        for s in [s for s in SETUPS + OLD_SETUPS + SHORT_SETUPS + CLEAR_SETUPS if got.get((t, s))]:
+        for s in [s for s in ALL_SETUPS if got.get((t, s))]:
             v = got[(t, s)]
             m = statistics.median(x[0] for x in v)
             ags = [x[5] for x in v if isinstance(x[5], dict) and x[5].get("found")]
@@ -1235,10 +1383,12 @@ def many_helpers(got):
             bare = sum(1 for a in ags if not a.get("workflows")) if t == "M2" else 0
             alone = sum(1 for a in ags if not a.get("n"))
             said = ("; %d ran no workflow" % bare if bare else "") + ("; %d ran no helpers" % alone if alone else "")
-            print("| %s | %s | %s%s | %s | %s | %s | %d of %d%s |" % (NAMES[t], s, "{:,}".format(int(m)), "" if s == "claude" or not mb else " (**%d%%** fewer)" % round(100 * (1 - m / mb)),
+            # (more than alone: said as more, not as negative fewer)
+            vs = "" if s == "claude" or not mb else " (**%d%%** fewer)" % round(100 * (1 - m / mb)) if m <= mb else " (**%d%%** more)" % round(100 * (m / mb - 1))
+            print("| %s | %s | %s%s | %s | %s | %s | %d of %d%s | %s | %s | %s |" % (NAMES[t], s, "{:,}".format(int(m)), vs,
                                                              share + ("%" if share != "?" else ""), med([a["n"] for a in ags]),
                                                              med([a["most_at_once"] for a in ags if a.get("most_at_once") is not None]),
-                                                             sum(x[1] for x in v), len(v), said))
+                                                             sum(x[1] for x in v), len(v), said, took(v, 6, " s"), took(v, 7, " s"), took(v, 8, " MB")))
     unc = sum(1 for k, v in got.items() if k[0] in MULTI for x in v if isinstance(x[5], dict) and x[5].get("uncounted"))
     if unc:
         print("\n%d runs had agents' replies their result's modelUsage left out: added to their tokens." % unc)

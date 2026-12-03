@@ -66,6 +66,16 @@ python3 bench/bench.py run ~/fewer-bench-workday --tasks L3 --setups claude,fewe
 
 To measure many helpers working at once (M1: four helpers at the same time; M2: one workflow of four
 agents; each reviews 20 files, every helper's tokens counted), add `--tasks M1,M2` in a new folder.
+The report also says what the runs took of the computer: time, CPU seconds and the most memory
+(memory on Linux only, CPU not on Windows).
+
+To see what rules in every agent cost, give the project a CLAUDE.md (`--claude-md`, about 3 KB,
+every setup alike) and add `fewer-rules` (Fewer with `subagents_claude_md = on`: its agents load the
+CLAUDE.md too, as Claude Code's own agents always do):
+
+```
+python3 bench/bench.py run ~/fewer-bench-rules --tasks M1,M2 --setups claude,fewer,fewer-rules --claude-md
+```
 
 If it hits your usage limit, it stops. Run the same command later and it picks up where it left off.
 

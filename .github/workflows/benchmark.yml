@@ -23,11 +23,14 @@ on:
         description: "the model (the main page's numbers are claude-opus-5-5's)"
         default: "claude-opus-5-5"
       setups:
-        description: "setups (claude,fewer: the main page's; fewer-old: a chat begun before Fewer was on, reopened with it; fewer-short: Fewer with a 150,000 autoCompactWindow, for the long tasks L1,L2; fewer-clear: Fewer with /clear before each new task, for the workday L3)"
+        description: "setups (claude,fewer: the main page's; fewer-old: a chat begun before Fewer was on, reopened with it; fewer-short: Fewer with a 150,000 autoCompactWindow, for the long tasks L1,L2; fewer-clear: Fewer with /clear before each new task, for the workday L3; fewer-rules: Fewer with its agents loading CLAUDE.md, needs claude_md yes)"
         default: "claude,fewer"
       claude_code:
         description: "the Claude Code version, such as 2.1.332 (the main page's numbers are 2.1.332's); its results are named for it"
         default: "2.1.332"
+      claude_md:
+        description: "yes: the made-up project has a CLAUDE.md of rules (every setup alike; not the main page's numbers)"
+        default: "no"
 jobs:
   bench:
     strategy:
@@ -111,11 +114,13 @@ jobs:
           BENCH_CLAUDE_CODE: ${{ inputs.claude_code }}
           BENCH_RUNS: ${{ inputs.runs }}
           BENCH_TASKS: ${{ inputs.tasks }}
+          BENCH_CLAUDE_MD: ${{ inputs.claude_md }}
         run: |
           # (every input as an environment variable: none is written into the script itself)
           # (--claude-code: bench.py stops before any run when the claude installed is another version)
           set -- run "$RUNNER_TEMP/bench" --runs "${BENCH_RUNS:-3}" --model "${BENCH_MODEL:-claude-opus-5-5}" --setups "${BENCH_SETUPS:-claude,fewer}" --claude-code "${BENCH_CLAUDE_CODE:-2.1.332}"
           if [ "${BENCH_TASKS:-all}" != all ]; then set -- "$@" --tasks "$BENCH_TASKS"; fi
+          if [ "${BENCH_CLAUDE_MD:-no}" = yes ]; then set -- "$@" --claude-md; fi
           python3 bench/bench.py "$@"
       - name: The table
         if: success() || failure()
