@@ -161,13 +161,24 @@ TASKS["A1"] = ("Use one helper (a subagent) for this whole job, wait for it, the
                "(a) the RATE of ledger/l04.py, (b) the OWNER of ledger/l12.py, (c) which module defines settle_batch(), (d) which function in ledger/l37.py calls archive().")
 NAMES["A1"] = "One helper: fix 10 bugs, then review 40 files one by one (a long agent)"
 TURNS["A1"] = "40"
+# (not in the main page's numbers) E1 (fixed 2026-12-03, before any run of it): T9's twenty modules
+# reviewed by one of Claude Code's own helpers (Explore), the kind fewer's SubagentStart hook gives
+# its tool lines (fewer's own helpers carry them already); checked as T9's answer.
+HELPER_KINDS = ("E1",)
+TASKS["E1"] = "Use one Explore agent (subagent_type Explore) for this, wait for it, then pass on its report in full. " + TASKS["T9"]
+NAMES["E1"] = "One Explore agent reviews 20 files one by one"
+TURNS["E1"] = "30"
 # (not in the main page's numbers) "fewer-rules": Fewer with `subagents_claude_md = on`, so
 # Fewer's own agents (fewer-worker, its workflow agents, `fewer helper` and `fewer workflow`)
 # start with the project's CLAUDE.md as Claude Code's own agents do. Only with --claude-md, which
 # gives the project PROJECT_RULES as its CLAUDE.md (every setup alike; without one the switch
 # loads nothing). For M1, M2: what rules in every agent cost.
 RULES_SETUPS = ("fewer-rules",)
-ALL_SETUPS = SETUPS + OLD_SETUPS + SHORT_SETUPS + CLEAR_SETUPS + RULES_SETUPS
+# (not in the main page's numbers) "fewer-nosub": Fewer with its SubagentStart hook taken out of the
+# run's settings, to measure that hook alone (E1: Claude Code's own helper with fewer's lines, and
+# without them)
+NOSUB_SETUPS = ("fewer-nosub",)
+ALL_SETUPS = SETUPS + OLD_SETUPS + SHORT_SETUPS + CLEAR_SETUPS + RULES_SETUPS + NOSUB_SETUPS
 PROJECT_RULES = """# Working in this repository
 
 Small Python services for pricing, ledgers and reports. Python 3.11, standard library only: do not
@@ -534,6 +545,10 @@ def score(t, res, facts):
             return "the fixes failed" if res.get("_tests_unchanged") else "a test was changed"
         texts = [res.get("result") or ""] + list(reversed(res.get("_replies") or []))
         return next((g for g in (score("L1", dict(result=x), facts) for x in texts) if g == "right"), score("L1", dict(result=texts[0]), facts))
+    if t == "E1":
+        # (T9's answer, passed on by the main chat: its last reply, or an earlier one holding it all)
+        texts = [res.get("result") or ""] + list(reversed(res.get("_replies") or []))
+        return next((g for g in (score("T9", dict(result=x), facts) for x in texts) if g == "right"), score("T9", dict(result=texts[0]), facts))
     if t == "L3":
         # (the tests fixed, and each checked task's answer: its last message's, in WORKDAY_CHECKED)
         if not (res.get("_suite_passes") and res.get("_tests_unchanged")):
@@ -892,12 +907,13 @@ def fewer_env(dest, store, fewer):
     return env
 
 
-def prepare_fewer(dest, store, fewer, claude, web, window=None, allow=(), rules=False):
+def prepare_fewer(dest, store, fewer, claude, web, window=None, allow=(), rules=False, nosub=False):
     """Fewer installed into the run's own folder (its .claude), as `fewer install` writes it, and
     the environment and settings of the run; with `window`, Claude Code's autoCompactWindow set to
     it in both settings files (fewer-short); `allow`: the task's tools allowed in both setups
     (ALLOW_MORE); `rules`: Fewer's agents start with the CLAUDE.md files (fewer-rules: the config
-    line `subagents_claude_md = on`, so the install writes fewer-worker without omitClaudeMd)."""
+    line `subagents_claude_md = on`, so the install writes fewer-worker without omitClaudeMd);
+    `nosub`: Fewer's SubagentStart hook taken out of the installed settings (fewer-nosub)."""
     os.makedirs(store, exist_ok=True)
     with open(os.path.join(store, "config"), "w") as f:
         f.write("dna = off\nsessions = off\n" + ("subagents_claude_md = on\n" if rules else ""))
@@ -909,6 +925,14 @@ def prepare_fewer(dest, store, fewer, claude, web, window=None, allow=(), rules=
     worker = os.path.join(claude_dir, "agents", "fewer-worker.md")
     if os.path.exists(worker) and rules == ("omitClaudeMd: true" in open(worker).read()):
         die("Fewer's install into %s wrote fewer-worker %s the CLAUDE.md files: the setup would not measure what it says" % (dest, "without" if rules else "with"))
+    if nosub:
+        sp = os.path.join(claude_dir, "settings.json")
+        s = json.load(open(sp))
+        s.get("hooks", {}).pop("SubagentStart", None)
+        with open(sp, "w") as f:
+            json.dump(s, f, indent=2)
+        if "subagent-start" in open(sp).read():
+            die("Fewer's SubagentStart hook is still in %s: fewer-nosub would not measure what it says" % sp)
     perms = os.path.join(store, "perms.json")
     settings = {"permissions": {"allow": ALLOWED + ["Bash(fewer:*)"] + list(allow)}}
     if window:
@@ -1196,7 +1220,7 @@ def run_all(work, tasks, runs, setups, model, claude, fewer, project, facts):
                 args = [claude, "-p", msgs[0], "--output-format", "json", "--max-turns", TURNS.get(t, "30"), "--setting-sources", "project,local", "--strict-mcp-config", "--model", model]
                 first = None
                 if s.startswith("fewer"):
-                    more, run_env = prepare_fewer(dest, store, fewer, claude, t in WEB, SHORT_WINDOW if s in SHORT_SETUPS else None, ALLOW_MORE.get(t, []), s in RULES_SETUPS)
+                    more, run_env = prepare_fewer(dest, store, fewer, claude, t in WEB, SHORT_WINDOW if s in SHORT_SETUPS else None, ALLOW_MORE.get(t, []), s in RULES_SETUPS, s in NOSUB_SETUPS)
                     args += more
                     env.update(run_env)
                     if t == "L3":
@@ -1283,7 +1307,7 @@ def run_all(work, tasks, runs, setups, model, claude, fewer, project, facts):
                                            thrash=any(c["thrash"] for c in comp)) if comp else None
                 hp = os.path.join(store, "helpers.jsonl")
                 res["_helpers"] = [json.loads(l) for l in open(hp) if l.strip()] if os.path.exists(hp) else []
-                if t in MULTI + LONG_AGENTS:
+                if t in MULTI + LONG_AGENTS + HELPER_KINDS:
                     # (every helper and agent of the run, both setups alike; and the main chat's
                     # replies, for an answer given before its last one: score_multi)
                     res["_agents"] = agents_of(res, own)
@@ -1394,7 +1418,7 @@ def many_helpers(got):
     most at once (medians of the runs: ? when the runs' chats were not found), the right answers,
     M2's runs that ran no workflow (a Claude Code without the Workflow tool, or it not used) and
     the runs of either that ran no helpers at all (Claude did the work itself)."""
-    ts = [t for t in MULTI + LONG_AGENTS if any(k[0] == t for k in got)]
+    ts = [t for t in MULTI + LONG_AGENTS + HELPER_KINDS if any(k[0] == t for k in got)]
     if not ts:
         return
     print("\nMany helpers at once (not in the main page's numbers): each helper's and agent's tokens are in the task's; helpers' share: theirs of those; agents: subagents, workflow agents (Fewer's workflow runs' too) and Fewer's own helper runs:\n")
