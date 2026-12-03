@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.2.13 (2026-12-02)
 
 - New: `fewer analyze`, and `/fewer-analyze` in a chat: the Fewer map of your last 30 days. It
   counts, on this computer, where your Claude Code tokens went (running tests, changing files,
@@ -29,8 +29,9 @@
   must follow: `fewer subagents claude-md on`, or `/fewer-subagents-claude-md-on` in a chat (`off`
   or `-off` turns it off; alone, it says which it is). Off by default, as each agent then reads
   the files at every step (more tokens). Either way, Fewer's rules now tell Claude to put the
-  CLAUDE.md rules each agent must keep into the job it gives it. Open chats pick the change up
-  within seconds (up to half a minute when left idle). Written by hand (`subagents_claude_md = on`
+  CLAUDE.md rules each agent must keep into the job it gives it. New chats have the change, open
+  chats within seconds (one left idle for a minute or more may keep the old setting: start a new
+  chat there). Written by hand (`subagents_claude_md = on`
   in `~/.fewer/config`), `fewer on` applies it, and says when a line looks meant for it but does
   not turn it on. Thanks to @AlaaKhaledAhmed for the idea (#1).
 - `fewer uninstall` and `fewer off` now tell you to start new chats: a chat begun with Fewer

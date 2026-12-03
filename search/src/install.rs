@@ -108,19 +108,22 @@ const GONE_CHATS: &str = "Chats begun with Fewer keep Fewer's rules when reopene
 const CLAUDE_MD_ON: &str = "Subagents, workflows and helpers start with your CLAUDE.md files (to turn it off: fewer subagents claude-md off).";
 /// Said instead when the switch was just turned off: the agents' files were this version's for it on.
 const CLAUDE_MD_OFF: &str = "Subagents, workflows and helpers start without your CLAUDE.md files (to turn it on: fewer subagents claude-md on).";
-/// When `fewer subagents claude-md on|off` applies, with fewer on (`on`: the switch on now): open
-/// chats included, within seconds. Claude Code 2.1.332 reads the agents' files again when it sees
-/// them change: it looks every 2 s (every 30 s once nobody has used the chat for a minute) and
+/// When `fewer subagents claude-md on|off` applies, with fewer on (`on`: the switch on now): new
+/// chats, and open chats within seconds. Claude Code 2.1.332 reads the agents' files again when it
+/// sees them change: it looks every 2 s (every 30 s once nobody has used the chat for a minute) and
 /// waits 1 s for a file to settle. In the end-to-end runs of 2026-12-02 an open chat's next
 /// subagent had the new file 4 s after the change, the old one at 3 s; a workflow's agents had it
-/// at once, and a helper reads the config as it starts. A chat keeps the rules it began with,
+/// at once, and a helper reads the config as it starts. A chat idle for over a minute, changed
+/// from a terminal and used again before Claude Code's next look, kept the old file for good (the
+/// reply check of 2026-12-02, 9 s to 131 s after), hence "start a new chat there". A chat keeps
+/// the rules it began with,
 /// /clear included, so fewer's rule that puts the CLAUDE.md rules into each agent's job is there
 /// whatever the switch says (savers::feature_rules).
 fn claude_md_later(on: bool) -> &'static str {
     if on {
-        "Subagents, workflows and helpers start with your CLAUDE.md files, in open chats too: Claude Code picks the change up within seconds (up to half a minute in a chat left idle)."
+        "Subagents, workflows and helpers start with your CLAUDE.md files: in new chats, and in open chats within seconds (one left idle for a minute or more may keep the old setting: start a new chat there)."
     } else {
-        "Subagents, workflows and helpers start without your CLAUDE.md files, in open chats too: Claude Code picks the change up within seconds (up to half a minute in a chat left idle). Fewer's rules tell Claude to put the CLAUDE.md rules each one must keep into its job."
+        "Subagents, workflows and helpers start without your CLAUDE.md files: in new chats, and in open chats within seconds (one left idle for a minute or more may keep the old setting: start a new chat there). Fewer's rules tell Claude to put the CLAUDE.md rules each one must keep into its job."
     }
 }
 
@@ -136,8 +139,9 @@ On or off, fewer's rules tell Claude to put the CLAUDE.md rules each agent must 
 it writes for it. In a chat: /fewer-subagents-claude-md, /fewer-subagents-claude-md-on and
 /fewer-subagents-claude-md-off. It sets subagents_claude_md in the store's config (FEWER_HOME's,
 default ~/.fewer/config; a later subagents_claude_md line is taken out, every other line kept as
-it is), and with fewer on writes fewer's agents' files for it: Claude Code picks the change up
-within seconds, open chats included (up to half a minute in a chat left idle). With fewer off,
+it is), and with fewer on writes fewer's agents' files for it: new chats have the change, open
+chats within seconds (one left idle for a minute or more may keep the old setting: start a new
+chat there). With fewer off,
 fewer helper and fewer workflow follow it at once, and a chat's subagents and workflows once fewer
 is turned on. The line written by hand works too: fewer on writes the agents' files for it.";
 
@@ -3768,10 +3772,10 @@ mod tests {
         let run = |f: Flow| talk(f, &s, Opts::default(), false, "");
         let word = agents_word(ME);
         let one = |text: &str| format!("{}\n", wrapped("✓ ", "  ", text));
-        // (when it applies: open chats included, within seconds; the rule that carries the
-        // CLAUDE.md rules into each job is there either way)
-        let on_now = one("Subagents, workflows and helpers start with your CLAUDE.md files, in open chats too: Claude Code picks the change up within seconds (up to half a minute in a chat left idle).");
-        let off_now = one("Subagents, workflows and helpers start without your CLAUDE.md files, in open chats too: Claude Code picks the change up within seconds (up to half a minute in a chat left idle). Fewer's rules tell Claude to put the CLAUDE.md rules each one must keep into its job.");
+        // (when it applies: new chats, open chats within seconds unless idle; the rule that
+        // carries the CLAUDE.md rules into each job is there either way)
+        let on_now = one("Subagents, workflows and helpers start with your CLAUDE.md files: in new chats, and in open chats within seconds (one left idle for a minute or more may keep the old setting: start a new chat there).");
+        let off_now = one("Subagents, workflows and helpers start without your CLAUDE.md files: in new chats, and in open chats within seconds (one left idle for a minute or more may keep the old setting: start a new chat there). Fewer's rules tell Claude to put the CLAUDE.md rules each one must keep into its job.");
         let off_said = "subagents, workflows and helpers start without your CLAUDE.md files, and fewer's rules tell Claude to put the CLAUDE.md rules each one must keep into its job.";
         let fewer_off = format!("{}\n", wrapped("", "", "Fewer is off: fewer helper and fewer workflow follow it now, a chat's subagents and workflows once Fewer is turned on (fewer on)."));
         let set_off = |with: &str| one(&format!("fewer helper and fewer workflow start {with} your CLAUDE.md files from now on; Fewer is off, so a chat's subagents and workflows start {with} them once it is turned on (fewer on)."));

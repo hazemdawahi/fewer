@@ -269,7 +269,7 @@ fn the_claude_md_switch_by_its_command() {
     let worker = || fs::read_to_string(claude.join("agents").join("fewer-worker.md")).unwrap();
     assert!(!worker().contains("omitClaudeMd"), "{}", worker());
     let out = ok(&cmd(&["subagents", "claude-md", "off"]));
-    assert_eq!(flat(&out), "✓ Subagents, workflows and helpers start without your CLAUDE.md files, in open chats too: Claude Code picks the change up within seconds (up to half a minute in a chat left idle). Fewer's rules tell Claude to put the CLAUDE.md rules each one must keep into its job.");
+    assert_eq!(flat(&out), "✓ Subagents, workflows and helpers start without your CLAUDE.md files: in new chats, and in open chats within seconds (one left idle for a minute or more may keep the old setting: start a new chat there). Fewer's rules tell Claude to put the CLAUDE.md rules each one must keep into its job.");
     assert!(worker().contains("\nomitClaudeMd: true\n"), "{}", worker());
     for name in ["fewer-subagents-claude-md.md", "fewer-subagents-claude-md-on.md", "fewer-subagents-claude-md-off.md"] {
         assert!(claude.join("commands").join(name).exists(), "{name}");
