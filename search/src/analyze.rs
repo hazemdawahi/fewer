@@ -2031,10 +2031,7 @@ fn carry_over(cards: &[Card], chats: &[(String, Vec<PathBuf>)], cutoff: SystemTi
     let folder_of: HashMap<&str, &Path> = chats.iter().filter_map(|(id, f)| Some((id.as_str(), f.first()?.parent()?))).collect();
     let card_folder: Vec<Option<&Path>> = cards.iter().map(|c| folder_of.get(c.chat.as_str()).copied()).collect();
     // (the files as the transcripts name them: from the card's folder)
-    let files: Vec<Vec<String>> = cards
-        .iter()
-        .map(|c| c.files.iter().map(|f| if Path::new(f).is_absolute() { path_key(f).into_owned() } else { path_key(&Path::new(&c.cwd).join(f).to_string_lossy()).into_owned() }).collect())
-        .collect();
+    let files: Vec<Vec<String>> = cards.iter().map(|c| c.files.iter().map(|f| if Path::new(f).is_absolute() { f.clone() } else { Path::new(&c.cwd).join(f).to_string_lossy().into_owned() }).collect()).collect();
     let mut best: Vec<Option<(String, Vec<u64>)>> = vec![None; cards.len()];
     let mut folders: Vec<&Path> = card_folder.iter().flatten().copied().collect();
     folders.sort();
@@ -2082,11 +2079,12 @@ fn path_key(s: &str) -> std::borrow::Cow<'_, str> {
 fn reads_before(path: &Path, cards: &[(&[String], &str)]) -> Vec<Option<(String, Vec<u64>)>> {
     let mut last = vec![String::new(); cards.len()];
     let mut sizes: Vec<Vec<u64>> = cards.iter().map(|(files, _)| vec![0; files.len()]).collect();
-    // (each file: the cards that name it, and where)
+    // (each file: the cards that name it, and where; named as path_key compares them)
+    let keys: Vec<Vec<std::borrow::Cow<'_, str>>> = cards.iter().map(|(files, _)| files.iter().map(|f| path_key(f)).collect()).collect();
     let mut named: HashMap<&str, Vec<(usize, usize)>> = HashMap::new();
-    for (j, (files, _)) in cards.iter().enumerate() {
-        for (k, f) in files.iter().enumerate() {
-            named.entry(f.as_str()).or_default().push((j, k));
+    for (j, fs) in keys.iter().enumerate() {
+        for (k, f) in fs.iter().enumerate() {
+            named.entry(f.as_ref()).or_default().push((j, k));
         }
     }
     let mut reading: HashMap<String, &str> = HashMap::new();
