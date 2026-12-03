@@ -4029,5 +4029,7 @@ mod tests {
             assert!(!watches(&e(m), &t), "{m:?}");
         }
         assert!(watches(&Json::Arr(vec![Json::o(vec![("hooks", Json::Arr(vec![]))])]), &t));
+        // (fewer's own handoff hook watches no web tool: `fewer web` keeps its own reading)
+        assert!(!watches(&e(crate::savers::AGENT_SIZE_TOOLS), &t));
     }
 }

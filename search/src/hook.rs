@@ -33,6 +33,8 @@
 //!   HANDOFF_AT tokens, once, the helper is asked to end its job with a handoff note that tells the
 //!   main chat to start a fresh helper with it. Only a helper the main chat started; outside one
 //!   it ends at once.
+//! - `fewer hook agent-done` (PostToolUse, the Agent tool): a helper's result that is a handoff
+//!   (its first line) gets fewer's own note to the main chat: start the fresh helper.
 
 use std::ffi::OsString;
 use std::io::Read;
@@ -59,6 +61,7 @@ pub fn cmd_hook(args: Vec<OsString>) -> i32 {
         "post-bash" => post_bash(&input),
         "subagent-start" => subagent_start(&input),
         "agent-size" => agent_size(&input),
+        "agent-done" => agent_done(&input),
         "start" => start(&input),
         "precompact" => precompact(&input),
         "ahead" => ahead(&input),
@@ -68,7 +71,7 @@ pub fn cmd_hook(args: Vec<OsString>) -> i32 {
             ahead_more(&input, w["ahead-".len()..].parse().unwrap_or(0))
         }
         _ => {
-            eprintln!("usage: fewer hook post-bash|start|precompact|ahead|ahead-2|ahead-3|end|subagent-start|agent-size  (the hook's JSON on stdin)");
+            eprintln!("usage: fewer hook post-bash|start|precompact|ahead|ahead-2|ahead-3|end|subagent-start|agent-size|agent-done  (the hook's JSON on stdin)");
             return 2;
         }
     };
@@ -602,12 +605,20 @@ Then DONE: what is finished, with every file you changed and how; OPEN: what is 
 /// `fewer hook agent-size`: a helper past HANDOFF_AT asked, once, for its handoff (its mark kept in
 /// the store's handoffs/ folder). Outside a helper, in a workflow's agent, or under the size: nothing.
 fn agent_size(b: &[u8]) -> Option<String> {
-    // (the main chat's every tool call runs this too: out before any parsing there, but for a
-    // helper's result that is a handoff)
+    // (the main chat's tool calls run this too: out before any parsing there)
     if !b.windows(10).any(|w| w == b"\"agent_id\"") {
-        return if b.windows(HANDOFF_LINE.len()).any(|w| w == HANDOFF_LINE.as_bytes()) { handed_off(b) } else { None };
+        return None;
     }
     handoff(b, &crate::store::home().ok()?.join("handoffs"))
+}
+
+/// `fewer hook agent-done` (PostToolUse, the Agent tool): a helper's result that is a handoff
+/// gets fewer's note to the main chat (handed_off); any other result: nothing, before parsing.
+fn agent_done(b: &[u8]) -> Option<String> {
+    if !b.windows(HANDOFF_LINE.len()).any(|w| w == HANDOFF_LINE.as_bytes()) {
+        return None;
+    }
+    handed_off(b)
 }
 
 /// The first words of a helper's handoff note (handoff_note).
@@ -737,17 +748,19 @@ mod tests {
     fn the_main_chat_is_told_by_fewer_to_go_on_from_a_handoff() {
         // a helper's result that is a handoff: fewer's own note to the main chat, naming its kind
         let result = |tool: &str, text: &str| format!(r#"{{"session_id":"s","tool_name":"{tool}","tool_input":{{"description":"x","prompt":"job","subagent_type":"fewer-worker"}},"tool_response":{{"content":[{{"type":"text","text":"{text}"}}]}}}}"#);
-        let out = agent_size(result("Agent", "HANDOFF: not finished. Start a fresh fewer-worker helper with the original job and this note. DONE: ...").as_bytes()).unwrap();
+        let out = agent_done(result("Agent", "HANDOFF: not finished. Start a fresh fewer-worker helper with the original job and this note. DONE: ...").as_bytes()).unwrap();
         let note = json::parse(out.as_bytes()).unwrap().get("hookSpecificOutput").unwrap().get("additionalContext").and_then(Json::str).unwrap().to_string();
         assert!(note.starts_with("fewer: the helper above handed off") && note.contains("Start a fresh fewer-worker helper now with the original job and its handoff note"), "{note}");
         // (its first line after empty ones; the result given as one string too)
-        assert!(agent_size(result("Agent", "\\n  HANDOFF: not finished. Start a fresh fewer-worker helper").as_bytes()).is_some());
+        assert!(agent_done(result("Agent", "\\n  HANDOFF: not finished. Start a fresh fewer-worker helper").as_bytes()).is_some());
         let plain = r#"{"tool_name":"Task","tool_input":{"subagent_type":"Explore"},"tool_response":"HANDOFF: not finished. Start a fresh Explore helper"}"#;
-        assert!(agent_size(plain.as_bytes()).unwrap().contains("Start a fresh Explore helper now"));
+        assert!(agent_done(plain.as_bytes()).unwrap().contains("Start a fresh Explore helper now"));
         // not a helper's result, no handoff in it, or the line only quoted later on: nothing
-        assert_eq!(agent_size(result("Bash", "HANDOFF: not finished. echo").as_bytes()), None);
-        assert_eq!(agent_size(result("Agent", "all done: 4 findings").as_bytes()), None);
-        assert_eq!(agent_size(result("Agent", "Changed hook.rs: the note's first line is \\\"HANDOFF: not finished.\\\" as before").as_bytes()), None);
+        assert_eq!(agent_done(result("Bash", "HANDOFF: not finished. echo").as_bytes()), None);
+        assert_eq!(agent_done(result("Agent", "all done: 4 findings").as_bytes()), None);
+        assert_eq!(agent_done(result("Agent", "Changed hook.rs: the note's first line is \\\"HANDOFF: not finished.\\\" as before").as_bytes()), None);
+        // (agent-size leaves the main chat alone, a handoff in its result or not)
+        assert_eq!(agent_size(result("Agent", "HANDOFF: not finished. Start a fresh fewer-worker helper").as_bytes()), None);
     }
 
     #[test]
