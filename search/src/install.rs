@@ -3541,7 +3541,7 @@ mod tests {
         assert!(code == 0 && out.ends_with("Dry run: nothing was changed.\n") && !flat(&out).contains(OFF_CHATS) && fs::read_to_string(&file).unwrap() == now, "{out}");
         assert_eq!(line().as_deref(), Some("Fewer: on since Nov 29"));
         assert_eq!(copies(&d), std::slice::from_ref(&original));
-        assert!(flat(&out).starts_with(&format!("fewer off takes fewer out of {} (a copy of the file is kept first): PostToolUse hook removed, SessionStart hook removed, PreCompact hook removed, ", tilde(&file))) && out.contains("agent removed"), "{out}");
+        assert!(flat(&out).starts_with(&format!("fewer off takes fewer out of {} (a copy of the file is kept first): PostToolUse hook removed, SessionStart hook removed, PreCompact hook removed, ", tilde(&file))) && flat(&out).contains("agent removed"), "{out}");
         let (code, out, err) = talk(|s, _, t| tenx_off(s, false, t), &s, Opts::default(), false, "");
         assert_eq!((code, err.as_str(), out), (0, "", off_said()));
         assert_eq!(fs::read_to_string(&file).unwrap(), theirs);
