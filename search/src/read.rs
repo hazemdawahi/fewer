@@ -161,13 +161,114 @@ pub fn cmd_read(args: Vec<OsString>) -> i32 {
         print!("{view}");
         return if ok && !refused { 0 } else { 1 };
     }
-    let (text, ok, _) = read_files(&files, from, skip, max, &me());
+    let (text, ok, stopped) = read_files(&files, from, skip, max, &me());
+    // (several files past one output: the first that fit, the rest as commands to send together)
+    if stopped
+        && files.len() > 1
+        && let Some((v, ok)) = together(&files, from, skip, max, &me())
+    {
+        print!("{v}");
+        return if ok && !refused { 0 } else { 1 };
+    }
     print!("{text}");
     if ok && !refused { 0 } else { 1 }
 }
 
 /// The smallest --max (characters).
 const MIN_MAX: usize = 3_000;
+
+/// About how many characters a file's view takes from line `from` (1-based): its lines with
+/// their numbers, and room for its header (a fold only makes it smaller); a file that cannot be
+/// read: its header line.
+fn view_size(f: &OsString, from: usize) -> usize {
+    let Ok(b) = std::fs::read(f) else { return 200 };
+    let text = String::from_utf8_lossy(&b);
+    let lines = split_lines(&text);
+    let digits = lines.len().to_string().len() + 1;
+    200 + lines.iter().skip(from.saturating_sub(1)).map(|l| l.len() + 1 + digits).sum::<usize>()
+}
+
+/// The files in groups whose views each fit in one output of `max` characters (by view_size, the
+/// first file's from line `from`), in their order; a file past it alone.
+fn groups_of(files: &[OsString], from: Option<usize>, max: usize) -> Vec<Vec<usize>> {
+    // (room left for the notes and the line that says where a view goes on)
+    let budget = max.saturating_sub(STOP_FILES + 500);
+    let mut groups: Vec<Vec<usize>> = Vec::new();
+    let mut size = 0usize;
+    for (i, f) in files.iter().enumerate() {
+        let n = view_size(f, if i == 0 { from.unwrap_or(1) } else { 1 });
+        if groups.is_empty() || size + n > budget {
+            groups.push(Vec::new());
+            size = 0;
+        }
+        if let Some(g) = groups.last_mut() {
+            g.push(i);
+        }
+        size += n;
+    }
+    groups
+}
+
+/// The command that reads one group of the files whole: --max with several (else their outline
+/// is shown), and a --max given kept; "--" before the names when one starts with "-".
+fn command_of(files: &[OsString], group: &[usize], max: usize, me: &str) -> String {
+    let max_arg = if group.len() > 1 || max != MAX_CHARS { format!(" --max {max}") } else { String::new() };
+    let dashes = if group.iter().any(|&i| files[i].to_string_lossy().starts_with('-')) { " --" } else { "" };
+    let names: String = group.iter().map(|&i| format!(" {}", quote(&files[i].to_string_lossy()))).collect();
+    format!("`{me} read{max_arg}{dashes}{names}`")
+}
+
+/// The commands that read these files whole in outputs of `max` characters, to send together
+/// in one message: the line that says so, from "read " on; None for one command, or when they
+/// are too long to name (then the reader reads on one output after another, as before).
+fn together_line(files: &[OsString], groups: &[Vec<usize>], max: usize, me: &str) -> Option<String> {
+    if groups.len() < 2 {
+        return None;
+    }
+    let cmds: Vec<String> = groups.iter().map(|g| command_of(files, g, max, me)).collect();
+    let line = format!(
+        "read {} with these {} commands, sent together in one message (each its own call; none waits for another): {}",
+        if files.len() == 1 { "it" } else { "them" },
+        cmds.len(),
+        cmds.join(" ")
+    );
+    (line.len() <= STOP_FILES + 300).then_some(line)
+}
+
+/// Several files past one output, by `fewer read` (2026-12-03: a workflow's 4 agents each read 5
+/// files of 56,516 bytes with one `fewer read --max 28000`; it stopped after 2, each read-on was
+/// a step of its own that read the agent's whole context again, and the job took 38% more tokens
+/// than Claude Code's own agents, which send the 5 Reads in one message): the first files that
+/// fit in one output, then the rest as commands that each fit in one, to send together. None
+/// when the rest fits in one more output (the read-on line already says it in one command), or
+/// when the commands are too long to name. The view, and whether its files could be read.
+fn together(files: &[OsString], from: Option<usize>, skip: usize, max: usize, me: &str) -> Option<(String, bool)> {
+    let groups = groups_of(files, from, max);
+    if groups.len() < 3 {
+        return None;
+    }
+    let rest: Vec<OsString> = groups[1..].iter().flatten().map(|&i| files[i].clone()).collect();
+    // (the same groups, by their place in `rest`)
+    let mut k = 0;
+    let regroup: Vec<Vec<usize>> = groups[1..]
+        .iter()
+        .map(|g| {
+            let r: Vec<usize> = (k..k + g.len()).collect();
+            k += g.len();
+            r
+        })
+        .collect();
+    let tail = format!("… {} did not fit in this output: {}\n", plural(rest.len() as u64, "more file"), together_line(&rest, &regroup, max, me)?);
+    let room = max.checked_sub(tail.len()).filter(|&r| r >= MIN_MAX)?;
+    let first: Vec<OsString> = groups[0].iter().map(|&i| files[i].clone()).collect();
+    let (view, ok, stopped) = read_files(&first, from, skip, room, me);
+    // (the first group past its room: read on one output after another, as before, so that an
+    // output never holds two kinds of read-on)
+    if stopped {
+        return None;
+    }
+    Some((view + &tail, ok))
+}
 
 /// Files as `fewer read FILE...` shows them, within `max`: several whole when they fit, else the
 /// view of many; one: as far as `max` goes, with the line that reads on (read-ahead, ahead.rs).
@@ -226,7 +327,12 @@ fn outline_view(files: &[OsString], view: usize, max: usize, fits: bool, me: &st
     let whole = if fits {
         format!("When the job asks for all of them whole: the same command with --max {MAX_CHARS}.")
     } else {
-        format!("All of them whole are more than the {} characters one output shows: read them a few at a time, with --max {MAX_CHARS}.", group(MAX_CHARS as u64))
+        // (each command one output's worth, all sent at once: one step, not one after another)
+        let at_once = together_line(files, &groups_of(files, None, MAX_CHARS), MAX_CHARS, me);
+        match at_once {
+            Some(line) => format!("All of them whole are more than the {} characters one output shows: when the job asks for them, {line}.", group(MAX_CHARS as u64)),
+            None => format!("All of them whole are more than the {} characters one output shows: read them a few at a time, with --max {MAX_CHARS}.", group(MAX_CHARS as u64)),
+        }
     };
     // (several files without --max past MANY_CHARS give this outline again: the advice for them
     // names --max)
@@ -1714,6 +1820,70 @@ mod tests {
         let gone: Vec<OsString> = (0..600).map(|k| d.join(format!("missing-{k:04}.png")).into_os_string()).collect();
         let (v, ok, stopped) = read_files(&gone, None, 0, 3_000, "fewer");
         assert!(!ok && stopped && v.len() <= 3_000, "{}", v.len());
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    /// A file of `n` lines that differ in their letters (none of them fold), as a reviewed module.
+    fn plain(k: usize, n: usize) -> String {
+        (0..n)
+            .map(|i| {
+                let w: String = (0..9).map(|j| (b'a' + ((i * 7 + j * 13 + k * 5 + i / 26) % 26) as u8) as char).collect();
+                format!("{w} = settle('{w}', rate=RATE) # owner {w}\n")
+            })
+            .collect()
+    }
+
+    /// The files a `fewer read` command in backticks names, and its --max.
+    fn named(cmd: &str) -> (Vec<OsString>, usize) {
+        let mut words = cmd.trim_matches('`').split(' ').skip(2).peekable();
+        let mut max = MAX_CHARS;
+        let mut files = Vec::new();
+        while let Some(w) = words.next() {
+            match w {
+                "--max" => max = words.next().unwrap().parse().unwrap(),
+                "--" => {}
+                _ => files.push(OsString::from(w.trim_matches('\''))),
+            }
+        }
+        (files, max)
+    }
+
+    #[test]
+    fn files_past_one_output_read_together() {
+        // a workflow agent's 5 modules of about 11,000 characters: the first that fit, then the
+        // rest as commands to send in one message, each whole in one output; every file read once
+        let d = std::path::PathBuf::from("target").join("test-tmp").join(format!("together-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let files: Vec<OsString> = (1..=5)
+            .map(|k| {
+                let f = d.join(format!("l{k:02}.py"));
+                std::fs::write(&f, plain(k, 185)).unwrap();
+                f.into_os_string()
+            })
+            .collect();
+        // (one read stops past 28,000 characters: what the agents did one read-on after another)
+        assert!(read_files(&files, None, 0, MAX_CHARS, "fewer").2);
+        let (v, ok) = together(&files, None, 0, MAX_CHARS, "fewer").expect("the rest in commands");
+        assert!(ok && v.len() <= MAX_CHARS, "{}", v.len());
+        let tail = v.lines().last().unwrap();
+        assert!(tail.starts_with("… 3 more files did not fit in this output: read them with these 2 commands, sent together in one message"), "{tail}");
+        let mut heads: Vec<String> = v.lines().filter_map(|l| l.strip_prefix("== ")).map(|h| h.split(" (").next().unwrap().to_string()).collect();
+        let cmds: Vec<&str> = tail.split('`').skip(1).step_by(2).collect();
+        assert_eq!(cmds.len(), 2, "{tail}");
+        for c in cmds {
+            let (on, max) = named(c);
+            let (w, ok, stopped) = read_files(&on, None, 0, max, "fewer");
+            assert!(ok && !stopped && w.len() <= max && !w.lines().any(is_cut_line), "{c}: {}", w.len());
+            heads.extend(w.lines().filter_map(|l| l.strip_prefix("== ")).map(|h| h.split(" (").next().unwrap().to_string()));
+        }
+        let want: Vec<String> = files.iter().map(|f| f.to_string_lossy().into_owned()).collect();
+        assert_eq!(heads, want);
+        // the outline of the 5 says the same commands for all of them
+        let size: usize = files.iter().map(|f| std::fs::metadata(f).unwrap().len() as usize).sum();
+        let o = outline_view(&files, size, MANY_CHARS, false, "fewer");
+        assert!(o.contains("when the job asks for them, read them with these 3 commands, sent together in one message") && o.contains("`fewer read --max 28000 "), "{o}");
+        // the rest in one more output: no commands (the read-on line says it in one)
+        assert!(together(&files[..3], None, 0, MAX_CHARS, "fewer").is_none());
         let _ = std::fs::remove_dir_all(d);
     }
 

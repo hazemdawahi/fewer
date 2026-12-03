@@ -45,6 +45,7 @@ OTHER = re.compile(r"^== (.*): (not text .*|.*)$")
 RUN = re.compile(r"^(\d+)-(\d+): (\d+) copies of block (T\d+) \((above; )?(\d+) lines?, (no|\d+) empty lines? between; copy k \(from 0\) at line (\d+)\+(\d+)k\), (?:differing only in ((?:«[a-z]» ?)+)|all the same):$")
 TOK = re.compile(r"«([a-z])(?::(\d+))?»")
 STOP = re.compile(r"^… stopped at line (\d+) of ")
+TOGETHER = re.compile(r"^… [\d,]+ more files? did not fit in this output: ")
 CUT = re.compile(r' … \(line (\d+) is ([\d,]+) characters, shown up to character ([\d,]+): print the rest, line\[(\d+):\] of line \d+ with the file split at \\n alone \(open\(path, newline=""\)\), with a small python3 program\)$')
 
 
@@ -91,7 +92,7 @@ def rebuild_all(view):
             expected = None
             i += 1
             continue
-        if STOP.match(l):
+        if STOP.match(l) or TOGETHER.match(l):
             i += 1
             continue
         m = OTHER.match(l) if l.startswith("== ") else None
@@ -225,6 +226,19 @@ def follow(search, batch, max_chars):
             raise ValueError("a view of %d bytes, past --max %d: %r" % (len(r.stdout), max_chars, view.rstrip("\n").split("\n")[-1][:160]))
         views.append(view)
         last = view.rstrip("\n").split("\n")[-1]
+        if TOGETHER.match(last):
+            # (the rest as commands sent together in one message: each followed as a read of its
+            # own; one of several files names --max, and a --max given is kept)
+            for cmd in re.findall(r"`([^`]*)`", last):
+                words = shlex.split(cmd)[2:]
+                at = int(words[1]) if words[:1] == ["--max"] else 28000
+                words = words[2:] if words[:1] == ["--max"] else words
+                if at != max_chars:
+                    raise ValueError("a command sent together at --max %d, not %d: %r" % (at, max_chars, cmd[:200]))
+                if len([w for w in words if w != "--"]) > 1 and not cmd.split(" read ", 1)[1].startswith("--max "):
+                    raise ValueError("a command of several files without --max (their outline, not their lines): %r" % cmd[:200])
+                views.extend(follow(search, words, at))
+            return views
         m = STOP.match(last)
         if not m:
             return views
