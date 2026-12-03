@@ -595,7 +595,13 @@ def score_multi(t, res, facts):
     found = lambda text, alts: any(norm(a) in text or norm(a) in re.sub(r"(?<=\d),(?=\d{3}(?!\d))", "", text) for a in alts)
     texts = [norm(x) for x in [res.get("result") or ""] + list(reversed(res.get("_replies") or []))]
     text = next((x for x in texts if any(found(x, alts) for alts in want)), texts[0])
-    marks = list(LABEL.finditer(text))
+    # (labels only named in a row, as in "the values in (a), (b) and (c) match", are no answers' starts:
+    # left out, so the answers are split at the labels that begin them; three right answers were
+    # counted "4 of 7" on 2026-12-03 for such a last sentence)
+    every = list(LABEL.finditer(text))
+    listed = lambda gap: re.sub(r"[\s,;.&]|\band\b|\bor\b", "", gap) == ""
+    marks = [m for i, m in enumerate(every)
+             if not ((i + 1 < len(every) and listed(text[m.end():every[i + 1].start()])) or (i > 0 and listed(text[every[i - 1].end():m.start()])))]
     c = next((m for m in reversed(marks) if m.group(1) == "c"), None)
     b = next((m for m in reversed(marks) if c and m.group(1) == "b" and m.end() <= c.start()), None)
     a = next((m for m in reversed(marks) if b and m.group(1) == "a" and m.end() <= b.start()), None)
