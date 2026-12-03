@@ -227,7 +227,9 @@ fn together_line(files: &[OsString], groups: &[Vec<usize>], max: usize, me: &str
     }
     let cmds: Vec<String> = groups.iter().map(|g| command_of(files, g, max, me)).collect();
     let line = format!(
-        "read {} with these {} commands, sent together in one message (each its own call; none waits for another): {}",
+        // (each its own Bash call, not a shell loop over them: a loop is no command Fewer's
+        // install allows, so Claude Code stops the job to ask; 2026-12-03, M2 agents wrote loops)
+        "read {} with these {} commands, sent together in one message, each its own Bash call (not a loop; none waits for another): {}",
         if files.len() == 1 { "it" } else { "them" },
         cmds.len(),
         cmds.join(" ")
