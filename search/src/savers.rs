@@ -1581,8 +1581,8 @@ and no $(...) in a command (asked about too). Tests: `{c} test [the runner's own
 each failure with the code it points at; Bash and PowerShell alike). Builds and lints: the command itself, ending in ` 2>&1 || true` \
 in Bash (a long output comes back short, all of it saved; PowerShell: the command alone); a commit's changes: `{c} changes [REV]`. \
 Change files only with Edit and Write, never with python3 or the shell, so the user's rewind and permission rules cover every change; \
-many changes to one file: all its Edits in one message, or one Write of the whole file when most of it changes. \
-New code: Write each file once, its tests run in the same step. A change: Edit with an exact piece of text you have seen, never a \
+many changes to one file: all its Edits in one message, or one Write of the whole file when most of it changes, and the command that \
+checks them last in that same message. New code: Write each file once, the command that tests it in the same message. A change: Edit with an exact piece of text you have seen, never a \
 whole file again, no Read first (only if Edit says to, Read just the lines you change, with offset and limit). A fix: the failing \
 test and the code it uses in one step, the Edit and `{c} test` again in one step, then answer. Answer briefly: exact names, \
 numbers, paths, errors."
