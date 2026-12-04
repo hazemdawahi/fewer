@@ -8,8 +8,8 @@ and fewer's own runs (helpers.jsonl) with the message they ran in, a run without
 time, a `fewer helper` Claude Code saved as a session of its own as that run, not a chat; the
 lines written as Claude Code writes them, with no spaces); the card on top (too few chats to
 compare: why, the chats and messages since, the benchmark; the model each side's chat ran on, as Python's own count of its own replies'
-message.model has it, its helpers' Haiku not counted: Opus before, Sonnet since) and the table (chats, messages, replies, tokens per message, a chat's
-first reply), in plain words: no UTC, no API prices. The counts kept in the store: the same card
+message.model has it, its helpers' Haiku not counted: Opus before, Sonnet since) and the table (chats, messages, replies, a chat's first reply; no tokens
+per message), in plain words: no UTC, no API prices. The counts kept in the store: the same card
 again (its models' line too), not written again when nothing is new; counted
 anew after new lines, other periods or a broken file; a chat Claude Code deleted, from its kept
 counts, and with none kept, from fewer's saved copy; a chat whose saved copy was forgotten, still
@@ -364,7 +364,8 @@ for args, split, label in ((["tokens", "--here"], "2026-11-23T18:00:00", "split 
         w = want[k]
         for name, key in (("chats", "sessions"), ("messages", "messages"), ("replies", "replies")):
             ok(got(name, k) == g(w[key]), "%s: %s %s, want %s" % (label, name, got(name, k), w[key]))
-        ok(got("tokens per message", k) == g(rround(w["tokens"] / max(w["messages"], 1))), "%s: tokens per message %s, want %s" % (label, got("tokens per message", k), w["tokens"] / max(w["messages"], 1)))
+        # (no tokens per message: a chat's length moves it more than fewer does)
+        ok(got("tokens per message", k) is None, "%s: tokens per message %s, want no such row" % (label, got("tokens per message", k)))
         starts = sorted(w["starts"])
         ok(rows.get("a chat's first reply", [[]])[0][k] == (g(starts[len(starts) // 2]) if starts else "-"), "%s: first reply %r, want %s" % (label, rows.get("a chat's first reply"), starts))
     b, a = want

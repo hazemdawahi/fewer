@@ -60,6 +60,14 @@
 // started are held ({ consumed }) until the last of them is done; its report carries them all,
 // each as its helper wrote it. A helper alone, or in the foreground, reports as it is.
 //
+// The history librarian (1.2.19; off unless Fewer's config says `trim = on`, until measured): a
+// long chat re-reads its old tool outputs every reply. Once it re-reads TRIM_AT tokens a reply,
+// right after the reply ends the plugin runs /compact, and its own session.compact hook answers
+// that compaction with no summary: every word kept, the newest TRIM_KEEP messages whole, older
+// outputs and texts a tool call wrote cut to their start and a note. So the chat goes on, and no
+// fresh chat is needed while its words alone stay small (past AUTO_AT, fresh chats as before).
+// Each trim writes the chat's cache again: the next waits until the chat has grown TRIM_GROW.
+//
 // /fewer-install shows the one-line install it runs, asks yes or no, and only on a yes runs it:
 // the same command as Fewer's README. Then it says what the install left: Fewer installed and on
 // (open a new chat), or what to run. With Fewer there already it says so and names fewer update.
@@ -99,6 +107,20 @@ const AUTO_WORDS = 4
 const AUTO_KINDS = ['composer', 'sdk', 'bridge']
 const WATCH_MS = 250
 
+// The history librarian: the chat's size, in tokens a reply, from which its old outputs are cut,
+// and how much it must grow after a trim before the next (each trim writes the chat's cache
+// again); the newest messages kept whole; an output or a text written longer than this
+// (characters) is cut, to its start (TRIM_HEAD characters) and a note; a trim that would save
+// less than this part of the chat's characters is not made; the instructions a compaction of
+// Fewer's own may carry (how its hook knows it, with `trimming`)
+const TRIM_AT = 60000
+const TRIM_GROW = 30000
+const TRIM_KEEP = 12
+const TRIM_LONG = 1200
+const TRIM_HEAD = 400
+const TRIM_MIN = 0.2
+const TRIM_MARK = 'fewer: the history librarian'
+
 // Fresh helpers: the size of a helper's step from which it is stopped (tokens); how many fresh
 // helpers a job may have; the line before the note in a fresh helper's job
 const HELPER_AT = 200000
@@ -112,6 +134,14 @@ let freshOn = false
 let held = null
 let watcher = null
 let background = false
+// The history librarian: on (`trim = on`); a trim due once the reply has ended; Fewer's own
+// /compact running, and whether its hook cut the chat; the chat's size after the last trim (null
+// until the next reply's measure says it)
+let trimOn = false
+let trimDue = false
+let trimming = false
+let trimmedNow = false
+let trimFloor = 0
 
 // Fresh helpers: each helper's last step's size; each tracked helper's job ({ prompt, description,
 // subagentType, restarts }, the prompt the first helper's); the jobs a fresh helper is about to
@@ -179,9 +209,12 @@ export function register(on) {
     if (!e.agentId) {
       await refresh($)
       auto = await autoOn($)
-      if (auto) {
+      trimOn = await trimHistoryOn($)
+      if (auto || trimOn) {
         // (where no session.measure came: the size as Claude Code says it now)
         size = (await chatSize($)) || size
+        // (the history librarian: a long chat's old outputs cut once this reply has ended)
+        trimDue = trimOn && size >= Math.max(TRIM_AT, (trimFloor ?? size) + TRIM_GROW) && !background && running.size === 0
         watch($)
       }
     }
@@ -285,9 +318,28 @@ export function register(on) {
     return next(e)
   })
 
+  // The history librarian: Fewer's own /compact answered here, with no summary: every word kept,
+  // the old outputs cut (trimmed). And Claude Code's own, at its threshold, the same way first,
+  // while the librarian is on; a summary only where cutting saves too little. (A mod's own
+  // $.session.compact never reaches its own hooks: Fewer runs the /compact command, whose
+  // compaction they hear, as the free probes of 12-01 showed on 2.1.332)
+  on('session.compact', async ($, e, next) => {
+    const mine = trimming || e.instructions === TRIM_MARK
+    if (!e.agentId && !mine && e.trigger === 'auto') trimOn = await trimHistoryOn($)
+    if (e.agentId || !(mine || (e.trigger === 'auto' && trimOn))) return next(e)
+    const messages = trimmed(e.messages)
+    if (messages) {
+      trimmedNow = true
+      return { messages }
+    }
+    return mine ? { skip: 'Fewer: nothing long enough to cut' } : next(e)
+  })
+
   // After each reply of the main conversation, the chat's size (a subagent's turn raises none)
   on('session.measure', ($, e, next) => {
     size = sizeOf(e.context)
+    // (the first size after a trim: the next trim waits until the chat grows past it)
+    if (trimFloor === null && size > 0) trimFloor = size
     draw($)
     return next(e)
   })
@@ -296,6 +348,7 @@ export function register(on) {
   on('session.end', ($, e, next) => {
     if (e.reason === 'clear' || e.reason === 'resume') {
       size = 0
+      trimFloor = 0
       background = false
       running.clear()
       draw($)
@@ -372,7 +425,114 @@ function watch($) {
   if (watcher) return
   watcher = $.clock.every(WATCH_MS, () => {
     if (held !== null) void resend($)
+    else if (trimDue) void trimNow($)
   })
+}
+
+// Whether the history librarian is on: `trim = on` in Fewer's config (off unless it says so), and
+// not while Fewer is turned off
+async function trimHistoryOn($) {
+  try {
+    const dir = await store($)
+    const file = dir ? join(dir, 'config') : ''
+    if (!file || !(await $.fs.exists(file))) return false
+    const cfg = await $.fs.read(file)
+    return stateOf(cfg) !== 'off' && setting(cfg, 'trim').split('#')[0].trim().toLowerCase() === 'on'
+  } catch {
+    return false
+  }
+}
+
+// The history librarian's compaction, between replies: the /compact command, its compaction
+// answered by this plugin's hook (Claude Code refuses one while a turn runs: then none, the next
+// reply's end tries again). Once cut, its size goes as after any compaction, until the next
+// reply's measure (the next trim waits until the chat has grown TRIM_GROW past that); the next
+// message is not sent to a fresh chat for a size the trim took away
+async function trimNow($) {
+  trimDue = false
+  trimming = true
+  trimmedNow = false
+  try {
+    await $.command.run({ command: 'compact', args: '' })
+  } catch {
+    // (a turn running, or the command refused: the chat as it is)
+  } finally {
+    trimming = false
+  }
+  if (trimmedNow) {
+    size = 0
+    trimFloor = null
+    draw($)
+    $.ui.toast("Fewer cut this chat's old outputs to keep it small; every word stays, and Claude reads a file or runs a command again when it needs one", { timeoutMs: 6000 })
+  }
+}
+
+// The conversation with its old outputs cut: the newest TRIM_KEEP messages whole (and the reply
+// a kept result answers), and every message's words; in the older ones, each tool output and each
+// text a tool call wrote (Write's content, Edit's strings) longer than TRIM_LONG characters cut to
+// its start and a note. A message cut is handed back without its handle (Claude Code builds it
+// from its role, words and tool blocks); one left whole, with it. Null when that would cut less
+// than TRIM_MIN of the conversation's characters
+function trimmed(messages) {
+  if (!Array.isArray(messages) || messages.length <= TRIM_KEEP) return null
+  let keepFrom = messages.length - TRIM_KEEP
+  // (a result kept whole: the call it answers kept whole too)
+  while (keepFrom > 0 && messages[keepFrom]?.toolResults?.length) keepFrom--
+  let all = 0
+  let cut = 0
+  const out = messages.map((m, i) => {
+    const n = lengthOf(m)
+    all += n
+    if (i >= keepFrom) return m
+    const c = cutMessage(m)
+    if (c === m) return m
+    cut += n - lengthOf(c)
+    return c
+  })
+  return all > 0 && cut / all >= TRIM_MIN ? out : null
+}
+
+// One message's tool outputs and written texts cut (the same message when none is long)
+function cutMessage(m) {
+  if (m.role === 'user' && m.toolResults?.length) {
+    let changed = false
+    const toolResults = m.toolResults.map((r) => {
+      const text = typeof r.text === 'string' ? r.text : ''
+      if (text.length <= TRIM_LONG) return { tool_use_id: r.tool_use_id, text, isError: r.isError === true }
+      changed = true
+      return { tool_use_id: r.tool_use_id, text: cutText(text, 'output'), isError: r.isError === true }
+    })
+    return changed ? { role: 'user', text: m.text ?? '', toolUses: [], toolResults } : m
+  }
+  if (m.role === 'assistant' && m.toolUses?.length) {
+    let changed = false
+    const toolUses = m.toolUses.map((u) => {
+      const input = {}
+      for (const [k, v] of Object.entries(u.input ?? {})) {
+        if (typeof v === 'string' && v.length > TRIM_LONG) {
+          changed = true
+          input[k] = cutText(v, 'text')
+        } else input[k] = v
+      }
+      return { tool_use_id: u.tool_use_id, tool: u.tool, input }
+    })
+    return changed ? { role: 'assistant', text: m.text ?? '', toolUses } : m
+  }
+  return m
+}
+
+// A long text's start and the note of what was cut
+function cutText(text, what) {
+  const lines = text.split('\n').length
+  return `${text.slice(0, TRIM_HEAD)}\n[Fewer cut the rest of this ${what} from the chat to keep it small (${lines} lines, ${text.length} characters): run the command or read the file again if you need it]`
+}
+
+// A message's characters: its words, its tool outputs and its tool calls' texts
+function lengthOf(m) {
+  let n = typeof m.text === 'string' ? m.text.length : 0
+  for (const r of m.toolResults ?? []) n += typeof r.text === 'string' ? r.text.length : 0
+  for (const u of m.toolUses ?? []) for (const v of Object.values(u.input ?? {})) n += typeof v === 'string' ? v.length : 0
+  return n
 }
 
 // /clear, then the message held back sent again as the person's own words; where that cannot be

@@ -2594,6 +2594,18 @@ fn rounded(v: &[f64; 8]) -> [u64; 8] {
 }
 
 impl Map {
+    /// What the token card and the line above the prompt say of this map (tokens::Saved): the
+    /// tokens Claude read and wrote, about how many Fewer saved and what more could save, by
+    /// name. None when the chats were not read, are fewer than MIN_CHATS, or used no tokens.
+    pub fn card_saved(&self) -> Option<crate::tokens::Saved> {
+        let used = self.t.total();
+        if self.not_read || self.t.chats < MIN_CHATS || used == 0 {
+            return None;
+        }
+        let more = self.switches.iter().filter(|s| !s.on && s.total() > 0).map(|s| (switch_name(s.id).to_string(), s.total())).collect();
+        Some(crate::tokens::Saved { days: self.days, used, saved: self.saved().iter().sum(), more })
+    }
+
     /// What Fewer saved by activity: what its switches that are on saved.
     pub fn saved(&self) -> [u64; 8] {
         let mut s = [0u64; 8];
