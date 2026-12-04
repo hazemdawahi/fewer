@@ -45,7 +45,8 @@ by every column of 2 to 20 values that repeat (a category), the largest marked (
 each pair of categories the counts of one by the other. A log of key=value words is read as a
 table too: each key a column, and the plain words every line has, by their place (time, level,
 method, path, ...). Rows with another number of fields are counted and named. Secrets are
-hidden. Numbers from 10,000 up are written in groups of three digits (36,116,815).";
+hidden. Numbers from 10,000 up are written in groups of three digits (36,116,815); a column
+named in cents (amount_cents) has its sums in whole units too.";
 
 pub fn cmd_table(args: Vec<OsString>) -> i32 {
     if args.is_empty() || args.iter().any(|a| a == "-h" || a == "--help") {
@@ -147,6 +148,24 @@ impl Sum {
             Some(v) => grouped(&Dec { int: v, scale: self.scale }.text()),
             None => "too large to add up exactly".into(),
         }
+    }
+}
+
+/// Whether a column holds money in cents, by its name (amount_cents, priceCents: the Rails money
+/// convention), and not percents: its sums are given in whole units too (bench T5, 2026-12-03:
+/// Claude turned a total of cents into dollars by hand wrong in 5 of 115 runs, 36,116,815 as
+/// $363,168.15).
+fn in_cents(name: &str) -> bool {
+    let l = name.to_ascii_lowercase();
+    l.contains("cents") && !l.contains("percent")
+}
+
+/// A sum of a cents column (`cents`) in whole units, " (361,168.15)" (`words`: with "in whole
+/// units" after it); else nothing.
+fn whole_units(s: &Sum, cents: bool, words: bool) -> String {
+    match (cents, s.int) {
+        (true, Some(v)) => format!(" ({}{})", grouped(&Dec { int: v, scale: s.scale + 2 }.text()), if words { " in whole units" } else { "" }),
+        _ => String::new(),
     }
 }
 
@@ -894,9 +913,10 @@ fn describe(p: &Path, t: &Table) -> String {
                 format!("{} filled", c.filled)
             };
             out.push_str(&format!(
-                "{}: {kind}, {filled}{empty}; sum {}, smallest {}, largest {}\n",
+                "{}: {kind}, {filled}{empty}; sum {}{}, smallest {}, largest {}\n",
                 c.name,
                 c.sum.text(),
+                whole_units(&c.sum, in_cents(&c.name), true),
                 c.min.map(|d| grouped(&d.text())).unwrap_or_default(),
                 c.max.map(|d| grouped(&d.text())).unwrap_or_default()
             ));
@@ -969,7 +989,7 @@ fn describe(p: &Path, t: &Table) -> String {
                     Some(s) => {
                         let d = s.int.map(|x| Dec { int: x, scale: s.scale });
                         let most = top.is_some_and(|t| d.is_some_and(|d| !less(d, t) && !less(t, d)));
-                        format!("{} {}{}", cut(v, 40), s.text(), if most { " (most)" } else { "" })
+                        format!("{} {}{}{}", cut(v, 40), s.text(), whole_units(s, in_cents(&cols[m].name), false), if most { " (most)" } else { "" })
                     }
                     None => format!("{} none", cut(v, 40)),
                 })
@@ -1123,6 +1143,14 @@ mod tests {
             s.add(Dec::parse(d).unwrap());
         }
         assert_eq!(s.text(), "36,116,815.25");
+        // a column of cents by its name (not percents): its sums in whole units too
+        for (name, cents) in [("amount_cents", true), ("priceCents", true), ("CENTS", true), ("amount", false), ("percents", false), ("tax_percent_cents", false)] {
+            assert_eq!(in_cents(name), cents, "{name}");
+        }
+        let mut c = Sum::new();
+        c.add(Dec::parse("36116815").unwrap());
+        assert_eq!((whole_units(&c, true, false), whole_units(&c, true, true), whole_units(&c, false, true)), (" (361,168.15)".to_string(), " (361,168.15 in whole units)".to_string(), String::new()));
+        assert_eq!(whole_units(&Sum { int: None, scale: 0 }, true, true), "");
     }
 
     #[test]
@@ -1135,11 +1163,11 @@ mod tests {
 region: text, 5 filled, 3 values: east 2, north 2, west 1\n\
 product: text, 5 filled, 2 values: dowel 2, easel 3\n\
 units: whole numbers, 5 filled; sum 93, smallest 3, largest 37\n\
-amount_cents: whole numbers, 5 filled; sum 130,633, smallest 1, largest 54,107\n\
+amount_cents: whole numbers, 5 filled; sum 130,633 (1306.33 in whole units), smallest 1, largest 54,107\n\
 units by region: east 40, north 46 (most), west 7\n\
-amount_cents by region: east 8791; north 74,159 (most); west 47,683\n\
+amount_cents by region: east 8791 (87.91); north 74,159 (741.59) (most); west 47,683 (476.83)\n\
 units by product: dowel 55 (most), easel 38\n\
-amount_cents by product: dowel 62,897; easel 67,736 (most)\n\
+amount_cents by product: dowel 62,897 (628.97); easel 67,736 (677.36) (most)\n\
 counts of product by region: east: dowel 1, easel 1; north: dowel 1, easel 1; west: easel 1\n"
         );
     }
