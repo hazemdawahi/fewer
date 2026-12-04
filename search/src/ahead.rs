@@ -87,8 +87,11 @@ enum Job {
 /// two hooks of 9,500 each reached Claude whole, answered in one reply; 2026-12-01), so a file the
 /// message names that the first hook cannot give whole is given whole by these (long_file), and
 /// Claude answers without reading it again: in the long benchmark (2026-12-01) every message
-/// about a 12,000-character file took two replies, the second reading the whole chat again.
-pub const MORE: usize = 2;
+/// about a 12,000-character file took two replies, the second reading the whole chat again. Four
+/// since 1.2.17 (~35,000 characters): in SlopCodeBench (2026-12-03) a named program of 17,944
+/// bytes was just past two, so Claude got its outline and then read it all again with `cat`, a step
+/// and both copies re-read at every later step.
+pub const MORE: usize = 4;
 /// The most one of the MORE hooks gives (its line before it comes on top).
 const PIECE: usize = ROOM - 300;
 /// The most files a job may name to be given whole by the MORE hooks: a folder's or a range's
@@ -1360,7 +1363,9 @@ mod tests {
         let asked = |p: &str| Asked { prompt: p.into(), cwd: d.clone(), mode: "default".into(), jobs: jobs_of(p, &d, &d, "default"), rules: crate::perms::Rules::default() };
         let a = asked(&format!("Read {} whole and tell me VALUE_LAST.", at("calc/ledger.py")));
         let (i, label, pieces) = long_file(&a, "fewer").unwrap_or_else(|| panic!("not given whole: {:?}", a.jobs));
-        assert_eq!((i, label.clone(), pieces.len()), (0, format!("fewer read {}", at("calc/ledger.py")), MORE));
+        // (its two pieces, of the MORE hooks there are)
+        assert!(MORE >= 2);
+        assert_eq!((i, label.clone(), pieces.len()), (0, format!("fewer read {}", at("calc/ledger.py")), 2));
         // (each piece within one hook's 10,000 characters with its line before it, cut at line ends)
         assert!(pieces.iter().all(|p| p.len() <= PIECE && p.ends_with('\n')), "{pieces:?}");
         let all = pieces.concat();
@@ -1387,8 +1392,8 @@ mod tests {
         assert_eq!(cut("ab\ncd\nef\n", 6), Some(vec!["ab\ncd\n".to_string(), "ef\n".to_string()]));
         assert_eq!(cut("ab\ncd", 3), Some(vec!["ab\n".to_string(), "cd".to_string()]));
         assert_eq!(cut("a very long line\n", 5), None);
-        // (as many read-ahead hooks as savers.rs adds: ahead-2 to ahead-(MORE + 1))
-        assert_eq!(MORE, 2);
+        // (as many read-ahead hooks as savers.rs adds: ahead-2 to ahead-(MORE + 1); four since 1.2.17)
+        assert_eq!(MORE, 4);
     }
 
     #[test]
