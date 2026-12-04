@@ -154,6 +154,61 @@ pub fn ahead(j: &Json) -> Option<String> {
     Some(hook_json(format!("{HEAD}\n{text}")))
 }
 
+/// The line before what a helper's job is given (helper_ahead).
+pub const HELPER_HEAD: &str = "fewer, before you started: what your job names, read and run just now in this folder (exact and current; nothing left out unless a line says so; secrets hidden). Use it as your own reads and runs: no need to do them again.";
+
+/// The most bytes of files a helper's job may name to be read ahead for it: files past it are left
+/// to the helper, whose job may need only a few facts of them (bench A1, 2026-12-03: 40 files of
+/// 471,642 bytes in all; given whole they would be read again at each of its steps).
+const HELPER_FILES: u64 = 6_000;
+
+/// Read-ahead for a helper's job (`prompt`, written by the main chat; hook.rs agent_job, 1.2.17):
+/// what it names, read and run as for a message, within ROOM, under the session's rules
+/// (`mode`: its permission mode), with HELPER_HEAD before it; but no web read (the main chat would
+/// wait for it) and no files past HELPER_FILES bytes in all. None when it names nothing of that,
+/// or read-ahead is off (`ahead = off`).
+pub fn helper_ahead(prompt: &str, mode: &str) -> Option<String> {
+    let home = crate::store::home().ok()?;
+    if crate::config::get(&crate::config::read(&home), "ahead") == Some("off") {
+        return None;
+    }
+    let cwd = std::env::current_dir().ok()?;
+    let jobs = helper_jobs(jobs_of(prompt, &cwd, &crate::store::project_root(&cwd), mode), &cwd);
+    if jobs.is_empty() {
+        return None;
+    }
+    let rules = crate::perms::Rules::load_session(&cwd);
+    let text = give(prompt, &jobs, &cwd, &rules, mode, None);
+    (!text.is_empty()).then(|| format!("{HELPER_HEAD}\n{text}"))
+}
+
+/// What read-ahead does for a helper's job of `jobs`: no web read; of the files, in the job's
+/// order, those within HELPER_FILES bytes in all (a file that cannot be read counts as past it);
+/// everything else as for a message.
+fn helper_jobs(jobs: Vec<Job>, cwd: &Path) -> Vec<Job> {
+    let mut used = 0u64;
+    jobs.into_iter()
+        .filter_map(|j| match j {
+            Job::Web => None,
+            Job::Files(fs) => {
+                let kept: Vec<String> = fs
+                    .into_iter()
+                    .filter(|f| {
+                        let n = std::fs::metadata(cwd.join(f)).map(|m| m.len()).unwrap_or(u64::MAX);
+                        let fits = used.saturating_add(n) <= HELPER_FILES;
+                        if fits {
+                            used += n;
+                        }
+                        fits
+                    })
+                    .collect();
+                (!kept.is_empty()).then_some(Job::Files(kept))
+            }
+            other => Some(other),
+        })
+        .collect()
+}
+
 /// One of the MORE read-ahead hooks (k: 2 and on): its piece of the long file the message names
 /// (long_file), as its hook's JSON; None when there is none for it.
 pub fn ahead_more(j: &Json, k: usize) -> Option<String> {
@@ -1249,6 +1304,25 @@ mod tests {
             std::fs::write(p, t).unwrap();
         }
         d
+    }
+
+    #[test]
+    fn a_helpers_job_gets_small_files_and_no_web_read() {
+        let d = project("helper");
+        std::fs::write(d.join("calc/big.py"), "x = 1\n".repeat(2_000)).unwrap();
+        let f = |v: &[&str]| Job::Files(v.iter().map(|s| s.to_string()).collect());
+        // (the files in the job's order, within HELPER_FILES in all: a big one left to the helper,
+        // a small one after it still given; one not there counts as past it)
+        let jobs = vec![Job::Web, f(&["calc/n01.py", "calc/big.py", "calc/n02.py", "calc/gone.py"]), Job::Table("data/sales.csv".into()), Job::Changes("HEAD".into())];
+        assert_eq!(helper_jobs(jobs, &d), [f(&["calc/n01.py", "calc/n02.py"]), Job::Table("data/sales.csv".into()), Job::Changes("HEAD".into())]);
+        // (only big files: no files job at all)
+        assert_eq!(helper_jobs(vec![f(&["calc/big.py"])], &d), []);
+        // (the budget counts across files jobs: 15 bytes left, so n03.py's 22 do not fit and
+        // pricing.py's 11 do)
+        let fits = "y".repeat((HELPER_FILES - 15) as usize);
+        std::fs::write(d.join("notes.md"), fits).unwrap();
+        assert_eq!(helper_jobs(vec![f(&["notes.md"]), f(&["calc/n03.py", "calc/pricing.py"])], &d), [f(&["notes.md"]), f(&["calc/pricing.py"])]);
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]

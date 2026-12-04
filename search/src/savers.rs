@@ -42,7 +42,7 @@ const PAST_WINDOWS: [u64; 3] = [LEAN_WINDOW, 120_000, 150_000];
 
 /// Our hooks: (event, matcher, the argument after `hook`, the time given to it in seconds, its
 /// "timeout": None for Claude Code's own).
-const HOOKS: [(&str, Option<&str>, &str, Option<u64>); 10] = [
+const HOOKS: [(&str, Option<&str>, &str, Option<u64>); 11] = [
     ("PostToolUse", Some("Bash"), "post-bash", None),
     ("SessionStart", None, "start", None),
     ("PreCompact", None, "precompact", None),
@@ -60,6 +60,9 @@ const HOOKS: [(&str, Option<&str>, &str, Option<u64>); 10] = [
     // (the main chat, as a helper's result comes back: Claude Code 2.1.332 runs a hook on the
     // Agent tool for the matcher "Agent" alone, not for it in a list such as "Read|Agent")
     ("PostToolUse", Some("Agent"), "agent-done", None),
+    // (1.2.17: fewer's recipe for fewer steps added to a helper's job before it starts, with
+    // read-ahead's view of what the job names: read-ahead's time, as it may run the tests)
+    ("PreToolUse", Some("Agent"), "agent-job", Some(crate::ahead::HOOK_SECS)),
 ];
 
 /// The tools after which a helper's size is checked: by name, never the web's (WebFetch,
@@ -174,9 +177,9 @@ pub fn add_with_time(settings: &mut Json, home: Option<&str>, me: &str, own: Opt
     let own = own.and_then(|t| json::parse(t.as_bytes()).ok());
     for (event, matcher, which, secs) in HOOKS {
         let cmd = command(home, me, which);
-        // (the time a hook of ours gets where it has none: the person's own, kept, else this
-        // version's)
-        let secs = secs.map(|s| own.clone().unwrap_or_else(|| Json::from(s)));
+        // (the time a hook of ours gets where it has none: the person's own, kept, for the
+        // read-ahead hook they set it on; else this version's)
+        let secs = secs.map(|s| own.clone().filter(|_| which == "ahead").unwrap_or_else(|| Json::from(s)));
         let Json::Arr(list) = field(hooks, event, Json::Arr(Vec::new())) else { return Err(format!("its hooks.{event} is not a list")) };
         match ours_in(list, which).map(|(e, i, c)| (e, i, c == cmd)) {
             Some((e, i, same)) => {
@@ -688,6 +691,7 @@ mod tests {
             "SubagentStart hook added: /opt/fewer/fewer hook subagent-start",
             "PostToolUse hook added: /opt/fewer/fewer hook agent-size",
             "PostToolUse hook added: /opt/fewer/fewer hook agent-done",
+            "PreToolUse hook added: /opt/fewer/fewer hook agent-job",
         ]);
         let t = s.to_string();
         assert!(t.contains(r#""SessionEnd":[{"hooks":[{"type":"command","command":"/opt/fewer/fewer hook end"}]}],"SubagentStart":[{"hooks":[{"type":"command","command":"/opt/fewer/fewer hook subagent-start"}]}]"#), "{t}");
@@ -701,15 +705,17 @@ mod tests {
         // it; the other three keep Claude Code's own)
         // (and read-ahead's next parts after it, Claude Code's own time: they read a file or two)
         assert!(t.contains(&format!(r#""UserPromptSubmit":[{{"hooks":[{{"type":"command","command":"/opt/fewer/fewer hook ahead","timeout":120}}]}}{}]"#, super::window_tests::more_parts(ME))), "{t}");
-        assert_eq!(t.matches("timeout").count(), 1, "{t}");
+        // (1.2.17: the hook on a helper's job given read-ahead's time too, as it may run the tests)
+        assert!(t.matches("timeout").count() == 2 && t.contains(&super::window_tests::agent_job(ME)), "{t}");
         assert!(present(&s));
         // a second install adds nothing again
         let again = add(&mut s, None, ME).unwrap();
         assert!(again[0].starts_with("PostToolUse hook there already") && again[1].starts_with("SessionStart hook there already"), "{again:?}");
         assert!(again[2].starts_with("PreCompact hook there already") && again[3].starts_with("UserPromptSubmit hook there already"), "{again:?}");
         assert!(again[4].starts_with("SessionEnd hook there already") && again[5..7].iter().all(|l| l.starts_with("UserPromptSubmit hook there already")), "{again:?}");
-        assert!(again[7].starts_with("SubagentStart hook there already") && again[8..].iter().all(|l| l.starts_with("PostToolUse hook there already")), "{again:?}");
-        assert_eq!(again.len(), 10, "{again:?}");
+        assert!(again[7].starts_with("SubagentStart hook there already") && again[8..10].iter().all(|l| l.starts_with("PostToolUse hook there already")), "{again:?}");
+        assert!(again[10].starts_with("PreToolUse hook there already"), "{again:?}");
+        assert_eq!(again.len(), 11, "{again:?}");
         assert_eq!(s.to_string(), t);
         // fewer moved: our hooks follow it, nothing is added twice
         let moved = add(&mut s, None, "/new place/fewer").unwrap();
@@ -721,14 +727,14 @@ mod tests {
         assert_eq!(crate::hook::pipelines("FEWER_HOME='/w/my store' /opt/fewer/fewer hook start"), [vec![vec!["FEWER_HOME=/w/my store", "/opt/fewer/fewer", "hook", "start"]]]);
         // uninstall: ours away (wherever fewer is), the developer's own hook kept
         let gone = remove(&mut s);
-        assert_eq!(gone, ["PostToolUse hook removed", "SessionStart hook removed", "PreCompact hook removed", "UserPromptSubmit hook removed", "SessionEnd hook removed", "UserPromptSubmit hook removed", "UserPromptSubmit hook removed", "SubagentStart hook removed", "PostToolUse hook removed", "PostToolUse hook removed"]);
+        assert_eq!(gone, ["PostToolUse hook removed", "SessionStart hook removed", "PreCompact hook removed", "UserPromptSubmit hook removed", "SessionEnd hook removed", "UserPromptSubmit hook removed", "UserPromptSubmit hook removed", "SubagentStart hook removed", "PostToolUse hook removed", "PostToolUse hook removed", "PreToolUse hook removed"]);
         assert_eq!(s.to_string(), theirs);
         assert!(!present(&s));
         // a window the developer set is theirs: add and remove leave it as it is (fewer's own old
         // line is take_back_window's)
         let mut w = json::parse(br#"{"autoCompactWindow":300000}"#).unwrap();
-        assert_eq!(add(&mut w, None, ME).unwrap().len(), 10);
-        assert_eq!(remove(&mut w).len(), 10);
+        assert_eq!(add(&mut w, None, ME).unwrap().len(), HOOKS.len());
+        assert_eq!(remove(&mut w).len(), HOOKS.len());
         assert_eq!(w.to_string(), r#"{"autoCompactWindow":300000}"#);
         // an empty settings file: everything added, then everything removed
         let mut e = Json::Obj(Vec::new());
@@ -762,7 +768,8 @@ mod tests {
         assert!(text.starts_with("{\n  \"hooks\": {\n    \"PostToolUse\": [\n      {\n        \"matcher\": \"Bash\",\n"), "{text}");
         assert!(text.contains("hook ahead\",\n            \"timeout\": 120\n          }\n        ]\n      },\n") && text.contains("hook ahead-3\"\n          }\n        ]\n      }\n    ],\n"), "{text}");
         assert!(text.contains("hook end\"\n          }\n        ]\n      }\n    ],\n    \"SubagentStart\": [\n") && !text.contains(WINDOW_KEY), "{text}");
-        assert!(text.ends_with("hook subagent-start\"\n          }\n        ]\n      }\n    ]\n  }\n}\n"), "{text}");
+        assert!(text.contains("hook subagent-start\"\n          }\n        ]\n      }\n    ],\n    \"PreToolUse\": [\n"), "{text}");
+        assert!(text.ends_with("hook agent-job\",\n            \"timeout\": 120\n          }\n        ]\n      }\n    ]\n  }\n}\n"), "{text}");
         assert_eq!(json::parse(text.as_bytes()).unwrap(), j);
         #[cfg(unix)]
         assert_eq!(fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o600);
@@ -2344,7 +2351,7 @@ pub(crate) mod window_tests {
         let Some(start) = s[..i].rfind("\"command\":\"").map(|k| k + "\"command\":\"".len()) else { return s.to_string() };
         let Some(end) = s[i..].find("}]}]").map(|k| i + k + 4) else { return s.to_string() };
         let me = &s[start..i];
-        let s = format!(r#"{}{}],"SessionEnd":[{{"hooks":[{{"type":"command","command":"{me} hook end"}}]}}]{}{}"#, &s[..end - 1], more_parts(me), subagent_start(me), &s[end..]);
+        let s = format!(r#"{}{}],"SessionEnd":[{{"hooks":[{{"type":"command","command":"{me} hook end"}}]}}]{}{}{}"#, &s[..end - 1], more_parts(me), subagent_start(me), agent_job(me), &s[end..]);
         // (1.2.15's helper handoff: a second PostToolUse entry, after post-bash's)
         let Some(p) = s.find(r#""PostToolUse":["#) else { return s };
         let Some(close) = s[p..].find("}]}]").map(|k| p + k + 3) else { return s };
@@ -2354,6 +2361,12 @@ pub(crate) mod window_tests {
     /// 1.2.15's SubagentStart hook as add writes it (after a comma, a key of its own), naming `me`.
     pub(crate) fn subagent_start(me: &str) -> String {
         format!(r#","SubagentStart":[{{"hooks":[{{"type":"command","command":"{me} hook subagent-start"}}]}}]"#)
+    }
+
+    /// 1.2.17's PreToolUse hook on the Agent tool as add writes it (after a comma, a key of its own,
+    /// read-ahead's time), naming `me`.
+    pub(crate) fn agent_job(me: &str) -> String {
+        format!(r#","PreToolUse":[{{"matcher":"Agent","hooks":[{{"type":"command","command":"{me} hook agent-job","timeout":{}}}]}}]"#, crate::ahead::HOOK_SECS)
     }
 
     /// 1.2.15's PostToolUse entry for a helper's handoff (after a comma, its tools named), naming
@@ -2381,6 +2394,7 @@ pub(crate) mod window_tests {
             && said[7].starts_with("SubagentStart hook ")
             && said[8].starts_with("PostToolUse hook ") && said[8].ends_with(" hook agent-size")
             && said[9].starts_with("PostToolUse hook ") && said[9].ends_with(" hook agent-done")
+            && said[10].starts_with("PreToolUse hook ") && said[10].ends_with(" hook agent-job")
     }
 
     #[test]
@@ -2403,7 +2417,8 @@ pub(crate) mod window_tests {
             // (the time alone, in fewer's hook: every other key as it was, in its place; the other
             // three hooks keep Claude Code's own)
             assert_eq!(s.to_string(), timed(&set));
-            assert_eq!(s.to_string().matches("timeout").count(), 1);
+            // (and 1.2.17's hook on a helper's job, added with read-ahead's time)
+            assert_eq!(s.to_string().matches("timeout").count(), 2);
             assert!(!hook_time_missing(&s));
             // (fewer's own time: none of the person's to keep on off)
             assert_eq!(own_time(&s), None);
@@ -2416,7 +2431,7 @@ pub(crate) mod window_tests {
             let mut old = parse(&set);
             let (gone, gone_old) = (remove(&mut s), remove(&mut old));
             assert_eq!(gone[..gone_old.len()], gone_old[..]);
-            assert_eq!(gone[gone_old.len()..], ["SessionEnd hook removed", "UserPromptSubmit hook removed", "UserPromptSubmit hook removed", "SubagentStart hook removed", "PostToolUse hook removed", "PostToolUse hook removed"]);
+            assert_eq!(gone[gone_old.len()..], ["SessionEnd hook removed", "UserPromptSubmit hook removed", "UserPromptSubmit hook removed", "SubagentStart hook removed", "PostToolUse hook removed", "PostToolUse hook removed", "PreToolUse hook removed"]);
             assert_eq!(s, old);
             assert!(!s.to_string().contains("hook"), "{s}");
         }
@@ -2425,7 +2440,8 @@ pub(crate) mod window_tests {
         assert!(!hook_time_missing(&s));
         assert!(add(&mut s, None, "/b/fewer").unwrap()[3] == "UserPromptSubmit hook added: /b/fewer hook ahead");
         assert_eq!(s.get("hooks").and_then(|h| h.get("UserPromptSubmit")).map(Json::to_string), Some(format!(r#"[{{"hooks":[{{"type":"command","command":"/b/fewer hook ahead","timeout":120}}]}}{}]"#, more_parts("/b/fewer"))));
-        assert_eq!(s.to_string().matches("timeout").count(), 1);
+        // (and 1.2.17's hook on a helper's job, added with read-ahead's time)
+        assert_eq!(s.to_string().matches("timeout").count(), 2);
         // fewer moved too: pointed at this one and given its time, in one change
         let mut s = parse(SET_1_2);
         assert_eq!(add(&mut s, None, "/new/fewer").unwrap()[3], "UserPromptSubmit hook pointed at this fewer and given 120 seconds: /new/fewer hook ahead");
@@ -2453,7 +2469,8 @@ pub(crate) mod window_tests {
             // on again: fewer's hook added with their time
             assert_eq!(add_with_time(&mut s, None, "/b/fewer", own.as_deref()).unwrap()[3], "UserPromptSubmit hook added: /b/fewer hook ahead", "{t}");
             assert_eq!(s.get("hooks").and_then(|h| h.get("UserPromptSubmit")).map(Json::to_string), Some(format!(r#"[{{"hooks":[{{"type":"command","command":"/b/fewer hook ahead","timeout":{t}}}]}}{}]"#, more_parts("/b/fewer"))), "{t}");
-            assert_eq!(s.to_string().matches("timeout").count(), 1, "{t}");
+            // (the person's time for read-ahead's hook only: the hook on a helper's job keeps its own)
+            assert!(s.to_string().matches("timeout").count() == 2 && s.to_string().contains(&agent_job("/b/fewer")), "{t}");
         }
         // a time kept, and fewer's hook there with none (a version before this one turned it on
         // again): given that time; one there already is kept; a record that is not JSON gives
@@ -2486,7 +2503,8 @@ pub(crate) mod window_tests {
             // (read-ahead's next parts added at the end of the list)
             let after = format!("{}{}]", &after[..after.len() - 1], more_parts("/b/fewer"));
             assert_eq!(s.get("hooks").and_then(|h| h.get("UserPromptSubmit")).map(Json::to_string), Some(after), "{theirs}");
-            assert_eq!(s.to_string().matches("timeout").count(), 1 + theirs.matches("timeout").count(), "{s}");
+            // (read-ahead's hook and 1.2.17's hook on a helper's job timed, besides theirs)
+            assert_eq!(s.to_string().matches("timeout").count(), 2 + theirs.matches("timeout").count(), "{s}");
             assert_eq!(own_time(&s), None, "{theirs}");
             remove(&mut s);
             assert_eq!(s.to_string(), format!(r#"{{"hooks":{{"UserPromptSubmit":{left}}}}}"#), "{theirs}");

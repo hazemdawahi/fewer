@@ -2,6 +2,14 @@
 
 ## 1.2.15 (2026-12-03)
 
+- New: fewer steps for helpers. Every step of a helper re-reads its whole chat, so a long job
+  costs by its steps. Just before the main chat starts a helper, Fewer adds a short recipe to its
+  job: the same facts from many files with one python3 program, not one file a step; failing
+  tests run once, fixed together, run once more (the job's own words come first). When the job
+  names a test run your rules let run, or a few small files, the helper gets them read ahead too.
+  Only the helper pays for these lines, never the main chat; your permission rules decide as
+  before. In our long-helper benchmark the runs that worked this way took 314-384K tokens, the
+  ones that read one file a step 1.3-2.1M, every answer right both ways.
 - New: a smaller start, on by default. Every step re-reads each tool's description, so Fewer
   leaves out of Claude's start the Claude Code tools your chats of the last 30 days never used:
   ScheduleWakeup (`/loop`), ReportFindings (`/code-review`'s list of findings), ListAgents

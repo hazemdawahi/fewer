@@ -813,7 +813,9 @@ def check_savers(ctx):
     # own kinds, and a second PostToolUse entry, every tool's, for a helper's handoff)
     ok(cfg == {"hooks": {"PostToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": post}]}, {"matcher": "Bash|Read|Edit|MultiEdit|Write|Grep|Glob|NotebookEdit", "hooks": [{"type": "command", "command": size}]}, {"matcher": "Agent", "hooks": [{"type": "command", "command": size.replace("agent-size", "agent-done")}]}], "SessionStart": [{"hooks": [{"type": "command", "command": start}]}], "PreCompact": [{"hooks": [{"type": "command", "command": precompact}]}],
                          "UserPromptSubmit": [{"hooks": [{"type": "command", "command": ahead, "timeout": AHEAD_SECS}]}] + more, "SessionEnd": [{"hooks": [{"type": "command", "command": end}]}],
-                         "SubagentStart": [{"hooks": [{"type": "command", "command": sub}]}]},
+                         "SubagentStart": [{"hooks": [{"type": "command", "command": sub}]}],
+                         # (1.2.17: fewer's recipe added to a helper's job before it starts)
+                         "PreToolUse": [{"matcher": "Agent", "hooks": [{"type": "command", "command": sub.replace("subagent-start", "agent-job"), "timeout": AHEAD_SECS}]}]},
                # (Claude Code's own switches stay the user's: no workflows, Artifact or
                # session-title switch, 1.2.0; no autoCompactWindow, 1.2.1)
                "env": {"CLAUDE_CODE_ATTRIBUTION_ANNOUNCEMENT": "0", "CLAUDE_CODE_TOTAL_TOKENS_REMINDER": "off", "FEWER_HOME": c.home},
@@ -879,7 +881,7 @@ def check_savers(ctx):
     # taken away, not left as {}; the copy of the second install's change stays
     code, out, asked = c.tty(["uninstall", "claude"], ["y", "n"])
     ok(code == 0 and asked == 2 and c.server() is None and c.settings() is None, "savers uninstall: %r %d %r\n%s" % (code, asked, c.settings(), out))
-    ok("take out fewer (PostToolUse hook removed, SessionStart hook removed, PreCompact hook removed, UserPromptSubmit hook removed, SessionEnd hook removed, UserPromptSubmit hook removed, UserPromptSubmit hook removed, SubagentStart hook removed, PostToolUse hook removed, PostToolUse hook removed, 2 skills listed in full again, agent removed" in out and not any(os.path.exists(os.path.join(c.agent_dir("FEWER_CLAUDE_DIR"), "agents", f)) for f in ("fewer-lean.md", "fewer-lean-workflow.md", "fewer-worker.md")), "savers uninstall: shown:\n%s" % out)
+    ok("take out fewer (PostToolUse hook removed, SessionStart hook removed, PreCompact hook removed, UserPromptSubmit hook removed, SessionEnd hook removed, UserPromptSubmit hook removed, UserPromptSubmit hook removed, SubagentStart hook removed, PostToolUse hook removed, PostToolUse hook removed, PreToolUse hook removed, 2 skills listed in full again, agent removed" in out and not any(os.path.exists(os.path.join(c.agent_dir("FEWER_CLAUDE_DIR"), "agents", f)) for f in ("fewer-lean.md", "fewer-lean-workflow.md", "fewer-worker.md")), "savers uninstall: shown:\n%s" % out)
     copies = [n for n in os.listdir(c.agent_dir("FEWER_CLAUDE_DIR")) if n.startswith("settings.json.before-fewer-")]
     ok(len(copies) == 1, "savers uninstall: copies %r" % copies)
     c.done()

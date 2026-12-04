@@ -65,6 +65,7 @@ pub fn cmd_hook(args: Vec<OsString>) -> i32 {
         "subagent-start" => subagent_start(&input),
         "agent-size" => agent_size(&input),
         "agent-done" => agent_done(&input),
+        "agent-job" => agent_job(&input),
         "start" => start(&input),
         "precompact" => precompact(&input),
         "ahead" => ahead(&input),
@@ -74,7 +75,7 @@ pub fn cmd_hook(args: Vec<OsString>) -> i32 {
             ahead_more(&input, w["ahead-".len()..].parse().unwrap_or(0))
         }
         _ => {
-            eprintln!("usage: fewer hook post-bash|start|precompact|ahead|ahead-2|ahead-3|end|subagent-start|agent-size|agent-done  (the hook's JSON on stdin)");
+            eprintln!("usage: fewer hook post-bash|start|precompact|ahead|ahead-2|ahead-3|end|subagent-start|agent-size|agent-done|agent-job  (the hook's JSON on stdin)");
             return 2;
         }
     };
@@ -633,6 +634,43 @@ fn agent_done(b: &[u8]) -> Option<String> {
 /// The first words of a helper's handoff note (handoff_note).
 const HANDOFF_LINE: &str = "HANDOFF: not finished.";
 
+/// The first words of fewer's recipe in a helper's job (agent_job): a job that holds them already
+/// is left as it is.
+const RECIPE_MARK: &str = "fewer's recipe for fewer steps";
+
+/// fewer's recipe, added to every helper's job (agent_job). Each step of a helper re-reads its
+/// whole chat, so the steps are what a long job costs (bench A1, 2026-12-03: the runs whose helper
+/// checked the 40 files with one python3 program each took 314-384K tokens, those that read one
+/// file a step 1.3-2.1M, every answer right both ways). A job's own words come first.
+const RECIPE: &str = "fewer's recipe for fewer steps (each step re-reads your whole chat), unless the job asks otherwise: the same facts from many files: one python3 program that reads each file whole and prints only those facts, not one file a step; failing tests: run them once, read every failing spot in one step, make all the edits in one step (several tool calls in one message), then run them once more.";
+
+/// `fewer hook agent-job` (PreToolUse, the Agent tool, 1.2.17): a helper's job, before it starts,
+/// with fewer's RECIPE added, and read-ahead's view of what the job names (ahead::helper_ahead: a
+/// test run, a commit, a table, a few small files). Claude Code gives the helper the job so changed
+/// (updatedInput) while the main chat keeps its own words, so the main chat never pays for what is
+/// added (2.1.332, S/probes/preread_probe2.py). No permission decision: the person's permission
+/// rules decide as they do without it. Every other field of the call is kept as it is.
+fn agent_job(b: &[u8]) -> Option<String> {
+    with_recipe(&input(b)?, crate::ahead::helper_ahead)
+}
+
+/// agent_job's answer for its input `j`, read-ahead done by `ahead` (the job, the permission mode).
+fn with_recipe(j: &Json, ahead: impl FnOnce(&str, &str) -> Option<String>) -> Option<String> {
+    if !matches!(j.get("tool_name").and_then(Json::str), Some("Agent" | "Task")) {
+        return None;
+    }
+    let Some(Json::Obj(mut fields)) = j.get("tool_input").cloned() else { return None };
+    let at = fields.iter().position(|(k, v)| k == "prompt" && v.str().is_some())?;
+    let job = fields[at].1.str().unwrap_or_default().to_string();
+    if job.contains(RECIPE_MARK) {
+        return None;
+    }
+    let mode = j.get("permission_mode").and_then(Json::str).unwrap_or("default");
+    let read = ahead(&job, mode).map(|a| format!("\n\n{a}")).unwrap_or_default();
+    fields[at].1 = Json::from(format!("{job}\n\n{RECIPE}{read}"));
+    Some(Json::o(vec![("hookSpecificOutput", Json::o(vec![("hookEventName", "PreToolUse".into()), ("updatedInput", Json::Obj(fields))]))]).to_string())
+}
+
 /// The main chat, as a helper's result comes back as a handoff: told by fewer itself (a hook's
 /// context, not the helper's own words, which Claude Code may hand on as a finding) to start the
 /// fresh helper the note asks for.
@@ -695,6 +733,41 @@ fn handoff(b: &[u8], marks: &std::path::Path) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_helpers_job_gets_the_recipe_and_keeps_the_call() {
+        let call = |input: &str| json::parse(format!(r#"{{"tool_name":"Agent","permission_mode":"acceptEdits","tool_input":{input}}}"#).as_bytes()).unwrap();
+        let j = call(r#"{"description":"fix","prompt":"Fix the tests.","subagent_type":"fewer-worker","run_in_background":true}"#);
+        // (the recipe after the job's own words, then read-ahead's view, read under the call's
+        // permission mode; every other field as it was; no permission decision of fewer's)
+        let mut seen = None;
+        let out = json::parse(with_recipe(&j, |job, mode| {
+            seen = Some((job.to_string(), mode.to_string()));
+            Some("fewer, before you started: VIEW".into())
+        })
+        .unwrap()
+        .as_bytes())
+        .unwrap();
+        assert_eq!(seen, Some(("Fix the tests.".to_string(), "acceptEdits".to_string())));
+        let h = out.get("hookSpecificOutput").unwrap();
+        assert_eq!(h.get("hookEventName").and_then(Json::str), Some("PreToolUse"));
+        assert!(h.get("permissionDecision").is_none() && h.get("additionalContext").is_none(), "{out}");
+        let u = h.get("updatedInput").unwrap();
+        assert_eq!(u.get("prompt").and_then(Json::str), Some(format!("Fix the tests.\n\n{RECIPE}\n\nfewer, before you started: VIEW").as_str()));
+        assert_eq!((u.get("description").and_then(Json::str), u.get("subagent_type").and_then(Json::str), u.get("run_in_background")), (Some("fix"), Some("fewer-worker"), Some(&Json::from(true))));
+        // (nothing read ahead: the recipe alone)
+        let out = with_recipe(&j, |_, _| None).unwrap();
+        assert!(out.contains(&format!(r#""prompt":"Fix the tests.\n\n{RECIPE}""#)), "{out}");
+        // (short: every step of the helper re-reads it)
+        assert!(RECIPE.len() < 420 && RECIPE.starts_with(RECIPE_MARK) && RECIPE.contains("unless the job asks otherwise"), "{}", RECIPE.len());
+        // not twice (a job the main chat wrote again from one that had it), not for another
+        // tool, not without a job
+        assert_eq!(with_recipe(&call(&format!(r#"{{"prompt":"Again. {RECIPE_MARK}: ..."}}"#)), |_, _| panic!("read ahead")), None);
+        let bash = json::parse(br#"{"tool_name":"Bash","tool_input":{"prompt":"x","command":"ls"}}"#).unwrap();
+        assert_eq!(with_recipe(&bash, |_, _| panic!("read ahead")), None);
+        assert_eq!(with_recipe(&call(r#"{"description":"no job"}"#), |_, _| panic!("read ahead")), None);
+        assert_eq!(with_recipe(&call(r#"{"prompt":7}"#), |_, _| panic!("read ahead")), None);
+    }
 
     #[test]
     fn helpers_of_claude_codes_kinds_get_fewers_lines_fewers_own_none() {
