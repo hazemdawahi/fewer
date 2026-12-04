@@ -485,20 +485,25 @@ mod tests {
         assert_eq!(tools_to_leave_out(50, &["Workflow", "ScheduleWakeup", "ReportFindings", "ListAgents"]), Vec::<String>::new());
         assert_eq!(tools_tokens(&three), 2_520);
         // the chats: each chat's own file in projects/ changed in those days; a call split between
-        // two pieces found; an older chat, a helper's file, a file not .jsonl not counted
+        // two pieces found; an older chat, a helper's file, a file not .jsonl not counted; and the
+        // tool list Claude Code 2.1.332 writes into every chat (its api-request-shape and
+        // prompt_snapshot lines: every tool's "name" then "description") is no call (12-03: with it
+        // counted, a computer with any chats left nothing out)
+        let call = |n: &str| format!("{{\"type\":\"tool_use\",\"id\":\"toolu_1\",\"name\":\"{n}\",\"input\":{{}}}}\n");
+        let listed = |n: &str| format!("{{\"type\":\"api-request-shape\",\"tools\":[{{\"name\":\"{n}\",\"description\":\"Schedule when to resume\"}}]}}\n");
         let d = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target").join("test-tmp").join(format!("{}-tools", std::process::id()));
         let _ = fs::remove_dir_all(&d);
         let p = d.join("projects").join("-w-proj");
         fs::create_dir_all(p.join("s1").join("subagents")).unwrap();
-        fs::write(p.join("a.jsonl"), "{\"type\":\"tool_use\",\"id\":\"t\",\"name\":\"ListAgents\",\"input\":{}}\n").unwrap();
+        fs::write(p.join("a.jsonl"), format!("{}{}{}", listed("ScheduleWakeup"), listed("ReportFindings"), call("ListAgents"))).unwrap();
         let mut split = vec![b'x'; (1 << 22) - 10];
-        split.extend_from_slice(b"{\"name\":\"Workflow\"}\n");
+        split.extend_from_slice(call("Workflow").as_bytes());
         fs::write(p.join("b.jsonl"), &split).unwrap();
-        fs::write(p.join("old.jsonl"), "{\"name\":\"ScheduleWakeup\"}\n").unwrap();
+        fs::write(p.join("old.jsonl"), call("ScheduleWakeup")).unwrap();
         let month = std::time::Duration::from_secs(40 * 86_400);
         fs::File::options().write(true).open(p.join("old.jsonl")).unwrap().set_modified(std::time::SystemTime::now() - month).unwrap();
-        fs::write(p.join("s1").join("subagents").join("agent-1.jsonl"), "{\"name\":\"ReportFindings\"}\n").unwrap();
-        fs::write(p.join("notes.txt"), "{\"name\":\"ReportFindings\"}\n").unwrap();
+        fs::write(p.join("s1").join("subagents").join("agent-1.jsonl"), call("ReportFindings")).unwrap();
+        fs::write(p.join("notes.txt"), call("ReportFindings")).unwrap();
         let since = std::time::SystemTime::now() - std::time::Duration::from_secs(TOOLS_DAYS * 86_400);
         let (chats, mut used) = tools_used(&d, since);
         used.sort();
@@ -1369,10 +1374,12 @@ pub fn tools_left_out(config: &str) -> Option<Vec<String>> {
 
 /// The chats in Claude Code's folder (`claude_dir`: each chat's own file in projects/, not its
 /// helpers') changed since `since`, and which of RARE_TOOLS they called (a tool call's
-/// `"name":"X"`, as Claude Code writes it; a chat changed in those days counts whole, so a tool is
-/// kept when in doubt). The files are read in pieces, and no further once every tool is found.
+/// `"name":"X","input"`, as Claude Code writes it; never its tool list, which 2.1.332 writes into
+/// every chat too, `"name":"X","description"`, in its api-request-shape and prompt_snapshot lines;
+/// a chat changed in those days counts whole, so a tool is kept when in doubt). The files are read
+/// in pieces, and no further once every tool is found.
 pub fn tools_used(claude_dir: &Path, since: std::time::SystemTime) -> (usize, Vec<&'static str>) {
-    let needles: Vec<(&'static str, String)> = RARE_TOOLS.iter().map(|(n, _)| (*n, format!("\"name\":\"{n}\""))).collect();
+    let needles: Vec<(&'static str, String)> = RARE_TOOLS.iter().map(|(n, _)| (*n, format!("\"name\":\"{n}\",\"input\""))).collect();
     let (mut chats, mut used) = (0, Vec::new());
     let Ok(projects) = fs::read_dir(claude_dir.join("projects")) else { return (0, used) };
     for project in projects.flatten() {
