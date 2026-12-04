@@ -467,7 +467,9 @@ function together(e, result) {
 async function workflowJob($, e) {
   const bin = await fewerBin($)
   if (!bin) return null
-  const call = { tool_name: 'Agent', permission_mode: e.permissionMode ?? 'default', tool_input: { description: e.description ?? '', prompt: e.prompt, subagent_type: e.subagentType ?? '' } }
+  // (named a workflow's agent, whatever agent type its script gave it: Fewer gives a workflow
+  // agent whose job changes nothing the parts of its files when they do not fit whole)
+  const call = { tool_name: 'Agent', permission_mode: e.permissionMode ?? 'default', tool_input: { description: e.description ?? '', prompt: e.prompt, subagent_type: 'workflow-subagent' } }
   try {
     const r = await $.process.run([bin, 'hook', 'agent-job'], { stdin: JSON.stringify(call), cwd: e.cwd, timeoutMs: 20000 })
     if (r.exitCode !== 0 || !r.stdout?.trim()) return null

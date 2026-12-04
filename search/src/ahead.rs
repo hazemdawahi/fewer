@@ -170,7 +170,7 @@ const HELPER_FILES: u64 = 6_000;
 /// (`mode`: its permission mode), with HELPER_HEAD before it; but no web read (the main chat would
 /// wait for it) and no files past HELPER_FILES bytes in all. None when it names nothing of that,
 /// or read-ahead is off (`ahead = off`).
-pub fn helper_ahead(prompt: &str, mode: &str) -> Option<String> {
+pub fn helper_ahead(prompt: &str, mode: &str, kind: &str) -> Option<String> {
     let home = crate::store::home().ok()?;
     if crate::config::get(&crate::config::read(&home), "ahead") == Some("off") {
         return None;
@@ -181,6 +181,14 @@ pub fn helper_ahead(prompt: &str, mode: &str) -> Option<String> {
     // repeated block once, fit where their bytes would not (1.2.19: a workflow agent's five
     // modules, 110K bytes, 6.5K characters); else HELPER_FILES bytes)
     let whole = files_fit_whole(&named);
+    // (a helper that changes nothing, its files past the room whole: the parts of them with its
+    // job's terms, the librarian, when they all fit)
+    if !whole
+        && reads_only(kind, prompt)
+        && let Some(parts) = parts_ahead(&named, prompt)
+    {
+        return Some(parts);
+    }
     let jobs = if whole { named.into_iter().filter(|j| !matches!(j, Job::Web)).collect() } else { helper_jobs(named, &cwd) };
     if jobs.is_empty() {
         return None;
@@ -191,13 +199,41 @@ pub fn helper_ahead(prompt: &str, mode: &str) -> Option<String> {
 }
 
 /// A helper's read-ahead room when every file its job names fits whole in it (characters, about
-/// 25,000 tokens): a helper given its files up front answers in a step or two, where one reading
+/// 7,500 tokens): a helper given its files up front answers in a step or two, where one reading
 /// them itself took 22 (bench E1, 2026-12-04: `fewer read` one file a step, as its job said "one
-/// at a time"), or, past Claude Code's ~30K characters a command shows, read them one file a step
-/// (bench M2: a workflow agent's five ledger modules, 65K characters; its job names two more, for
-/// the questions, so 82-96K: at 70K only one agent of four got them, and it answered with no tool
-/// call). A job's own text has no such cut. Bench A1's 40 files (~550K) stay the helper's to read.
-const HELPER_ROOM: usize = 100_000;
+/// at a time"; its 20 modules fold to 25.5K). Not more: every step of the helper re-reads its job,
+/// so files given whole cost more than they save once it takes two or three steps (bench M2,
+/// 2026-12-04: at 100K each workflow agent got its ~90K of files and made 2 calls more; its agents
+/// 333K against 203K reading the files themselves). Bench A1's 40 files stay the helper's to read.
+const HELPER_ROOM: usize = 30_000;
+
+/// The line before the parts a helper's job is given (parts_ahead).
+pub const PARTS_HEAD: &str = "fewer, before you started: the parts of the files your job names that hold its terms, exact and current, each line numbered (the rest of each file holds none of them; a file with none is whole). Use them as your own reads; to see a file whole: fewer read FILE.";
+
+/// The kinds of helper that never change files (Claude Code's own read-only ones).
+const READ_ONLY_KINDS: [&str; 2] = ["Explore", "Plan"];
+
+/// Words of a job that asks for changes (a workflow agent's job without them only reads).
+const CHANGE_WORDS: [&str; 16] = ["fix", "edit", "change", "write", "implement", "refactor", "rename", "update", "add", "remove", "delete", "create", "replace", "migrate", "patch", "apply"];
+
+/// Whether a helper of `kind` with this job only reads: Claude Code's read-only kinds, or a
+/// workflow's agent whose job asks for no change.
+fn reads_only(kind: &str, prompt: &str) -> bool {
+    READ_ONLY_KINDS.contains(&kind)
+        || kind == "workflow-subagent" && !prompt.to_lowercase().split(|c: char| !c.is_alphanumeric()).any(|w| CHANGE_WORDS.iter().any(|c| w == *c || w.strip_suffix('s') == Some(c) || w.strip_suffix("ed") == Some(c) || w.strip_suffix("ing") == Some(c)))
+}
+
+/// The librarian's read-ahead: the parts of every file `jobs` name with the job's terms, within
+/// HELPER_ROOM, with PARTS_HEAD; None when they name no file, the job names no term, or the
+/// parts of them all do not fit.
+fn parts_ahead(jobs: &[Job], prompt: &str) -> Option<String> {
+    let files: Vec<OsString> = jobs.iter().filter_map(|j| if let Job::Files(fs) = j { Some(fs) } else { None }).flatten().map(OsString::from).collect();
+    if files.is_empty() || crate::parts::terms_of(prompt).is_empty() {
+        return None;
+    }
+    let (view, all) = crate::parts::parts_view(&files, prompt, HELPER_ROOM.saturating_sub(PARTS_HEAD.len() + 1));
+    all.then(|| format!("{PARTS_HEAD}\n{view}"))
+}
 
 /// Whether read-ahead shows every file `jobs` name whole within a helper's room (HELPER_ROOM less
 /// HELPER_HEAD and a margin for its lines): false when they name none.
@@ -1353,6 +1389,20 @@ mod tests {
         std::fs::write(d.join("notes.md"), fits).unwrap();
         assert_eq!(helper_jobs(vec![f(&["notes.md"]), f(&["calc/n03.py", "calc/pricing.py"])], &d), [f(&["notes.md"]), f(&["calc/pricing.py"])]);
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn only_a_helper_that_changes_nothing_gets_the_parts() {
+        // (Claude Code's read-only kinds; a workflow's agent whose job asks for no change; never a
+        // job that fixes, edits or writes, nor another kind)
+        assert!(reads_only("Explore", "Fix the parser"));
+        assert!(reads_only("Plan", "anything"));
+        assert!(reads_only("workflow-subagent", "Read ledger/l01.py whole and report every function that divides."));
+        for job in ["Fix the bug in calc.py", "Edit the README", "write tests for it", "updates the docs", "Added a check"] {
+            assert!(!reads_only("workflow-subagent", job), "{job}");
+        }
+        assert!(!reads_only("general-purpose", "Read these files"));
+        assert!(!reads_only("fewer-worker", "Read these files"));
     }
 
     #[test]

@@ -714,8 +714,9 @@ fn agent_job(b: &[u8]) -> Option<String> {
     with_recipe(&input(b)?, crate::ahead::helper_ahead)
 }
 
-/// agent_job's answer for its input `j`, read-ahead done by `ahead` (the job, the permission mode).
-fn with_recipe(j: &Json, ahead: impl FnOnce(&str, &str) -> Option<String>) -> Option<String> {
+/// agent_job's answer for its input `j`, read-ahead done by `ahead` (the job, the permission mode,
+/// the helper's kind: its subagent_type).
+fn with_recipe(j: &Json, ahead: impl FnOnce(&str, &str, &str) -> Option<String>) -> Option<String> {
     if !matches!(j.get("tool_name").and_then(Json::str), Some("Agent" | "Task")) {
         return None;
     }
@@ -726,7 +727,8 @@ fn with_recipe(j: &Json, ahead: impl FnOnce(&str, &str) -> Option<String>) -> Op
         return None;
     }
     let mode = j.get("permission_mode").and_then(Json::str).unwrap_or("default");
-    let read = ahead(&job, mode).map(|a| format!("\n\n{a}")).unwrap_or_default();
+    let kind = fields.iter().find(|(k, _)| k == "subagent_type").and_then(|(_, v)| v.str()).unwrap_or("").to_string();
+    let read = ahead(&job, mode, &kind).map(|a| format!("\n\n{a}")).unwrap_or_default();
     fields[at].1 = Json::from(format!("{job}\n\n{RECIPE}{read}"));
     Some(Json::o(vec![("hookSpecificOutput", Json::o(vec![("hookEventName", "PreToolUse".into()), ("updatedInput", Json::Obj(fields))]))]).to_string())
 }
@@ -828,7 +830,8 @@ mod tests {
         // (the recipe after the job's own words, then read-ahead's view, read under the call's
         // permission mode; every other field as it was; no permission decision of fewer's)
         let mut seen = None;
-        let out = json::parse(with_recipe(&j, |job, mode| {
+        let out = json::parse(with_recipe(&j, |job, mode, kind| {
+            assert_eq!(kind, "fewer-worker");
             seen = Some((job.to_string(), mode.to_string()));
             Some("fewer, before you started: VIEW".into())
         })
@@ -843,17 +846,17 @@ mod tests {
         assert_eq!(u.get("prompt").and_then(Json::str), Some(format!("Fix the tests.\n\n{RECIPE}\n\nfewer, before you started: VIEW").as_str()));
         assert_eq!((u.get("description").and_then(Json::str), u.get("subagent_type").and_then(Json::str), u.get("run_in_background")), (Some("fix"), Some("fewer-worker"), Some(&Json::from(true))));
         // (nothing read ahead: the recipe alone)
-        let out = with_recipe(&j, |_, _| None).unwrap();
+        let out = with_recipe(&j, |_, _, _| None).unwrap();
         assert!(out.contains(&format!(r#""prompt":"Fix the tests.\n\n{RECIPE}""#)), "{out}");
         // (short: every step of the helper re-reads it)
         assert!(RECIPE.len() < 420 && RECIPE.starts_with(RECIPE_MARK) && RECIPE.contains("unless the job asks otherwise"), "{}", RECIPE.len());
         // not twice (a job the main chat wrote again from one that had it), not for another
         // tool, not without a job
-        assert_eq!(with_recipe(&call(&format!(r#"{{"prompt":"Again. {RECIPE_MARK}: ..."}}"#)), |_, _| panic!("read ahead")), None);
+        assert_eq!(with_recipe(&call(&format!(r#"{{"prompt":"Again. {RECIPE_MARK}: ..."}}"#)), |_, _, _| panic!("read ahead")), None);
         let bash = json::parse(br#"{"tool_name":"Bash","tool_input":{"prompt":"x","command":"ls"}}"#).unwrap();
-        assert_eq!(with_recipe(&bash, |_, _| panic!("read ahead")), None);
-        assert_eq!(with_recipe(&call(r#"{"description":"no job"}"#), |_, _| panic!("read ahead")), None);
-        assert_eq!(with_recipe(&call(r#"{"prompt":7}"#), |_, _| panic!("read ahead")), None);
+        assert_eq!(with_recipe(&bash, |_, _, _| panic!("read ahead")), None);
+        assert_eq!(with_recipe(&call(r#"{"description":"no job"}"#), |_, _, _| panic!("read ahead")), None);
+        assert_eq!(with_recipe(&call(r#"{"prompt":7}"#), |_, _, _| panic!("read ahead")), None);
     }
 
     #[test]

@@ -133,6 +133,7 @@ mod view; // a readable view of agent sessions' lines (the token test of 2026-11
 mod edits; // the files a Bash command writes (python3, sed -i, tee, ...), listed as edits (2026-12-01)
 mod short; // `run --short`: a short view of a command's output for an AI agent (2026-11-23)
 mod outline; // a file's definitions or headings with their line ranges (2026-11-23)
+mod parts; // `fewer parts`: the parts of files a job asks about, the librarian (1.2.19)
 mod hook; // Claude Code hooks: long Bash output shortened, the start card (2026-11-23)
 mod handoff; // the chat before a compaction or a /clear carried over in the start card (1.2.8)
 mod ahead; // read-ahead: what a message names, read and run before Claude's first reply (2026-11-26)
@@ -186,6 +187,8 @@ For you:
 What Claude runs itself with fewer on (any AI agent with a shell can use them too):
   fewer read FILE...              files whole, every line numbered; a block repeated 3 times or
                                   more shown once with its numbers (nothing lost)
+  fewer parts FILE... \"JOB\"       the parts of the files a job asks about: the blocks with its
+                                  names and terms whole, the rest named (fewer read: all of it)
   fewer run --short -- COMMAND    a command run, its output in short (a test run's failures, a
                                   build's errors), all of it saved
   fewer test [TEST...]            the project's tests, run as the project runs them (pytest,
@@ -491,6 +494,7 @@ fn main() {
         "tool" => cmd_tool(rest),
         "changes" => changes::cmd_changes(rest),
         "read" => read::cmd_read(rest),
+        "parts" => parts::cmd_parts(rest),
         "table" => table::cmd_table(rest),
         "keys" => catalog::cmd_keys(rest),
         "catalog" => catalog::cmd_catalog(rest),
