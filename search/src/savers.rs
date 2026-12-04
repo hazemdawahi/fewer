@@ -456,10 +456,63 @@ mod tests {
     }
 
     #[test]
+    fn the_smaller_start_leaves_out_the_tools_the_chats_never_used() {
+        let three: Vec<String> = ["ScheduleWakeup", "ReportFindings", "ListAgents"].map(String::from).to_vec();
+        // the lean agent's file: the tools in its disallowedTools line, after fewer's own, and one
+        // rule naming them and the command that brings them back; none left out: neither
+        let main = lean_agent_text("fewer", &three);
+        assert!(main.contains("\ndisallowedTools: mcp__fewer, ScheduleWakeup, ReportFindings, ListAgents\n") && !main.contains("\ntools:"), "{main}");
+        assert!(main.contains(" Left out of this chat by fewer, as the user's chats of the last 30 days never used them: ScheduleWakeup, ReportFindings, ListAgents; a job that needs one: tell the user `fewer tools all` brings them back in a new chat."), "{main}");
+        assert_eq!(main.replacen(", ScheduleWakeup, ReportFindings, ListAgents\n", "\n", 1).replacen(&tools_rule("fewer", &three), "", 1), lean_agent_text("fewer", &[]));
+        assert!(!lean_agent_text("fewer", &[]).contains("Left out of this chat"));
+        assert!(lean_agent_text("'/opt/my tools/fewer'", &three).contains("`'/opt/my tools/fewer' tools all`"));
+        // the store's config: not decided yet (no line, an empty one), decided (`none` or names),
+        // or every tool kept (`tools = all`, any case, a comment after it); only RARE_TOOLS' names,
+        // in their order
+        let left = |c: &str| tools_left_out(c);
+        assert_eq!(left(""), None);
+        assert_eq!(left("savers.tools = \n"), None);
+        assert_eq!(left("savers.tools = none\n"), Some(vec![]));
+        assert_eq!(left("savers.tools = ListAgents, ScheduleWakeup\n").unwrap(), ["ScheduleWakeup", "ListAgents"]);
+        assert_eq!(left("savers.tools = Bash, Read\n"), Some(vec![]));
+        assert_eq!(left("tools = ALL   # every tool\nsavers.tools = Workflow\n"), Some(vec![]));
+        assert_eq!(left("tools = lean\nsavers.tools = Workflow\n").unwrap(), ["Workflow"]);
+        assert_eq!(left("tools = all\n"), Some(vec![]));
+        // what to leave out: the never-used ones, Workflow only after TOOLS_HISTORY chats
+        assert_eq!(tools_to_leave_out(0, &[]), three);
+        assert_eq!(tools_to_leave_out(TOOLS_HISTORY - 1, &["ListAgents"]), ["ScheduleWakeup", "ReportFindings"]);
+        assert_eq!(tools_to_leave_out(TOOLS_HISTORY, &[]), ["ScheduleWakeup", "ReportFindings", "ListAgents", "Workflow"]);
+        assert_eq!(tools_to_leave_out(50, &["Workflow", "ScheduleWakeup", "ReportFindings", "ListAgents"]), Vec::<String>::new());
+        assert_eq!(tools_tokens(&three), 2_520);
+        // the chats: each chat's own file in projects/ changed in those days; a call split between
+        // two pieces found; an older chat, a helper's file, a file not .jsonl not counted
+        let d = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target").join("test-tmp").join(format!("{}-tools", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        let p = d.join("projects").join("-w-proj");
+        fs::create_dir_all(p.join("s1").join("subagents")).unwrap();
+        fs::write(p.join("a.jsonl"), "{\"type\":\"tool_use\",\"id\":\"t\",\"name\":\"ListAgents\",\"input\":{}}\n").unwrap();
+        let mut split = vec![b'x'; (1 << 22) - 10];
+        split.extend_from_slice(b"{\"name\":\"Workflow\"}\n");
+        fs::write(p.join("b.jsonl"), &split).unwrap();
+        fs::write(p.join("old.jsonl"), "{\"name\":\"ScheduleWakeup\"}\n").unwrap();
+        let month = std::time::Duration::from_secs(40 * 86_400);
+        fs::File::options().write(true).open(p.join("old.jsonl")).unwrap().set_modified(std::time::SystemTime::now() - month).unwrap();
+        fs::write(p.join("s1").join("subagents").join("agent-1.jsonl"), "{\"name\":\"ReportFindings\"}\n").unwrap();
+        fs::write(p.join("notes.txt"), "{\"name\":\"ReportFindings\"}\n").unwrap();
+        let since = std::time::SystemTime::now() - std::time::Duration::from_secs(TOOLS_DAYS * 86_400);
+        let (chats, mut used) = tools_used(&d, since);
+        used.sort();
+        assert_eq!((chats, used), (2, vec!["ListAgents", "Workflow"]));
+        assert_eq!(tools_to_leave_out(chats, &tools_used(&d, since).1), ["ScheduleWakeup", "ReportFindings"]);
+        assert_eq!(tools_used(&d.join("none"), since), (0, vec![]));
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
     fn the_lean_agent_keeps_claude_codes_tools_and_the_add_ons() {
         // (the main agent names what it leaves out: then Claude Code gives it the add-ons' tools,
         // which a `tools` list takes only by server name; the probes of 2026-11-26, 2.1.332)
-        let main = lean_agent_text("fewer");
+        let main = lean_agent_text("fewer", &[]);
         assert!(main.contains("\ndisallowedTools: mcp__fewer\n") && !main.contains("\ntools:"), "{main}");
         // (every one of Claude Code's own tools as the developer has it: "the switch belongs to the
         // user", 2026-11-26; only fewer's own server's tools left out)
@@ -528,7 +581,7 @@ mod tests {
         // whatever the switch says: an open chat keeps the rules it began with when the switch
         // changes. 47 characters more than 1.2.12's rules, ~12 tokens a step
         let words = ", its job with the CLAUDE.md rules it must keep";
-        let main = lean_agent_text("fewer");
+        let main = lean_agent_text("fewer", &[]);
         assert!(main.contains("then every agent lean, its job with the CLAUDE.md rules it must keep: the Agent tool's subagent_type 'fewer-worker', and in a Workflow script agentType: 'fewer-worker' for every agent() call (each agent's job as the facts to find; agent() with no schema)."), "{main}");
         assert!(main.replacen(words, "", 1).contains("then every agent lean: the Agent tool's") && words.len() == 47, "{main}");
         // the worker: without the CLAUDE.md files unless the switch is on (no omitClaudeMd: the
@@ -542,14 +595,14 @@ mod tests {
         let d = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target").join("test-tmp").join(format!("{}-claude-md", std::process::id()));
         let _ = fs::remove_dir_all(&d);
         for md in [false, true] {
-            write_lean_agent(&d, "fewer", md).unwrap();
-            assert!(agents_there(&d, "fewer", md) && !agents_there(&d, "fewer", !md), "{md}");
+            write_lean_agent(&d, "fewer", md, &[]).unwrap();
+            assert!(agents_there(&d, "fewer", md, &[]) && !agents_there(&d, "fewer", !md, &[]), "{md}");
             assert_eq!(fs::read_to_string(worker_agent_file(&d)).unwrap(), worker_agent_text("fewer", md));
             assert_eq!(fs::read_to_string(lean_agent_file(&d)).unwrap(), main);
             assert_eq!(fs::read_to_string(workflow_agent_file(&d)).unwrap(), workflow_agent_text("fewer"));
-            write_lean_agent(&d, "fewer", !md).unwrap();
-            assert!(agents_there(&d, "fewer", !md) && !agents_there(&d, "fewer", md), "{md}");
-            write_lean_agent(&d, "fewer", md).unwrap();
+            write_lean_agent(&d, "fewer", !md, &[]).unwrap();
+            assert!(agents_there(&d, "fewer", !md, &[]) && !agents_there(&d, "fewer", md, &[]), "{md}");
+            write_lean_agent(&d, "fewer", md, &[]).unwrap();
             assert!(remove_lean_agent(&d) && !lean_agent_file(&d).exists() && !workflow_agent_file(&d).exists() && !worker_agent_file(&d).exists(), "{md}");
         }
         let _ = fs::remove_dir_all(&d);
@@ -1273,6 +1326,121 @@ pub fn claude_md_switch(config: &str) -> (bool, Vec<String>) {
 /// switch belongs to the user"); fewer's rules make the agents it starts lean. Versions before
 /// 1.2.0 left most built-in tools out (the Agent, Workflow, Skill, web, plan-mode and to-do tools).
 pub const LEAN_LEAVES_OUT: &str = "mcp__fewer";
+
+/// The smaller start's tools (1.2.16; the founder, 2026-12-03: on by default, the way out said in
+/// the README): Claude Code's built-in tools many people never use, whose descriptions every step
+/// reads again (Claude Code fixes per tool whether a description can wait for ToolSearch: these
+/// four never do), each with about the tokens it adds to every step (2.1.332, a chat's first
+/// request with fewer on, S/probes/tools_probe.py: 9,633 tokens; without the first three 7,115;
+/// without all four 5,587). The lean agent leaves out those the person's chats of the last
+/// TOOLS_DAYS days never called, Workflow only after TOOLS_HISTORY chats (a new person may yet want
+/// workflows); `fewer tools all` brings them back. Only the lean agent's file says it (its
+/// `disallowedTools`): the person's own settings stay as they are. A general-purpose helper has
+/// none of the four either way (8 tools, the same with and without the line).
+pub const RARE_TOOLS: [(&str, u64); 4] = [("ScheduleWakeup", 1_320), ("ReportFindings", 670), ("ListAgents", 530), ("Workflow", 1_530)];
+
+/// The days of chats the smaller start looks at.
+pub const TOOLS_DAYS: u64 = 30;
+
+/// The chats in those days before Workflow may be left out.
+pub const TOOLS_HISTORY: usize = 10;
+
+/// The store's config switch for the smaller start's tools: `all` leaves none out (`fewer tools
+/// all`); `lean`, or no line, leaves out the never-used ones.
+pub const TOOLS_SWITCH: &str = "tools";
+
+/// fewer's record in the store's config of the tools left out, as decided from the person's chats
+/// (`none`: nothing to leave out); no line, or an empty one: not decided yet, and `fewer on`
+/// decides (`fewer off` empties it).
+pub const TOOLS_LEFT_OUT: &str = "savers.tools";
+
+/// The tools the lean agent leaves out as the store's config (its text, `config`) says: none with
+/// `tools = all`; else the list decided (TOOLS_LEFT_OUT: RARE_TOOLS' names in it, in their order, so
+/// a name written by hand that is not one of them leaves nothing out). None: not decided yet.
+pub fn tools_left_out(config: &str) -> Option<Vec<String>> {
+    let settings = crate::store::read_settings(config);
+    let value = |k: &str| crate::config::get(&settings, k).map(|v| v.split('#').next().unwrap_or_default().trim().to_string());
+    if value(TOOLS_SWITCH).is_some_and(|v| v.eq_ignore_ascii_case("all")) {
+        return Some(Vec::new());
+    }
+    let list = value(TOOLS_LEFT_OUT).filter(|v| !v.is_empty())?;
+    Some(RARE_TOOLS.iter().map(|(n, _)| n.to_string()).filter(|n| list.split(',').any(|w| w.trim() == n)).collect())
+}
+
+/// The chats in Claude Code's folder (`claude_dir`: each chat's own file in projects/, not its
+/// helpers') changed since `since`, and which of RARE_TOOLS they called (a tool call's
+/// `"name":"X"`, as Claude Code writes it; a chat changed in those days counts whole, so a tool is
+/// kept when in doubt). The files are read in pieces, and no further once every tool is found.
+pub fn tools_used(claude_dir: &Path, since: std::time::SystemTime) -> (usize, Vec<&'static str>) {
+    let needles: Vec<(&'static str, String)> = RARE_TOOLS.iter().map(|(n, _)| (*n, format!("\"name\":\"{n}\""))).collect();
+    let (mut chats, mut used) = (0, Vec::new());
+    let Ok(projects) = fs::read_dir(claude_dir.join("projects")) else { return (0, used) };
+    for project in projects.flatten() {
+        let Ok(files) = fs::read_dir(project.path()) else { continue };
+        for f in files.flatten() {
+            let path = f.path();
+            let Ok(meta) = f.metadata() else { continue };
+            if !meta.is_file() || path.extension().is_none_or(|e| e != "jsonl") || meta.modified().is_ok_and(|m| m < since) {
+                continue;
+            }
+            chats += 1;
+            let left: Vec<&(&'static str, String)> = needles.iter().filter(|(n, _)| !used.contains(n)).collect();
+            if !left.is_empty() {
+                used.extend(calls_in(&path, &left));
+            }
+        }
+    }
+    (chats, used)
+}
+
+/// Which of `needles` (a tool, and the text of a call to it) the file at `path` holds.
+fn calls_in(path: &Path, needles: &[&(&'static str, String)]) -> Vec<&'static str> {
+    use std::io::Read;
+    let mut found = Vec::new();
+    let Ok(mut f) = fs::File::open(path) else { return found };
+    // (a piece of 4 MB; its last bytes kept for the next, so a call split between two is found)
+    let (mut buf, keep, mut have) = (vec![0u8; 1 << 22], 64, 0);
+    loop {
+        let n = match f.read(&mut buf[have..]) {
+            Ok(0) | Err(_) => break,
+            Ok(n) => n,
+        };
+        have += n;
+        let text = String::from_utf8_lossy(&buf[..have]);
+        for (name, needle) in needles {
+            if !found.contains(name) && text.contains(needle.as_str()) {
+                found.push(*name);
+            }
+        }
+        if found.len() == needles.len() {
+            break;
+        }
+        let from = have.saturating_sub(keep);
+        buf.copy_within(from..have, 0);
+        have -= from;
+    }
+    found
+}
+
+/// The tools to leave out, from the chats of those days (`chats`) and the tools they called
+/// (`used`): RARE_TOOLS none called, Workflow only after TOOLS_HISTORY chats.
+pub fn tools_to_leave_out(chats: usize, used: &[&str]) -> Vec<String> {
+    RARE_TOOLS.iter().map(|(n, _)| *n).filter(|n| !used.contains(n) && (*n != "Workflow" || chats >= TOOLS_HISTORY)).map(str::to_string).collect()
+}
+
+/// About the tokens the tools `left` add to every step (RARE_TOOLS).
+pub fn tools_tokens(left: &[String]) -> u64 {
+    RARE_TOOLS.iter().filter(|(n, _)| left.iter().any(|l| l == n)).map(|(_, t)| t).sum()
+}
+
+/// The rule that names the tools the lean agent leaves out (`left`), so that a job that needs one
+/// is told how to bring it back; none left out: no rule.
+fn tools_rule(c: &str, left: &[String]) -> String {
+    if left.is_empty() {
+        return String::new();
+    }
+    format!(" Left out of this chat by fewer, as the user's chats of the last {TOOLS_DAYS} days never used them: {}; a job that needs one: tell the user `{c} tools all` brings them back in a new chat.", left.join(", "))
+}
 /// The tools of a worker (a helper's or a workflow agent's): no add-ons (`fewer helper` starts
 /// its session with none).
 pub const WORKER_TOOLS: &str = "Bash, Read, Edit, Write";
@@ -1415,10 +1583,11 @@ fn agent_text(name: &str, description: &str, tools: &str, more: &str, rules: &st
     format!("---\nname: {name}\ndescription: {description}\n{tools}{more}---\n{LEAN_MARK}\n{rules}\n")
 }
 
-/// The lean agent's file (the main session's): every tool but those it leaves out, so the
-/// developer's add-ons come as they do without fewer.
-pub fn lean_agent_text(c: &str) -> String {
-    agent_text(LEAN_AGENT, "fewer", &format!("disallowedTools: {LEAN_LEAVES_OUT}\n"), "", &format!("{}{}", core_rules(c, MAIN_WHO), feature_rules(c)))
+/// The lean agent's file (the main session's): every tool but those it leaves out (fewer's own,
+/// and the smaller start's: `left`), so the developer's add-ons come as they do without fewer.
+pub fn lean_agent_text(c: &str, left: &[String]) -> String {
+    let out: Vec<&str> = std::iter::once(LEAN_LEAVES_OUT).chain(left.iter().map(String::as_str)).collect();
+    agent_text(LEAN_AGENT, "fewer", &format!("disallowedTools: {}\n", out.join(", ")), "", &format!("{}{}{}", core_rules(c, MAIN_WHO), feature_rules(c), tools_rule(c, left)))
 }
 
 /// The workflow agent's file.
@@ -1458,21 +1627,21 @@ pub fn worker_agent_file(claude_dir: &Path) -> PathBuf {
 }
 
 /// Each agent's file and its text as this version writes it (`claude_md`: CLAUDE_MD_SWITCH on,
-/// which only the worker's file follows).
-fn agent_files(claude_dir: &Path, c: &str, claude_md: bool) -> [(PathBuf, String); 3] {
-    [(lean_agent_file(claude_dir), lean_agent_text(c)), (workflow_agent_file(claude_dir), workflow_agent_text(c)), (worker_agent_file(claude_dir), worker_agent_text(c, claude_md))]
+/// which only the worker's file follows; `left`: the tools the lean agent leaves out, RARE_TOOLS).
+fn agent_files(claude_dir: &Path, c: &str, claude_md: bool, left: &[String]) -> [(PathBuf, String); 3] {
+    [(lean_agent_file(claude_dir), lean_agent_text(c, left)), (workflow_agent_file(claude_dir), workflow_agent_text(c)), (worker_agent_file(claude_dir), worker_agent_text(c, claude_md))]
 }
 
 /// Whether every agent's file is there as this version writes it, with CLAUDE_MD_SWITCH as
-/// `claude_md` says.
-pub fn agents_there(claude_dir: &Path, c: &str, claude_md: bool) -> bool {
-    agent_files(claude_dir, c, claude_md).iter().all(|(p, t)| fs::read_to_string(p).is_ok_and(|a| a == *t))
+/// `claude_md` says and `left` the tools left out.
+pub fn agents_there(claude_dir: &Path, c: &str, claude_md: bool, left: &[String]) -> bool {
+    agent_files(claude_dir, c, claude_md, left).iter().all(|(p, t)| fs::read_to_string(p).is_ok_and(|a| a == *t))
 }
 
 /// Write the agents' files (a file there that is not fewer's is left alone: an error, and
 /// nothing is written).
-pub fn write_lean_agent(claude_dir: &Path, c: &str, claude_md: bool) -> Result<(), String> {
-    let files = agent_files(claude_dir, c, claude_md);
+pub fn write_lean_agent(claude_dir: &Path, c: &str, claude_md: bool, left: &[String]) -> Result<(), String> {
+    let files = agent_files(claude_dir, c, claude_md, left);
     for (p, _) in &files {
         if let Ok(old) = fs::read_to_string(p)
             && !old.contains(LEAN_MARK)
@@ -1880,7 +2049,7 @@ mod lean_tests {
         let d = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target").join("test-tmp").join(format!("{}-lean", std::process::id()));
         let _ = fs::remove_dir_all(&d);
         // the agents' files: written, rewritten, removed; someone else's is left alone
-        write_lean_agent(&d, "fewer", false).unwrap();
+        write_lean_agent(&d, "fewer", false, &[]).unwrap();
         let text = fs::read_to_string(lean_agent_file(&d)).unwrap();
         // (tests through `fewer test`, the same in Bash and PowerShell; ` 2>&1 || true` is Bash's
         // ending for builds and lints, 2026-11-28)
@@ -1891,12 +2060,12 @@ mod lean_tests {
         let wk = fs::read_to_string(worker_agent_file(&d)).unwrap();
         assert!(wk.starts_with("---\nname: fewer-worker\n") && wk.contains("tools: Bash, Read, Edit, Write\nomitClaudeMd: true\n---\n") && wk.contains("You are a helper of Claude Code doing one job") && !wk.contains("mcp ask") && wk.contains("`fewer changes [REV]`") && wk.contains("`fewer read FILE...`") && wk.contains("never write a { with a quote before its } ({'a': 1}, f\"{', '.join(x)}\"): Claude Code asks about such a command") && wk.contains("keep quotes out of an f-string's braces (sep = ', ' then f\"{sep.join(x)}\")") && wk.contains("no $(...) in a command"), "{wk}");
         assert!(wf.contains("tell the agent to read all of them with one `fewer read FILE...`"), "{wf}");
-        assert!(agents_there(&d, "fewer", false) && !agents_there(&d, "/opt/x/fewer", false));
-        write_lean_agent(&d, "'/opt/my tools/fewer'", false).unwrap();
+        assert!(agents_there(&d, "fewer", false, &[]) && !agents_there(&d, "/opt/x/fewer", false, &[]));
+        write_lean_agent(&d, "'/opt/my tools/fewer'", false, &[]).unwrap();
         assert!(fs::read_to_string(lean_agent_file(&d)).unwrap().contains("`'/opt/my tools/fewer' changes [REV]`"));
         assert!(remove_lean_agent(&d) && !lean_agent_file(&d).exists() && !workflow_agent_file(&d).exists() && !worker_agent_file(&d).exists());
         fs::write(lean_agent_file(&d), "---\nname: fewer-lean\n---\nmine\n").unwrap();
-        assert!(write_lean_agent(&d, "fewer", false).unwrap_err().contains("someone else's agent"));
+        assert!(write_lean_agent(&d, "fewer", false, &[]).unwrap_err().contains("someone else's agent"));
         assert!(!workflow_agent_file(&d).exists(), "nothing written when one file is someone else's");
         assert!(!remove_lean_agent(&d) && lean_agent_file(&d).exists());
         // how the rules name fewer: its name when PATH finds this one, else its path

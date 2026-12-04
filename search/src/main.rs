@@ -173,6 +173,8 @@ For you:
   fewer subagents claude-md on | off
                                   subagents, workflows and helpers start with your CLAUDE.md
                                   files, or without them (the default); alone: which it is
+  fewer tools [all | lean]        which of Claude Code's tools fewer leaves out of Claude's start
+                                  (those your chats never used); all: every tool back
   fewer tokens                    the tokens fewer saved
   fewer analyze                   the Fewer map: where your tokens go, what fewer saved and
                                   what could save more (opens it in your browser)
@@ -443,6 +445,8 @@ fn main() {
         "on" | "off" => install::cmd_tenx(std::iter::once(std::ffi::OsString::from(cmd.as_str())).chain(rest).collect()),
         // subagents_claude_md on or off (GitHub issue #1)
         "subagents" => install::cmd_subagents(rest),
+        // the smaller start's tools: which are left out, all back, or lean again
+        "tools" => install::cmd_tools(rest),
         "sessions" => sessions::cmd_sessions(rest),
         // a developer command for checks/sessions_check.py: the server's sweep alone
         "sweep-serve" => dev::sweep_serve(rest),

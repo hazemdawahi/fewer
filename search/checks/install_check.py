@@ -373,6 +373,10 @@ def wrapped(first, rest, text, width=96):
     return "\n".join(lines)
 
 
+# (1.2.16: `fewer on` after fewer off or an uninstall decides the smaller start's tools again and
+# says so; a made-up Claude Code folder has no chats, so the three are left out, Workflow kept)
+ON_TOOLS = "✓ Fewer is on. To turn it off: fewer off\n" + wrapped("  ", "  ", "A smaller start: fewer leaves ScheduleWakeup, ReportFindings and ListAgents out of Claude's start from the next new chat, as your chats of the last 30 days never used them (about 2,520 tokens less each step). To bring them back: fewer tools all") + "\n"
+
 PLUGIN_QUESTION = "Add Fewer's plugin (one line above the prompt with what Fewer saved, and /fewer-install)?"
 BY_HAND = "/plugin marketplace add hazemdawahi/fewer, then /plugin install fewer@fewer"
 CHAT_COMMANDS = ("/plugin marketplace add hazemdawahi/fewer", "/plugin install fewer@fewer", "/plugin uninstall fewer@fewer", "/plugin marketplace remove fewer")
@@ -555,8 +559,9 @@ def check_already(ctx):
             # Code 2.1.287 does, so an update leaves the registration as it is)
             ok(out.startswith("fewer's MCP server is left as it is: fewer keeps it off (Claude runs fewer's commands instead), and Claude Code neither shows nor adds it then (fewer off shows it again).\n"), "already (%s), fewer on:\n%s" % (run, out))
         ok(c.calls()[n:] == [GET], "already (%s): calls %r" % (run, c.calls()[n:]))
-    # (the store's config holds only when the token savers went on: tokens reports before and after it)
-    ok(c.server()["command"] == "/elsewhere/fewer" and re.fullmatch(rb"savers\.on = \d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\n(savers\.off = \n)?(savers\.made = settings\.json\n)?(savers\.made_agents = agents\n)?savers\.start = (?:skill:[^,\n]+(?:,skill:[^,\n]+)*)?\nsavers\.lean = lean:agent(,lean:(?:[a-zA-Z_:-]+|allow:Bash\([^()\n]+\)))+\n", c.config() or b"") is not None, "already: something else changed: %r" % c.config())
+    # (the store's config holds only when the token savers went on: tokens reports before and after
+    # it; and, 1.2.16, the smaller start's tools as decided, written first)
+    ok(c.server()["command"] == "/elsewhere/fewer" and re.fullmatch(rb"savers\.tools = (?:none|[A-Za-z]+(?:, [A-Za-z]+)*)\nsavers\.on = \d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\n(savers\.off = \n)?(savers\.made = settings\.json\n)?(savers\.made_agents = agents\n)?savers\.start = (?:skill:[^,\n]+(?:,skill:[^,\n]+)*)?\nsavers\.lean = lean:agent(,lean:(?:[a-zA-Z_:-]+|allow:Bash\([^()\n]+\)))+\n", c.config() or b"") is not None, "already: something else changed: %r" % c.config())
     c.done()
 
 
@@ -817,7 +822,22 @@ def check_savers(ctx):
     ok(stat.S_IMODE(os.stat(c.settings_file()).st_mode) == 0o600 and sorted(os.listdir(c.agent_dir("FEWER_CLAUDE_DIR"))) == ["agents", "commands", "settings.json"], "savers: a new file, mode 600, the agent's folder and the slash commands' folder")
     lean = open(os.path.join(c.agent_dir("FEWER_CLAUDE_DIR"), "agents", "fewer-lean.md")).read()
     ok(lean.startswith("---\nname: fewer-lean\n") and ("`%s changes [REV]`" % shlex.quote(ctx.bin)) in lean and ("`%s test [the runner's own test names]`" % shlex.quote(ctx.bin)) in lean and "ending in ` 2>&1 || true` in Bash" in lean and "its tools, as usual (ToolSearch loads them)" in lean and "mcp list" not in lean
-       and "\ndisallowedTools: mcp__fewer\n" in lean and "\ntools:" not in lean.split("\n---\n")[0] and "agentType: 'fewer-worker' for every" in lean and "Change files only with Edit and Write" in lean, "savers: the lean agent's file: %r" % lean[:200])
+       and "\ndisallowedTools: mcp__fewer, ScheduleWakeup, ReportFindings, ListAgents\n" in lean and "\ntools:" not in lean.split("\n---\n")[0] and "agentType: 'fewer-worker' for every" in lean and "Change files only with Edit and Write" in lean, "savers: the lean agent's file: %r" % lean[:200])
+    # (1.2.16, the smaller start: a made-up Claude Code folder with no chats, so the three tools
+    # are left out and Workflow kept; the rule names them and the command that brings them back;
+    # `fewer tools all` brings them back at once, `fewer tools lean` leaves them out again, and
+    # `fewer tools` says which; Claude Code's settings.json stays as it is)
+    ok(("`%s tools all` brings them back in a new chat." % shlex.quote(ctx.bin)) in lean and b"savers.tools = ScheduleWakeup, ReportFindings, ListAgents\n" in (c.config() or b""), "savers: the tools left out: %r" % c.config())
+    before = open(c.settings_file(), "rb").read()
+    t_code, t_out, t_err = c.pipe(["tools", "all"])
+    lean_all = open(os.path.join(c.agent_dir("FEWER_CLAUDE_DIR"), "agents", "fewer-lean.md")).read()
+    ok(t_code == 0 and t_out.startswith("✓ fewer leaves none of Claude Code's tools out") and "\ndisallowedTools: mcp__fewer\n" in lean_all and "Left out of this chat" not in lean_all and b"\ntools = all\n" in b"\n" + (c.config() or b""), "fewer tools all: %r %r %r" % (t_code, t_out, t_err))
+    t_code, t_out, t_err = c.pipe(["tools"])
+    ok(t_code == 0 and "fewer leaves none of Claude Code's tools out of Claude's start (tools = all in" in flat(t_out), "fewer tools, all: %r %r" % (t_code, t_out))
+    t_code, t_out, t_err = c.pipe(["tools", "lean"])
+    ok(t_code == 0 and open(os.path.join(c.agent_dir("FEWER_CLAUDE_DIR"), "agents", "fewer-lean.md")).read() == lean and "fewer leaves ScheduleWakeup, ReportFindings and ListAgents out of Claude's start from the next new chat" in flat(t_out), "fewer tools lean: %r %r %r" % (t_code, t_out, t_err))
+    t_code, t_out, t_err = c.pipe(["tools", "maybe"])
+    ok(t_code == 2 and t_err.startswith("fewer tools: unknown arguments 'maybe'\nusage: fewer tools [all|lean]\n") and open(c.settings_file(), "rb").read() == before, "fewer tools maybe: %r %r" % (t_code, t_err))
     wf = open(os.path.join(c.agent_dir("FEWER_CLAUDE_DIR"), "agents", "fewer-lean-workflow.md")).read()
     ok(wf.startswith("---\nname: fewer-lean-workflow\n") and "tools: Bash, Read, Edit, Write, Workflow, Skill\n" in wf and "agentType: 'fewer-worker'" in wf, "savers: the workflow agent's file: %r" % wf[:200])
     wk = open(os.path.join(c.agent_dir("FEWER_CLAUDE_DIR"), "agents", "fewer-worker.md")).read()
@@ -1572,7 +1592,7 @@ def check_no_after_on(ctx):
     c = Case(ctx, "no-after-on")
     env, bindir, rc = installer_env(c)
     code, out, err = c.pipe(["on"])
-    ok(code == 0 and out == "✓ Fewer is on. To turn it off: fewer off\n", "no after on: on: %r %r" % (out, err))
+    ok(code == 0 and out == ON_TOOLS, "no after on: on: %r %r" % (out, err))
     code, out, err = c.pipe(["off"])
     ok(code == 0 and out == OFF_SAID, "no after on: off: %r %r" % (out, err))
     # (the Fewer map's line after it, as 1.2.13 prints it there: the store says Fewer was set up)
@@ -1605,7 +1625,7 @@ def check_no_then_registered(ctx):
     code, out, err = c.pipe(["uninstall", "claude", "--yes"])
     ok(code == 0 and "\nRemoved from Claude Code.\n" in out and c.server() is None and os.listdir(bindir) == [], "no then registered, uninstall: %r %r\n%s" % (code, err, out))
     code, out, err = c.pipe(["on"])
-    ok(code == 0 and out == "✓ Fewer is on. To turn it off: fewer off\n" and c.server() is None, "no then registered, uninstall, on: %r %r" % (out, err))
+    ok(code == 0 and out == ON_TOOLS and c.server() is None, "no then registered, uninstall, on: %r %r" % (out, err))
     c.done()
 
 
@@ -1676,7 +1696,7 @@ def check_old_records(ctx):
     ok(code == 0 and b"install.answer" not in (c.config() or b""), "old records: the yes: %r %r\n%s" % (code, err, out))
     upd = [c.pipe(["install", "claude", "--yes"], env=dict(env, FEWER_UPDATE="1")), c.pipe(["install", "claude", "--yes"], env=env)]
     ok(upd[0] == upd[1] and upd[0][0] == 0 and ("fewer is on already in %s.\n" % c.settings_file()) in upd[0][1], "old records: an update: %r" % upd)
-    for args, want in ((["off"], OFF_SAID), (["on"], "✓ Fewer is on. To turn it off: fewer off\n"), (["on"], "Fewer is on already. To turn it off: fewer off\n")):
+    for args, want in ((["off"], OFF_SAID), (["on"], ON_TOOLS), (["on"], "Fewer is on already. To turn it off: fewer off\n")):
         code, out, err = c.pipe(args)
         ok(code == 0 and out == want, "old records: %s: %r %r" % (" ".join(args), out, err))
     code, out, err = c.pipe(["uninstall", "claude", "--yes"])
@@ -1684,13 +1704,13 @@ def check_old_records(ctx):
     # (after the uninstall, its record kept and savers.on emptied: fewer on alone, claude not run)
     n = len(c.calls())
     code, out, err = c.pipe(["on"])
-    ok(code == 0 and out == "✓ Fewer is on. To turn it off: fewer off\n" and len(c.calls()) == n and c.server() is None, "old records: on after uninstall: %r %r" % (out, c.calls()[n:]))
+    ok(code == 0 and out == ON_TOOLS and len(c.calls()) == n and c.server() is None, "old records: on after uninstall: %r %r" % (out, c.calls()[n:]))
     c.done()
     c = Case(ctx, "old-no")
     code, out, asked = c.tty(["install", "claude"], ["n"])
     ok(code == 0 and out.endswith(QUESTION + "n\nNot registered. Nothing was changed.\n") and c.config() is None, "old records: a plain no:\n%s" % out)
     code, out, err = c.pipe(["on"])
-    ok(code == 0 and out == "✓ Fewer is on. To turn it off: fewer off\n" and c.calls() == [GET] and c.server() is None, "old records: on after a plain no: %r %r" % (out, c.calls()))
+    ok(code == 0 and out == ON_TOOLS and c.calls() == [GET] and c.server() is None, "old records: on after a plain no: %r %r" % (out, c.calls()))
     c.done()
 
 
