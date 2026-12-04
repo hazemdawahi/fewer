@@ -72,7 +72,7 @@ pub fn cmd_hook(args: Vec<OsString>) -> i32 {
             ahead_more(&input, w["ahead-".len()..].parse().unwrap_or(0))
         }
         _ => {
-            eprintln!("usage: fewer hook post-bash|start|precompact|ahead|ahead-2|ahead-3|end|subagent-start|agent-size|agent-done|agent-job  (the hook's JSON on stdin)");
+            eprintln!("usage: fewer hook post-bash|start|precompact|ahead|ahead-2..ahead-5|end|subagent-start|agent-size|agent-done|agent-job  (the hook's JSON on stdin)");
             return 2;
         }
     };
@@ -492,6 +492,16 @@ fn start(b: &[u8]) -> Option<String> {
     if let Some(card) = card {
         context.push_str(&format!("fewer's start card (this project's memory; history, search, outline and the other fewer tools give more):\n{card}"));
     }
+    // (the folder at a glance, so that a chat's first step is the work, not an `ls`)
+    if let Ok(cwd) = std::env::current_dir() {
+        let python = python_wanted(&cwd).then(python_version).flatten();
+        if let Some(glance) = folder_glance(&cwd, python.as_deref()) {
+            if !context.is_empty() && !context.ends_with('\n') {
+                context.push('\n');
+            }
+            context.push_str(&glance);
+        }
+    }
     if context.is_empty() {
         return None;
     }
@@ -504,6 +514,56 @@ fn start(b: &[u8]) -> Option<String> {
 
 /// The most of the start's context (characters): Claude Code shows a hook's context up to 10,000.
 const START_ROOM: usize = 9_000;
+
+/// The most entries of the folder named at the start.
+const GLANCE_ENTRIES: usize = 30;
+
+/// The folder at a glance, for the start (1.2.17): its entries (folders first, then files with
+/// their sizes; hidden ones and .git left out; at most GLANCE_ENTRIES, then how many more), and
+/// Python's version when `python` gives it. A chat's first step was most often an `ls` (bench
+/// SlopCodeBench, 2026-12-03: `ls -a && python3 --version` began a stage of 25-30K tokens). None
+/// when the folder cannot be read.
+fn folder_glance(dir: &std::path::Path, python: Option<&str>) -> Option<String> {
+    let mut dirs: Vec<String> = Vec::new();
+    let mut files: Vec<(String, u64)> = Vec::new();
+    for e in std::fs::read_dir(dir).ok()?.flatten() {
+        let name = e.file_name().to_string_lossy().into_owned();
+        if name.starts_with('.') {
+            continue;
+        }
+        match e.metadata() {
+            Ok(m) if m.is_dir() => dirs.push(format!("{name}/")),
+            Ok(m) => files.push((name, m.len())),
+            Err(_) => {}
+        }
+    }
+    dirs.sort();
+    files.sort();
+    let size = |n: u64| if n < 1_000 { format!("{n} B") } else if n < 1_000_000 { format!("{:.1} KB", n as f64 / 1_000.0) } else { format!("{:.1} MB", n as f64 / 1_000_000.0) };
+    let all: Vec<String> = dirs.into_iter().chain(files.into_iter().map(|(n, s)| format!("{n} {}", size(s)))).collect();
+    let python = python.map(|v| format!("; {v}")).unwrap_or_default();
+    if all.is_empty() {
+        return Some(format!("this folder: empty{python}"));
+    }
+    let more = all.len().saturating_sub(GLANCE_ENTRIES);
+    let shown = all.iter().take(GLANCE_ENTRIES).cloned().collect::<Vec<_>>().join(", ");
+    let more = if more > 0 { format!(", and {more} more") } else { String::new() };
+    Some(format!("this folder ({} entries): {shown}{more}{python}", all.len()))
+}
+
+/// Whether the folder is one where Python's version helps: empty, or with Python in it.
+fn python_wanted(dir: &std::path::Path) -> bool {
+    let Ok(rd) = std::fs::read_dir(dir) else { return false };
+    let names: Vec<String> = rd.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).filter(|n| !n.starts_with('.')).collect();
+    names.is_empty() || names.iter().any(|n| n.ends_with(".py") || n == "requirements.txt" || n == "pyproject.toml" || n == "setup.py")
+}
+
+/// `python3 --version`'s answer ("Python 3.12.12"), None when there is no python3.
+fn python_version() -> Option<String> {
+    let out = std::process::Command::new("python3").arg("--version").stdin(std::process::Stdio::null()).output().ok()?;
+    let text = String::from_utf8_lossy(if out.stdout.is_empty() { &out.stderr } else { &out.stdout }).trim().to_string();
+    (out.status.success() && text.starts_with("Python ")).then_some(text)
+}
 
 /// How long `subagent-start` waits for its input (seconds).
 const STDIN_SECS: u64 = 3;
@@ -724,6 +784,33 @@ fn handoff(b: &[u8], marks: &std::path::Path) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_folder_at_a_glance() {
+        let d = std::env::temp_dir().join(format!("fewer-glance-{}-{}", std::process::id(), crate::times::now_ms()));
+        std::fs::create_dir_all(&d).unwrap();
+        // (empty: said so, with Python's version when given)
+        assert_eq!(folder_glance(&d, Some("Python 3.12.12")).as_deref(), Some("this folder: empty; Python 3.12.12"));
+        assert!(python_wanted(&d));
+        // (folders first, then files with their sizes; hidden ones and .git left out)
+        std::fs::create_dir_all(d.join("tests")).unwrap();
+        std::fs::create_dir_all(d.join(".git")).unwrap();
+        std::fs::write(d.join(".env"), "SECRET=1").unwrap();
+        std::fs::write(d.join("circopt.py"), "x".repeat(17_944)).unwrap();
+        std::fs::write(d.join("requirements.txt"), "").unwrap();
+        assert_eq!(folder_glance(&d, None).as_deref(), Some("this folder (3 entries): tests/, circopt.py 17.9 KB, requirements.txt 0 B"));
+        assert!(python_wanted(&d));
+        // (at most GLANCE_ENTRIES, then how many more; no Python wanted without it)
+        let e = d.join("many");
+        std::fs::create_dir_all(&e).unwrap();
+        for i in 0..35 {
+            std::fs::write(e.join(format!("f{i:02}.txt")), "abc").unwrap();
+        }
+        let g = folder_glance(&e, None).unwrap();
+        assert!(g.starts_with("this folder (35 entries): f00.txt 3 B, ") && g.ends_with("f29.txt 3 B, and 5 more") && !python_wanted(&e), "{g}");
+        assert_eq!(folder_glance(&d.join("not-there"), None), None);
+        let _ = std::fs::remove_dir_all(&d);
+    }
 
     #[test]
     fn a_helpers_job_gets_the_recipe_and_keeps_the_call() {
