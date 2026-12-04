@@ -140,6 +140,7 @@ Use Claude Code as usual, in any project: it uses Fewer by itself. These are for
 | `fewer off` / `fewer on` | Turn Fewer off or on |
 | `fewer subagents claude-md on` / `off` | Subagents, workflows and helpers start with your CLAUDE.md files, or not (the default) |
 | `fewer tools` / `fewer tools all` | Which Claude Code tools Fewer leaves out of a chat's start, or every tool back |
+| `fewer autoclear on` / `off` | Long chats: your next message goes to a fresh chat by itself, where you were carried over (needs Fewer's plugin; off by default) |
 
 In a Claude Code chat: `/fewer-tokens`, `/fewer-analyze`, `/fewer-memory`, `/fewer-off`, `/fewer-on`, `/fewer-subagents-claude-md` (and its `-on`, `-off`).
 

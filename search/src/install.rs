@@ -2695,6 +2695,102 @@ fn subagents_claude_md(s: &Setup, set: Option<bool>, t: &mut Talk) -> io::Result
     Ok(0)
 }
 
+/// Fewer's own /clear (1.2.17): `autoclear = on` in the store's config. Fewer's Claude Code plugin
+/// (plugin/hooks/fewer.mjs, its AUTO_AT) reads it: once a chat re-reads AUTOCLEAR_AT tokens a
+/// reply, the person's next message goes to a fresh chat, the handoff carrying over where they were.
+const AUTOCLEAR: &str = "autoclear";
+const AUTOCLEAR_AT: &str = "80K";
+
+/// `fewer autoclear`'s help and usage (cmd_autoclear).
+const AUTOCLEAR_HELP: &str = "\
+usage: fewer autoclear [on|off]
+  autoclear       whether Fewer starts a fresh chat for you once a chat grows long
+  autoclear on    once a chat re-reads 80K tokens a reply, your next message goes to a fresh
+                  chat, with where you were carried over (Fewer's plugin does it)
+  autoclear off   long chats stay as they are (the default): /clear when you start your next task
+Every reply of a chat reads the whole chat again, so a long chat costs the most. Left in the chat:
+a short reply (under 4 words, such as \"yes\"), a slash command, a message with a picture or an
+@file, one sent while Claude works, and a chat that started work in the background. Fewer keeps
+the chat before word for word: its history and search tools find anything in it. It needs Fewer's
+plugin in Claude Code (/plugin marketplace add hazemdawahi/fewer, then /plugin install
+fewer@fewer). It sets autoclear in the store's config (FEWER_HOME's, default ~/.fewer/config).";
+
+/// `fewer autoclear [on|off]`.
+pub fn cmd_autoclear(args: Vec<OsString>) -> i32 {
+    let words: Vec<String> = args.iter().map(|a| a.to_string_lossy().to_ascii_lowercase()).collect();
+    let set = match words.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
+        ["-h" | "--help"] => {
+            println!("{AUTOCLEAR_HELP}");
+            return 0;
+        }
+        [] => None,
+        ["on"] => Some(true),
+        ["off"] => Some(false),
+        _ => {
+            eprintln!("fewer autoclear: unknown arguments '{}'\n{AUTOCLEAR_HELP}", words.join(" "));
+            return 2;
+        }
+    };
+    let s = Setup::from_env();
+    with_terminal(|t| autoclear_step(&s, set, t))
+}
+
+/// Whether the store's config turns Fewer's own /clear on (its first autoclear line, a # note
+/// after the word left out, as the plugin reads it).
+fn autoclear_on(text: &str) -> bool {
+    config::get(&crate::store::read_settings(text), AUTOCLEAR).is_some_and(|v| v.split('#').next().unwrap_or_default().trim().eq_ignore_ascii_case("on"))
+}
+
+/// What `fewer autoclear [on|off]` does: AUTOCLEAR set through config::set (its first line set,
+/// later ones taken out, every other line kept), then one line on what it does; with it on, what
+/// it still needs (Fewer's plugin in Claude Code, Fewer on). No word: which it is, and how to
+/// change it.
+fn autoclear_step(s: &Setup, set: Option<bool>, t: &mut Talk) -> io::Result<i32> {
+    let home = match &s.home {
+        Ok(h) => h,
+        Err(e) => {
+            writeln!(t.err, "fewer autoclear: {e}")?;
+            return Ok(1);
+        }
+    };
+    let file = config::path(home);
+    if let Some(on) = set
+        && let Err(e) = config::set(home, AUTOCLEAR, if on { "on" } else { "off" })
+    {
+        writeln!(t.err, "fewer autoclear: cannot write {}: {e}", file.display())?;
+        return Ok(1);
+    }
+    let text = config::text(home);
+    let on = autoclear_on(&text);
+    let what_on = format!("once a chat re-reads {AUTOCLEAR_AT} tokens a reply, your next message goes to a fresh chat, with where you were carried over");
+    let what_off = "/clear when you start your next task, and Fewer carries over where you were";
+    let line = match (set, on) {
+        (Some(_), true) => format!("Fewer clears long chats itself: {what_on}."),
+        (Some(_), false) => format!("Fewer leaves long chats as they are: {what_off}."),
+        (None, true) => format!("{AUTOCLEAR} is on in {}: {what_on}.", tilde(&file)),
+        (None, false) => {
+            let at = if config::get(&crate::store::read_settings(&text), AUTOCLEAR).is_some() { format!(" in {}", tilde(&file)) } else { " (the default)".to_string() };
+            format!("{AUTOCLEAR} is off{at}: long chats stay as they are; {what_off}.")
+        }
+    };
+    let (mark, rest) = if set.is_some() { ("✓ ", "  ") } else { ("", "") };
+    writeln!(t.out, "{}", wrapped(mark, rest, &line))?;
+    if on {
+        let claude_dir = savers::settings_file(&s.places).ok().and_then(|f| f.parent().map(Path::to_path_buf));
+        if !crate::tokens::plugin_installed(claude_dir.as_deref()) {
+            writeln!(t.out, "{}", wrapped("", "", &format!("Fewer's plugin does it, and it is not in Claude Code yet: in a chat, {PLUGIN_BY_HAND}.")))?;
+        }
+        if !is_on(s) {
+            writeln!(t.out, "Fewer is off: it starts once Fewer is on (fewer on).")?;
+        }
+    }
+    if set.is_none() {
+        let other = if on { "off" } else { "on" };
+        writeln!(t.out, "To turn it {other}: fewer autoclear {other}")?;
+    }
+    Ok(0)
+}
+
 /// Fewer's agents' files written for CLAUDE_MD_SWITCH (`md`) and the tools left out (`left`) as
 /// `fewer on` writes them (tenx_step): in Claude Code's folder, naming fewer as agents_word does;
 /// left as they are when they are so already.

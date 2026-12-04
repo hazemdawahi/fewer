@@ -1,6 +1,7 @@
 // Fewer's Claude Code plugin: one line above the prompt (the band, drawn in the terminal, the
-// VS Code panel and the Desktop app) and the /fewer-install command. Nothing else: no hooks of
-// Claude Code's settings, no agents, no program of its own, no change to any setting.
+// VS Code panel and the Desktop app), the /fewer-install command, and, when Fewer's config turns
+// it on, fresh chats by themselves (below). Nothing else: no hooks of Claude Code's settings, no
+// agents, no program of its own, no change to any setting.
 //
 // The line is the text Fewer itself wrote: line.json in Fewer's store ($FEWER_HOME, else .fewer
 // in the home folder, USERPROFILE first on Windows, as Fewer finds it). `fewer tokens` writes it,
@@ -134,7 +135,8 @@ export function register(on) {
 
   // Work started in the background: a /clear would stop it, so this chat is not cleared
   on('tool.call', { tool: ['Bash', 'Agent', 'Monitor'] }, ($, e, next) => {
-    if (!e.agentId && (e.tool === 'Monitor' || e.input?.run_in_background === true)) background = true
+    // (the tool's arguments sit beside `tool`: e.run_in_background for Bash and Agent)
+    if (!e.agentId && (e.tool === 'Monitor' || e.run_in_background === true)) background = true
     return next(e)
   })
 
@@ -185,7 +187,8 @@ async function autoOn($) {
     // (looked for first: a read of a missing file is an error in Claude Code's debug log)
     if (!file || !(await $.fs.exists(file))) return false
     const cfg = await $.fs.read(file)
-    return stateOf(cfg) !== 'off' && setting(cfg, 'autoclear').toLowerCase() === 'on'
+    // (a # note after the word left out, as Fewer reads it: autoclear_on in search/src/install.rs)
+    return stateOf(cfg) !== 'off' && setting(cfg, 'autoclear').split('#')[0].trim().toLowerCase() === 'on'
   } catch {
     return false
   }
@@ -221,7 +224,9 @@ async function resend($) {
     // (not cleared: the message goes on in this chat)
   }
   try {
-    await $.prompt.submit({ text, asUser: true })
+    const sent = await $.prompt.submit({ text, asUser: true })
+    // (refused, as a Stop or a host's limit refuses it: back into the box too)
+    if (sent?.drop !== undefined) throw new Error(sent.drop)
     $.ui.toast('Fewer started a fresh chat for your message; where you were is carried over (fewer autoclear off: never)', { timeoutMs: 8000 })
   } catch {
     await $.prompt.fill({ text, mode: 'replace' }).catch(() => {})

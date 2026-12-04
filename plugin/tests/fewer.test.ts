@@ -443,6 +443,113 @@ const PRINTED: Record<Outcome, { exitCode: number; stdout: string; stderr: strin
   },
 }
 
+// Fewer's own /clear: Claude Code beneath the plugin. A message that enters is recorded with
+// where it came from; /clear is recorded and ends the chat as Claude Code's does; `refuse`: the
+// plugin's own message is refused; the prompt box's fills recorded
+function engine(on: any, refuse = false) {
+  const entered: { text: string; kind: string; asUser?: true }[] = []
+  const commands: string[] = []
+  const filled: string[] = []
+  on('prompt.submit', ($: unknown, e: any) => {
+    if (refuse && e.origin.kind === 'plugin') return { drop: 'a Stop stands' }
+    entered.push({ text: e.text, kind: e.origin.kind, asUser: e.origin.asUser })
+    return { text: e.text, origin: e.origin }
+  })
+  on('command.run', async ($: any, e: any) => {
+    commands.push(e.command)
+    return { text: '' }
+  })
+  on('prompt.fill', ($: unknown, e: any) => {
+    filled.push(e.text)
+    return { isFilled: true }
+  })
+  return { entered, commands, filled }
+}
+
+const TYPED = { wait: false, origin: { kind: 'composer' } } as const
+const LONG_ASK = 'now review the parser module for unchecked divisions'
+
+// A long chat with autoclear on: a reply that read `tokens`, then its turn's end (the watcher)
+async function longChat($: any, tokens: number) {
+  await replied($, tokens)
+  await $.turn.complete({ turnId: 't', answer: 'ok', durationMs: 5, isAborted: false, usage: usage(tokens) })
+}
+
+test('autoclear on: from 80K a reply, the next message goes to a fresh chat, word for word', async ($, on) => {
+  const clock = mock.clock(on)
+  machine(on, { '/home/u/.fewer': '', '/home/u/.fewer/config': 'savers.on = 2026-12-04\nautoclear = on # mine\n' }, { HOME: '/home/u' })
+  chat(on)
+  const { entered, commands } = engine(on)
+  await start($)
+  // (under 80K: it stays)
+  await longChat($, 79999)
+  expect((await $.prompt.submit({ text: LONG_ASK, ...TYPED })).drop).toBeUndefined()
+  await longChat($, 90000)
+  const r = await $.prompt.submit({ text: LONG_ASK, ...TYPED })
+  expect(r.drop).toBe('Fewer: this chat re-reads 90K tokens a reply, so your message goes to a fresh chat; where you were is carried over')
+  expect(commands).toEqual([])
+  for (let i = 0; i < 4 && entered.length < 2; i++) await clock.advance(250)
+  expect(commands).toEqual(['clear'])
+  expect(entered).toEqual([
+    { text: LONG_ASK, kind: 'composer', asUser: undefined },
+    { text: LONG_ASK, kind: 'plugin', asUser: true },
+  ])
+  // (the watcher stops with it: until the next reply ends, nothing more is held)
+  expect((await $.prompt.submit({ text: LONG_ASK, ...TYPED })).drop).toBeUndefined()
+})
+
+test('autoclear keeps in the chat: a short reply, commands, pictures, @files, mid-turn, background work; off: all', async ($, on) => {
+  mock.clock(on)
+  const files: Files = { '/home/u/.fewer': '', '/home/u/.fewer/config': 'autoclear = on\n' }
+  machine(on, files, { HOME: '/home/u' })
+  chat(on)
+  const { commands } = engine(on)
+  on('tool.call', () => ({ result: 'ok' }))
+  await start($)
+  await longChat($, 200000)
+  const stays = [
+    { text: 'yes do that', ...TYPED },
+    { text: '/review the parser module for me', ...TYPED, command: { name: 'review', args: 'the parser module for me' } },
+    { text: '! ls the folder of the parser', ...TYPED },
+    { text: 'look at @src/parser.rs and say what it does', ...TYPED },
+    { text: 'what is in this picture of the screen', ...TYPED, attachments: [{ type: 'image' }] },
+    { text: 'and then also check the tests of it', ...TYPED, turnId: 't-running' },
+    { text: 'a message from a background task finished', wait: false, origin: { kind: 'task-notification' } },
+  ]
+  const held: string[] = []
+  for (const e of stays) if ((await $.prompt.submit(e as any)).drop !== undefined) held.push(e.text)
+  expect(held).toEqual([])
+  // work in the background: the chat is not cleared (a /clear would stop it)
+  await $.tool.call({ tool: 'Bash', command: 'sleep 100', run_in_background: true } as any)
+  expect((await $.prompt.submit({ text: LONG_ASK, ...TYPED })).drop).toBeUndefined()
+  // a /clear typed by the person: a new chat, which may be cleared again
+  await $.session.end({ reason: 'clear', sessionId: 's-1', resume: { id: 's-1' } })
+  await longChat($, 200000)
+  expect((await $.prompt.submit({ text: LONG_ASK, ...TYPED })).drop).toContain('Fewer:')
+  // off, and Fewer turned off: nothing held
+  const kept: string[] = []
+  for (const cfg of ['autoclear = off\n', 'autoclear = on\nsavers.off = 2026-12-04\n', '']) {
+    files['/home/u/.fewer/config'] = cfg
+    await longChat($, 200000)
+    if ((await $.prompt.submit({ text: LONG_ASK, ...TYPED })).drop !== undefined) kept.push(cfg)
+  }
+  expect(kept).toEqual([])
+  expect(commands.filter((c) => c !== 'clear')).toEqual([])
+})
+
+test('autoclear: a message Claude Code will not take again goes back into the prompt box', async ($, on) => {
+  const clock = mock.clock(on)
+  machine(on, { '/home/u/.fewer': '', '/home/u/.fewer/config': 'autoclear = on\n' }, { HOME: '/home/u' })
+  chat(on)
+  const { filled, entered } = engine(on, true)
+  await start($)
+  await longChat($, 120000)
+  expect((await $.prompt.submit({ text: LONG_ASK, ...TYPED })).drop).toContain('Fewer:')
+  for (let i = 0; i < 4 && filled.length < 1; i++) await clock.advance(250)
+  expect(filled).toEqual([LONG_ASK])
+  expect(entered).toEqual([])
+})
+
 // The answer to /fewer-install's question (null: dismissed), the Fewer programs on the machine
 // (path -> what --version prints) and what the install does; `home` the home folder
 function installer(on: any, answer: string | null, files: Files, versions: Record<string, string> = {}, outcome: Outcome = 'ok', home = '/home/u') {

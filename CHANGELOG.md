@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Fresh chats by themselves, off unless you turn it on: with `fewer autoclear on`, Fewer's
+  plugin does the `/clear` for you. Once a chat re-reads 80K tokens a reply, your next message
+  goes to a fresh chat, word for word, and Fewer carries over where you were. Short replies such
+  as "yes", slash commands, pictures, `@files`, messages sent while Claude works and chats with
+  work in the background stay where they are. `fewer autoclear` says whether it is on.
+
 ## 1.2.16 (2026-12-04)
 
 - The smaller start also lists by name only the skills Claude Code shows in every chat that sit

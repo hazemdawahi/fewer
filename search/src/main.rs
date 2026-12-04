@@ -175,6 +175,8 @@ For you:
                                   files, or without them (the default); alone: which it is
   fewer tools [all | lean]        which of Claude Code's tools fewer leaves out of Claude's start
                                   (those your chats never used); all: every tool back
+  fewer autoclear [on | off]      on: once a chat grows long, your next message goes to a fresh
+                                  chat, where you were carried over (Fewer's plugin does it)
   fewer tokens                    the tokens fewer saved
   fewer analyze                   the Fewer map: where your tokens go, what fewer saved and
                                   what could save more (opens it in your browser)
@@ -447,6 +449,8 @@ fn main() {
         "subagents" => install::cmd_subagents(rest),
         // the smaller start's tools: which are left out, all back, or lean again
         "tools" => install::cmd_tools(rest),
+        // Fewer's own /clear, done by its plugin: on or off
+        "autoclear" => install::cmd_autoclear(rest),
         "sessions" => sessions::cmd_sessions(rest),
         // a developer command for checks/sessions_check.py: the server's sweep alone
         "sweep-serve" => dev::sweep_serve(rest),

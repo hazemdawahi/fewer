@@ -40,6 +40,21 @@ again at once, after a compaction within 30 seconds, until the chat is long agai
 
 When Fewer is off, there is no line.
 
+## Fresh chats by themselves (off unless you turn it on)
+
+With `fewer autoclear on`, the plugin does the `/clear` for you: once a chat re-reads 80,000
+tokens a reply, your next message goes to a fresh chat. Claude Code shows the message held back
+for a moment ("Fewer: this chat re-reads 90K tokens a reply, so your message goes to a fresh
+chat"), the chat is cleared, Fewer carries over where you were, and your message is sent again,
+word for word, into the new chat. Fewer keeps the chat before word for word: its history and
+search tools find anything in it.
+
+It leaves in the chat: a short reply (under 4 words, such as "yes", which answers the last
+reply), a slash command, a message with a picture or an `@file`, a message sent while Claude is
+working, and every message of a chat that started work in the background (a `/clear` would stop
+it). If the message cannot be sent again, it goes back into the prompt box. `fewer autoclear off`
+turns it off; with Fewer off it does nothing.
+
 ## What `/fewer-install` runs
 
 It shows the command first, asks yes or no, and runs it only after your yes. On Mac and Linux:
@@ -87,6 +102,10 @@ and every 30 seconds, and runs no program for it. Fewer writes the file when you
 `fewer tokens`, and, with this plugin installed, counts it again in the background, at most
 every 10 minutes, when a chat starts. The chat's size comes from Claude Code itself, the figures
 its status line has: when a chat starts, after each reply, and every 30 seconds.
+
+For fresh chats it reads the `autoclear` line of Fewer's settings file (`config` in Fewer's
+folder) after each reply, runs Claude Code's own `/clear`, and sends your message again through
+Claude Code; it notes whether a chat started work in the background.
 
 `/fewer-install` looks for Fewer first: it runs `fewer --version` from your PATH and from where
 Fewer is usually put, and reads Fewer's settings file (`config` in Fewer's folder) to see whether
