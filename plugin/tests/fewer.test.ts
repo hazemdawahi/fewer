@@ -784,6 +784,30 @@ test("a workflow's agents start with Fewer's recipe and their files read ahead, 
   expect(runs.filter((r) => r.argv[1] === '--version').length).toBeLessThanOrEqual(4)
 })
 
+test("the workflow guide is given as Fewer's card, the guide saved for --all; other skills and off: as they are", async ($, on) => {
+  mock.clock(on)
+  const files: Files = { '/home/u/.fewer': '', '/home/u/.fewer/config': 'savers.on = 2026-12-04\n' }
+  machine(on, files, { HOME: '/home/u' })
+  chat(on)
+  const written: Record<string, string> = {}
+  on('fs.write', ($x: unknown, e: any) => {
+    written[e.path] = e.text
+    return { value: undefined }
+  })
+  on('process.run', ($x: unknown, e: any) => {
+    if (e.argv[1] === '--version') return e.argv[0] === 'fewer' ? { value: { exitCode: 0, stdout: 'fewer 1.2.19\n', stderr: '' } } : { deny: 'spawn failed: ENOENT' }
+    return { value: { exitCode: 0, stdout: "Fewer's card for Claude Code's Workflow tool: ...\n", stderr: '' } }
+  })
+  on('skill.prompt', ($x: unknown, e: any) => ({ text: e.text }))
+  await start($)
+  const r = await $.skill.prompt({ skill: 'workflow-authoring', text: 'THE WHOLE GUIDE', frontmatter: {}, source: 'built-in' } as any)
+  expect(r.text).toBe("Fewer's card for Claude Code's Workflow tool: ...")
+  expect(Object.entries(written).find(([p]) => p.endsWith('/.fewer/builtin-skills/workflow-authoring.md'))?.[1]).toBe('THE WHOLE GUIDE')
+  expect((await $.skill.prompt({ skill: 'commit', text: 'COMMIT', frontmatter: {}, source: 'built-in' } as any)).text).toBe('COMMIT')
+  files['/home/u/.fewer/config'] = 'savers.on = 2026-12-04\nautoclear = off\n'
+  expect((await $.skill.prompt({ skill: 'workflow-authoring', text: 'THE WHOLE GUIDE', frontmatter: {}, source: 'built-in' } as any)).text).toBe('THE WHOLE GUIDE')
+})
+
 test('fresh chats wait while a helper runs in the background', async ($, on) => {
   const clock = mock.clock(on)
   machine(on, { '/home/u/.fewer': '', '/home/u/.fewer/config': 'savers.on = 2026-12-04\n' }, { HOME: '/home/u' })

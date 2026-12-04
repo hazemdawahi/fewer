@@ -272,6 +272,17 @@ pub fn cmd_skill(args: Vec<OsString>) -> i32 {
                 1
             }
         },
+        // (Claude Code's own guide for writing workflows, built in, not a file: Fewer's card for
+        // it; --all, the whole guide as Fewer's plugin saved it when Claude Code showed it)
+        None if name == "workflow-authoring" => {
+            let saved = crate::store::home().ok().map(|h| h.join("builtin-skills").join("workflow-authoring.md")).and_then(|p| std::fs::read_to_string(p).ok());
+            match (all, saved) {
+                (true, Some(text)) => print!("{text}"),
+                (true, None) => println!("The whole guide is Claude Code's own (built in, not a file): load it with the Skill tool, skill workflow-authoring. Fewer's card:\n\n{WORKFLOW_CARD}"),
+                (false, _) => println!("{WORKFLOW_CARD}"),
+            }
+            0
+        }
         None => {
             let where_ = if claude_dir.is_some() { "" } else { " (FEWER_CLAUDE_DIR is not set, so only the project's skills were looked in)" };
             eprintln!("fewer skill: no skill named {name}{where_}. Claude Code's own built-in skills are not files: type /{name} in Claude Code to use one.");
@@ -279,6 +290,36 @@ pub fn cmd_skill(args: Vec<OsString>) -> i32 {
         }
     }
 }
+
+/// Fewer's card for Claude Code's built-in workflow-authoring guide (1.2.19): what the common job
+/// (split the work across agents, then combine) needs, in place of the whole guide that every
+/// later step of the main chat re-reads (bench M2: the main chat ~113K of ~320K tokens). `fewer
+/// skill workflow-authoring` prints it; Fewer's plugin gives it when the Skill tool loads the
+/// guide, saving the guide for `--all`.
+pub const WORKFLOW_CARD: &str = "Fewer's card for Claude Code's Workflow tool: the common job, split the work across agents, then combine. The whole guide: `fewer skill workflow-authoring --all`.
+
+A script is plain JavaScript (no TypeScript types), passed inline as the Workflow tool's `script`. It starts with a meta that is a pure literal (no variables, calls or template interpolation in it):
+  export const meta = { name: 'review-ledger', description: 'Four agents review five modules each', phases: [{ title: 'Review' }] }
+Then the body, async (await works at the top level):
+  agent(prompt, opts?): the agent's final text; with opts.schema (a JSON Schema whose root is type object) a validated object. opts: label, phase (a meta.phases title), schema, model, effort, agentType, isolation: 'worktree' (only when agents edit the same files at once).
+  parallel([() => agent(...), ...]): every result, a failed one null (so .filter(Boolean)); waits for all.
+  pipeline(items, stage1, stage2, ...): each item through the stages, no wait between stages; a stage gets (previous result, item, index).
+  phase(title), log(message); args: the Workflow tool's args, as given; return: the script's result.
+Not there: Date.now(), Math.random(), new Date() with no arguments (they break resume), files, Node.js.
+
+The usual shape, fan out and combine:
+  export const meta = { name: 'review', description: 'Agents review parts, one list back' }
+  const parts = [['ledger/l01.py', 'ledger/l02.py'], ['ledger/l03.py', 'ledger/l04.py']]
+  const reports = await parallel(parts.map((files, i) => () => agent(
+    'Read ' + files.join(', ') + ' whole. Report only the facts asked, one line each: ...',
+    { label: 'part ' + (i + 1), agentType: 'fewer-worker' })))
+  return reports.filter(Boolean).join('\\n\\n')
+
+Fewer's way, fewer tokens:
+- agentType 'fewer-worker' for every agent(): a lean helper (Bash, Read, Edit, Write), so the start each of its steps re-reads is much smaller.
+- Name each agent's files in its prompt: Fewer reads them for it up front.
+- Ask each agent for a short report, only the facts asked, one line each.
+- Return one combined text from the script, then answer from it.";
 
 // ---------------------------------------------------------------------------- helpers
 
@@ -868,6 +909,16 @@ pub fn cmd_workflow(args: Vec<OsString>) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_workflow_card_holds_what_a_fan_out_needs_in_a_page() {
+        // (the plugin gives it only when it starts so; a page, not the guide's ~20K; the script's
+        // rules a fan-out breaks without; Fewer's three ways; where the whole guide is)
+        assert!(WORKFLOW_CARD.starts_with("Fewer's card") && WORKFLOW_CARD.len() < 2_500, "{}", WORKFLOW_CARD.len());
+        for must in ["export const meta = {", "pure literal", "agent(prompt, opts?)", "parallel([", "pipeline(items", "Date.now()", "no TypeScript", ".filter(Boolean)", "agentType: 'fewer-worker'", "one line each", "`fewer skill workflow-authoring --all`"] {
+            assert!(WORKFLOW_CARD.contains(must), "{must}");
+        }
+    }
 
     #[test]
     fn long_skill_in_part() {
