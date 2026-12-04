@@ -53,7 +53,7 @@ const HOOKS: [(&str, Option<&str>, &str, Option<u64>); 13] = [
     // its own 10,000 characters in Claude Code; they read a file or two, Claude Code's own time)
     ("UserPromptSubmit", None, "ahead-2", None),
     ("UserPromptSubmit", None, "ahead-3", None),
-    // (1.2.17: two more, a named file up to ~35,000 characters given whole)
+    // (1.2.16: two more, a named file up to ~35,000 characters given whole)
     ("UserPromptSubmit", None, "ahead-4", None),
     ("UserPromptSubmit", None, "ahead-5", None),
     // (1.2.15: fewer's tool lines for helpers of Claude Code's own kinds; a helper's handoff past
@@ -63,7 +63,7 @@ const HOOKS: [(&str, Option<&str>, &str, Option<u64>); 13] = [
     // (the main chat, as a helper's result comes back: Claude Code 2.1.332 runs a hook on the
     // Agent tool for the matcher "Agent" alone, not for it in a list such as "Read|Agent")
     ("PostToolUse", Some("Agent"), "agent-done", None),
-    // (1.2.17: fewer's recipe for fewer steps added to a helper's job before it starts, with
+    // (1.2.16: fewer's recipe for fewer steps added to a helper's job before it starts, with
     // read-ahead's view of what the job names: read-ahead's time, as it may run the tests)
     ("PreToolUse", Some("Agent"), "agent-job", Some(crate::ahead::HOOK_SECS)),
 ];
@@ -726,7 +726,7 @@ mod tests {
         // it; the other three keep Claude Code's own)
         // (and read-ahead's next parts after it, Claude Code's own time: they read a file or two)
         assert!(t.contains(&format!(r#""UserPromptSubmit":[{{"hooks":[{{"type":"command","command":"/opt/fewer/fewer hook ahead","timeout":120}}]}}{}]"#, super::window_tests::more_parts(ME))), "{t}");
-        // (1.2.17: the hook on a helper's job given read-ahead's time too, as it may run the tests)
+        // (1.2.16: the hook on a helper's job given read-ahead's time too, as it may run the tests)
         assert!(t.matches("timeout").count() == 2 && t.contains(&super::window_tests::agent_job(ME)), "{t}");
         assert!(present(&s));
         // a second install adds nothing again
@@ -1463,7 +1463,7 @@ pub const LEAN_LEAVES_OUT: &str = "mcp__fewer";
 /// workflows); `fewer tools all` brings them back. Only the lean agent's file says it (its
 /// `disallowedTools`): the person's own settings stay as they are. A general-purpose helper has
 /// none of the four either way (8 tools, the same with and without the line).
-/// 1.2.17: also the tools Claude Code defers in a usual chat (their names alone until ToolSearch
+/// 1.2.16: also the tools Claude Code defers in a usual chat (their names alone until ToolSearch
 /// loads one) but loads in full wherever its tool search is off (CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS,
 /// as SlopCodeBench's harness sets, and some providers): there a request's start held 21 tools in
 /// full, ~61,000 characters (S/probes/scb_start_probe.py, 2.1.332). Those a new person may want
@@ -2519,7 +2519,7 @@ pub(crate) mod window_tests {
         format!(r#","SubagentStart":[{{"hooks":[{{"type":"command","command":"{me} hook subagent-start"}}]}}]"#)
     }
 
-    /// 1.2.17's PreToolUse hook on the Agent tool as add writes it (after a comma, a key of its own,
+    /// 1.2.16's PreToolUse hook on the Agent tool as add writes it (after a comma, a key of its own,
     /// read-ahead's time), naming `me`.
     pub(crate) fn agent_job(me: &str) -> String {
         format!(r#","PreToolUse":[{{"matcher":"Agent","hooks":[{{"type":"command","command":"{me} hook agent-job","timeout":{}}}]}}]"#, crate::ahead::HOOK_SECS)
@@ -2573,7 +2573,7 @@ pub(crate) mod window_tests {
             // (the time alone, in fewer's hook: every other key as it was, in its place; the other
             // three hooks keep Claude Code's own)
             assert_eq!(s.to_string(), timed(&set));
-            // (and 1.2.17's hook on a helper's job, added with read-ahead's time)
+            // (and 1.2.16's hook on a helper's job, added with read-ahead's time)
             assert_eq!(s.to_string().matches("timeout").count(), 2);
             assert!(!hook_time_missing(&s));
             // (fewer's own time: none of the person's to keep on off)
@@ -2596,7 +2596,7 @@ pub(crate) mod window_tests {
         assert!(!hook_time_missing(&s));
         assert!(add(&mut s, None, "/b/fewer").unwrap()[3] == "UserPromptSubmit hook added: /b/fewer hook ahead");
         assert_eq!(s.get("hooks").and_then(|h| h.get("UserPromptSubmit")).map(Json::to_string), Some(format!(r#"[{{"hooks":[{{"type":"command","command":"/b/fewer hook ahead","timeout":120}}]}}{}]"#, more_parts("/b/fewer"))));
-        // (and 1.2.17's hook on a helper's job, added with read-ahead's time)
+        // (and 1.2.16's hook on a helper's job, added with read-ahead's time)
         assert_eq!(s.to_string().matches("timeout").count(), 2);
         // fewer moved too: pointed at this one and given its time, in one change
         let mut s = parse(SET_1_2);
@@ -2659,7 +2659,7 @@ pub(crate) mod window_tests {
             // (read-ahead's next parts added at the end of the list)
             let after = format!("{}{}]", &after[..after.len() - 1], more_parts("/b/fewer"));
             assert_eq!(s.get("hooks").and_then(|h| h.get("UserPromptSubmit")).map(Json::to_string), Some(after), "{theirs}");
-            // (read-ahead's hook and 1.2.17's hook on a helper's job timed, besides theirs)
+            // (read-ahead's hook and 1.2.16's hook on a helper's job timed, besides theirs)
             assert_eq!(s.to_string().matches("timeout").count(), 2 + theirs.matches("timeout").count(), "{s}");
             assert_eq!(own_time(&s), None, "{theirs}");
             remove(&mut s);

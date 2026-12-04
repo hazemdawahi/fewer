@@ -148,7 +148,7 @@ except ValueError:
 ok(code == 0 and h.get("hookEventName") == "SessionStart" and "history of " in h.get("additionalContext", ""), "start adds the card: %r" % t[:200])
 os.makedirs(WORK + "/empty")
 code, t = hook("start", dict(start, cwd=WORK + "/empty"), cwd=WORK + "/empty", e=dict(env, FEWER_PROJECT=WORK + "/empty"))
-# (1.2.17: no memory, so no card; the folder at a glance alone, empty here)
+# (1.2.16: no memory, so no card; the folder at a glance alone, empty here)
 try:
     ctx = json.loads(t).get("hookSpecificOutput", {}).get("additionalContext", "")
 except ValueError:
@@ -219,7 +219,7 @@ ok(all(c == 0 for c, _ in parts) and texts[0].startswith("fewer, before your fir
 for k in (2, 3, 4, 5):
     code, t = hook("ahead-%d" % k, dict(asked, prompt="What does calc/price.py set TAX to?"))
     ok(code == 0 and t.strip() == "", "ahead-%d gives nothing for a short file: %r" % (k, t[:200]))
-# (1.2.17: four next parts, ahead-2 to ahead-5)
+# (1.2.16: four next parts, ahead-2 to ahead-5)
 code, t = hook("ahead-6", dict(asked, prompt=q))
 ok(code == 2, "no ahead-6: %r" % t[:200])
 # the user's Read rules: a file they deny is not read ahead

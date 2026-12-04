@@ -88,7 +88,7 @@ enum Job {
 /// message names that the first hook cannot give whole is given whole by these (long_file), and
 /// Claude answers without reading it again: in the long benchmark (2026-12-01) every message
 /// about a 12,000-character file took two replies, the second reading the whole chat again. Four
-/// since 1.2.17 (~35,000 characters): in SlopCodeBench (2026-12-03) a named program of 17,944
+/// since 1.2.16 (~35,000 characters): in SlopCodeBench (2026-12-03) a named program of 17,944
 /// bytes was just past two, so Claude got its outline and then read it all again with `cat`, a step
 /// and both copies re-read at every later step.
 pub const MORE: usize = 4;
@@ -165,7 +165,7 @@ pub const HELPER_HEAD: &str = "fewer, before you started: what your job names, r
 /// 471,642 bytes in all; given whole they would be read again at each of its steps).
 const HELPER_FILES: u64 = 6_000;
 
-/// Read-ahead for a helper's job (`prompt`, written by the main chat; hook.rs agent_job, 1.2.17):
+/// Read-ahead for a helper's job (`prompt`, written by the main chat; hook.rs agent_job, 1.2.16):
 /// what it names, read and run as for a message, within ROOM, under the session's rules
 /// (`mode`: its permission mode), with HELPER_HEAD before it; but no web read (the main chat would
 /// wait for it) and no files past HELPER_FILES bytes in all. None when it names nothing of that,
@@ -1392,7 +1392,7 @@ mod tests {
         assert_eq!(cut("ab\ncd\nef\n", 6), Some(vec!["ab\ncd\n".to_string(), "ef\n".to_string()]));
         assert_eq!(cut("ab\ncd", 3), Some(vec!["ab\n".to_string(), "cd".to_string()]));
         assert_eq!(cut("a very long line\n", 5), None);
-        // (as many read-ahead hooks as savers.rs adds: ahead-2 to ahead-(MORE + 1); four since 1.2.17)
+        // (as many read-ahead hooks as savers.rs adds: ahead-2 to ahead-(MORE + 1); four since 1.2.16)
         assert_eq!(MORE, 4);
     }
 

@@ -527,7 +527,7 @@ const START_ROOM: usize = 9_000;
 /// The most entries of the folder named at the start.
 const GLANCE_ENTRIES: usize = 30;
 
-/// The folder at a glance, for the start (1.2.17): its entries (folders first, then files with
+/// The folder at a glance, for the start (1.2.16): its entries (folders first, then files with
 /// their sizes; hidden ones and .git left out; at most GLANCE_ENTRIES, then how many more), and
 /// Python's version when `python` gives it. A chat's first step was most often an `ls` (bench
 /// SlopCodeBench, 2026-12-03: `ls -a && python3 --version` began a stage of 25-30K tokens). None
@@ -704,7 +704,7 @@ const RECIPE_MARK: &str = "fewer's recipe for fewer steps";
 /// file a step 1.3-2.1M, every answer right both ways). A job's own words come first.
 const RECIPE: &str = "fewer's recipe for fewer steps (each step re-reads your whole chat), unless the job asks otherwise: the same facts from many files: one python3 program that reads each file whole and prints only those facts, not one file a step; failing tests: run them once, read every failing spot in one step, make all the edits in one step (several tool calls in one message), then run them once more.";
 
-/// `fewer hook agent-job` (PreToolUse, the Agent tool, 1.2.17): a helper's job, before it starts,
+/// `fewer hook agent-job` (PreToolUse, the Agent tool, 1.2.16): a helper's job, before it starts,
 /// with fewer's RECIPE added, and read-ahead's view of what the job names (ahead::helper_ahead: a
 /// test run, a commit, a table, a few small files). Claude Code gives the helper the job so changed
 /// (updatedInput) while the main chat keeps its own words, so the main chat never pays for what is

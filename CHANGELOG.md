@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.2.16 (2026-12-04)
 
 - The smaller start also lists by name only the skills Claude Code shows in every chat that sit
   in no folder (its own bundled ones: 14 in 2.1.332, about 7,000 characters of every step), as

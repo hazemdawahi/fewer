@@ -816,7 +816,7 @@ def check_savers(ctx):
     ok(cfg == {"hooks": {"PostToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": post}]}, {"matcher": "Bash|Read|Edit|MultiEdit|Write|Grep|Glob|NotebookEdit", "hooks": [{"type": "command", "command": size}]}, {"matcher": "Agent", "hooks": [{"type": "command", "command": size.replace("agent-size", "agent-done")}]}], "SessionStart": [{"hooks": [{"type": "command", "command": start}]}], "PreCompact": [{"hooks": [{"type": "command", "command": precompact}]}],
                          "UserPromptSubmit": [{"hooks": [{"type": "command", "command": ahead, "timeout": AHEAD_SECS}]}] + more, "SessionEnd": [{"hooks": [{"type": "command", "command": end}]}],
                          "SubagentStart": [{"hooks": [{"type": "command", "command": sub}]}],
-                         # (1.2.17: fewer's recipe added to a helper's job before it starts)
+                         # (1.2.16: fewer's recipe added to a helper's job before it starts)
                          "PreToolUse": [{"matcher": "Agent", "hooks": [{"type": "command", "command": sub.replace("subagent-start", "agent-job"), "timeout": AHEAD_SECS}]}]},
                # (Claude Code's own switches stay the user's: no workflows, Artifact or
                # session-title switch, 1.2.0; no autoCompactWindow, 1.2.1)
@@ -1076,7 +1076,7 @@ def check_ahead_time(ctx):
         times = dict((ev, [h.get("timeout") for e in hooks.get(ev, []) for h in e.get("hooks", [])]) for ev in events)
         # (read-ahead's next parts with Claude Code's own time; 1.2.15's handoff entry, PostToolUse's
         # second, too)
-        # (1.2.17: read-ahead's four next parts)
+        # (1.2.16: read-ahead's four next parts)
         ok(code == 0 and times == dict(PostToolUse=[None, None, None], SessionStart=[None], PreCompact=[None], UserPromptSubmit=[AHEAD_SECS, None, None, None, None]), "ahead time, %s: the fresh install's hooks %r\n%s" % (way, times, out))
         mine, record = open(c.settings_file(), encoding="utf-8").read(), c.config()
         open(c.settings_file(), "w", encoding="utf-8").write(json.dumps(without_time(json.loads(mine)), indent=2) + "\n")
