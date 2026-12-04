@@ -1,4 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
+// (elephant memory's own functions: the test kit's engine raises no http.fetch, so its requests
+// are passed through them here)
+import { managedBy, passOn, switchOn } from '../hooks/fewer.mjs'
 
 // What Claude Code passes to a ui.render hook for the band, apart from the app
 const BAND = {
@@ -1186,4 +1189,148 @@ test('/fewer-install says when the install stopped, with the command to run', as
   expect(answer.text).toContain('install: could not download')
   expect(answer.text).toContain(`Fewer's install stopped (exit 1). To try again, run in a terminal:\n  ${SH_LINE}`)
   expect(answer.text).not.toContain('Fewer is installed')
+})
+
+// ------------------------------------------------------------------ elephant memory for agents
+
+const API = 'https://api.anthropic.com/v1/messages?beta=true'
+const MAIN_HEADERS = {
+  'anthropic-beta': 'claude-code-20250219,interleaved-thinking-2025-05-14,context-management-2025-06-27,effort-2025-11-24',
+  'anthropic-version': '2023-06-01',
+  'content-type': 'application/json',
+  'x-claude-code-session-id': '[redacted]',
+  'x-claude-code-request-class': 'main',
+}
+// (an agent's: a workflow's agent, as Claude Code 2.1.332 sends it; signed with a claude.ai plan)
+const AGENT_HEADERS = { ...MAIN_HEADERS, 'x-claude-code-request-class': 'workflow', 'x-claude-code-agent-id': 'a453fbfc39e467cd6', 'x-claude-code-agent-type': 'workflow-subagent', authorization: '[redacted]' }
+const CLEAR_EDIT = 'clear_tool_uses_20250919'
+
+// An agent's model request as Claude Code 2.1.332 makes it: its job, then `rounds` steps of one
+// tool call each (its result `chars` characters), Claude Code's own cache marks and its own
+// context_management
+function agentRequest(rounds: number, chars = 8000) {
+  const messages: any[] = [{ role: 'user', content: [{ type: 'text', text: 'Review the files' }] }]
+  for (let i = 1; i <= rounds; i++) {
+    const id = `toolu_01Old${String(i).padStart(4, '0')}`
+    messages.push({ role: 'assistant', content: [{ type: 'text', text: `Reading f${i}` }, { type: 'tool_use', id, name: 'Bash', input: { command: `cat f${i}.txt` } }] })
+    messages.push({ role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: `f${i} `.padEnd(chars, 'x') }] })
+  }
+  const last = messages[messages.length - 1].content
+  last[last.length - 1].cache_control = { type: 'ephemeral' }
+  return {
+    model: 'claude-opus-5-5',
+    messages,
+    system: [
+      { type: 'text', text: 'x-anthropic-billing-header: cc_version=2.1.332' },
+      { type: 'text', text: 'You are Claude Code.', cache_control: { type: 'ephemeral' } },
+      { type: 'text', text: 'How to work.', cache_control: { type: 'ephemeral' } },
+    ],
+    tools: [{ name: 'Bash', description: 'Runs a command', input_schema: { type: 'object', properties: { command: { type: 'string' } } } }],
+    metadata: { user_id: 'u' },
+    max_tokens: 32000,
+    thinking: { type: 'adaptive' },
+    context_management: { edits: [{ type: 'clear_thinking_20251015', keep: 'all' }] },
+    stream: true,
+  }
+}
+
+// The network beneath the mod: each request body that reached it, answered with the status
+// `status` gives it (an engine request's answer: its body streams on to Claude Code)
+function network(status: (body: string) => number = () => 200) {
+  const got: string[] = []
+  const next = async (e: any) => {
+    got.push(e.init.body)
+    const s = status(e.init.body)
+    return { value: { status: s, ok: s < 300, headers: {}, text: '', isStreaming: true } }
+  }
+  return { got, next }
+}
+
+// What the mod holds when a request comes: the switch on, no guard, the API not having refused the
+// edit, one of Claude Code's own requests, a session with no data rule, no batch yet
+function held(over: object = {}) {
+  const at: any = { on: true, managed: false, refused: false, engine: true, info: { platform: 'macos', isHosted: false }, chats: new Map(), ...over }
+  at.refuse = () => (at.refused = true)
+  return at
+}
+
+async function sendThrough(at: any, net: ReturnType<typeof network>, body: object, headers: Record<string, string> = AGENT_HEADERS) {
+  const text = JSON.stringify(body)
+  const answer: any = await passOn({ url: API, init: { method: 'POST', headers, body: text } }, net.next, at)
+  return { text, answer }
+}
+
+// What reached the network less what elephant memory adds (its edit, the mark at `at`: message,
+// block): the request as Claude Code made it, byte for byte
+function less(sent: string, at: [number, number]) {
+  const j = JSON.parse(sent)
+  j.context_management.edits = j.context_management.edits.filter((x: any) => x.type !== CLEAR_EDIT)
+  delete j.messages[at[0]].content[at[1]].cache_control
+  return JSON.stringify(j)
+}
+
+const clearsOf = (sent: string) => JSON.parse(sent).context_management.edits.filter((x: any) => x.type === CLEAR_EDIT)
+
+test('elephant memory: off unless agent_memory = on in Fewer config, and never while Fewer is off', async () => {
+  expect(switchOn('')).toBe(false)
+  expect(switchOn('savers.on = 2026-12-04\n')).toBe(false)
+  expect(switchOn('savers.on = 2026-12-04\nagent_memory = on # mine\n')).toBe(true)
+  expect(switchOn('agent_memory = off\n')).toBe(false)
+  expect(switchOn('savers.on = 2026-12-04\nsavers.off = 2026-12-05\nagent_memory = on\n')).toBe(false)
+  // (managed settings: any setting, or an answer that is not settings, counts as there)
+  expect([managedBy({}), managedBy({ a: 1 }), managedBy(null), managedBy('x')]).toEqual([false, true, true, true])
+})
+
+test("elephant memory: an agent past 60K, a batch: its old tool uses' results and inputs cleared by the API, a cache mark, the rest byte for byte", async () => {
+  const net = network()
+  const at = held()
+  // 30 results of 8,000 characters: the oldest 27 hold ~54,000 tokens
+  let { text } = await sendThrough(at, net, agentRequest(30))
+  let sent = net.got.at(-1)!
+  expect(clearsOf(sent)).toEqual([{ type: CLEAR_EDIT, trigger: { type: 'tool_uses', value: 29 }, keep: { type: 'tool_uses', value: 3 }, clear_tool_inputs: true }])
+  // (Claude Code's own edit first, as the API asks; the mark on the block before the batch's
+  // first result: the first tool call)
+  expect(JSON.parse(sent).context_management.edits[0]).toEqual({ type: 'clear_thinking_20251015', keep: 'all' })
+  expect(JSON.parse(sent).messages[1].content[1].cache_control).toEqual({ type: 'ephemeral' })
+  expect(less(sent, [1, 1])).toBe(text)
+  // the next request: the same 27 cleared (keep 4 of 31), the mark before the first result kept
+  ;({ text } = await sendThrough(at, net, agentRequest(31)))
+  sent = net.got.at(-1)!
+  expect(clearsOf(sent)).toEqual([{ type: CLEAR_EDIT, trigger: { type: 'tool_uses', value: 30 }, keep: { type: 'tool_uses', value: 4 }, clear_tool_inputs: true }])
+  expect(less(sent, [55, 1])).toBe(text)
+  // one more batch once the old tool uses not cleared hold 20K again: 27 to 37 of 40
+  ;({ text } = await sendThrough(at, net, agentRequest(40)))
+  sent = net.got.at(-1)!
+  expect(clearsOf(sent)).toEqual([{ type: CLEAR_EDIT, trigger: { type: 'tool_uses', value: 39 }, keep: { type: 'tool_uses', value: 3 }, clear_tool_inputs: true }])
+  expect(less(sent, [55, 1])).toBe(text)
+})
+
+test("elephant memory: the main chat's requests, an agent under 60K or with under 20K of old tool uses, and anything off or guarded go as they came", async () => {
+  const net = network()
+  // (the main chat: fresh chats and the history librarian keep it small)
+  let r = await sendThrough(held(), net, agentRequest(30), MAIN_HEADERS)
+  expect(net.got.at(-1)).toBe(r.text)
+  // (an agent under 60K: 10 results)
+  r = await sendThrough(held(), net, agentRequest(10))
+  expect(net.got.at(-1)).toBe(r.text)
+  // (past 60K, but the old ones small: 300 results of 200 characters... hold 15K)
+  r = await sendThrough(held(), net, agentRequest(300, 200))
+  expect(net.got.at(-1)).toBe(r.text)
+  // (off, guarded, refused before, not Claude Code's own, a data rule)
+  for (const over of [{ on: false }, { managed: true }, { refused: true }, { engine: false }, { info: { dataRules: ['hipaa'] } }, { info: null }]) {
+    r = await sendThrough(held(over), net, agentRequest(30))
+    expect(net.got.at(-1)).toBe(r.text)
+  }
+})
+
+test('elephant memory: a request the API refuses with the edit goes again as it came, and none is added after', async () => {
+  const net = network((body) => (body.includes(CLEAR_EDIT) ? 400 : 200))
+  const at = held()
+  const { text, answer } = await sendThrough(at, net, agentRequest(30))
+  expect(net.got.length).toBe(2)
+  expect(net.got[1]).toBe(text)
+  expect(answer.value.status).toBe(200)
+  expect(at.refused).toBe(true)
+  const again = await sendThrough(at, net, agentRequest(31))
+  expect(net.got.at(-1)).toBe(again.text)
 })

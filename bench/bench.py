@@ -192,7 +192,10 @@ AUTO_DROPPED = "Prompt dropped by a hook: Fewer:"
 # (not in the main page's numbers) "fewer-plugin": Fewer and its plugin as an install with the
 # plugin has them (its defaults: fresh chats and fresh helpers on), for any task: what the plugin
 # adds, against "fewer" in the same hour.
-PLUGIN_SETUPS = ("fewer-plugin",)
+# "fewer-elephant": the same with elephant memory for agents (`agent_memory = on`): an agent's
+# requests past 60K tokens ask the API to clear its old tool uses in batches.
+ELEPHANT_SETUPS = ("fewer-elephant",)
+PLUGIN_SETUPS = ("fewer-plugin",) + ELEPHANT_SETUPS
 ALL_SETUPS = SETUPS + OLD_SETUPS + SHORT_SETUPS + CLEAR_SETUPS + RULES_SETUPS + NOSUB_SETUPS + AUTO_SETUPS + PLUGIN_SETUPS
 PROJECT_RULES = """# Working in this repository
 
@@ -1303,8 +1306,11 @@ def run_all(work, tasks, runs, setups, model, claude, fewer, project, facts):
                         with open(os.path.join(store, "config"), "a") as f:
                             f.write("autoclear = on\n" + ("trim = on\n" if s in TRIM_SETUPS else ""))
                     if s in PLUGIN_SETUPS:
-                        # (Fewer's plugin with its defaults)
+                        # (Fewer's plugin with its defaults; elephant memory on for fewer-elephant)
                         args += ["--plugin-dir", PLUGIN_DIR]
+                        if s in ELEPHANT_SETUPS:
+                            with open(os.path.join(store, "config"), "a") as f:
+                                f.write("agent_memory = on\n")
                     if s in OLD_SETUPS:
                         # (the chat begun with Fewer off, then Fewer on again: the task reopens it)
                         first = old_chat(dest, store, fewer, args[:1] + ["-p", WARMUP] + args[3:], env)

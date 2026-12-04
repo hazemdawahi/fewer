@@ -68,6 +68,19 @@
 // fresh chat is needed while its words alone stay small (past AUTO_AT, fresh chats as before).
 // Each trim writes the chat's cache again: the next waits until the chat has grown TRIM_GROW.
 //
+// Elephant memory for agents (1.2.20; off unless Fewer's config says `agent_memory = on`, until
+// measured): an elephant remembers where the water is; it does not carry it. A helper or a
+// workflow's agent re-reads its whole chat every step, and in real use 73% of what it re-reads is
+// old tool outputs and the texts its tool calls wrote. Claude Code never compacts an agent, so
+// the API does the forgetting: each of an agent's model requests (Claude Code's own, seen by the
+// http.fetch hook; never the main chat's) asks the API's context editing to clear the oldest tool
+// uses' results and inputs, all but the newest AGENT_KEEP, in batches once the agent reads
+// AGENT_AT tokens and the old ones hold AGENT_BATCH. Claude Code's copy stays whole and the tool
+// calls stay in the chat (what was run or read, where), so the agent runs or reads again what it
+// needs. Between batches every request clears the same ones, so the cache holds; one cache mark
+// moves with each batch. A request the API refuses with the edit goes again as it came, and none
+// is added after. Nothing where an organization's guard or a data rule applies.
+//
 // /fewer-install shows the one-line install it runs, asks yes or no, and only on a yes runs it:
 // the same command as Fewer's README. Then it says what the install left: Fewer installed and on
 // (open a new chat), or what to run. With Fewer there already it says so and names fewer update.
@@ -121,6 +134,22 @@ const TRIM_HEAD = 400
 const TRIM_MIN = 0.2
 const TRIM_MARK = 'fewer: the history librarian'
 
+// Elephant memory for agents: the API's tool use clearing (its context editing) and the beta
+// Claude Code already sends for its own; an agent's request this big (tokens: its characters / 4)
+// may clear a batch; a batch holds this many tokens of old outputs and inputs or more; the newest
+// tool uses kept whole; the most cache marks a request may carry (the API's limit); the most
+// agents' batches kept at once; where an organization's managed settings go (Linux and the rest:
+// /etc/claude-code)
+const CLEAR = 'clear_tool_uses_20250919'
+const CLEAR_BETA = 'context-management-2025-06-27'
+const AGENT_AT = 60000
+const AGENT_BATCH = 20000
+const AGENT_KEEP = 3
+const TOOL_USES = ['tool_use', 'server_tool_use', 'mcp_tool_use']
+const MARKS = 4
+const AGENT_CHATS = 64
+const MANAGED_DIR = { macos: '/Library/Application Support/ClaudeCode', windows: 'C:\\Program Files\\ClaudeCode' }
+
 // Fresh helpers: the size of a helper's step from which it is stopped (tokens); how many fresh
 // helpers a job may have; the line before the note in a fresh helper's job
 const HELPER_AT = 200000
@@ -142,6 +171,13 @@ let trimDue = false
 let trimming = false
 let trimmedNow = false
 let trimFloor = 0
+// Elephant memory: on (`agent_memory = on`); whether an organization's guard may apply (managed
+// settings, or Fewer's own sessions: nothing is added then); whether the API refused the edit this
+// session; each agent conversation's batches, by its first tool use's id
+let memoryOn = false
+let managed = true
+let refused = false
+const agentChats = new Map()
 
 // Fresh helpers: each helper's last step's size; each tracked helper's job ({ prompt, description,
 // subagentType, restarts }, the prompt the first helper's); the jobs a fresh helper is about to
@@ -188,12 +224,16 @@ export function register(on) {
     await refresh($)
     // (a first message may start a long helper before any reply ends)
     auto = await autoOn($)
+    // (elephant memory: the guard looked for once at the start, then only while not found)
+    managed = await guarded($, system)
+    memoryOn = await memorySwitch($)
     // Fewer writes line.json in the background: the new text is picked up with no turn. And a
     // compaction takes the chat's size away with no measure (only taken away here: the measure
     // after each reply sets it)
     $.clock.every(30000, async () => {
       if ((await chatSize($)) === 0) size = 0
       await refresh($)
+      await memoryRead($)
     })
     try {
       await $.command.register({ name: 'fewer-install', description: 'Install Fewer: shows the command it runs and asks you first' })
@@ -210,6 +250,7 @@ export function register(on) {
       await refresh($)
       auto = await autoOn($)
       trimOn = await trimHistoryOn($)
+      await memoryRead($)
       if (auto || trimOn) {
         // (where no session.measure came: the size as Claude Code says it now)
         size = (await chatSize($)) || size
@@ -333,6 +374,14 @@ export function register(on) {
       return { messages }
     }
     return mine ? { skip: 'Fewer: nothing long enough to cut' } : next(e)
+  })
+
+  // Elephant memory: Claude Code's own model requests of an agent, the old tool uses cleared by
+  // the API (passOn); every other request, and every request while off, as it came
+  on('http.fetch', async ($, e, next) => {
+    if (!memoryOn || managed || refused || next.origin?.plugin !== 'engine') return next(e)
+    const info = await $.session.info().catch(() => null)
+    return passOn(e, next, { on: memoryOn, managed, refused, engine: true, info, chats: agentChats, refuse: () => (refused = true) })
   })
 
   // After each reply of the main conversation, the chat's size (a subagent's turn raises none)
@@ -533,6 +582,226 @@ function lengthOf(m) {
   for (const r of m.toolResults ?? []) n += typeof r.text === 'string' ? r.text.length : 0
   for (const u of m.toolUses ?? []) for (const v of Object.values(u.input ?? {})) n += typeof v === 'string' ? v.length : 0
   return n
+}
+
+// ------------------------------------------------------------------ elephant memory for agents
+
+// Whether elephant memory is on: `agent_memory = on` in Fewer's config (off unless it says so),
+// and not while Fewer is turned off
+async function memorySwitch($) {
+  try {
+    const dir = await store($)
+    const file = dir ? join(dir, 'config') : ''
+    if (!file || !(await $.fs.exists(file))) return false
+    const cfg = await $.fs.read(file)
+    return switchOn(cfg)
+  } catch {
+    return false
+  }
+}
+
+// Whether Fewer's config turns elephant memory on (its agent_memory line says on, a # note after
+// the word left out) while Fewer is on
+export function switchOn(cfg) {
+  return stateOf(cfg) !== 'off' && setting(cfg, 'agent_memory').split('#')[0].trim().toLowerCase() === 'on'
+}
+
+// The switch read again (after each reply, every 30 seconds), and the guard looked for again while
+// it was not found (managed settings that came later: once there, it holds for the session)
+async function memoryRead($) {
+  memoryOn = await memorySwitch($)
+  if (!managed) managed = await guarded($, system)
+}
+
+// Whether managed settings are there, from what $.settings.read({ source: 'policy' }) answered:
+// any setting, or an answer that is not a settings object, counts as there
+export function managedBy(answer) {
+  return !answer || typeof answer !== 'object' || Object.keys(answer).length > 0
+}
+
+// Whether nothing may be added in this session: where an organization's guard may be seated, as
+// far as a plugin can tell (managed settings, or a managed MCP server file; where it is seated,
+// only its own mods see Claude Code's model requests anyway), and in Fewer's own helper and
+// workflow sessions (Claude Code started by Fewer with its session variables). Anything that
+// cannot be read counts as guarded. `platform`: the session's
+export async function guarded($, platform) {
+  try {
+    if (managedBy(await $.settings.read({ source: 'policy' }))) return true
+    if (await $.fs.exists(join(MANAGED_DIR[platform] ?? '/etc/claude-code', 'managed-mcp.json'))) return true
+    const mds = await $.env.get('CLAUDE_CODE_DISABLE_CLAUDE_MDS').catch(() => '')
+    const reminder = await $.env.get('CLAUDE_CODE_TOTAL_TOKENS_REMINDER').catch(() => '')
+    return mds === '1' && reminder === 'off'
+  } catch {
+    return true
+  }
+}
+
+// One request through elephant memory: `at` holds the switch, whether the guard applies, whether
+// the API refused the edit, whether the request is Claude Code's own (engine), the session's info
+// (its data rules), the agents' batches and what to call when the API refuses the edit. A request
+// it does not change: `next(e)` alone, as it came
+export async function passOn(e, next, at) {
+  const sent = at.on && !at.managed && !at.refused && at.engine ? withClearing(e, at) : undefined
+  if (!sent) return next(e)
+  const r = await next(sent.e)
+  const status = r?.value?.status
+  if (status === 400) {
+    // Refused (a model without the strategy, say): the request as Claude Code made it, once more;
+    // when that one goes through, the edit was the cause, and none is added again
+    const again = await next(e)
+    if (again?.value?.status !== 400) at.refuse()
+    return again
+  }
+  if (typeof status === 'number' && status < 300) sent.done()
+  return r
+}
+
+// The request with the clearing, and what to keep once it went through; undefined to send it as
+// it came. Only an agent's model request (POST .../v1/messages naming an agent: a helper, a
+// workflow's agent; the main chat has fresh chats and the history librarian), with the beta, under
+// no data rule the session names (HIPAA: the API's context editing is not covered), with a body
+// that reads back the same. A side request that carries an agent's chat (Claude Code's last cache
+// mark not on its last message) gets the batch in place alone
+function withClearing(e, at) {
+  const init = e.init ?? {}
+  if (typeof init.body !== 'string' || String(init.method ?? 'POST').toUpperCase() !== 'POST' || !messagesUrl(e.url)) return
+  const headers = Object.fromEntries(Object.entries(init.headers ?? {}).map(([k, v]) => [k.toLowerCase(), String(v)]))
+  if (!headers['x-claude-code-agent-id']) return
+  if (!(headers['anthropic-beta'] ?? '').split(',').some((b) => b.trim() === CLEAR_BETA)) return
+  if (!at.info || (Array.isArray(at.info.dataRules) && at.info.dataRules.length > 0)) return
+  let body
+  try {
+    body = JSON.parse(init.body)
+  } catch {
+    return
+  }
+  if (!body || typeof body !== 'object' || JSON.stringify(body) !== init.body) return
+  const last = Array.isArray(body.messages) ? body.messages[body.messages.length - 1] : undefined
+  const side = !Array.isArray(last?.content) || !last.content.some((b) => b?.cache_control)
+  const plan = planClearing(body, Math.round(init.body.length / 4), at.chats, side)
+  return plan && { e: { ...e, init: { ...init, body: JSON.stringify(plan.body) } }, done: plan.done }
+}
+
+function messagesUrl(url) {
+  try {
+    return /\/v1\/messages$/.test(new URL(url).pathname)
+  } catch {
+    return false
+  }
+}
+
+// The body with the clearing: the edit once a batch was cleared, and the cache mark; with what to
+// keep of this conversation once the request went through. Undefined: nothing to add.
+//
+// Between batches each request asks the API to clear the same oldest tool uses (keep: all the
+// others), their results and inputs, so what Claude reads stays the same from one request to the
+// next and the cache keeps it. A new batch moves that line only at a line between two of Claude's
+// messages, and only where the mark fits. Before the first batch nothing is added. From it on the
+// mark sits on the last block before the first result not cleared: each request writes the chat
+// up to there to the cache, and the request that clears the next batch, its mark still there,
+// reads it. A side request (`side`) gets the batch in place alone: no new batch, no mark
+function planClearing(body, size, chats, side) {
+  const msgs = body.messages
+  if (!Array.isArray(msgs) || !Array.isArray(body.tools) || body.tools.length === 0) return
+  const edits = body.context_management?.edits
+  if (edits !== undefined && !Array.isArray(edits)) return
+  if ((edits ?? []).some((x) => x?.type === CLEAR)) return
+  // the tool uses in order (with their inputs' size), the message each is in, and the lines
+  // between Claude's messages
+  const uses = []
+  const results = new Map()
+  const lines = [0]
+  msgs.forEach((m, mi) => {
+    const blocks = Array.isArray(m?.content) ? m.content : []
+    if (m?.role === 'assistant') {
+      lines.push(uses.length)
+      for (const b of blocks) if (TOOL_USES.includes(b?.type) && typeof b.id === 'string') uses.push({ id: b.id, mi, chars: JSON.stringify(b.input ?? {}).length })
+    } else if (m?.role === 'user') {
+      blocks.forEach((b, bi) => {
+        if (b?.type === 'tool_result') results.set(b.tool_use_id, { mi, bi, chars: textLength(b.content) })
+      })
+    }
+  })
+  lines.push(uses.length)
+  if (uses.length === 0) return
+  const key = uses[0].id
+  let chat = chats.get(key)
+  // (a conversation that no longer holds the last one cleared: as new)
+  if (!chat || chat.cleared > uses.length || (chat.cleared > 0 && uses[chat.cleared - 1].id !== chat.lastId)) {
+    chat = { cleared: 0, lastId: '', markAt: 0 }
+  }
+  const out = JSON.parse(JSON.stringify(body))
+  const mark = lastMark(out)
+  const room = mark !== undefined && marksIn(out) < MARKS
+  let { cleared, lastId, markAt } = chat
+  // a new batch: the old tool uses, all but the newest AGENT_KEEP, up to a line between messages
+  const upto = Math.max(...lines.filter((l) => l <= uses.length - AGENT_KEEP))
+  let old = 0
+  for (let i = cleared; i < upto; i++) old += (results.get(uses[i].id)?.chars ?? 0) + uses[i].chars
+  if (!side && room && size >= AGENT_AT && upto - cleared >= 2 && old / 4 >= AGENT_BATCH && markable(out.messages, uses, results, cleared)) {
+    // (this request's mark stays where the batch begins: the cache holds the chat up to there)
+    markAt = cleared
+    cleared = upto
+    lastId = uses[upto - 1].id
+  }
+  // no batch yet: the request as it came
+  if (cleared < 2) return
+  if (room && !side) {
+    const at = markable(out.messages, uses, results, markAt)
+    if (at && !at.cache_control) at.cache_control = { ...mark }
+  }
+  // (trigger: one tool use fewer than there are, so the API clears on every request; keep: all
+  // but the ones cleared; their inputs too: Write's and Edit's texts)
+  const edit = { type: CLEAR, trigger: { type: 'tool_uses', value: uses.length - 1 }, keep: { type: 'tool_uses', value: uses.length - cleared }, clear_tool_inputs: true }
+  out.context_management = { ...(out.context_management ?? {}), edits: [...(edits ?? []), edit] }
+  const done = () => {
+    if (side) return
+    chats.delete(key)
+    chats.set(key, { cleared, lastId, markAt: cleared })
+    while (chats.size > AGENT_CHATS) chats.delete(chats.keys().next().value)
+  }
+  return { body: out, done }
+}
+
+// The block the cache mark goes on: the last one before the first result of the tool uses from
+// `from` on, that can take a mark (not thinking, not an empty text)
+function markable(msgs, uses, results, from) {
+  if (from >= uses.length) return
+  const kept = new Set(uses.slice(from).map((u) => u.id))
+  let first
+  for (const [id, r] of results) if (kept.has(id) && (!first || r.mi < first.mi || (r.mi === first.mi && r.bi < first.bi))) first = r
+  if (!first) return
+  for (let mi = first.mi; mi >= 0; mi--) {
+    const blocks = msgs[mi]?.content
+    if (!Array.isArray(blocks)) continue
+    for (let bi = (mi === first.mi ? first.bi : blocks.length) - 1; bi >= 0; bi--) {
+      const b = blocks[bi]
+      if (b && typeof b === 'object' && !['thinking', 'redacted_thinking'].includes(b.type) && !(b.type === 'text' && !b.text)) return b
+    }
+  }
+}
+
+// How many cache marks the request carries (a top-level one, the system's, the tools', the
+// messages')
+function marksIn(body) {
+  let n = body.cache_control ? 1 : 0
+  for (const list of [Array.isArray(body.system) ? body.system : [], body.tools ?? [], ...(body.messages ?? []).map((m) => (Array.isArray(m?.content) ? m.content : []))]) {
+    for (const b of list) if (b?.cache_control) n += 1
+  }
+  return n
+}
+
+// The mark Claude Code put last in the messages (the new one is the same kind: its time to live)
+function lastMark(body) {
+  let mark
+  for (const m of body.messages ?? []) if (Array.isArray(m?.content)) for (const b of m.content) if (b?.cache_control) mark = b.cache_control
+  return mark && typeof mark === 'object' ? mark : undefined
+}
+
+// A tool result's text, in characters (its text blocks; anything else counts nothing)
+function textLength(content) {
+  if (typeof content === 'string') return content.length
+  return Array.isArray(content) ? content.reduce((n, b) => n + (b?.type === 'text' && typeof b.text === 'string' ? b.text.length : 0), 0) : 0
 }
 
 // /clear, then the message held back sent again as the person's own words; where that cannot be
