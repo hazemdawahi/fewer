@@ -114,6 +114,8 @@ irm https://github.com/hazemdawahi/fewer/releases/latest/download/install.ps1 | 
 It shows every change it will make, then asks you. One more yes adds Fewer's plugin: a line above
 the prompt with what Fewer saved. Then open a new Claude Code chat.
 
+Or with Homebrew (macOS, Linux): `brew install hazemdawahi/fewer/fewer`, then `fewer install`.
+
 Or paste this into Claude Code:
 
 ```text
