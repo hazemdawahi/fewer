@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.2.15 (2026-12-03)
 
 - New: helpers of Claude Code's own kinds (Explore, general-purpose, Plan, a plugin's agents) get
   Fewer's few tool lines when they start (a SubagentStart hook, under 600 characters); Fewer's own
@@ -19,6 +19,21 @@
   out of Claude Code and ends with `brew uninstall fewer`. With Homebrew's fewer and another on
   your PATH, `fewer install` says which one Claude Code uses. The formula and the script that
   fills it are in `packaging/homebrew/`.
+- New: the Fewer map shows what your helpers and workflows' agents cost as they ran, at API list
+  prices, and about what the same tokens would cost on Fable 5.2, Opus 5.5, Sonnet 5.5 or Haiku
+  5.5, with the line that picks that model for them (`CLAUDE_CODE_SUBAGENT_MODEL`; Fewer never
+  sets it, and answers may differ). It reads each agent's own replies, never your chats, and is
+  kept apart from the tokens saved; `fewer analyze --json` has it under `models`. With Fewer on,
+  the benchmark's agents used about the same tokens on every model.
+- Fixed: Fewer's reading commands and `fewer run` now also refuse what Claude Code refuses under
+  rules 1.2.14 missed: settings files saved as UTF-16 (as Windows PowerShell 5.1 saves them) or
+  nested more than 1,000 levels deep; a Read rule naming a path through a macOS firmlink
+  (`/System/Volumes/Data/...`); a Bash rule read and matched as Claude Code reads it (escaped
+  parentheses and stars, runs of blanks, `/**/`, quotes, file patterns, braces and variables); a
+  path given with blanks at its ends; and in WSL, the Windows host's Claude Code policy when
+  `wslInheritsWindowsSettings` is on. A Bash rule written with quotes, escapes or odd blanks
+  refuses every way of writing the same words. `fewer test` starts nothing when it cannot see a
+  session's rules, and Fewer's notes on sessions are removed after a week.
 - Benchmark: a long helper (A1), one Explore helper (E1) and `fewer-nosub`; each helper's steps,
   most one step read, and whether it was asked for a handoff and gave one; an answer's (a), (b),
   (c) split where they begin, not at a sentence naming them.
