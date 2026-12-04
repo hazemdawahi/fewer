@@ -1,7 +1,9 @@
 #!/bin/sh
 # Claude Code with Fewer, for SlopCodeBench: Fewer turned on in the Claude Code folder the harness
 # mounts for this checkpoint (it keeps the harness's own settings and adds Fewer's), its output kept
-# in a log, then Claude Code with the harness's own arguments.
+# in a log; Claude Code's bundled skills listed by name only (a planned Fewer change, previewed:
+# skills-name-only); then Claude Code with the harness's own arguments.
 mkdir -p "$HOME/.fewer"
 fewer on >>"$HOME/.fewer/scb-on.log" 2>&1 || true
+python3 /usr/local/bin/skills-name-only >>"$HOME/.fewer/scb-on.log" 2>&1 || true
 exec claude "$@"

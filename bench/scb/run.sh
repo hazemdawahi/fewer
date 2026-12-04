@@ -41,7 +41,7 @@ cp "$here/models/opus-5.5.yaml" slop-code-bench/configs/models/
 
 # the base image both sides share: the harness's own, plus Fewer's programs and claude-fewer
 mkdir -p ctx
-cp "$FEWER_BIN/fewer" "$FEWER_BIN/fewer-pack" "$here/base/claude-fewer" "$here/base/claude-fewer-minimal" "$here/base/Dockerfile" ctx/
+cp "$FEWER_BIN/fewer" "$FEWER_BIN/fewer-pack" "$here/base/claude-fewer" "$here/base/claude-fewer-minimal" "$here/base/skills-name-only" "$here/base/Dockerfile" ctx/
 docker build -q -t scb-base:local ctx
 
 cd slop-code-bench
