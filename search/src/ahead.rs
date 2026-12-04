@@ -191,12 +191,13 @@ pub fn helper_ahead(prompt: &str, mode: &str) -> Option<String> {
 }
 
 /// A helper's read-ahead room when every file its job names fits whole in it (characters, about
-/// 17,500 tokens): a helper given its files up front answers in a step or two, where one reading
+/// 25,000 tokens): a helper given its files up front answers in a step or two, where one reading
 /// them itself took 22 (bench E1, 2026-12-04: `fewer read` one file a step, as its job said "one
 /// at a time"), or, past Claude Code's ~30K characters a command shows, read them one file a step
-/// (bench M2: a workflow agent's five ledger modules, 65K characters). A job's own text has no
-/// such cut. Bench A1's 40 files (~520K) stay the helper's to read.
-const HELPER_ROOM: usize = 70_000;
+/// (bench M2: a workflow agent's five ledger modules, 65K characters; its job names two more, for
+/// the questions, so 82-96K: at 70K only one agent of four got them, and it answered with no tool
+/// call). A job's own text has no such cut. Bench A1's 40 files (~550K) stay the helper's to read.
+const HELPER_ROOM: usize = 100_000;
 
 /// Whether read-ahead shows every file `jobs` name whole within a helper's room (HELPER_ROOM less
 /// HELPER_HEAD and a margin for its lines): false when they name none.
