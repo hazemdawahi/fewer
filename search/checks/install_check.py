@@ -379,7 +379,7 @@ ON_TOOLS = "✓ Fewer is on. To turn it off: fewer off\n" + wrapped("  ", "  ", 
 # (the tools a made-up home with no chats leaves out: all but those that wait for 10 chats)
 FRESH_TOOLS = "ScheduleWakeup, ReportFindings, ListAgents, Monitor, SendMessage, CronCreate, CronDelete, CronList, TaskStop, RemoteTrigger, PushNotification, DesignSync"
 
-PLUGIN_QUESTION = "Add Fewer's plugin (one line above the prompt with what Fewer saved, and /fewer-install)?"
+PLUGIN_QUESTION = "Add Fewer's plugin (a savings line above the prompt, fresh chats when one grows long)?"
 BY_HAND = "/plugin marketplace add hazemdawahi/fewer, then /plugin install fewer@fewer"
 CHAT_COMMANDS = ("/plugin marketplace add hazemdawahi/fewer", "/plugin install fewer@fewer", "/plugin uninstall fewer@fewer", "/plugin marketplace remove fewer")
 

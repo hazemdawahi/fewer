@@ -490,22 +490,27 @@ fn autoclear_by_its_command() {
     let config = c.home.join("config");
     fs::create_dir_all(&c.home).unwrap();
     fs::write(&config, "# mine\r\ndna = off\n").unwrap();
-    assert_eq!(flat(&ok(&cmd(&["autoclear"]))), "autoclear is off (the default): long chats stay as they are; /clear when you start your next task, and Fewer carries over where you were. To turn it on: fewer autoclear on");
     let on = "Fewer clears long chats itself: once a chat re-reads 80K tokens a reply, your next message goes to a fresh chat, with where you were carried over.";
+    let what_on = on.trim_start_matches("Fewer clears long chats itself: ");
     let no_plugin = "Fewer's plugin does it, and it is not in Claude Code yet: in a chat, /plugin marketplace add hazemdawahi/fewer, then /plugin install fewer@fewer.";
     let fewer_off = "Fewer is off: it starts once Fewer is on (fewer on).";
+    // (on by default)
+    assert_eq!(flat(&ok(&cmd(&["autoclear"]))), format!("autoclear is on (the default): {what_on} {no_plugin} {fewer_off} To turn it off: fewer autoclear off"));
+    assert_eq!(fs::read_to_string(&config).unwrap(), "# mine\r\ndna = off\n");
     assert_eq!(flat(&ok(&cmd(&["autoclear", "ON"]))), format!("✓ {on} {no_plugin} {fewer_off}"));
     assert_eq!(fs::read_to_string(&config).unwrap(), "# mine\r\ndna = off\nautoclear = on\n");
     // (the plugin in Claude Code's list: not said)
     fs::create_dir_all(claude.join("plugins")).unwrap();
     fs::write(claude.join("plugins").join("installed_plugins.json"), r#"{"version":2,"plugins":{"fewer@fewer":[{"scope":"user"}]}}"#).unwrap();
     let out = flat(&ok(&cmd(&["autoclear"])));
-    assert!(out.starts_with("autoclear is on in ") && out.ends_with(&format!(": {} {fewer_off} To turn it off: fewer autoclear off", on.trim_start_matches("Fewer clears long chats itself: "))), "{out}");
+    assert!(out.starts_with("autoclear is on in ") && out.ends_with(&format!(": {what_on} {fewer_off} To turn it off: fewer autoclear off")), "{out}");
     assert_eq!(flat(&ok(&cmd(&["autoclear", "off"]))), "✓ Fewer leaves long chats as they are: /clear when you start your next task, and Fewer carries over where you were.");
     assert_eq!(fs::read_to_string(&config).unwrap(), "# mine\r\ndna = off\nautoclear = off\n");
     let out = flat(&ok(&cmd(&["autoclear"])));
     assert!(out.starts_with("autoclear is off in ") && out.ends_with("To turn it on: fewer autoclear on"), "{out}");
-    fs::write(&config, "autoclear = On # mine\nautoclear = off\n").unwrap();
+    fs::write(&config, "autoclear = Off # mine\nautoclear = on\n").unwrap();
+    assert!(flat(&ok(&cmd(&["autoclear"]))).starts_with("autoclear is off in "));
+    fs::write(&config, "autoclear = maybe\n").unwrap();
     assert!(flat(&ok(&cmd(&["autoclear"]))).starts_with("autoclear is on in "));
     for bad in [&["autoclear", "yes"][..], &["autoclear", "on", "off"]] {
         let o = cmd(bad);
@@ -513,6 +518,6 @@ fn autoclear_by_its_command() {
         assert!(o.stdout.is_empty() && text(&o.stderr).contains("usage: fewer autoclear [on|off]\n"), "{bad:?}");
     }
     assert!(ok(&cmd(&["autoclear", "--help"])).starts_with("usage: fewer autoclear [on|off]\n"));
-    assert!(ok(&cmd(&["--help"])).contains("\n  fewer autoclear [on | off]      on: once a chat grows long"));
+    assert!(ok(&cmd(&["--help"])).contains("\n  fewer autoclear [on | off]      on (the default): once a chat grows long"));
     c.done();
 }

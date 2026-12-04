@@ -13,7 +13,7 @@
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-6366F1?style=flat-square" alt="License: Apache 2.0"></a>
-  <img src="https://img.shields.io/badge/version-1.2.16-818CF8?style=flat-square" alt="Version 1.2.16">
+  <img src="https://img.shields.io/badge/version-1.2.17-818CF8?style=flat-square" alt="Version 1.2.17">
 </p>
 
 <p align="center">
@@ -140,7 +140,7 @@ Use Claude Code as usual, in any project: it uses Fewer by itself. These are for
 | `fewer off` / `fewer on` | Turn Fewer off or on |
 | `fewer subagents claude-md on` / `off` | Subagents, workflows and helpers start with your CLAUDE.md files, or not (the default) |
 | `fewer tools` / `fewer tools all` | Which Claude Code tools Fewer leaves out of a chat's start, or every tool back |
-| `fewer autoclear on` / `off` | Long chats: your next message goes to a fresh chat by itself, where you were carried over (needs Fewer's plugin; off by default) |
+| `fewer autoclear off` / `on` | Long chats: your next message goes to a fresh chat by itself, where you were carried over (Fewer's plugin; on by default) |
 
 In a Claude Code chat: `/fewer-tokens`, `/fewer-analyze`, `/fewer-memory`, `/fewer-off`, `/fewer-on`, `/fewer-subagents-claude-md` (and its `-on`, `-off`).
 
@@ -150,7 +150,8 @@ ReportFindings for `/code-review`, ListAgents, and Workflow once you have 10 cha
 when it turns on. To keep them all: `fewer tools all`.
 
 When you switch tasks, type `/clear`: Fewer carries over where you were, and the new chat costs
-far less than a long one.
+far less than a long one. With Fewer's plugin, a long chat does it by itself: once it re-reads
+80K tokens a reply, your next message goes to a fresh chat (`fewer autoclear off` to stop).
 
 ## License
 

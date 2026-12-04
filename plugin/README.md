@@ -1,8 +1,9 @@
 # Fewer for Claude Code
 
 This plugin shows what [Fewer](https://github.com/hazemdawahi/fewer) saved, in one line above
-the prompt, and adds one command, `/fewer-install`, that installs Fewer after asking you. Fewer
-makes Claude Code use fewer tokens, with the same answers.
+the prompt, starts a fresh chat for your next message once a chat grows long, and adds one
+command, `/fewer-install`, that installs Fewer after asking you. Fewer makes Claude Code use
+fewer tokens, with the same answers.
 
 ## Add it
 
@@ -40,9 +41,9 @@ again at once, after a compaction within 30 seconds, until the chat is long agai
 
 When Fewer is off, there is no line.
 
-## Fresh chats by themselves (off unless you turn it on)
+## Fresh chats by themselves (on unless you turn it off)
 
-With `fewer autoclear on`, the plugin does the `/clear` for you: once a chat re-reads 80,000
+The plugin does the `/clear` for you: once a chat re-reads 80,000
 tokens a reply, your next message goes to a fresh chat. Claude Code shows the message held back
 for a moment ("Fewer: this chat re-reads 90K tokens a reply, so your message goes to a fresh
 chat"), the chat is cleared, Fewer carries over where you were, and your message is sent again,

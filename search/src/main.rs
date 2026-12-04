@@ -175,8 +175,9 @@ For you:
                                   files, or without them (the default); alone: which it is
   fewer tools [all | lean]        which of Claude Code's tools fewer leaves out of Claude's start
                                   (those your chats never used); all: every tool back
-  fewer autoclear [on | off]      on: once a chat grows long, your next message goes to a fresh
-                                  chat, where you were carried over (Fewer's plugin does it)
+  fewer autoclear [on | off]      on (the default): once a chat grows long, your next message
+                                  goes to a fresh chat, where you were carried over (Fewer's
+                                  plugin does it); off: long chats stay as they are
   fewer tokens                    the tokens fewer saved
   fewer analyze                   the Fewer map: where your tokens go, what fewer saved and
                                   what could save more (opens it in your browser)

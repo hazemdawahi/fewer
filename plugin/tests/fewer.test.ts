@@ -499,7 +499,7 @@ test('autoclear on: from 80K a reply, the next message goes to a fresh chat, wor
 })
 
 test('autoclear keeps in the chat: a short reply, commands, pictures, @files, mid-turn, background work; off: all', async ($, on) => {
-  mock.clock(on)
+  const clock = mock.clock(on)
   const files: Files = { '/home/u/.fewer': '', '/home/u/.fewer/config': 'autoclear = on\n' }
   machine(on, files, { HOME: '/home/u' })
   chat(on)
@@ -526,7 +526,14 @@ test('autoclear keeps in the chat: a short reply, commands, pictures, @files, mi
   await $.session.end({ reason: 'clear', sessionId: 's-1', resume: { id: 's-1' } })
   await longChat($, 200000)
   expect((await $.prompt.submit({ text: LONG_ASK, ...TYPED })).drop).toContain('Fewer:')
-  // off, and Fewer turned off: nothing held
+  for (let i = 0; i < 4 && commands.length < 1; i++) await clock.advance(250)
+  // on by default: Fewer on, no autoclear line
+  files['/home/u/.fewer/config'] = 'savers.on = 2026-12-04\n'
+  await longChat($, 200000)
+  expect((await $.prompt.submit({ text: LONG_ASK, ...TYPED })).drop).toContain('Fewer:')
+  for (let i = 0; i < 4 && commands.length < 2; i++) await clock.advance(250)
+  expect(commands).toEqual(['clear', 'clear'])
+  // off, Fewer turned off, and Fewer never set up: nothing held
   const kept: string[] = []
   for (const cfg of ['autoclear = off\n', 'autoclear = on\nsavers.off = 2026-12-04\n', '']) {
     files['/home/u/.fewer/config'] = cfg
@@ -534,7 +541,7 @@ test('autoclear keeps in the chat: a short reply, commands, pictures, @files, mi
     if ((await $.prompt.submit({ text: LONG_ASK, ...TYPED })).drop !== undefined) kept.push(cfg)
   }
   expect(kept).toEqual([])
-  expect(commands.filter((c) => c !== 'clear')).toEqual([])
+  expect(commands).toEqual(['clear', 'clear'])
 })
 
 test('autoclear: a message Claude Code will not take again goes back into the prompt box', async ($, on) => {

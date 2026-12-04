@@ -227,8 +227,9 @@ Nothing else in Claude Code changes. A no changes nothing there; fewer install a
 later. After a no to the one-line install or install.sh (not run with sudo), where it put fewer
 is noted in the store's config, and while Fewer is not set up (never on, or uninstalled) fewer
 on makes these changes. Then, after a yes, in a terminal, it asks once more: whether to add
-Fewer's Claude Code plugin (one line above the prompt with what Fewer saved, and
-/fewer-install); with --yes it only says how to add it in a chat. Run again (fewer update does),
+Fewer's Claude Code plugin (one line above the prompt with what Fewer saved, fresh chats once
+a chat grows long (fewer autoclear), and /fewer-install); with --yes it only says how to add it
+in a chat. Run again (fewer update does),
 it brings fewer's files up to this version and leaves fewer on or off as you set it. Its last
 line is your Fewer map (fewer analyze): its page once you have 10 chats, else how many so far.
 Installed with Homebrew, Claude Code is given Homebrew's link (<prefix>/bin/fewer), which brew
@@ -1266,8 +1267,9 @@ fn remove_args() -> Vec<OsString> {
 }
 
 /// Fewer's Claude Code plugin (plugin/ in Fewer's repository, listed by its marketplace file,
-/// .claude-plugin/marketplace.json): one line above the prompt with what Fewer saved, and
-/// /fewer-install. Its id, its marketplace's name, and the source that adds the marketplace.
+/// .claude-plugin/marketplace.json): one line above the prompt with what Fewer saved, fresh
+/// chats once a chat grows long (AUTOCLEAR), and /fewer-install. Its id, its marketplace's name,
+/// and the source that adds the marketplace.
 const PLUGIN: &str = "fewer@fewer";
 const MARKETPLACE: &str = "fewer";
 const MARKETPLACE_SOURCE: &str = "hazemdawahi/fewer";
@@ -1286,7 +1288,7 @@ fn wrapped_whole(text: &str) -> String {
 }
 
 /// Install's one more question, after its own and a setup that went through (plugin_step).
-const PLUGIN_QUESTION: &str = "Add Fewer's plugin (one line above the prompt with what Fewer saved, and /fewer-install)?";
+const PLUGIN_QUESTION: &str = "Add Fewer's plugin (a savings line above the prompt, fresh chats when one grows long)?";
 
 /// Said after a yes to it, before Claude Code's commands run (plugin_step).
 const PLUGIN_ADDING: &str = "Adding it with Claude Code (this can take a minute)…";
@@ -2695,9 +2697,10 @@ fn subagents_claude_md(s: &Setup, set: Option<bool>, t: &mut Talk) -> io::Result
     Ok(0)
 }
 
-/// Fewer's own /clear (1.2.17): `autoclear = on` in the store's config. Fewer's Claude Code plugin
-/// (plugin/hooks/fewer.mjs, its AUTO_AT) reads it: once a chat re-reads AUTOCLEAR_AT tokens a
-/// reply, the person's next message goes to a fresh chat, the handoff carrying over where they were.
+/// Fewer's own /clear (1.2.17), on by default (the founder's yes, 2026-12-04): `autoclear = off`
+/// in the store's config turns it off. Fewer's Claude Code plugin (plugin/hooks/fewer.mjs, its
+/// AUTO_AT) reads it: once a chat re-reads AUTOCLEAR_AT tokens a reply, the person's next message
+/// goes to a fresh chat, the handoff carrying over where they were.
 const AUTOCLEAR: &str = "autoclear";
 const AUTOCLEAR_AT: &str = "80K";
 
@@ -2706,8 +2709,8 @@ const AUTOCLEAR_HELP: &str = "\
 usage: fewer autoclear [on|off]
   autoclear       whether Fewer starts a fresh chat for you once a chat grows long
   autoclear on    once a chat re-reads 80K tokens a reply, your next message goes to a fresh
-                  chat, with where you were carried over (Fewer's plugin does it)
-  autoclear off   long chats stay as they are (the default): /clear when you start your next task
+                  chat, with where you were carried over (the default; Fewer's plugin does it)
+  autoclear off   long chats stay as they are: /clear when you start your next task
 Every reply of a chat reads the whole chat again, so a long chat costs the most. Left in the chat:
 a short reply (under 4 words, such as \"yes\"), a slash command, a message with a picture or an
 @file, one sent while Claude works, and a chat that started work in the background. Fewer keeps
@@ -2735,10 +2738,10 @@ pub fn cmd_autoclear(args: Vec<OsString>) -> i32 {
     with_terminal(|t| autoclear_step(&s, set, t))
 }
 
-/// Whether the store's config turns Fewer's own /clear on (its first autoclear line, a # note
-/// after the word left out, as the plugin reads it).
+/// Whether Fewer's own /clear is on: unless the store's config turns it off (its first autoclear
+/// line, a # note after the word left out, as the plugin reads it).
 fn autoclear_on(text: &str) -> bool {
-    config::get(&crate::store::read_settings(text), AUTOCLEAR).is_some_and(|v| v.split('#').next().unwrap_or_default().trim().eq_ignore_ascii_case("on"))
+    !config::get(&crate::store::read_settings(text), AUTOCLEAR).is_some_and(|v| v.split('#').next().unwrap_or_default().trim().eq_ignore_ascii_case("off"))
 }
 
 /// What `fewer autoclear [on|off]` does: AUTOCLEAR set through config::set (its first line set,
@@ -2767,11 +2770,11 @@ fn autoclear_step(s: &Setup, set: Option<bool>, t: &mut Talk) -> io::Result<i32>
     let line = match (set, on) {
         (Some(_), true) => format!("Fewer clears long chats itself: {what_on}."),
         (Some(_), false) => format!("Fewer leaves long chats as they are: {what_off}."),
-        (None, true) => format!("{AUTOCLEAR} is on in {}: {what_on}.", tilde(&file)),
-        (None, false) => {
+        (None, true) => {
             let at = if config::get(&crate::store::read_settings(&text), AUTOCLEAR).is_some() { format!(" in {}", tilde(&file)) } else { " (the default)".to_string() };
-            format!("{AUTOCLEAR} is off{at}: long chats stay as they are; {what_off}.")
+            format!("{AUTOCLEAR} is on{at}: {what_on}.")
         }
+        (None, false) => format!("{AUTOCLEAR} is off in {}: long chats stay as they are; {what_off}.", tilde(&file)),
     };
     let (mark, rest) = if set.is_some() { ("✓ ", "  ") } else { ("", "") };
     writeln!(t.out, "{}", wrapped(mark, rest, &line))?;

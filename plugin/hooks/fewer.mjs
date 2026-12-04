@@ -1,6 +1,6 @@
 // Fewer's Claude Code plugin: one line above the prompt (the band, drawn in the terminal, the
-// VS Code panel and the Desktop app), the /fewer-install command, and, when Fewer's config turns
-// it on, fresh chats by themselves (below). Nothing else: no hooks of Claude Code's settings, no
+// VS Code panel and the Desktop app), the /fewer-install command, and, unless Fewer's config turns
+// it off, fresh chats by themselves (below). Nothing else: no hooks of Claude Code's settings, no
 // agents, no program of its own, no change to any setting.
 //
 // The line is the text Fewer itself wrote: line.json in Fewer's store ($FEWER_HOME, else .fewer
@@ -20,7 +20,7 @@
 // none and leaves the figure as it is). /clear takes it away at once (session.end), and the
 // 30-second look sees a compaction take it away; the next reply's measure brings it back.
 //
-// Fewer's own /clear (1.2.17; `autoclear = on` in Fewer's config, off unless set there): once
+// Fewer's own /clear (1.2.17; on by default, `autoclear = off` in Fewer's config turns it off): once
 // the chat re-reads AUTO_AT tokens a reply, the person's next message starts a fresh chat. The
 // message is held back (prompt.submit's drop: Claude Code shows the reason), then a watcher run
 // by a timer that turn.complete started (Claude Code refuses /clear from prompt.submit, and from a
@@ -70,7 +70,7 @@ const AUTO_WORDS = 4
 const AUTO_KINDS = ['composer', 'sdk', 'bridge']
 const WATCH_MS = 250
 
-// Fewer's own /clear: on (`autoclear = on`, Fewer not turned off); the message held back until
+// Fewer's own /clear: on (autoOn); the message held back until
 // the watcher sends it again; the watcher; whether this chat started work in the background
 let auto = false
 let held = null
@@ -179,7 +179,9 @@ export function register(on) {
 
 // ------------------------------------------------------------------ Fewer's own /clear
 
-// Whether Fewer clears long chats itself: `autoclear = on` in its config, Fewer not turned off
+// Whether Fewer clears long chats itself: on by default once Fewer is set up and on, unless its
+// config says `autoclear = off`; `autoclear = on` turns it on whatever Fewer's records say, but
+// not when Fewer is turned off
 async function autoOn($) {
   try {
     const dir = await store($)
@@ -188,7 +190,10 @@ async function autoOn($) {
     if (!file || !(await $.fs.exists(file))) return false
     const cfg = await $.fs.read(file)
     // (a # note after the word left out, as Fewer reads it: autoclear_on in search/src/install.rs)
-    return stateOf(cfg) !== 'off' && setting(cfg, 'autoclear').split('#')[0].trim().toLowerCase() === 'on'
+    const word = setting(cfg, 'autoclear').split('#')[0].trim().toLowerCase()
+    const state = stateOf(cfg)
+    if (state === 'off' || word === 'off') return false
+    return word === 'on' || state === 'on'
   } catch {
     return false
   }
