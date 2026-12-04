@@ -178,7 +178,14 @@ RULES_SETUPS = ("fewer-rules",)
 # run's settings, to measure that hook alone (E1: Claude Code's own helper with fewer's lines, and
 # without them)
 NOSUB_SETUPS = ("fewer-nosub",)
-ALL_SETUPS = SETUPS + OLD_SETUPS + SHORT_SETUPS + CLEAR_SETUPS + RULES_SETUPS + NOSUB_SETUPS
+# (not in the main page's numbers) "fewer-auto": Fewer and its Claude Code plugin (plugin/ in this
+# repository, --plugin-dir) with `autoclear = on`: no /clear typed; once the chat re-reads the
+# plugin's AUTO_AT tokens a reply, the plugin holds the next message back, clears the chat itself
+# and sends the message again in the fresh one. For the workday only (--tasks L3).
+AUTO_SETUPS = ("fewer-auto",)
+PLUGIN_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "plugin")
+AUTO_DROPPED = "Prompt dropped by a hook: Fewer:"
+ALL_SETUPS = SETUPS + OLD_SETUPS + SHORT_SETUPS + CLEAR_SETUPS + RULES_SETUPS + NOSUB_SETUPS + AUTO_SETUPS
 PROJECT_RULES = """# Working in this repository
 
 Small Python services for pricing, ledgers and reports. Python 3.11, standard library only: do not
@@ -1031,6 +1038,8 @@ def run(work, argv):
         die("unknown task or setup: %s (tasks: %s; setups: %s)" % (", ".join(bad), ", ".join(list(TASKS) + list(LONG)), ", ".join(ALL_SETUPS)))
     if any(s in CLEAR_SETUPS for s in setups) and tasks != ["L3"]:
         die("fewer-clear is for the workday only: --tasks L3")
+    if any(s in AUTO_SETUPS for s in setups) and tasks != ["L3"]:
+        die("fewer-auto is for the workday only: --tasks L3")
     if any(s in RULES_SETUPS for s in setups) and not claude_md:
         die("fewer-rules needs a project with a CLAUDE.md for its agents to load: add --claude-md")
     # (M2 reads L1's files: made with the long tasks')
@@ -1146,11 +1155,16 @@ def workday(args, dest, env, clear):
     # are the rise since the last one in the same chat; a /clear starts a new chat at nothing)
     so_far = dict()
 
+    autos = []
+
     def send(text):
-        """One message in; its result event (None: claude ended, or no answer within an hour)."""
+        """One message in; its result event (None: claude ended, or no answer within an hour).
+        Where Fewer's plugin held the message back for a fresh chat (fewer-auto), the answer is the
+        resent message's: the drop's result and the /clear's own empty one are passed over."""
         p.stdin.write(json.dumps(dict(type="user", message=dict(role="user", content=text))) + "\n")
         p.stdin.flush()
         end = time.time() + 3600
+        held = False
         while time.time() < end:
             try:
                 line = q.get(timeout=max(1, end - time.time()))
@@ -1165,6 +1179,13 @@ def workday(args, dest, env, clear):
             if e.get("session_id") and e["session_id"] not in sessions:
                 sessions.append(e["session_id"])
             if e.get("type") == "result":
+                said = e.get("result") or ""
+                if said.startswith(AUTO_DROPPED):
+                    held = True
+                    continue
+                if held and not said.strip() and not e.get("is_error"):
+                    continue
+                autos.append(held)
                 return e
         return None
 
@@ -1186,7 +1207,8 @@ def workday(args, dest, env, clear):
             was_t, was_d = so_far.get(sid, (0, 0))
             now_t, now_d = tokens(e), e.get("total_cost_usd") or 0
             so_far[sid] = (now_t, now_d)
-            msgs.append(dict(tokens=now_t - was_t, dollars=now_d - was_d, so_far=now_t, session=sid, steps=e.get("num_turns"), error=e.get("is_error"), task=k + 1))
+            msgs.append(dict(tokens=now_t - was_t, dollars=now_d - was_d, so_far=now_t, session=sid, steps=e.get("num_turns"), error=e.get("is_error"), task=k + 1,
+                             fresh=bool(autos and autos[-1])))
             last = e
         if stop:
             break
@@ -1240,6 +1262,11 @@ def run_all(work, tasks, runs, setups, model, claude, fewer, project, facts):
                         cfg = re.sub(r"(?m)^sessions\s*=.*$", "sessions = on", open(cp).read())
                         with open(cp, "w") as f:
                             f.write(cfg if re.search(r"(?m)^sessions = on$", cfg) else cfg + "sessions = on\n")
+                    if s in AUTO_SETUPS:
+                        # (Fewer's plugin, and its own /clear turned on in Fewer's config)
+                        args += ["--plugin-dir", PLUGIN_DIR]
+                        with open(os.path.join(store, "config"), "a") as f:
+                            f.write("autoclear = on\n")
                     if s in OLD_SETUPS:
                         # (the chat begun with Fewer off, then Fewer on again: the task reopens it)
                         first = old_chat(dest, store, fewer, args[:1] + ["-p", WARMUP] + args[3:], env)
@@ -1397,11 +1424,11 @@ def old_chats(got):
 def long_chats(got):
     """With long-task runs: each long task's median tokens in each setup, how much fewer than
     Claude Code alone, the right answers and the median compactions of its runs."""
-    have = [s for s in SETUPS + SHORT_SETUPS + CLEAR_SETUPS if any(k[1] == s and k[0] in LONG for k in got)]
+    have = [s for s in SETUPS + SHORT_SETUPS + CLEAR_SETUPS + AUTO_SETUPS if any(k[1] == s and k[0] in LONG for k in got)]
     ts = [t for t in LONG if any(got.get((t, s)) for s in have)]
     if not ts:
         return
-    print("\nThe long tasks (the workday, L3, is the main page's long chat); fewer-short: Fewer with Claude Code's autoCompactWindow at %s; fewer-clear: Fewer, with /clear typed before each new task of the workday:\n" % "{:,}".format(SHORT_WINDOW))
+    print("\nThe long tasks (the workday, L3, is the main page's long chat); fewer-short: Fewer with Claude Code's autoCompactWindow at %s; fewer-clear: Fewer, with /clear typed before each new task of the workday; fewer-auto: Fewer's plugin clears long chats itself, nothing typed:\n" % "{:,}".format(SHORT_WINDOW))
     print("| Task | %s |" % " | ".join(have))
     print("|---|%s" % ("--:|" * len(have)))
     for t in ts:

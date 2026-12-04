@@ -19,6 +19,17 @@
 // none and leaves the figure as it is). /clear takes it away at once (session.end), and the
 // 30-second look sees a compaction take it away; the next reply's measure brings it back.
 //
+// Fewer's own /clear (1.2.17; `autoclear = on` in Fewer's config, off unless set there): once
+// the chat re-reads AUTO_AT tokens a reply, the person's next message starts a fresh chat. The
+// message is held back (prompt.submit's drop: Claude Code shows the reason), then a watcher run
+// by a timer that turn.complete started (Claude Code refuses /clear from prompt.submit, and from a
+// timer that hook starts) runs /clear, so Fewer's handoff carries over where the person was, and
+// sends the message again, as the person's own words, into the fresh chat. Left in the chat: a
+// reply of fewer than AUTO_WORDS words ("yes", "go on": an answer to the last reply), a slash, !
+// or # line, a message with a picture or an @file (a mod's message carries neither), one typed
+// while Claude works, and every message of a chat that started work in the background (a /clear
+// would stop it). Fewer off: nothing.
+//
 // /fewer-install shows the one-line install it runs, asks yes or no, and only on a yes runs it:
 // the same command as Fewer's README. Then it says what the install left: Fewer installed and on
 // (open a new chat), or what to run. With Fewer there already it says so and names fewer update.
@@ -48,6 +59,22 @@ const SHOWN_LINES = 40
 const CLAUDE_NEEDED =
   "Its setup needs Claude Code's `claude` command, and none was found on your PATH or in Claude Code's extension for VS Code, Cursor, Windsurf or VSCodium: " +
   'install Claude Code first (https://code.claude.com/docs/en/setup). '
+
+// Fewer's own /clear: the chat's size, in tokens a reply, from which the next message goes to a
+// fresh chat; a reply shorter than this many words stays; where the message must come from (the
+// terminal's prompt box, an editor's panel or an SDK host, Remote Control); how often the
+// watcher looks for a message held back (milliseconds)
+const AUTO_AT = 80000
+const AUTO_WORDS = 4
+const AUTO_KINDS = ['composer', 'sdk', 'bridge']
+const WATCH_MS = 250
+
+// Fewer's own /clear: on (`autoclear = on`, Fewer not turned off); the message held back until
+// the watcher sends it again; the watcher; whether this chat started work in the background
+let auto = false
+let held = null
+let watcher = null
+let background = false
 
 // The line Fewer wrote, NOT_INSTALLED, or '' (none); whether it is the text of line.json
 let line = ''
@@ -86,8 +113,29 @@ export function register(on) {
   on('turn.complete', async ($, e, next) => {
     const result = await next(e)
     // (a subagent's turn has an agentId: only the main conversation's)
-    if (!e.agentId) await refresh($)
+    if (!e.agentId) {
+      await refresh($)
+      auto = await autoOn($)
+      if (auto) {
+        // (where no session.measure came: the size as Claude Code says it now)
+        size = (await chatSize($)) || size
+        watch($)
+      }
+    }
     return result
+  })
+
+  // Fewer's own /clear: the person's message held back for a fresh chat (the watcher sends it)
+  on('prompt.submit', async ($, e, next) => {
+    if (!clearsFirst(e)) return next(e)
+    held = e.text
+    return { drop: `Fewer: this chat re-reads ${short(size)} tokens a reply, so your message goes to a fresh chat; where you were is carried over` }
+  })
+
+  // Work started in the background: a /clear would stop it, so this chat is not cleared
+  on('tool.call', { tool: ['Bash', 'Agent', 'Monitor'] }, ($, e, next) => {
+    if (!e.agentId && (e.tool === 'Monitor' || e.input?.run_in_background === true)) background = true
+    return next(e)
   })
 
   // After each reply of the main conversation, the chat's size (a subagent's turn raises none)
@@ -101,6 +149,7 @@ export function register(on) {
   on('session.end', ($, e, next) => {
     if (e.reason === 'clear' || e.reason === 'resume') {
       size = 0
+      background = false
       draw($)
     }
     return next(e)
@@ -124,6 +173,62 @@ export function register(on) {
     // Printed for the person only: Claude does not read it, and no turn starts
     return { text, isTextDisplayOnly: true }
   })
+}
+
+// ------------------------------------------------------------------ Fewer's own /clear
+
+// Whether Fewer clears long chats itself: `autoclear = on` in its config, Fewer not turned off
+async function autoOn($) {
+  try {
+    const dir = await store($)
+    const file = dir ? join(dir, 'config') : ''
+    // (looked for first: a read of a missing file is an error in Claude Code's debug log)
+    if (!file || !(await $.fs.exists(file))) return false
+    const cfg = await $.fs.read(file)
+    return stateOf(cfg) !== 'off' && setting(cfg, 'autoclear').toLowerCase() === 'on'
+  } catch {
+    return false
+  }
+}
+
+// Whether this message goes to a fresh chat (the header's rules)
+function clearsFirst(e) {
+  if (!auto || !watcher || held !== null || background || size < AUTO_AT) return false
+  if (!AUTO_KINDS.includes(e.origin?.kind) || e.command || e.isMeta || e.turnId || e.attachments?.length) return false
+  const text = typeof e.text === 'string' ? e.text.trim() : ''
+  if (/^[/!#]/.test(text) || /(^|\s)@\S/.test(text)) return false
+  return text.split(/\s+/).length >= AUTO_WORDS
+}
+
+// The watcher, started at the end of a reply of the main conversation: a timer of turn.complete
+// may run /clear, a timer of prompt.submit may not
+function watch($) {
+  if (watcher) return
+  watcher = $.clock.every(WATCH_MS, () => {
+    if (held !== null) void resend($)
+  })
+}
+
+// /clear, then the message held back sent again as the person's own words; where that cannot be
+// sent, it goes back into the prompt box, and the person is told
+async function resend($) {
+  const text = held
+  watcher?.cancel()
+  watcher = null
+  try {
+    await $.command.run({ command: 'clear' })
+  } catch {
+    // (not cleared: the message goes on in this chat)
+  }
+  try {
+    await $.prompt.submit({ text, asUser: true })
+    $.ui.toast('Fewer started a fresh chat for your message; where you were is carried over (fewer autoclear off: never)', { timeoutMs: 8000 })
+  } catch {
+    await $.prompt.fill({ text, mode: 'replace' }).catch(() => {})
+    $.ui.toast('Fewer could not send your message to a fresh chat: it is back in the prompt box, send it again', { timeoutMs: 8000 })
+  } finally {
+    held = null
+  }
 }
 
 // ------------------------------------------------------------------ the line
