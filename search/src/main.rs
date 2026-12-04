@@ -280,7 +280,8 @@ Network (fewer looks host names up itself; curl reads; Claude Code calls its own
                           a product's to endoflife.date, DevDocs' indexes downloaded (kept a
                           week); else Claude Code's own search
   helper, workflow, look  run Claude Code
-  update                  git pull, in the folder fewer was built from
+  update                  git pull, in the folder fewer was built from; for Homebrew's install,
+                          brew update and brew upgrade fewer
 Nothing else goes on the network, and fewer never signs in anywhere. Your add-ons (MCP servers)
 and claude.ai's connectors are Claude Code's own: with fewer on Claude uses them as usual.";
 

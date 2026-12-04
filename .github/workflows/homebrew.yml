@@ -1,0 +1,174 @@
+name: homebrew
+# Fewer installed with Homebrew, as `brew install hazemdawahi/fewer/fewer` will install it once the
+# tap is published, from this branch: built for the runner, packed as a release packs it, and the
+# formula packaging/homebrew/formula.sh fills pointing at those tarballs, in a local tap. Then
+# fewer --version, fewer install --yes with a stand-in claude (tests/data/claude-stub, through
+# FEWER_CLAUDE_BIN), fewer update through the real brew (brew update, then brew upgrade fewer to
+# a newer version of the same formula, which moves the program to another Cellar folder; then,
+# with HOMEBREW_NO_AUTO_UPDATE set, brew upgrade fewer alone to the next one), fewer uninstall
+# --yes, brew uninstall fewer. Claude Code's side must name Homebrew's link, <prefix>/bin/fewer,
+# never the Cellar.
+# By hand: gh workflow run homebrew --ref BRANCH (GitHub starts a workflow by hand only once it
+# is on main); and on each push to a release's test branch, rel-<version>-test.
+on:
+  workflow_dispatch:
+  push:
+    branches: ['rel-*-test']
+jobs:
+  brew:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-26, target: aarch64-apple-darwin }
+          - { os: ubuntu-24.04, target: x86_64-unknown-linux-musl }
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        # (bash -eo pipefail: a failing command fails the step, in a pipe too)
+        shell: bash
+    env:
+      # (no auto-update before brew install and brew upgrade: the local tap's formula as written
+      # here. fewer update keeps this switch too, and runs no brew update while it is set; the
+      # update step runs it once without it, when brew update passes over the local tap, which
+      # has no git)
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+      HOMEBREW_NO_ANALYTICS: '1'
+      HOMEBREW_NO_ENV_HINTS: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - name: Homebrew on PATH (Linux's runner has it in /home/linuxbrew/.linuxbrew, off PATH)
+        if: runner.os == 'Linux'
+        run: echo /home/linuxbrew/.linuxbrew/bin >> "$GITHUB_PATH"
+      - name: Rust for ${{ matrix.target }}
+        run: rustup target add ${{ matrix.target }}
+      - name: musl tools
+        if: contains(matrix.target, 'musl')
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - name: Build fewer-pack and fewer
+        run: |
+          cargo build --release --locked --target ${{ matrix.target }}
+          (cd search && cargo build --release --locked --target ${{ matrix.target }})
+      - name: The release's tarballs, made here, and formulas pointing at them
+        run: |
+          dist="$RUNNER_TEMP/dist"
+          mkdir -p "$dist/stage"
+          cp target/${{ matrix.target }}/release/fewer-pack search/target/${{ matrix.target }}/release/fewer "$dist/stage/"
+          version=$("$dist/stage/fewer" --version | cut -d' ' -f2)
+          # (this runner's build under each of the formula's four names: brew downloads this
+          # system's one)
+          for t in aarch64-apple-darwin x86_64-apple-darwin aarch64-unknown-linux-musl x86_64-unknown-linux-musl; do
+            tar -C "$dist/stage" -czf "$dist/fewer-$t.tar.gz" fewer fewer-pack
+          done
+          (cd "$dist" && if command -v sha256sum >/dev/null; then sha256sum fewer-*.tar.gz; else shasum -a 256 fewer-*.tar.gz; fi) > "$dist/SHA256SUMS"
+          cat "$dist/SHA256SUMS"
+          FEWER_DOWNLOAD="file://$dist" sh packaging/homebrew/formula.sh -o "$dist/fewer.rb" "v$version" "$dist/SHA256SUMS"
+          # (newer versions of the same programs: what fewer update's brew upgrade gets, twice)
+          FEWER_DOWNLOAD="file://$dist" sh packaging/homebrew/formula.sh -o "$dist/fewer-newer.rb" "v$version.1" "$dist/SHA256SUMS"
+          FEWER_DOWNLOAD="file://$dist" sh packaging/homebrew/formula.sh -o "$dist/fewer-newer2.rb" "v$version.2" "$dist/SHA256SUMS"
+          ruby -c "$dist/fewer.rb"
+          cat "$dist/fewer.rb"
+          {
+            echo "DIST=$dist"
+            echo "VERSION=$version"
+          } >> "$GITHUB_ENV"
+      - name: brew install, from a local tap
+        run: |
+          brew tap-new --no-git local/fewer
+          tap=$(brew --repository local/fewer)
+          cp "$DIST/fewer.rb" "$tap/Formula/fewer.rb"
+          brew install local/fewer/fewer
+          brew test local/fewer/fewer
+          brew info local/fewer/fewer
+          prefix=$(brew --prefix)
+          ls -l "$prefix/bin/fewer" "$prefix/bin/fewer-pack"
+          "$prefix/bin/fewer" --version
+          # (a stand-in claude, keeping its records beside it; Claude Code's folder and the store, made up)
+          work="$RUNNER_TEMP/fewer"
+          mkdir -p "$work/stub"
+          cp search/tests/data/claude-stub "$work/stub/claude"
+          chmod 755 "$work/stub/claude"
+          {
+            echo "TAP=$tap"
+            echo "PREFIX=$prefix"
+            echo "WORK=$work"
+            echo "FEWER_CLAUDE_BIN=$work/stub/claude"
+            echo "FEWER_CLAUDE_DIR=$work/claude"
+            echo "FEWER_HOME=$work/store"
+          } >> "$GITHUB_ENV"
+      - name: fewer install --yes
+        run: |
+          "$PREFIX/bin/fewer" install --yes
+          link="$PREFIX/bin/fewer"
+          grep -qx "command=$link" "$WORK/stub/server-fewer"
+          grep -q "$link hook " "$WORK/claude/settings.json"
+          grep -qx 'install.from = homebrew' "$WORK/store/config"
+          grep -qx "install.bin = $PREFIX/bin" "$WORK/store/config"
+          if grep -rl Cellar "$WORK/claude" "$WORK/stub/server-fewer" "$WORK/store/config"; then
+            echo "Claude Code's side names the Cellar"
+            exit 1
+          fi
+      - name: Another fewer on PATH (the one-line install's place)
+        run: |
+          # (a folder outside HOME: fewer writes a path under HOME with ~, and the runners'
+          # RUNNER_TEMP is under HOME)
+          other=/tmp/fewer-other/bin
+          mkdir -p "$other"
+          cp "$DIST/stage/fewer" "$other/fewer"
+          PATH="$other:$PATH" "$PREFIX/bin/fewer" install --dry-run > "$RUNNER_TEMP/both.out"
+          cat "$RUNNER_TEMP/both.out"
+          # (its lines joined, as fewer wraps them at spaces)
+          said=$(tr '\n' ' ' < "$RUNNER_TEMP/both.out")
+          case "$said" in
+            *"Another fewer is on your PATH: $other/fewer. Claude Code will use this one: $PREFIX/bin/fewer (Homebrew's). \`fewer\` in a terminal runs $other/fewer, the first on PATH."*) ;;
+            *) echo "install did not say which fewer Claude Code will use"; exit 1 ;;
+          esac
+          rm -r /tmp/fewer-other
+      - name: fewer update, through brew
+        run: |
+          real() { python3 -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$1"; }
+          # (as most people run it, without HOMEBREW_NO_AUTO_UPDATE: brew update, which passes over
+          # the local tap, then brew upgrade fewer to the newer formula)
+          cp "$DIST/fewer-newer.rb" "$TAP/Formula/fewer.rb"
+          old=$(real "$PREFIX/bin/fewer")
+          env -u HOMEBREW_NO_AUTO_UPDATE "$PREFIX/bin/fewer" update | tee "$RUNNER_TEMP/update.out"
+          grep -qx "Getting the new version of Fewer (brew update, then brew upgrade fewer)..." "$RUNNER_TEMP/update.out"
+          new=$(real "$PREFIX/bin/fewer")
+          echo "before: $old"
+          echo "after: $new"
+          case "$new" in
+            */Cellar/fewer/"$VERSION.1"/bin/fewer) ;;
+            *) echo "brew upgrade did not move fewer to $VERSION.1"; exit 1 ;;
+          esac
+          if [ -e "$old" ]; then echo "(the old version's folder is still there)"; fi
+          # (with HOMEBREW_NO_AUTO_UPDATE set, as in this job: no brew update, said; brew upgrade
+          # fewer to the next formula all the same)
+          cp "$DIST/fewer-newer2.rb" "$TAP/Formula/fewer.rb"
+          "$PREFIX/bin/fewer" update | tee "$RUNNER_TEMP/update2.out"
+          grep -qx "HOMEBREW_NO_AUTO_UPDATE is set, so fewer update does not run brew update: brew upgrade fewer sees the versions Homebrew knew at your last brew update." "$RUNNER_TEMP/update2.out"
+          grep -qx "Getting the new version of Fewer (brew upgrade fewer)..." "$RUNNER_TEMP/update2.out"
+          new=$(real "$PREFIX/bin/fewer")
+          echo "after the second: $new"
+          case "$new" in
+            */Cellar/fewer/"$VERSION.2"/bin/fewer) ;;
+            *) echo "brew upgrade did not move fewer to $VERSION.2"; exit 1 ;;
+          esac
+          "$PREFIX/bin/fewer" --version
+          grep -qx "command=$PREFIX/bin/fewer" "$WORK/stub/server-fewer"
+          grep -q "$PREFIX/bin/fewer hook " "$WORK/claude/settings.json"
+          if grep -rl Cellar "$WORK/claude" "$WORK/stub/server-fewer" "$WORK/store/config"; then
+            echo "Claude Code's side names the Cellar"
+            exit 1
+          fi
+      - name: fewer uninstall --yes, then brew uninstall fewer
+        run: |
+          "$PREFIX/bin/fewer" uninstall --yes | tee "$RUNNER_TEMP/uninstall.out"
+          [ "$(tail -n 1 "$RUNNER_TEMP/uninstall.out")" = "To remove Fewer's programs too, which Homebrew installed: brew uninstall fewer" ]
+          [ ! -e "$WORK/stub/server-fewer" ]
+          "$PREFIX/bin/fewer" --version
+          brew uninstall fewer
+          [ ! -e "$PREFIX/bin/fewer" ]
+          # (the older versions brew upgrade kept where its cleanup is off, as on the macOS
+          # runner; Linux's brew removed them at each upgrade)
+          if brew list --versions fewer; then brew uninstall --force fewer; fi
+          brew untap local/fewer

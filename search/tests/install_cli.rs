@@ -2,7 +2,9 @@
 //! (checks/install_check.py checks the questions, with a terminal from Python's pty module):
 //! claude found through FEWER_CLAUDE_BIN (a path, or a name on PATH), or missing; in development
 //! nothing without FEWER_CLAUDE_BIN, and never the claude of an editor's Claude Code extension;
-//! the exact `claude mcp add` arguments; no --yes; --dry-run; no store.
+//! the exact `claude mcp add` arguments; no --yes; --dry-run; no store; Homebrew's install,
+//! update and uninstall (this program in a made-up Cellar, run through its link, with a stand-in
+//! brew: never the computer's own Homebrew).
 //!
 //! claude is always the stub (tests/data/claude-stub), copied into the target folder's tmp/
 //! (CARGO_TARGET_TMPDIR); the PATH given to the program is checked to hold no other claude,
@@ -49,7 +51,12 @@ impl Case {
     /// The program with a clean environment: PATH without claude, HOME and the store in this
     /// case's folder, claude given by FEWER_CLAUDE_BIN.
     fn cmd(&self, args: &[&str]) -> Command {
-        let mut c = Command::new(BIN);
+        self.cmd_of(Path::new(BIN), args)
+    }
+
+    /// The same, run as `prog` (Homebrew's link to a copy of it).
+    fn cmd_of(&self, prog: &Path, args: &[&str]) -> Command {
+        let mut c = Command::new(prog);
         c.args(args)
             .env_clear().env("FEWER_DEV", "1")
             .env("PATH", SYSTEM_PATH)
@@ -289,6 +296,96 @@ fn on_after_a_no_makes_installs_changes() {
     let out = ok(&cmd(&["uninstall", "--yes"]));
     assert!(out.contains("\nRemoved from Claude Code.\n") && out.contains(&format!("\n✓ Removed fewer and fewer-pack from {}.\n", bin.display())), "{out}");
     assert!(c.registered().is_none() && !claude.join("commands").exists() && !claude.join("settings.json").exists() && fs::read_dir(&bin).unwrap().count() == 0);
+    c.done();
+}
+
+/// A stand-in for Homebrew's brew, never the computer's own: it records its arguments beside
+/// the prefix's folders, `update` finds nothing new, and `upgrade fewer` moves fewer's one version
+/// in the Cellar to a newer folder and points the links at it, as brew upgrade does (the old
+/// folder gone).
+const BREW: &str = r#"#!/bin/sh
+p=$(cd "$(dirname "$0")/.." && pwd)
+printf '%s\n' "$*" >> "$p/brew-calls"
+if [ "$*" = update ]; then echo "Already up-to-date."; exit 0; fi
+[ "$*" = "upgrade fewer" ] || exit 1
+cd "$p/Cellar/fewer" || exit 1
+old=$(ls)
+new=$old.1
+mv "$old" "$new"
+for n in fewer fewer-pack; do ln -sfn "../Cellar/fewer/$new/bin/$n" "$p/bin/$n"; done
+ln -sfn "../Cellar/fewer/$new" "$p/opt/fewer"
+echo "==> Upgrading fewer $old -> $new"
+"#;
+
+#[test]
+fn homebrews_install_update_and_uninstall() {
+    // Homebrew's install, made up in the case's folder: this program in a Cellar, as Homebrew
+    // installs it, with its links and the stand-in brew in the prefix's bin/. Claude Code is given
+    // the link, never the Cellar's path, and the store records Homebrew; update runs the prefix's
+    // brew, then the new version's install through the link; uninstall leaves the programs to
+    // Homebrew and says the command that removes them. Without brew, update says what to run;
+    // while Fewer is not set up, the update leaves Claude Code as it is
+    let c = Case::new("homebrew");
+    let claude = c.base.join("claude");
+    let prefix = fs::canonicalize(&c.base).unwrap().join("brew");
+    let keg = prefix.join("Cellar").join("fewer").join("1.2.14").join("bin");
+    for d in [&keg, &prefix.join("bin"), &prefix.join("opt")] {
+        fs::create_dir_all(d).unwrap();
+    }
+    fs::copy(BIN, keg.join("fewer")).unwrap();
+    fs::write(keg.join("fewer-pack"), "#!/bin/sh\n").unwrap();
+    fs::set_permissions(keg.join("fewer-pack"), fs::Permissions::from_mode(0o755)).unwrap();
+    for n in ["fewer", "fewer-pack"] {
+        std::os::unix::fs::symlink(format!("../Cellar/fewer/1.2.14/bin/{n}"), prefix.join("bin").join(n)).unwrap();
+    }
+    std::os::unix::fs::symlink("../Cellar/fewer/1.2.14", prefix.join("opt").join("fewer")).unwrap();
+    let brew = prefix.join("bin").join("brew");
+    fs::write(&brew, BREW).unwrap();
+    fs::set_permissions(&brew, fs::Permissions::from_mode(0o755)).unwrap();
+    let link = prefix.join("bin").join("fewer");
+    let run = |args: &[&str]| c.cmd_of(&link, args).env("FEWER_CLAUDE_DIR", &claude).output().unwrap();
+    let home = c.home.display().to_string();
+    let no_cellar = |what: &str, text: &str| assert!(!text.contains("Cellar"), "{what} names the Cellar: {text}");
+    // install: the link, everywhere Claude Code is given the program
+    let out = ok(&run(&["install", "--yes"]));
+    assert_eq!(c.registered().unwrap(), format!("scope=user\ncommand={}\narg=mcp\nenv=FEWER_HOME={home}\n", link.display()));
+    let settings = fs::read_to_string(claude.join("settings.json")).unwrap();
+    assert!(settings.contains(&format!("FEWER_HOME={home} {} hook ", link.display())), "{settings}");
+    no_cellar("install", &out);
+    no_cellar("settings.json", &settings);
+    for dir in ["agents", "commands"] {
+        for f in fs::read_dir(claude.join(dir)).unwrap() {
+            no_cellar(dir, &fs::read_to_string(f.unwrap().path()).unwrap());
+        }
+    }
+    let cfg = fs::read_to_string(c.home.join("config")).unwrap();
+    assert!(cfg.contains("\ninstall.from = homebrew\n") && cfg.contains(&format!("\ninstall.bin = {}\n", prefix.join("bin").display())), "{cfg}");
+    // update: brew update, then brew upgrade fewer (the prefix's brew), then the new version's
+    // install through the link
+    let o = run(&["update"]);
+    let out = ok(&o);
+    assert_eq!(fs::read_to_string(prefix.join("brew-calls")).unwrap(), "update\nupgrade fewer\n");
+    // (the new version's install, as an update's: fewer on already, its own MCP server kept off)
+    assert!(out.starts_with("Getting the new version of Fewer (brew update, then brew upgrade fewer)...\nAlready up-to-date.\n==> Upgrading fewer 1.2.14 -> 1.2.14.1\n\nfewer's MCP server is left as it is: ") && out.contains("\nfewer is on already in ") && out.ends_with("\nYour Fewer map: fewer analyze (after 10 chats; 0 so far)\n"), "{out}");
+    assert!(!prefix.join("Cellar/fewer/1.2.14").exists() && fs::canonicalize(&link).unwrap().starts_with(prefix.join("Cellar/fewer/1.2.14.1")));
+    assert_eq!(c.registered().unwrap(), format!("scope=user\ncommand={}\narg=mcp\nenv=FEWER_HOME={home}\n", link.display()));
+    assert_eq!(fs::read_to_string(claude.join("settings.json")).unwrap(), settings);
+    // uninstall: Claude Code's side out, the programs left to Homebrew, its command said last
+    let out = ok(&run(&["uninstall", "--yes"]));
+    assert!(out.contains("\nRemoved from Claude Code.\n") && out.ends_with(&format!("Kept what fewer saved, in {home} (to delete it: rm -r {home}).\nTo remove Fewer's programs too, which Homebrew installed: brew uninstall fewer\n")), "{out}");
+    assert!(c.registered().is_none() && link.exists() && prefix.join("bin").join("fewer-pack").exists());
+    // the update now, with HOMEBREW_NO_AUTO_UPDATE set (the person's switch: no brew update, and
+    // that said): the new version, and Claude Code left as it is (Fewer is not in it)
+    let n = c.calls().len();
+    let out = ok(&c.cmd_of(&link, &["update"]).env("FEWER_CLAUDE_DIR", &claude).env("HOMEBREW_NO_AUTO_UPDATE", "1").output().unwrap());
+    assert!(out == "HOMEBREW_NO_AUTO_UPDATE is set, so fewer update does not run brew update: brew upgrade fewer sees the versions Homebrew knew at your last brew update.\nGetting the new version of Fewer (brew upgrade fewer)...\n==> Upgrading fewer 1.2.14.1 -> 1.2.14.1.1\n\nFewer is not in Claude Code, so the update leaves Claude Code as it is. To put Fewer into Claude\nCode: fewer install\n", "{out}");
+    assert!(c.calls().len() == n && c.registered().is_none());
+    assert_eq!(fs::read_to_string(prefix.join("brew-calls")).unwrap(), "update\nupgrade fewer\nupgrade fewer\n");
+    // without brew: what to run, nothing else
+    fs::remove_file(&brew).unwrap();
+    let o = run(&["update"]);
+    assert_eq!((o.status.code(), text(&o.stdout), text(&o.stderr)), (Some(1), String::new(), format!("fewer update: brew was not found, and Homebrew installed this Fewer (in {}). To update it: brew update && brew upgrade fewer, then fewer install (it brings Claude Code's side up to the new version).\n", prefix.display())));
+    assert_eq!(fs::read_to_string(prefix.join("brew-calls")).unwrap(), "update\nupgrade fewer\nupgrade fewer\n");
     c.done();
 }
 

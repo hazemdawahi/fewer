@@ -1394,9 +1394,10 @@ ends, answer with its result: exact names, numbers, paths, errors."
 
 /// How a printed command names this fewer, as the lean rules do: `fewer` when PATH
 /// finds this program, else its whole path (a read-on line naming a
-/// program that is not there cost a step).
+/// program that is not there cost a step); Homebrew's link for Homebrew's install, never the
+/// Cellar's folder that the next brew upgrade removes (install::brew_link).
 pub fn me() -> String {
-    let exe = std::env::current_exe().ok().and_then(|p| p.to_str().map(str::to_string)).unwrap_or_else(|| "fewer".into());
+    let exe = crate::install::brew_link().or_else(|| std::env::current_exe().ok()).and_then(|p| p.to_str().map(str::to_string)).unwrap_or_else(|| "fewer".into());
     command_word(&exe, std::env::var_os("PATH").as_deref())
 }
 

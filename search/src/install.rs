@@ -64,6 +64,23 @@
 //! begun with fewer keeps fewer's rules when it is reopened. `fewer off` leaves the plugin: it
 //! draws no line while fewer is off.
 //!
+//! Homebrew (`brew install hazemdawahi/fewer/fewer`, the formula in packaging/homebrew/): found
+//! from where this program really is, inside Homebrew's Cellar in fewer/<version>/bin (homebrew;
+//! the Cellar is the folder named Cellar, or the one HOMEBREW_CELLAR names, so that install.sh's
+//! /opt/fewer/1.2.14/bin is no Cellar), on Mac and Linux. Claude Code is then given Homebrew's
+//! link, <prefix>/bin/fewer (Brew::link), never the Cellar's path, which the next brew upgrade
+//! removes; after a yes the store records install.from = homebrew and install.bin = <prefix>/bin
+//! (a no keeps nothing: the person ran fewer install, as the formula's caveats say), unless it
+//! records another install whose fewer is still there, such as the one-line install's, or another
+//! fewer than Homebrew's is on PATH (brew_may_record: 1.0.0 to 1.2.14 uninstall the programs in
+//! the record's install.bin, Homebrew's links too). The install an update runs after another
+//! installer's no keeps that installer's record as it is. `fewer update` runs brew update (not
+//! with HOMEBREW_NO_AUTO_UPDATE set: the person's switch, said), then brew upgrade fewer, then the
+//! new version's own install (update_by_brew); uninstall leaves Homebrew's programs to it and ends
+//! with the command that removes them (BREW_UNINSTALL). With Homebrew's fewer and another on PATH
+//! (the one-line install's ~/.local/bin/fewer), install says which one Claude Code will use, or
+//! only which one this is when fewer's MCP server runs another (others_said).
+//!
 //! Nothing else changes in Claude Code: no CLAUDE.md line. claude runs with its stdin on /dev/null, so it never reads an answer meant for us, and
 //! its stdout and stderr go through one pipe, so its output is shown whole and in order after
 //! it ends (and at most 2 s later: a process it leaves running never keeps install waiting).
@@ -199,6 +216,9 @@ Fewer's Claude Code plugin (one line above the prompt with what Fewer saved, and
 /fewer-install); with --yes it only says how to add it in a chat. Run again (fewer update does),
 it brings fewer's files up to this version and leaves fewer on or off as you set it. Its last
 line is your Fewer map (fewer analyze): its page once you have 10 chats, else how many so far.
+Installed with Homebrew, Claude Code is given Homebrew's link (<prefix>/bin/fewer), which brew
+upgrade keeps; with Homebrew's fewer and another on your PATH, it says which one Claude Code
+will use.
 
   --dry-run   print what would change; change nothing
   --yes       answer the question yes (for scripts and agents)
@@ -218,7 +238,8 @@ Code's settings.json (a copy of the file is kept), its agents' files and its sla
 and Fewer's plugin and its marketplace when install added them.
 Then it removes the programs install.sh put in (fewer and fewer-pack) and the PATH line it
 added, and asks whether to delete what fewer saved too (kept with --yes, or with no one to
-ask). After a no to the one-line install or install.sh (not run with sudo), while Fewer is not
+ask). Homebrew's programs stay: its last line is the command that removes them (brew uninstall
+fewer). After a no to the one-line install or install.sh (not run with sudo), while Fewer is not
 set up, Fewer put nothing in Claude Code, and the same question covers the programs and the PATH
 line. When claude is not found, fewer is still taken out and it says how to remove the MCP
 server later. The exit status is 0 when all of it was taken out; 3 when Claude Code was not
@@ -269,6 +290,13 @@ pub struct Setup {
     /// `sudo sh install.sh /usr/local`; a no then keeps nothing in the store (said_no), which root
     /// would own
     pub under_sudo: bool,
+    /// Homebrew's install this program is in (homebrew): `me` is then its link, `given` its
+    /// record (brew_places)
+    pub brew: Option<Brew>,
+    /// every fewer program on PATH, in its order (fewers_on; Mac and Linux): install says which
+    /// one Claude Code will use when one of them is another than this one, and this one or another
+    /// is Homebrew's (others_said)
+    pub on_path: Vec<PathBuf>,
 }
 
 impl Setup {
@@ -279,17 +307,20 @@ impl Setup {
             Some(Ok((p, Some(e)))) => Some((p.clone().into_os_string(), *e)),
             _ => None,
         };
+        let brew = homebrew();
         Setup {
             claude: found.map(|f| f.map(|(p, _)| p)),
             claude_from: editor.as_ref().map(|(_, e)| *e),
             claude_shown: editor.map(|(p, _)| p).or(var).unwrap_or_else(|| "claude".into()),
-            me: own_path(),
+            me: brew.as_ref().and_then(Brew::link).map(Ok).unwrap_or_else(own_path),
             home: store::home(),
             home_var: std::env::var_os("FEWER_HOME").filter(|v| !v.is_empty()),
             places: Places::from_env(),
-            given: given_places(),
+            given: brew.as_ref().map(brew_places).unwrap_or_else(given_places),
             updating: std::env::var_os("FEWER_UPDATE").is_some_and(|v| v == "1"),
             under_sudo: std::env::var_os("SUDO_UID").is_some(),
+            brew,
+            on_path: if cfg!(unix) { fewers_on(std::env::var_os("PATH").as_deref()) } else { Vec::new() },
         }
     }
 }
@@ -430,7 +461,13 @@ fn map_line(s: &Setup, o: Opts, code: i32, wait: Duration) -> Option<String> {
 /// too, and changes nothing in Claude Code: said_no.)
 fn record_places(s: &Setup) {
     let Ok(home) = &s.home else { return };
-    if config::get(&config::read(home), "savers.on").is_none() {
+    let cfg = config::read(home);
+    if config::get(&cfg, "savers.on").is_none() {
+        return;
+    }
+    // (Homebrew's install beside another install's fewer: the store's record is left as it is,
+    // brew_may_record)
+    if s.brew.is_some() && !brew_may_record(s, &cfg) {
         return;
     }
     for (key, v) in &s.given {
@@ -452,9 +489,46 @@ fn given_places() -> Vec<(&'static str, String)> {
 
 /// Whether an installer runs this install: install.sh, get.sh and get.ps1 (and so `fewer update`,
 /// which runs them) give FEWER_FROM, where fewer came from, with where they put it. A plain `fewer
-/// install` does not, FEWER_BIN_DIR exported or not: its no keeps nothing (said_no).
+/// install` does not, FEWER_BIN_DIR exported or not: its no keeps nothing (said_no). Nor does
+/// Homebrew's install, which the person puts into Claude Code with fewer install themselves.
 fn by_installer(s: &Setup) -> bool {
-    s.given.iter().any(|(key, _)| *key == "install.from")
+    s.brew.is_none() && s.given.iter().any(|(key, _)| *key == "install.from")
+}
+
+/// Where Homebrew's install is, as the store keeps it once fewer is in Claude Code
+/// (record_places): install.from = homebrew, install.bin = <prefix>/bin.
+fn brew_places(b: &Brew) -> Vec<(&'static str, String)> {
+    let mut v = vec![("install.from", HOMEBREW.to_string())];
+    if let Some(bin) = b.bin().to_str() {
+        v.push(("install.bin", bin.to_string()));
+    }
+    v
+}
+
+/// Whether the store's record says Homebrew installed fewer (install.from = homebrew).
+fn brew_recorded(cfg: &[(String, String)]) -> bool {
+    config::get(cfg, "install.from") == Some(HOMEBREW)
+}
+
+/// The fewer of another install than Homebrew's that the store's record names (install.bin, by
+/// any installer but Homebrew), while it is there and is not Homebrew's (homebrews): the one-line
+/// install's ~/.local/bin/fewer, say.
+fn recorded_other(cfg: &[(String, String)]) -> Option<PathBuf> {
+    let bin = config::get(cfg, "install.bin").filter(|_| !brew_recorded(cfg))?;
+    let p = Path::new(bin).join(format!("fewer{}", std::env::consts::EXE_SUFFIX));
+    (is_program(&p) && !homebrews(&p)).then_some(p)
+}
+
+/// Whether Homebrew's install may write its record (brew_places) into the store (`cfg`, its
+/// config): not while the store records another install whose fewer is still there
+/// (recorded_other), whose own update and uninstall go by that record, nor while a fewer that is
+/// not Homebrew's is on PATH (`s.on_path`), which may have recorded nothing (1.2.13 and older keep
+/// nothing after a no). Every version from 1.0.0 to 1.2.14 uninstalls the fewer and fewer-pack of
+/// the record's install.bin, Homebrew's links too (is_file follows them), so no copy of one of
+/// them may find Homebrew's folder there. Homebrew's own update and uninstall find Homebrew from
+/// where they run, with a record or without.
+fn brew_may_record(s: &Setup, cfg: &[(String, String)]) -> bool {
+    recorded_other(cfg).is_none() && s.on_path.iter().all(|p| homebrews(p))
 }
 
 /// The store's record of a no to install's question ("no"), kept with where the installer put
@@ -513,16 +587,30 @@ pub fn cmd_uninstall(args: Vec<OsString>) -> i32 {
     }
 }
 
-/// After fewer is out of Claude Code: the programs install.sh put in (only fewer and fewer-pack,
-/// only in the folder it recorded), the PATH line it added (only its own two lines), and, asked
-/// in a terminal (never with --yes), what fewer saved (`memory clear`, then its settings; after
-/// a no to install's question, their lock too).
+/// The line uninstall ends with for Homebrew's install (by where this program is, or by the
+/// store's record): its programs stay, for Homebrew to remove.
+const BREW_UNINSTALL: &str = "To remove Fewer's programs too, which Homebrew installed: brew uninstall fewer";
+
+/// After fewer is out of Claude Code: what the installer put in and what fewer saved
+/// (remove_installed), then, for Homebrew's install, BREW_UNINSTALL.
 fn remove_the_rest(s: &Setup, o: Opts, cfg: &[(String, String)], t: &mut Talk) -> io::Result<i32> {
-    if let Some(bin) = config::get(cfg, "install.bin").map(PathBuf::from) {
+    let code = remove_installed(s, o, cfg, t)?;
+    if s.brew.is_some() || brew_recorded(cfg) {
+        writeln!(t.out, "{BREW_UNINSTALL}")?;
+    }
+    Ok(code)
+}
+
+/// The programs install.sh put in (only fewer and fewer-pack, only in the folder it recorded;
+/// never Homebrew's, by its record or by where they really are), the PATH line it added (only
+/// its own two lines), and, asked in a terminal (never with --yes), what fewer saved (`memory
+/// clear`, then its settings; after a no to install's question, their lock too).
+fn remove_installed(s: &Setup, o: Opts, cfg: &[(String, String)], t: &mut Talk) -> io::Result<i32> {
+    if let Some(bin) = config::get(cfg, "install.bin").map(PathBuf::from).filter(|_| !brew_recorded(cfg)) {
         let mut gone = Vec::new();
         for name in ["fewer", "fewer-pack"] {
             let p = bin.join(format!("{name}{}", std::env::consts::EXE_SUFFIX));
-            if p.is_file() {
+            if p.is_file() && !homebrews(&p) {
                 match remove_program(&p) {
                     Ok(()) => gone.push(name),
                     Err(e) => writeln!(t.err, "fewer uninstall: {} could not be removed: {e}", p.display())?,
@@ -597,11 +685,21 @@ fn remove_the_rest(s: &Setup, o: Opts, cfg: &[(String, String)], t: &mut Talk) -
 /// What remove_the_rest takes away of what the installer put in, by the store's record (`cfg`),
 /// in words for uninstall's screen after a no (uninstall_after_no): the programs in the folder it
 /// recorded that are there, its PATH line while the startup file has it (path_line_in), and on
-/// Windows its entry in the user PATH. None when there is none of them.
+/// Windows its entry in the user PATH. None when there is none of them, and for Homebrew's
+/// install (remove_installed leaves its programs to Homebrew).
 fn rest_said(cfg: &[(String, String)]) -> Option<String> {
     let bin = PathBuf::from(config::get(cfg, "install.bin")?);
+    if brew_recorded(cfg) {
+        return None;
+    }
     let mut parts = Vec::new();
-    let names: Vec<&str> = ["fewer", "fewer-pack"].into_iter().filter(|n| bin.join(format!("{n}{}", std::env::consts::EXE_SUFFIX)).is_file()).collect();
+    let names: Vec<&str> = ["fewer", "fewer-pack"]
+        .into_iter()
+        .filter(|n| {
+            let p = bin.join(format!("{n}{}", std::env::consts::EXE_SUFFIX));
+            p.is_file() && !homebrews(&p)
+        })
+        .collect();
     if !names.is_empty() {
         parts.push(format!("{} from {}", names.join(" and "), tilde(&bin)));
     }
@@ -681,13 +779,13 @@ pub fn get_line() -> String {
     if cfg!(windows) { format!("irm {GET_PS1_URL} | iex (in PowerShell)") } else { format!("curl -fsSL {GET_URL} | sh") }
 }
 
-/// `fewer update`: the new version, the way this one came (the ready-made programs downloaded
-/// again by the release's install.sh; else git pull where install.sh built it, built and
-/// installed again), Claude Code's side brought up to it (`--yes`: the update was asked for;
-/// fewer stays on or off as it was).
+/// `fewer update`: the new version, the way this one came (Homebrew's brew upgrade:
+/// update_by_brew; the ready-made programs downloaded again by the release's install.sh; else
+/// git pull where install.sh built it, built and installed again), Claude Code's side brought up
+/// to it (`--yes`: the update was asked for; fewer stays on or off as it was).
 pub fn cmd_update(args: Vec<OsString>) -> i32 {
     if args.iter().any(|a| a == "-h" || a == "--help") {
-        println!("usage: fewer update\n\nGets the new version of Fewer the way this one came: the ready-made programs downloaded from\nthe latest release ({GET_URL}), or a git pull and a build in the\nfolder install.sh built it from. Then it brings Claude Code's side up to it, except after a no\nto the installer's question (not run with sudo) given while Fewer was not set up (never on, or\nuninstalled): Claude Code is then left as it is until fewer install or fewer on puts Fewer in.\nYour settings and what Fewer saved are kept. It goes online only for that download or git pull.");
+        println!("usage: fewer update\n\nGets the new version of Fewer the way this one came: the ready-made programs downloaded from\nthe latest release ({GET_URL}), a git pull and a build in the\nfolder install.sh built it from, or brew update, then brew upgrade fewer, when Homebrew\ninstalled it (brew upgrade fewer alone with HOMEBREW_NO_AUTO_UPDATE set). Then it brings Claude\nCode's side up to it, except after a no to the installer's question (not run with sudo) given\nwhile Fewer was not set up (never on, or uninstalled), and with Homebrew while Fewer is not set\nup: Claude Code is then left as it is until fewer install or fewer on puts Fewer in. Your\nsettings and what Fewer saved are kept. It goes online only for that download, git pull or brew\nupdate and upgrade.");
         return 0;
     }
     if !args.is_empty() {
@@ -702,6 +800,13 @@ pub fn cmd_update(args: Vec<OsString>) -> i32 {
         }
     };
     let cfg = config::read(&home);
+    // (Homebrew's install, by where this program is, else by the store's record: brew upgrades
+    // it, never the one-line install, which would put a second copy beside Homebrew's)
+    let brew = homebrew();
+    let recorded = (cfg!(unix) && brew_recorded(&cfg)).then(|| config::get(&cfg, "install.bin").map(PathBuf::from)).flatten();
+    if let Some(bin) = brew.as_ref().map(Brew::bin).or(recorded) {
+        return update_by_brew(brew.as_ref(), &bin);
+    }
     // (the ready-made programs: downloaded again, to the folder they are in)
     if config::get(&cfg, "install.from") == Some("release") {
         println!("Getting the new version of Fewer...");
@@ -813,9 +918,233 @@ fn with_terminal(f: impl FnOnce(&mut Talk) -> io::Result<i32>) -> i32 {
 }
 
 /// fewer's own path, as the system gives it, made absolute. A link's path is kept, not
-/// resolved, so a package manager's link keeps working after an upgrade.
+/// resolved, so a package manager's link keeps working after an upgrade (Linux gives the path
+/// with the links resolved: Homebrew's link is found by homebrew, and Setup::me is that link).
 fn own_path() -> Result<PathBuf, String> {
     std::env::current_exe().and_then(std::path::absolute).map_err(|e| format!("cannot find fewer's own path: {e}"))
+}
+
+/// Where Fewer came from, in the store's record (install.from), for Homebrew's install.
+const HOMEBREW: &str = "homebrew";
+
+/// Homebrew's install of fewer (`brew install hazemdawahi/fewer/fewer`): the programs really are
+/// in <cellar>/fewer/<version>/bin, with links to them in <prefix>/bin and <prefix>/opt/fewer. A
+/// brew upgrade puts the new version in a folder of its own, points the links at it and removes
+/// the old one, so Claude Code is given a link (Brew::link), never the Cellar's path.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Brew {
+    /// /opt/homebrew (Apple silicon), /usr/local (Intel Macs), /home/linuxbrew/.linuxbrew (Linux)
+    pub prefix: PathBuf,
+    /// where Homebrew keeps the programs, <prefix>/Cellar as a rule, every link resolved
+    pub cellar: PathBuf,
+}
+
+impl Brew {
+    /// The folder of Homebrew's links to the programs, as the store records it (install.bin).
+    pub fn bin(&self) -> PathBuf {
+        self.prefix.join("bin")
+    }
+
+    /// fewer by a path no brew upgrade changes: <prefix>/bin/fewer, else
+    /// <prefix>/opt/fewer/bin/fewer (Homebrew makes it for each program it installs, linked or
+    /// not), whichever leads to a version of fewer in the Cellar now; None when neither does.
+    pub fn link(&self) -> Option<PathBuf> {
+        let versions = self.cellar.join("fewer");
+        [self.bin().join("fewer"), self.prefix.join("opt").join("fewer").join("bin").join("fewer")]
+            .into_iter()
+            .find(|p| fs::canonicalize(p).is_ok_and(|r| r.starts_with(&versions)))
+    }
+}
+
+/// The Cellar a program really at `real` (every link resolved) is in, by Homebrew's layout:
+/// <cellar>/fewer/<version>/bin/<program>; None anywhere else.
+fn cellar_of(real: &Path) -> Option<&Path> {
+    let bin = real.parent()?;
+    let version = bin.parent()?;
+    let versions = version.parent()?;
+    let cellar = versions.parent()?;
+    (bin.file_name()? == "bin" && versions.file_name()? == "fewer" && version.file_name().is_some()).then_some(cellar)
+}
+
+/// Homebrew's install of the program really at `real` (fewer, or fewer-pack beside it), by
+/// Homebrew's layout (cellar_of): its prefix HOMEBREW_PREFIX (`prefix_var`) when HOMEBREW_CELLAR
+/// (`cellar_var`, resolved) names that Cellar, else the folder that holds the Cellar when it is
+/// named Cellar, as Homebrew lays it out. None for any other folder of that shape, such as
+/// install.sh's /opt/fewer/1.2.14/bin or ~/tools/fewer/current/bin.
+fn keg_of(real: &Path, prefix_var: Option<&Path>, cellar_var: Option<&Path>) -> Option<Brew> {
+    let cellar = cellar_of(real)?;
+    let prefix = match (prefix_var, cellar_var) {
+        (Some(p), Some(c)) if c == cellar && p.is_absolute() => p.to_path_buf(),
+        _ if cellar.file_name()? == "Cellar" => cellar.parent()?.to_path_buf(),
+        _ => return None,
+    };
+    Some(Brew { prefix, cellar: cellar.to_path_buf() })
+}
+
+/// Homebrew's install of the fewer really at `real` (keg_of); None for any other program.
+fn brew_of(real: &Path, prefix_var: Option<&Path>, cellar_var: Option<&Path>) -> Option<Brew> {
+    if real.file_name()? != "fewer" {
+        return None;
+    }
+    keg_of(real, prefix_var, cellar_var)
+}
+
+/// HOMEBREW_PREFIX and HOMEBREW_CELLAR (resolved), as `brew shellenv` sets them; each None when it
+/// is not set or empty.
+fn brew_vars() -> (Option<PathBuf>, Option<PathBuf>) {
+    let var = |k: &str| std::env::var_os(k).filter(|v| !v.is_empty()).map(PathBuf::from);
+    (var("HOMEBREW_PREFIX"), var("HOMEBREW_CELLAR").and_then(|c| fs::canonicalize(c).ok()))
+}
+
+/// Homebrew's install this program is in, found from where it really is (brew_of, with
+/// brew_vars); None for every other install, and on Windows, which has no Homebrew.
+pub fn homebrew() -> Option<Brew> {
+    if !cfg!(unix) {
+        return None;
+    }
+    let real = std::env::current_exe().and_then(fs::canonicalize).ok()?;
+    let (prefix, cellar) = brew_vars();
+    brew_of(&real, prefix.as_deref(), cellar.as_deref())
+}
+
+/// This program by Homebrew's link (Brew::link) when Homebrew installed it, as printed commands
+/// name it (savers::me), so that none names a Cellar folder the next brew upgrade removes.
+pub(crate) fn brew_link() -> Option<PathBuf> {
+    homebrew().and_then(|b| b.link())
+}
+
+/// Whether a program is Homebrew's: where it really is, a version of fewer in Homebrew's Cellar
+/// (keg_of, with brew_vars), fewer-pack too. Uninstall never removes one: brew does. A folder
+/// that only has the Cellar's shape is not Homebrew's: what install.sh put there goes as anywhere.
+/// Never on Windows, which has no Homebrew.
+fn homebrews(p: &Path) -> bool {
+    let (prefix, cellar) = brew_vars();
+    cfg!(unix) && fs::canonicalize(p).is_ok_and(|r| keg_of(&r, prefix.as_deref(), cellar.as_deref()).is_some())
+}
+
+/// Homebrew's brew for its install in `prefix`: its own <prefix>/bin/brew, else the first brew on
+/// PATH (`path`, its absolute folders). In development (`dev`) only the prefix's, so that no check
+/// or test ever runs the brew of the computer it runs on.
+fn brew_program(prefix: &Path, path: Option<&OsStr>, dev: bool) -> Option<PathBuf> {
+    let own = prefix.join("bin").join("brew");
+    if is_program(&own) {
+        return Some(own);
+    }
+    if dev {
+        return None;
+    }
+    path.into_iter().flat_map(std::env::split_paths).filter(|d| d.is_absolute()).map(|d| d.join("brew")).find(|p| is_program(p))
+}
+
+/// What `fewer update` says for Homebrew's install with HOMEBREW_NO_AUTO_UPDATE set, before its
+/// brew upgrade fewer (update_by_brew).
+const NO_AUTO_UPDATE: &str = "HOMEBREW_NO_AUTO_UPDATE is set, so fewer update does not run brew update: brew upgrade fewer sees the versions Homebrew knew at your last brew update.";
+
+/// What `fewer update` says for Homebrew's install (in `prefix`) when it finds no brew.
+fn no_brew(prefix: &Path) -> String {
+    format!("fewer update: brew was not found, and Homebrew installed this Fewer (in {}). To update it: brew update && brew upgrade fewer, then fewer install (it brings Claude Code's side up to the new version).", tilde(prefix))
+}
+
+/// `fewer update` for Homebrew's install (`brew`, found from where this program is; else none,
+/// and `bin` is the folder of links the store recorded): `brew update`, then `brew upgrade fewer`,
+/// with Homebrew's brew (brew_program), never the one-line install, then the new version's own
+/// `install --yes` through the link the upgrade kept, as the release's install.sh runs it after
+/// its download (FEWER_UPDATE: while Fewer is not set up in Claude Code, Claude Code is left as it
+/// is). brew update first: brew upgrade fetches the taps itself at most once a day
+/// (HOMEBREW_AUTO_UPDATE_SECS, 86400 s by default, in Homebrew's auto-update.sh), so a release of
+/// the last day would not be seen and the same version would be put in again. A brew update that
+/// fails (another tap that cannot be fetched, say) is said, and the upgrade still runs with what
+/// Homebrew has. With HOMEBREW_NO_AUTO_UPDATE set (not empty), the person's switch against
+/// Homebrew updating itself unasked, no brew update is run: that is said (NO_AUTO_UPDATE), and
+/// the upgrade runs with what Homebrew has. Without brew, what to run, exit 1; an upgrade that
+/// fails, exit 1 and nothing more is run.
+fn update_by_brew(brew: Option<&Brew>, bin: &Path) -> i32 {
+    let prefix = brew.map_or_else(|| bin.parent().unwrap_or(bin).to_path_buf(), |b| b.prefix.clone());
+    let Some(brew_bin) = brew_program(&prefix, std::env::var_os("PATH").as_deref(), crate::defaults::dev()) else {
+        eprintln!("{}", no_brew(&prefix));
+        return 1;
+    };
+    if std::env::var_os("HOMEBREW_NO_AUTO_UPDATE").is_some_and(|v| !v.is_empty()) {
+        println!("{NO_AUTO_UPDATE}");
+        println!("Getting the new version of Fewer (brew upgrade fewer)...");
+    } else {
+        println!("Getting the new version of Fewer (brew update, then brew upgrade fewer)...");
+        match Command::new(&brew_bin).arg("update").status() {
+            Ok(st) if st.success() => {}
+            Ok(st) => eprintln!("fewer update: brew update did not work ({}), so brew upgrade fewer may not see the newest version.", ended(st)),
+            Err(e) => {
+                eprintln!("fewer update: {} could not be run: {e}", brew_bin.display());
+                return 1;
+            }
+        }
+    }
+    match Command::new(&brew_bin).args(["upgrade", "fewer"]).status() {
+        Ok(st) if st.success() => {}
+        Ok(st) => {
+            eprintln!("fewer update: brew upgrade fewer did not work ({}); Claude Code was left as it is.", ended(st));
+            return 1;
+        }
+        Err(e) => {
+            eprintln!("fewer update: {} could not be run: {e}", brew_bin.display());
+            return 1;
+        }
+    }
+    println!();
+    let me = brew.and_then(Brew::link).unwrap_or_else(|| bin.join("fewer"));
+    match Command::new(&me).args(["install", "--yes"]).env("FEWER_UPDATE", "1").status() {
+        Ok(st) => st.code().unwrap_or(1),
+        Err(e) => {
+            eprintln!("fewer update: {} could not be run: {e}", me.display());
+            1
+        }
+    }
+}
+
+/// Every fewer program on PATH (`path`, its absolute folders), in its order.
+fn fewers_on(path: Option<&OsStr>) -> Vec<PathBuf> {
+    let names = program_names(OsStr::new("fewer"));
+    path.into_iter().flat_map(std::env::split_paths).filter(|d| d.is_absolute()).flat_map(|d| names.iter().map(move |n| d.join(n)).collect::<Vec<_>>()).filter(|p| is_program(p)).collect()
+}
+
+/// What install says when another fewer is on PATH (`on_path`, fewers_on's) besides this one
+/// (`me`; `brew`: Homebrew's), one of them Homebrew's (two fewers of other installs are left
+/// unsaid, as before Homebrew): the others (each one Homebrew installed said to be), this one, as
+/// the one Claude Code will use when it is given this one (`uses`: not while fewer's MCP server
+/// runs another, which install says next and leaves as it is), and which one `fewer` in a
+/// terminal runs when that is another (the first on PATH). With Homebrew's running, when one of
+/// the others is the install the store records (`recorded`, recorded_other: the one-line
+/// install's), how to keep Homebrew's alone: that copy's own uninstall, of any version, removes
+/// it and its PATH line. None when every fewer there is this one, by where it really is.
+fn others_said(me: &Path, on_path: &[PathBuf], brew: bool, recorded: Option<&Path>, uses: bool) -> Option<String> {
+    let real = |p: &Path| fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+    let mine = real(me);
+    let mut seen = vec![mine.clone()];
+    let mut others = Vec::new();
+    for p in on_path {
+        let r = real(p);
+        if !seen.contains(&r) {
+            others.push((p, homebrews(&r)));
+            seen.push(r);
+        }
+    }
+    if !brew && !others.iter().any(|(_, theirs)| *theirs) {
+        return None;
+    }
+    let named: Vec<String> = others.iter().map(|(p, theirs)| format!("{}{}", tilde(p), if *theirs { " (Homebrew's)" } else { "" })).collect();
+    let list = match named.as_slice() {
+        [] => return None,
+        [one] => format!("Another fewer is on your PATH: {one}."),
+        [rest @ .., last] => format!("Other fewer programs are on your PATH: {} and {last}.", rest.join(", ")),
+    };
+    let this = format!("{} {}{}.", if uses { "Claude Code will use this one:" } else { "This one is" }, tilde(me), if brew { " (Homebrew's)" } else { "" });
+    let terminal = on_path.first().filter(|p| real(p) != mine).map(|p| format!(" `fewer` in a terminal runs {}, the first on PATH.", tilde(p))).unwrap_or_default();
+    let keep = recorded
+        .filter(|_| brew)
+        .map(real)
+        .and_then(|r| others.iter().find(|(p, _)| real(p) == r))
+        .map(|(p, _)| format!(" To keep Homebrew's alone: {} uninstall (it takes Fewer out of Claude Code and removes that copy), then {} install.", tilde(p), tilde(me)))
+        .unwrap_or_default();
+    Some(format!("{list} {this}{terminal}{keep}"))
 }
 
 /// The claude command FEWER_CLAUDE_BIN names: a path as it is, or a name looked up on PATH.
@@ -1300,6 +1629,13 @@ fn registered(claude: &Path) -> io::Result<Option<Vec<u8>>> {
     Ok(st.success().then_some(text))
 }
 
+/// Whether what `claude mcp get fewer` said of the server named fewer (`said`, registered's)
+/// names this program (`me`): else it runs another fewer.
+fn runs_me(said: &[u8], me: &Path) -> bool {
+    let mine = me.as_os_str().as_bytes();
+    said.windows(mine.len().max(1)).any(|w| w == mine)
+}
+
 /// The line install shows about Claude Code's chats, with the other changes before its question.
 fn chats_line(s: &Setup, home: &Path, file: &Path, saved_already: bool, saves: bool) -> String {
     let text = if saved_already {
@@ -1342,6 +1678,11 @@ impl By {
 /// named is the no's (said_no).
 const UPDATE_AFTER_NO: &str = "Fewer's install was answered no, so the update leaves Claude Code as it is. To put Fewer into Claude Code: fewer install";
 
+/// Said by the install a Homebrew update runs while Fewer is not set up in Claude Code (never put
+/// in, answered no, or uninstalled; Homebrew's no notes nothing, so the store's record says it):
+/// the new version is in place, and Claude Code is left as it is, as after an installer's no.
+const UPDATE_NOT_SET_UP: &str = "Fewer is not in Claude Code, so the update leaves Claude Code as it is. To put Fewer into Claude Code: fewer install";
+
 /// `install claude`, after its options: the exit status (0 registered, or nothing to do, or
 /// the developer said no; 1 not done; 2 no store, or in development no FEWER_CLAUDE_BIN).
 pub fn install(s: &Setup, o: Opts, t: &mut Talk) -> io::Result<i32> {
@@ -1363,12 +1704,18 @@ fn install_as(s: &Setup, o: Opts, t: &mut Talk, by: By) -> io::Result<i32> {
     };
     // (the install an update runs, after a no to install's question: its programs are in place;
     // where they are is kept (not by root under sudo: said_no), and Claude Code is left as it is,
-    // so no claude is needed)
+    // so no claude is needed. Homebrew's update keeps the record as it is: Homebrew's no records
+    // nothing, so the no and the record are another installer's, whose fewer goes by them)
     if by == By::Install && s.updating && o.yes && !o.dry_run && answered_no(&config::read(home)) {
-        if !s.under_sudo {
+        if !s.under_sudo && s.brew.is_none() {
             let _ = keep_places(s, home, false);
         }
         writeln!(t.out, "{}", wrapped("", "", UPDATE_AFTER_NO))?;
+        return Ok(0);
+    }
+    // (the install a Homebrew update runs while Fewer is not set up: Claude Code left as it is)
+    if by == By::Install && s.updating && o.yes && !o.dry_run && s.brew.is_some() && not_set_up(&config::read(home)) {
+        writeln!(t.out, "{}", wrapped("", "", UPDATE_NOT_SET_UP))?;
         return Ok(0);
     }
     // (in development, claude only from FEWER_CLAUDE_BIN)
@@ -1399,15 +1746,24 @@ fn install_as(s: &Setup, o: Opts, t: &mut Talk, by: By) -> io::Result<i32> {
         let said = format!("Claude Code's `claude` is not on PATH, so fewer uses the one that comes with the Claude Code extension in {editor}:");
         writeln!(t.out, "{}\n  {}\n", wrapped("", "", &said), tilde(claude))?;
     }
-    // 2. registered already
-    match registered(claude) {
+    // 2. registered already (asked first: the lines below on two fewers say that Claude Code
+    // will use this one only while fewer's MCP server runs no other)
+    let reg = registered(claude);
+    // (Homebrew's fewer and another on PATH, as the one-line install's beside Homebrew's: which
+    // one Claude Code will use, or, while fewer's MCP server runs another (said next), which one
+    // this is; with Homebrew's running and the other one recorded, how to keep Homebrew's alone)
+    let recorded = s.brew.as_ref().and_then(|_| recorded_other(&config::read(home)));
+    let theirs = matches!(&reg, Ok(Some(said)) if !runs_me(said, me));
+    if let Some(said) = others_said(me, &s.on_path, s.brew.is_some(), recorded.as_deref(), !theirs) {
+        writeln!(t.out, "{}\n", wrapped("", "", &said))?;
+    }
+    match reg {
         Ok(Some(said)) => {
             writeln!(t.out, "Claude Code has an MCP server named fewer already (claude mcp get fewer):")?;
             t.claude_said(&said)?;
             // (another program registered, an install into another folder: said, so that Claude
             // Code does not run two versions, the release check's upgrade test)
-            let mine = me.as_os_str().as_bytes();
-            if !said.windows(mine.len().max(1)).any(|w| w == mine) {
+            if !runs_me(&said, me) {
                 writeln!(t.out, "It runs another fewer than this one ({}). To register this one: fewer uninstall, then fewer install.", me.display())?;
             } else {
                 writeln!(t.out, "It is left as it is.")?;
@@ -2618,6 +2974,8 @@ mod tests {
             given: Vec::new(),
             updating: false,
             under_sudo: false,
+            brew: None,
+            on_path: Vec::new(),
         };
         (d, s)
     }
@@ -3225,7 +3583,7 @@ mod tests {
         assert_eq!((crate::tokens::periods_of(&cfg).len(), config::get(&cfg, "savers.off")), (2, Some("")), "{cfg:?}");
         // uninstall where claude is not found (its MCP server left registered), then install
         // again: fewer on, as at a first install; both periods kept
-        let no_claude = Setup { claude: Some(Err("Claude Code (claude) is not on PATH".into())), claude_from: None, claude_shown: "claude".into(), me: Ok(PathBuf::from(ME)), home: Ok(home.clone()), home_var: Some(home.clone().into_os_string()), places: places(&[("FEWER_CLAUDE_DIR", d.join("claude").to_str().unwrap())]), given: Vec::new(), updating: false, under_sudo: false };
+        let no_claude = Setup { claude: Some(Err("Claude Code (claude) is not on PATH".into())), claude_from: None, claude_shown: "claude".into(), me: Ok(PathBuf::from(ME)), home: Ok(home.clone()), home_var: Some(home.clone().into_os_string()), places: places(&[("FEWER_CLAUDE_DIR", d.join("claude").to_str().unwrap())]), given: Vec::new(), updating: false, under_sudo: false, brew: None, on_path: Vec::new() };
         let (code, out, _) = talk(uninstall, &no_claude, Opts::default(), true, "y\n");
         assert_eq!(code, 3, "{out}");
         let cfg = config::read(&home);
@@ -3251,7 +3609,7 @@ mod tests {
         #[cfg(windows)]
         let stub = stub.with_extension("cmd");
         let home = d.join("home");
-        Setup { claude: Some(Ok(stub)), claude_from: None, claude_shown: "claude".into(), me: Ok(PathBuf::from(ME)), home: Ok(home.clone()), home_var: Some(home.into_os_string()), places: places(&[("FEWER_CLAUDE_DIR", d.join("claude").to_str().unwrap())]), given: Vec::new(), updating: false, under_sudo: false }
+        Setup { claude: Some(Ok(stub)), claude_from: None, claude_shown: "claude".into(), me: Ok(PathBuf::from(ME)), home: Ok(home.clone()), home_var: Some(home.into_os_string()), places: places(&[("FEWER_CLAUDE_DIR", d.join("claude").to_str().unwrap())]), given: Vec::new(), updating: false, under_sudo: false, brew: None, on_path: Vec::new() }
     }
 
     /// The store's config after a no from the installer (from_installer), as said_no writes it.
@@ -5041,5 +5399,431 @@ mod tests {
         }
         assert_eq!(json_list_in(b"[]\n"), Some(Vec::new()));
         assert!(json_list_in(b"error: no\n").is_none() && json_list_in(b"{\"a\":1}\n").is_none() && json_list_in(b"").is_none());
+    }
+
+    /// A made-up Homebrew prefix in the test's folder (brew/), fewer `version` in it as Homebrew
+    /// installs it: the programs in its Cellar, links to them in bin/ and opt/fewer (brew_link_to).
+    /// Its Brew, found from where the program really is.
+    #[cfg(unix)]
+    fn brew_in(d: &Path, version: &str) -> Brew {
+        let prefix = fs::canonicalize(d).unwrap().join("brew");
+        let bin = prefix.join("Cellar").join("fewer").join(version).join("bin");
+        fs::create_dir_all(&bin).unwrap();
+        for name in ["fewer", "fewer-pack"] {
+            fs::write(bin.join(name), "#!/bin/sh\n").unwrap();
+            fs::set_permissions(bin.join(name), fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        brew_link_to(&prefix, version);
+        brew_of(&bin.join("fewer"), None, None).unwrap()
+    }
+
+    /// Homebrew's links in `prefix` pointed at fewer `version`, relative, as brew link (and an
+    /// upgrade) makes them.
+    #[cfg(unix)]
+    fn brew_link_to(prefix: &Path, version: &str) {
+        fs::create_dir_all(prefix.join("bin")).unwrap();
+        fs::create_dir_all(prefix.join("opt")).unwrap();
+        for name in ["fewer", "fewer-pack"] {
+            let _ = fs::remove_file(prefix.join("bin").join(name));
+            std::os::unix::fs::symlink(format!("../Cellar/fewer/{version}/bin/{name}"), prefix.join("bin").join(name)).unwrap();
+        }
+        let _ = fs::remove_file(prefix.join("opt").join("fewer"));
+        std::os::unix::fs::symlink(format!("../Cellar/fewer/{version}"), prefix.join("opt").join("fewer")).unwrap();
+    }
+
+    /// The setup of Homebrew's install `b` for a test's folder that setup made, as Setup::from_env
+    /// makes it: `me` its link, `given` its record.
+    #[cfg(unix)]
+    fn brew_setup(d: &Path, b: &Brew) -> Setup {
+        Setup { me: Ok(b.link().unwrap()), given: brew_places(b), brew: Some(b.clone()), ..setup_again(d) }
+    }
+
+    /// A made-up program (a shell script that does nothing) at `p`.
+    #[cfg(unix)]
+    fn put_program(p: &Path) {
+        fs::create_dir_all(p.parent().unwrap()).unwrap();
+        fs::write(p, "#!/bin/sh\n").unwrap();
+        fs::set_permissions(p, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn homebrew_is_found_where_fewer_really_is() {
+        let p = Path::new;
+        let of = |real: &str| brew_of(p(real), None, None).map(|b| (b.prefix.display().to_string(), b.cellar.display().to_string()));
+        let pair = |a: &str, b: &str| Some((a.to_string(), b.to_string()));
+        // (Homebrew's three usual prefixes; a version with a revision)
+        assert_eq!(of("/opt/homebrew/Cellar/fewer/1.2.14/bin/fewer"), pair("/opt/homebrew", "/opt/homebrew/Cellar"));
+        assert_eq!(of("/usr/local/Cellar/fewer/1.2.14_1/bin/fewer"), pair("/usr/local", "/usr/local/Cellar"));
+        assert_eq!(of("/home/linuxbrew/.linuxbrew/Cellar/fewer/1.2.14/bin/fewer"), pair("/home/linuxbrew/.linuxbrew", "/home/linuxbrew/.linuxbrew/Cellar"));
+        // (a Cellar of another name, as HOMEBREW_CELLAR and HOMEBREW_PREFIX name it; another
+        // Cellar than theirs keeps its own prefix; a relative HOMEBREW_PREFIX is not taken)
+        let named = brew_of(p("/data/kegs/fewer/1.2.14/bin/fewer"), Some(p("/data/brew")), Some(p("/data/kegs"))).unwrap();
+        assert_eq!((named.prefix, named.cellar), (PathBuf::from("/data/brew"), PathBuf::from("/data/kegs")));
+        assert_eq!(brew_of(p("/usr/local/Cellar/fewer/1.2.14/bin/fewer"), Some(p("/opt/homebrew")), Some(p("/opt/homebrew/Cellar"))).map(|b| b.prefix), Some(PathBuf::from("/usr/local")));
+        assert_eq!(brew_of(p("/data/kegs/fewer/1.2.14/bin/fewer"), Some(p("data/brew")), Some(p("/data/kegs"))), None);
+        // not Homebrew's fewer: the one-line install's, a build, a link's own path, fewer-pack,
+        // another formula's program, another folder of the version, a Cellar of another name
+        // without the variables, a relative path
+        for real in ["/home/me/.local/bin/fewer", "/src/fewer/search/target/release/fewer", "/opt/homebrew/bin/fewer", "/opt/homebrew/opt/fewer/bin/fewer", "/opt/homebrew/Cellar/fewer/1.2.14/bin/fewer-pack", "/opt/homebrew/Cellar/other/1.0/bin/fewer", "/opt/homebrew/Cellar/fewer/1.2.14/libexec/fewer", "/data/kegs/fewer/1.2.14/bin/fewer", "fewer/1.2.14/bin/fewer"] {
+            assert_eq!(of(real), None, "{real}");
+        }
+        // (fewer-pack, beside it in the Cellar, is Homebrew's all the same: uninstall leaves it)
+        assert_eq!(cellar_of(p("/opt/homebrew/Cellar/fewer/1.2.14/bin/fewer-pack")), Some(p("/opt/homebrew/Cellar")));
+        assert_eq!(cellar_of(p("/home/me/.local/bin/fewer-pack")), None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn homebrews_link_outlives_an_upgrade() {
+        let d = tmpdir("brew-link");
+        let b = brew_in(&d, "1.2.14");
+        let prefix = b.prefix.clone();
+        let link = prefix.join("bin").join("fewer");
+        assert_eq!((b.bin(), b.link()), (prefix.join("bin"), Some(link.clone())));
+        // (found from the link as from the Cellar's path: where it really is)
+        assert_eq!(brew_of(&fs::canonicalize(&link).unwrap(), None, None).as_ref(), Some(&b));
+        // an upgrade: the new version in a folder of its own, the links pointed at it, the old one
+        // removed; the link is the same, and leads to the new version
+        let new = prefix.join("Cellar").join("fewer").join("1.2.15").join("bin");
+        put_program(&new.join("fewer"));
+        brew_link_to(&prefix, "1.2.15");
+        fs::remove_dir_all(prefix.join("Cellar").join("fewer").join("1.2.14")).unwrap();
+        assert_eq!(b.link(), Some(link.clone()));
+        assert!(fs::canonicalize(&link).unwrap().starts_with(&new));
+        // unlinked (brew unlink fewer), or another program in the link's place: the opt link
+        let opt = prefix.join("opt").join("fewer").join("bin").join("fewer");
+        fs::remove_file(&link).unwrap();
+        assert_eq!(b.link(), Some(opt.clone()));
+        put_program(&link);
+        assert_eq!(b.link(), Some(opt));
+        // neither leads to fewer in the Cellar: none
+        fs::remove_file(prefix.join("opt").join("fewer")).unwrap();
+        assert_eq!(b.link(), None);
+        // (uninstall's check: Homebrew's programs by where they really are, not another program)
+        assert!(homebrews(&new.join("fewer")) && !homebrews(&link) && !homebrews(&d.join("nowhere")));
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_brew_that_upgrades_fewer() {
+        let d = tmpdir("brew-program");
+        let prefix = d.join("brew");
+        let own = prefix.join("bin").join("brew");
+        let elsewhere = d.join("elsewhere");
+        put_program(&elsewhere.join("brew"));
+        let path = std::env::join_paths([PathBuf::from("relative"), elsewhere.clone()]).unwrap();
+        // none in the prefix: the first one on PATH, outside development only (no test runs the
+        // computer's own brew)
+        assert_eq!(brew_program(&prefix, Some(&path), false), Some(elsewhere.join("brew")));
+        assert_eq!(brew_program(&prefix, Some(&path), true), None);
+        assert_eq!(brew_program(&prefix, None, false), None);
+        // the prefix's own first
+        put_program(&own);
+        assert_eq!(brew_program(&prefix, Some(&path), false), Some(own.clone()));
+        assert_eq!(brew_program(&prefix, None, true), Some(own.clone()));
+        // (a file that does not run is no brew)
+        fs::set_permissions(&own, fs::Permissions::from_mode(0o644)).unwrap();
+        assert_eq!(brew_program(&prefix, None, true), None);
+        // what update says without one
+        assert_eq!(no_brew(&prefix), format!("fewer update: brew was not found, and Homebrew installed this Fewer (in {}). To update it: brew update && brew upgrade fewer, then fewer install (it brings Claude Code's side up to the new version).", tilde(&prefix)));
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn install_from_homebrew_gives_claude_code_its_link() {
+        let (d, _) = setup("brew-install");
+        let b = brew_in(&d, "1.2.14");
+        let s = brew_setup(&d, &b);
+        let link = b.link().unwrap();
+        let home = d.join("home");
+        // a no keeps nothing, as a plain fewer install's: the person ran it, as the formula says
+        let (code, out, _) = talk(install, &s, Opts::default(), true, "n\n");
+        assert!(code == 0 && out.ends_with("[y/N] Not registered. Nothing was changed.\n") && !home.exists(), "{out}");
+        // the yes: the MCP server, the hooks and the agents' files name the link, never the Cellar
+        let (code, out, err) = talk(install, &s, Opts { yes: true, ..Opts::default() }, false, "");
+        assert_eq!((code, err.as_str()), (0, ""), "{out}");
+        assert!(out.contains(&format!("\n       claude mcp add --scope user fewer -e FEWER_HOME={} -- {} mcp\n", home.display(), link.display())), "{out}");
+        assert_eq!(fs::read_to_string(d.join("stub").join("server-fewer")).unwrap(), format!("scope=user\ncommand={}\narg=mcp\nenv=FEWER_HOME={}\n", link.display(), home.display()));
+        let settings = fs::read_to_string(d.join("claude").join("settings.json")).unwrap();
+        assert!(settings.contains(&format!("{} hook ", link.display())), "{settings}");
+        assert!(!out.contains("Cellar") && left(&d).iter().all(|(_, text)| !text.contains("Cellar")), "{out}");
+        // the record, as cmd_install keeps it after the yes
+        record_places(&s);
+        let cfg = config::read(&home);
+        assert_eq!((config::get(&cfg, "install.from"), config::get(&cfg, "install.bin")), (Some("homebrew"), b.bin().to_str()));
+        // (by no installer: its no is a plain one; an installer's places it never takes)
+        assert!(!by_installer(&s) && by_installer(&from_installer(&d, setup_again(&d))));
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_homebrew_update_leaves_claude_code_while_fewer_is_not_in_it() {
+        // (the install a Homebrew update runs: the new version's, FEWER_UPDATE and --yes)
+        let (d, _) = setup("brew-update");
+        let b = brew_in(&d, "1.2.14");
+        let update = Setup { updating: true, ..brew_setup(&d, &b) };
+        let yes = Opts { yes: true, ..Opts::default() };
+        let not_in = (0, format!("{}\n", wrapped("", "", UPDATE_NOT_SET_UP)), String::new());
+        // never put in (nothing recorded): Claude Code left as it is, claude not run, nothing noted
+        assert_eq!(talk(install, &update, yes, false, ""), not_in);
+        assert!(calls(&d).is_empty() && !d.join("claude").exists() && config_text(&d).is_none());
+        // (a dry run of it, as no update runs it: as before)
+        let (code, out, _) = talk(install, &update, Opts { dry_run: true, yes: true }, false, "");
+        assert!(code == 0 && out.starts_with("fewer will make these changes in Claude Code (a dry run: nothing is changed now):\n"), "{out}");
+        // put in: brought up to the new version, as after the release's update
+        assert_eq!(talk(install, &brew_setup(&d, &b), yes, false, "").0, 0);
+        let (code, out, err) = talk(install, &update, yes, false, "");
+        assert!(code == 0 && err.is_empty() && out.starts_with("Claude Code has an MCP server named fewer already (claude mcp get fewer):\n") && out.contains("\nIt is left as it is.\n") && out.contains("fewer is on already in "), "{out}");
+        // uninstalled: left as it is again
+        assert_eq!(talk(uninstall, &brew_setup(&d, &b), yes, false, "").0, 0);
+        let n = calls(&d).len();
+        assert_eq!(talk(install, &update, yes, false, ""), not_in);
+        assert_eq!(calls(&d).len(), n);
+        // (an update of another install, the store saying nothing: as before, Fewer put in)
+        let (code, out, _) = talk(install, &Setup { updating: true, ..setup_again(&d) }, yes, false, "");
+        assert!(code == 0 && out.starts_with("fewer will make these changes in Claude Code:\n"), "{out}");
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn uninstall_leaves_homebrews_programs_to_it() {
+        let (d, _) = setup("brew-uninstall");
+        let b = brew_in(&d, "1.2.14");
+        let s = brew_setup(&d, &b);
+        let yes = Opts { yes: true, ..Opts::default() };
+        let home = d.join("home");
+        assert_eq!(talk(install, &s, yes, false, "").0, 0);
+        record_places(&s);
+        // (read first, as cmd_uninstall reads it)
+        let cfg = config::read(&home);
+        let (code, out, err) = talk(uninstall, &s, yes, false, "");
+        assert!(code == 0 && err.is_empty() && out.ends_with(&format!("\nRemoved from Claude Code.\n{}\n", wrapped("", "", GONE_CHATS))), "{out}");
+        let rest = |s: &Setup, cfg: &[(String, String)], answers: &str| {
+            let mut input = Cursor::new(answers.as_bytes().to_vec());
+            let (mut out, mut err) = (Vec::new(), Vec::new());
+            let code = remove_the_rest(s, Opts::default(), cfg, &mut Talk { input: &mut input, out: &mut out, err: &mut err, asks: true }).unwrap();
+            (code, String::from_utf8(out).unwrap(), String::from_utf8(err).unwrap())
+        };
+        let kept = format!("Also delete what fewer saved in {}? [y/N] Kept what fewer saved, in {} (to delete it: rm -r {}).\n", tilde(&home), tilde(&home), tilde(&home));
+        let there = || b.bin().join("fewer").exists() && b.bin().join("fewer-pack").exists() && b.link().is_some();
+        // the programs stay, Homebrew's to remove: the command that does it said last
+        assert_eq!(rest(&s, &cfg, "n\n"), (0, format!("{kept}{BREW_UNINSTALL}\n"), String::new()));
+        assert!(there());
+        // by the store's record alone (another fewer runs uninstall): the same
+        assert_eq!(rest(&setup_again(&d), &cfg, "n\n"), (0, format!("{kept}{BREW_UNINSTALL}\n"), String::new()));
+        assert!(there() && rest_said(&cfg).is_none());
+        // by where this one is alone, another install recorded: that one's programs go, and the
+        // command is said
+        let bin = d.join("bin");
+        put_program(&bin.join("fewer"));
+        put_program(&bin.join("fewer-pack"));
+        let release = vec![("install.from".to_string(), "release".to_string()), ("install.bin".to_string(), bin.to_str().unwrap().to_string())];
+        assert_eq!(rest(&s, &release, "n\n"), (0, format!("✓ Removed fewer and fewer-pack from {}.\n{kept}{BREW_UNINSTALL}\n", tilde(&bin)), String::new()));
+        // (a record naming Homebrew's folder for another install: its links stay all the same, and
+        // a no's screen lists none of them)
+        let named = vec![("install.from".to_string(), "release".to_string()), ("install.bin".to_string(), b.bin().to_str().unwrap().to_string())];
+        assert_eq!(rest(&setup_again(&d), &named, "n\n"), (0, kept.clone(), String::new()));
+        assert!(there() && rest_said(&named).is_none());
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn install_says_which_fewer_claude_code_will_use() {
+        let (d, _) = setup("two-fewers");
+        let b = brew_in(&d, "1.2.14");
+        let link = b.link().unwrap();
+        let opt = b.prefix.join("opt").join("fewer").join("bin").join("fewer");
+        let real = fs::canonicalize(&d).unwrap();
+        let other = real.join("local").join("bin").join("fewer");
+        put_program(&other);
+        // (folders on PATH without fewer, relative ones and the same folder twice are passed over)
+        let path = std::env::join_paths([PathBuf::from("relative"), other.parent().unwrap().to_path_buf(), real.join("stub"), b.bin(), b.bin(), opt.parent().unwrap().to_path_buf()]).unwrap();
+        let on_path = fewers_on(Some(&path));
+        assert_eq!(on_path, [other.clone(), link.clone(), link.clone(), opt.clone()]);
+        // Homebrew's runs install, the one-line install's first on PATH
+        let both = format!("Another fewer is on your PATH: {}. Claude Code will use this one: {} (Homebrew's). `fewer` in a terminal runs {}, the first on PATH.", tilde(&other), tilde(&link), tilde(&other));
+        assert_eq!(others_said(&link, &on_path, true, None, true), Some(both.clone()));
+        // the one-line install's runs it: Homebrew's said to be, once (its links are one program)
+        assert_eq!(others_said(&other, &on_path, false, None, true), Some(format!("Another fewer is on your PATH: {} (Homebrew's). Claude Code will use this one: {}.", tilde(&link), tilde(&other))));
+        // no other: nothing said, by this one's link or another of its links
+        assert_eq!(others_said(&link, &on_path[1..], true, None, true), None);
+        assert_eq!(others_said(&opt, &on_path[1..], true, None, true), None);
+        assert_eq!(others_said(&link, &[], true, None, true), None);
+        // two others, this one not on PATH
+        let third = real.join("usr-local").join("bin").join("fewer");
+        put_program(&third);
+        assert_eq!(others_said(&link, &[other.clone(), third.clone()], true, None, true), Some(format!("Other fewer programs are on your PATH: {} and {}. Claude Code will use this one: {} (Homebrew's). `fewer` in a terminal runs {}, the first on PATH.", tilde(&other), tilde(&third), tilde(&link), tilde(&other))));
+        // two fewers of other installs, none Homebrew's: nothing said, as before Homebrew
+        assert_eq!(others_said(&other, &[third.clone(), other.clone()], false, None, true), None);
+        assert_eq!(others_said(&other, &[other.clone(), third.clone()], false, Some(&third), true), None);
+        assert_eq!(others_said(&other, &[third.clone(), other.clone()], false, None, false), None);
+        // the one-line install recorded in the store, on PATH beside Homebrew's that runs: how to
+        // keep Homebrew's alone (that copy's own uninstall); not for another fewer, nor when the
+        // one-line install's runs
+        let keep = format!(" To keep Homebrew's alone: {} uninstall (it takes Fewer out of Claude Code and removes that copy), then {} install.", tilde(&other), tilde(&link));
+        assert_eq!(others_said(&link, &on_path, true, Some(&other), true), Some(format!("{both}{keep}")));
+        assert_eq!(others_said(&link, &on_path, true, Some(&third), true), Some(both.clone()));
+        assert_eq!(others_said(&other, &on_path, false, Some(&other), true), others_said(&other, &on_path, false, None, true));
+        // fewer's MCP server running another (said next by install, and left as it is): which one
+        // this is, never that Claude Code will use it
+        let this_is = format!("Another fewer is on your PATH: {}. This one is {} (Homebrew's). `fewer` in a terminal runs {}, the first on PATH.", tilde(&other), tilde(&link), tilde(&other));
+        assert_eq!(others_said(&link, &on_path, true, None, false), Some(this_is.clone()));
+        assert_eq!(others_said(&link, &on_path, true, Some(&other), false), Some(format!("{this_is}{keep}")));
+        assert_eq!(others_said(&other, &on_path, false, None, false), Some(format!("Another fewer is on your PATH: {} (Homebrew's). This one is {}.", tilde(&link), tilde(&other))));
+        // install says it first, before its screen (a dry run here); nothing without another
+        let s = Setup { on_path: on_path.clone(), ..brew_setup(&d, &b) };
+        let (code, out, _) = talk(install, &s, Opts { dry_run: true, yes: false }, false, "");
+        let said = wrapped("", "", &both);
+        assert!(code == 0 && out.starts_with(&format!("{said}\n\nfewer will make these changes in Claude Code (a dry run: nothing is changed now):\n")), "{out}");
+        let (_, out, _) = talk(install, &Setup { on_path: on_path[1..].to_vec(), ..brew_setup(&d, &b) }, Opts { dry_run: true, yes: false }, false, "");
+        assert!(out.starts_with("fewer will make these changes in Claude Code (a dry run: nothing is changed now):\n"), "{out}");
+        // (the store recording the one-line install, whose fewer is there: the way to keep one)
+        let home = d.join("home");
+        config::set(&home, "install.from", "release").unwrap();
+        config::set(&home, "install.bin", other.parent().unwrap().to_str().unwrap()).unwrap();
+        let (_, out, _) = talk(install, &s, Opts { dry_run: true, yes: false }, false, "");
+        assert!(out.starts_with(&format!("{}\n\nfewer will make these changes", wrapped("", "", &format!("{both}{keep}")))), "{out}");
+        // (fewer's MCP server registered with the one-line install's fewer, as after its yes and
+        // fewer off: which one this is, then that the server runs another, left as it is)
+        fs::write(d.join("stub").join("server-fewer"), format!("scope=user\ncommand={}\narg=mcp\n", other.display())).unwrap();
+        let (code, out, _) = talk(install, &s, Opts { dry_run: true, yes: false }, false, "");
+        let first = format!("{}\n\nClaude Code has an MCP server named fewer already (claude mcp get fewer):\n", wrapped("", "", &format!("{this_is}{keep}")));
+        assert!(code == 0 && out.starts_with(&first) && out.contains(&format!("\nIt runs another fewer than this one ({}). To register this one: fewer uninstall, then fewer install.\n", link.display())), "{out}");
+        // (registered with this one: Claude Code will use it, as said)
+        fs::write(d.join("stub").join("server-fewer"), format!("scope=user\ncommand={}\narg=mcp\n", link.display())).unwrap();
+        let (code, out, _) = talk(install, &s, Opts { dry_run: true, yes: false }, false, "");
+        assert!(code == 0 && out.starts_with(&format!("{}\n\nClaude Code has an MCP server named fewer already", wrapped("", "", &format!("{both}{keep}")))) && out.contains("\nIt is left as it is.\n"), "{out}");
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn homebrews_install_keeps_the_record_of_another_install() {
+        // the one-line install's record and copy, then Homebrew's fewer install: the record stays
+        // the one-line install's while its fewer is there, so that copy's own update and uninstall
+        // (1.2.13's too) still find it and never take Homebrew's links for theirs; once it is gone,
+        // Homebrew's record
+        let (d, _) = setup("brew-over-another");
+        let b = brew_in(&d, "1.2.14");
+        let s = brew_setup(&d, &b);
+        let home = d.join("home");
+        let local = d.join("local").join("bin");
+        put_program(&local.join("fewer"));
+        put_program(&local.join("fewer-pack"));
+        let rc = d.join("zshrc");
+        let record = [("install.from", "release".to_string()), ("install.bin", local.to_str().unwrap().to_string()), ("install.path_file", rc.to_str().unwrap().to_string())];
+        for (k, v) in &record {
+            config::set(&home, k, v).unwrap();
+        }
+        assert_eq!(recorded_other(&config::read(&home)), Some(local.join("fewer")));
+        assert_eq!(talk(install, &s, Opts { yes: true, ..Opts::default() }, false, "").0, 0);
+        record_places(&s);
+        let cfg = config::read(&home);
+        assert!(record.iter().all(|(k, v)| config::get(&cfg, k) == Some(v.as_str())), "{cfg:?}");
+        // (Homebrew's uninstall then removes that copy, as its record says, and says brew's command)
+        let mut input = Cursor::new(Vec::new());
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        let code = remove_the_rest(&s, Opts { yes: true, ..Opts::default() }, &cfg, &mut Talk { input: &mut input, out: &mut out, err: &mut err, asks: false }).unwrap();
+        let out = String::from_utf8(out).unwrap();
+        assert!(code == 0 && out.starts_with(&format!("✓ Removed fewer and fewer-pack from {}.\n", tilde(&local))) && out.ends_with(&format!("{BREW_UNINSTALL}\n")), "{out}");
+        assert!(b.link().is_some() && b.bin().join("fewer-pack").exists());
+        // that copy gone: Homebrew's record
+        assert_eq!(recorded_other(&cfg), None);
+        record_places(&s);
+        let cfg = config::read(&home);
+        assert_eq!((config::get(&cfg, "install.from"), config::get(&cfg, "install.bin")), (Some("homebrew"), b.bin().to_str()));
+        // (no other install: Homebrew's own record, a record naming Homebrew's links, a record
+        // whose folder has no fewer)
+        assert_eq!(recorded_other(&cfg), None);
+        let named = vec![("install.from".to_string(), "release".to_string()), ("install.bin".to_string(), b.bin().to_str().unwrap().to_string())];
+        assert_eq!(recorded_other(&named), None);
+        let empty = vec![("install.from".to_string(), "release".to_string()), ("install.bin".to_string(), d.join("nowhere").to_str().unwrap().to_string())];
+        assert_eq!(recorded_other(&empty), None);
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn homebrew_leaves_the_record_to_another_fewer() {
+        // the one-line install's no (its record and answer), then the install Homebrew's update
+        // runs: the no's words, and that record kept whole, so that copy's own update and
+        // uninstall (1.2.14's too) still go by it and never take Homebrew's links for its own;
+        // with that copy gone too (Homebrew's no records nothing: the no is that installer's)
+        let (d, _) = setup("brew-beside-another");
+        let b = brew_in(&d, "1.2.14");
+        let home = d.join("home");
+        let local = d.join("local").join("bin");
+        put_program(&local.join("fewer"));
+        put_program(&local.join("fewer-pack"));
+        let no = format!("install.from = release\ninstall.bin = {}\ninstall.path_file = {}\ninstall.answer = no\n", local.display(), d.join("zshrc").display());
+        fs::create_dir_all(&home).unwrap();
+        fs::write(home.join("config"), &no).unwrap();
+        let update = Setup { updating: true, ..brew_setup(&d, &b) };
+        let yes = Opts { yes: true, ..Opts::default() };
+        let after_no = (0, format!("{}\n", wrapped("", "", UPDATE_AFTER_NO)), String::new());
+        assert_eq!(talk(install, &update, yes, false, ""), after_no);
+        assert_eq!(config_text(&d), Some(no.clone()));
+        fs::remove_dir_all(&local).unwrap();
+        assert_eq!(talk(install, &update, yes, false, ""), after_no);
+        assert!(config_text(&d) == Some(no) && calls(&d).is_empty());
+        // a fewer on PATH that is not Homebrew's and that the store does not record (1.2.13's
+        // after a no, which records nothing): Homebrew's yes writes no record, so that copy's
+        // uninstall never finds Homebrew's folder in it; that fewer gone from PATH, Homebrew's
+        // record (Homebrew's own links, and another Homebrew's, are no other install's)
+        fs::remove_file(home.join("config")).unwrap();
+        let old = d.join("old").join("bin").join("fewer");
+        put_program(&old);
+        let s = Setup { on_path: fewers_on(Some(&std::env::join_paths([old.parent().unwrap().to_path_buf(), b.bin()]).unwrap())), ..brew_setup(&d, &b) };
+        assert_eq!(s.on_path, [old.clone(), b.link().unwrap()]);
+        assert_eq!(talk(install, &s, yes, false, "").0, 0);
+        record_places(&s);
+        let cfg = config::read(&home);
+        assert!(config::get(&cfg, "savers.on").is_some() && config::get(&cfg, "install.from").is_none() && config::get(&cfg, "install.bin").is_none(), "{cfg:?}");
+        fs::create_dir_all(d.join("second")).unwrap();
+        let b2 = brew_in(&d.join("second"), "1.2.14");
+        let s = Setup { on_path: vec![b2.link().unwrap(), b.link().unwrap(), b.prefix.join("opt").join("fewer").join("bin").join("fewer")], ..brew_setup(&d, &b) };
+        assert!(brew_may_record(&s, &cfg));
+        record_places(&s);
+        let cfg = config::read(&home);
+        assert_eq!((config::get(&cfg, "install.from"), config::get(&cfg, "install.bin")), (Some("homebrew"), b.bin().to_str()));
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_versioned_folder_of_install_sh_is_not_homebrews() {
+        // install.sh into a folder of the Cellar's shape (<somewhere>/fewer/<version>/bin): its
+        // programs are its own, and uninstall removes them as anywhere, saying nothing of brew
+        let (d, _) = setup("versioned-folder");
+        let home = d.join("home");
+        let kept = format!("Kept what fewer saved, in {} (to delete it: rm -r {}).\n", tilde(&home), tilde(&home));
+        fs::create_dir_all(&home).unwrap();
+        fs::write(home.join("config"), "").unwrap();
+        for layout in ["opt/fewer/1.2.14/bin", "tools/fewer/current/bin", "share/mise/installs/fewer/1.2.14/bin"] {
+            let bin = layout.split('/').fold(fs::canonicalize(&d).unwrap(), |p, c| p.join(c));
+            put_program(&bin.join("fewer"));
+            put_program(&bin.join("fewer-pack"));
+            assert!(!homebrews(&bin.join("fewer")) && !homebrews(&bin.join("fewer-pack")), "{layout}");
+            assert_eq!(brew_of(&bin.join("fewer"), None, None), None, "{layout}");
+            let record = vec![("install.from".to_string(), d.join("src").to_str().unwrap().to_string()), ("install.bin".to_string(), bin.to_str().unwrap().to_string())];
+            assert_eq!(rest_said(&record), Some(format!("fewer and fewer-pack from {}", tilde(&bin))), "{layout}");
+            let mut input = Cursor::new(Vec::new());
+            let (mut out, mut err) = (Vec::new(), Vec::new());
+            let code = remove_the_rest(&setup_again(&d), Opts { yes: true, ..Opts::default() }, &record, &mut Talk { input: &mut input, out: &mut out, err: &mut err, asks: false }).unwrap();
+            assert_eq!((code, String::from_utf8(out).unwrap(), String::from_utf8(err).unwrap()), (0, format!("✓ Removed fewer and fewer-pack from {}.\n{kept}", tilde(&bin)), String::new()), "{layout}");
+            assert_eq!(fs::read_dir(&bin).unwrap().count(), 0, "{layout}");
+        }
+        // (that folder named by HOMEBREW_CELLAR, as `brew shellenv` sets it, is Homebrew's Cellar)
+        let real = fs::canonicalize(&d).unwrap();
+        let named = real.join("opt").join("fewer").join("1.2.14").join("bin").join("fewer");
+        assert_eq!(keg_of(&named, Some(&real.join("brew")), Some(&real.join("opt"))).map(|k| k.prefix), Some(real.join("brew")));
+        assert_eq!(keg_of(&named, Some(&real.join("brew")), Some(&real.join("kegs"))), None);
+        fs::remove_dir_all(&d).unwrap();
     }
 }

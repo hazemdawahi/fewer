@@ -99,6 +99,28 @@ it says otherwise:
   registered by hand after the no, `fewer on` forgets the no, and uninstall without claude says
   the command that removes it; records without the answer (a yes, after off, after an
   uninstall, a plain no) keep `fewer on` and the update as they were;
+- Homebrew's install, made up in a case's folder (BIN copied into a Cellar as Homebrew installs
+  it, its links in bin/ and opt/, and a stand-in brew in bin/; never the computer's own Homebrew
+  or brew), run through its link: install's screen and Claude Code's side name the link, never the
+  Cellar's path, and the store records install.from = homebrew and install.bin; a no keeps
+  nothing; `fewer update` runs the prefix's brew (`update`, then `upgrade fewer`, which moves the
+  Cellar's folder), then the new version's install --yes through the link, saying what that
+  install says, Claude Code's side unchanged (by the store's record alone too, never the one-line
+  install); while Fewer is not set up (never put in, a no, uninstalled) the upgrade alone, Claude
+  Code left as it is, said; a brew update that fails said, the upgrade run all the same; with
+  HOMEBREW_NO_AUTO_UPDATE set no brew update, said; an upgrade that fails, and no brew, said
+  (exit 1); uninstall takes Claude Code's side out, keeps or deletes what Fewer saved, leaves the
+  programs and ends with `brew uninstall fewer`; with the one-line install's fewer on PATH too,
+  install says which one Claude Code will use (only which one this is while fewer's MCP server
+  runs the other) and which one a terminal runs, and the store records no install (two fewers of
+  other installs: nothing, as before); over the one-line install's record, whose copy is there,
+  Homebrew's install keeps that record and says how to keep Homebrew's alone, and Homebrew's
+  update after the one-line install's no keeps it too; that copy's own uninstall removes it and
+  its PATH line and leaves Homebrew's links, and Homebrew's uninstall removes that copy too; BIN
+  outside a Cellar, with HOMEBREW_PREFIX and HOMEBREW_CELLAR set, or in a folder that only looks
+  like one, says and leaves what it does without them; and install.sh's programs in a folder of
+  the Cellar's shape (/opt/fewer/1.2.14/bin) are removed by uninstall, and listed after a no, as
+  in a plain folder;
 - with a BIN that has the MCP server (fewer, wired): the command the stub registered,
   run with its arguments and environment as Claude Code runs it, answers initialize and
   tools/list (what `claude mcp get` checks). Lane B's own test program has no `mcp`
@@ -257,15 +279,17 @@ class Case:
     def done(self):
         ok(os.listdir(self.fakehome) == [], "%s: the program wrote into HOME: %r" % (self.base, os.listdir(self.fakehome)))
 
-    def tty(self, args, answers, env=None, timeout=60):
-        """BIN with ARGS on a terminal (Python's pty module): each time a new "[y/N] " shows,
-        the next answer is typed (None: the end of input, Ctrl-D). Returns (exit status,
-        output with "\\r\\n" made "\\n", the number of questions seen)."""
+    def tty(self, args, answers, env=None, timeout=60, prog=None):
+        """BIN (or PROG: Homebrew's link to a copy of it) with ARGS on a terminal (Python's pty
+        module): each time a new "[y/N] " shows, the next answer is typed (None: the end of input,
+        Ctrl-D). Returns (exit status, output with "\\r\\n" made "\\n", the number of questions
+        seen)."""
         env = env or self.env()
+        prog = prog or self.ctx.bin
         pid, fd = pty.fork()
         if pid == 0:
             try:
-                os.execve(self.ctx.bin, [self.ctx.bin] + args, env)
+                os.execve(prog, [prog] + args, env)
             finally:
                 os._exit(127)
         out = bytearray()
@@ -297,10 +321,10 @@ class Case:
         # ("\r\r\n" too: macOS's terminal driver can send it when a long write is split)
         return code_of(st), re.sub(rb"\r+\n", b"\n", bytes(out)).decode("utf-8", "surrogateescape"), asked
 
-    def pipe(self, args, env=None, stdin=None):
-        """BIN with ARGS, stdin /dev/null or the given bytes through a pipe (not a terminal):
-        (exit status, stdout, stderr)."""
-        r = subprocess.run([self.ctx.bin] + args, input=stdin, stdin=None if stdin is not None else subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env or self.env(), timeout=60)
+    def pipe(self, args, env=None, stdin=None, prog=None):
+        """BIN (or PROG) with ARGS, stdin /dev/null or the given bytes through a pipe (not a
+        terminal): (exit status, stdout, stderr)."""
+        r = subprocess.run([prog or self.ctx.bin] + args, input=stdin, stdin=None if stdin is not None else subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env or self.env(), timeout=60)
         return r.returncode, r.stdout.decode("utf-8", "surrogateescape"), r.stderr.decode("utf-8", "surrogateescape")
 
 
@@ -1670,6 +1694,446 @@ def check_old_records(ctx):
     c.done()
 
 
+# Homebrew's install (the formula in packaging/homebrew/): the line uninstall ends with; what update
+# says first, and without brew; what the install it runs says while Fewer is not set up
+BREW_UNINSTALL = "To remove Fewer's programs too, which Homebrew installed: brew uninstall fewer\n"
+BREW_GETS = "Getting the new version of Fewer (brew update, then brew upgrade fewer)...\n"
+NO_BREW = "fewer update: brew was not found, and Homebrew installed this Fewer (in %s). To update it: brew update && brew upgrade fewer, then fewer install (it brings Claude Code's side up to the new version).\n"
+UPDATE_NOT_SET_UP = wrapped("", "", "Fewer is not in Claude Code, so the update leaves Claude Code as it is. To put Fewer into Claude Code: fewer install") + "\n"
+# what the stand-in brew's update says; what update says when brew update fails
+BREW_UPDATED = "Already up-to-date.\n"
+UPDATE_FAILED = "Error: a made-up fetch failure\nfewer update: brew update did not work (exit status 1), so brew upgrade fewer may not see the newest version.\n"
+# what update says first with HOMEBREW_NO_AUTO_UPDATE set (no brew update)
+BREW_GETS_SWITCH = "HOMEBREW_NO_AUTO_UPDATE is set, so fewer update does not run brew update: brew upgrade fewer sees the versions Homebrew knew at your last brew update.\nGetting the new version of Fewer (brew upgrade fewer)...\n"
+# the brew calls of one fewer update
+BREW_UPDATE_CALLS = ["update", "upgrade fewer"]
+# a stand-in for Homebrew's brew, in a made-up prefix's bin/: it records its arguments in the
+# prefix (brew-calls); `update` finds nothing new, and fails while the prefix holds update-fails;
+# `upgrade fewer` fails while the prefix holds brew-fails, else moves fewer's one version in the
+# Cellar to a newer folder and points the links at it, as brew upgrade does (the old folder gone)
+BREW_STUB = r'''#!/bin/sh
+p=$(cd "$(dirname "$0")/.." && pwd)
+printf '%s\n' "$*" >> "$p/brew-calls"
+if [ "$*" = update ]; then
+  if [ -f "$p/update-fails" ]; then echo "Error: a made-up fetch failure" >&2; exit 1; fi
+  echo "Already up-to-date."
+  exit 0
+fi
+if [ -f "$p/brew-fails" ]; then echo "Error: a made-up failure" >&2; exit 1; fi
+[ "$*" = "upgrade fewer" ] || exit 1
+cd "$p/Cellar/fewer" || exit 1
+old=$(ls)
+new=$old.1
+mv "$old" "$new"
+for n in fewer fewer-pack; do ln -sfn "../Cellar/fewer/$new/bin/$n" "$p/bin/$n"; done
+ln -sfn "../Cellar/fewer/$new" "$p/opt/fewer"
+echo "==> Upgrading fewer $old -> $new"
+'''
+
+
+def brew_prefix(c, binary, version="1.2.14"):
+    """A made-up Homebrew prefix in the case's folder (brew/), never the computer's own: BINARY
+    copied into its Cellar as fewer VERSION (a made-up fewer-pack beside it), the links Homebrew
+    makes to them (bin/fewer, bin/fewer-pack, opt/fewer, relative) and the stand-in brew in bin/.
+    (the prefix, resolved; its link bin/fewer)"""
+    prefix = os.path.join(os.path.realpath(c.base), "brew")
+    keg = os.path.join(prefix, "Cellar", "fewer", version, "bin")
+    for d in (keg, os.path.join(prefix, "bin"), os.path.join(prefix, "opt")):
+        os.makedirs(d)
+    shutil.copyfile(binary, os.path.join(keg, "fewer"))
+    open(os.path.join(keg, "fewer-pack"), "w").write("#!/bin/sh\n")
+    for n in ("fewer", "fewer-pack"):
+        os.chmod(os.path.join(keg, n), 0o755)
+        os.symlink("../Cellar/fewer/%s/bin/%s" % (version, n), os.path.join(prefix, "bin", n))
+    os.symlink("../Cellar/fewer/" + version, os.path.join(prefix, "opt", "fewer"))
+    brew = os.path.join(prefix, "bin", "brew")
+    open(brew, "w").write(BREW_STUB)
+    os.chmod(brew, 0o755)
+    return prefix, os.path.join(prefix, "bin", "fewer")
+
+
+def brew_calls(prefix):
+    """The stand-in brew's calls, each its arguments in one line."""
+    p = os.path.join(prefix, "brew-calls")
+    return open(p).read().splitlines() if os.path.exists(p) else []
+
+
+def names_cellar(c):
+    """The files of Claude Code's side (the stub's records, the made-up Claude Code folder) and of
+    the store that name a Cellar folder."""
+    found = []
+    for root in (c.stub_dir, c.agent_dir("FEWER_CLAUDE_DIR"), c.home):
+        for folder, _, names in os.walk(root):
+            for n in names:
+                p = os.path.join(folder, n)
+                if n != "claude" and "Cellar" in open(p, encoding="utf-8", errors="surrogateescape").read():
+                    found.append(p)
+    return found
+
+
+def hook_commands(c):
+    """The commands of every hook in Claude Code's settings.json."""
+    return [h.get("command", "") for hs in ((c.settings() or {}).get("hooks") or {}).values() for e in hs for h in e.get("hooks", [])]
+
+
+def check_brew_install(ctx):
+    """Homebrew's install put into Claude Code by fewer install run through its link, as the
+    formula's caveats say: the screen, the question and the end as the one-line install's, the MCP
+    server, the hooks, the agents' files, the slash commands and the store naming the link, never
+    the Cellar's path, and the store recording Homebrew; the program runs through the link. A no
+    keeps nothing, as a plain fewer install's (the person ran it)."""
+    c = Case(ctx, "brew-install")
+    prefix, link = brew_prefix(c, ctx.bin)
+    code, out, asked = c.tty(["install"], ["y", "n"], prog=link)
+    ok(code == 0 and asked == 2, "brew install: exit %r, %d questions\n%s" % (code, asked, out))
+    shown = "fewer will make these changes in Claude Code:\n\n  1. Register fewer's MCP server for all your projects (user scope):\n       %s\n\n  2. Turn fewer on, 86%% fewer tokens in our tests" % shlex.join([c.stub] + add_call(c, link))
+    ok(out.startswith(shown) and out.endswith(PLUGIN_NO + USE_LINE + "\n" + MAP_NONE) and (QUESTION + "y\n") in out, "brew install: the screen and the end:\n%s" % out)
+    ok(c.calls() == [GET, add_call(c, link), PLIST] and c.server() == {"scope": "user", "command": link, "args": ["mcp"], "env": ["FEWER_HOME=" + c.home]}, "brew install: registered %r %r" % (c.calls(), c.server()))
+    hooks = hook_commands(c)
+    ok(hooks and all((" %s hook " % link) in h for h in hooks), "brew install: the hooks %r" % hooks)
+    ok("Cellar" not in out and names_cellar(c) == [], "brew install: the Cellar named in %r\n%s" % (names_cellar(c), out))
+    cfg = (c.config() or b"").decode()
+    ok(("\ninstall.from = homebrew\ninstall.bin = %s/bin\n" % prefix) in cfg, "brew install: the record %r" % cfg)
+    r = subprocess.run([link, "--version"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=c.env(), timeout=60)
+    ok(r.returncode == 0 and r.stdout.startswith(b"fewer 1."), "brew install: --version through the link: %r" % (r,))
+    c.done()
+    c = Case(ctx, "brew-no")
+    prefix, link = brew_prefix(c, ctx.bin)
+    code, out, asked = c.tty(["install"], ["n"], prog=link)
+    ok(code == 0 and asked == 1 and out.endswith(QUESTION + "n\nNot registered. Nothing was changed.\n") and not os.path.exists(c.home) and c.calls() == [GET], "brew install, a no:\n%s" % out)
+    c.done()
+
+
+def check_brew_update(ctx):
+    """fewer update for Homebrew's install: the prefix's brew (the stand-in) fetches what is new
+    (brew update: brew upgrade alone fetches the taps at most once a day) and upgrades fewer, the
+    Cellar's folder moving and the links with it, then the new version's own install --yes runs
+    through the link, as the update runs it after the release's install.sh, and says what that
+    install says; Claude Code's side is as it was, still naming the link. The store's record alone
+    (another fewer running the update) does the same, never the one-line install. A brew update
+    that fails: said, the upgrade and the install run all the same. HOMEBREW_NO_AUTO_UPDATE set:
+    no brew update, that said, the rest the same (set empty: as not set). An upgrade that fails: said,
+    exit 1, the install not run; no brew: what to run, exit 1. While Fewer is not set up (never put
+    in, after a no, after an uninstall): the upgrade, then Claude Code left as it is, said, claude
+    not run."""
+    c = Case(ctx, "brew-update")
+    prefix, link = brew_prefix(c, ctx.bin)
+    code, out, err = c.pipe(["install", "--yes"], prog=link)
+    ok(code == 0, "brew update: the install: %r %r\n%s" % (code, err, out))
+    settings, server = open(c.settings_file()).read(), c.server()
+    code, out, err = c.pipe(["update"], prog=link)
+    head = BREW_GETS + BREW_UPDATED + "==> Upgrading fewer 1.2.14 -> 1.2.14.1\n\n"
+    ok(code == 0 and err == "" and out.startswith(head) and "\nfewer is on already in " in out and brew_calls(prefix) == BREW_UPDATE_CALLS, "brew update: %r %r %r\n%s" % (code, err, brew_calls(prefix), out))
+    kegs = os.path.join(prefix, "Cellar", "fewer")
+    ok(os.listdir(kegs) == ["1.2.14.1"] and os.path.realpath(link) == os.path.join(kegs, "1.2.14.1", "bin", "fewer"), "brew update: the Cellar %r" % os.listdir(kegs))
+    ok(c.server() == server and open(c.settings_file()).read() == settings and names_cellar(c) == [], "brew update: Claude Code's side changed: %r" % (c.server(),))
+    # (after the upgrade, what the new version's install --yes says, as the update runs it)
+    again = c.pipe(["install", "--yes"], env=c.env(FEWER_UPDATE="1"), prog=link)
+    ok(again[0] == 0 and out[len(head):] == again[1], "brew update: not the install's own words:\n%s\nthe install says:\n%s" % (out[len(head):], again[1]))
+    # the store's record alone: BIN (not Homebrew's) runs the update
+    code, out, err = c.pipe(["update"])
+    ok(code == 0 and err == "" and out.startswith(BREW_GETS + BREW_UPDATED + "==> Upgrading fewer 1.2.14.1 -> 1.2.14.1.1\n\n") and "curl" not in out and brew_calls(prefix) == BREW_UPDATE_CALLS * 2 and c.server() == server, "brew update by the record: %r %r\n%s" % (code, err, out))
+    # a brew update that fails (another tap, say): said, then the upgrade and the install all the same
+    open(os.path.join(prefix, "update-fails"), "w").close()
+    code, out, err = c.pipe(["update"], prog=link)
+    ok(code == 0 and err == UPDATE_FAILED and out.startswith(BREW_GETS + "==> Upgrading fewer 1.2.14.1.1 -> 1.2.14.1.1.1\n\n") and "\nfewer is on already in " in out and brew_calls(prefix) == BREW_UPDATE_CALLS * 3, "brew update, brew update fails: %r %r %r\n%s" % (code, err, brew_calls(prefix), out))
+    os.remove(os.path.join(prefix, "update-fails"))
+    # HOMEBREW_NO_AUTO_UPDATE set, the person's switch against Homebrew updating itself unasked: no
+    # brew update, that said, then the upgrade and the install as before; set empty, as not set
+    code, out, err = c.pipe(["update"], env=c.env(HOMEBREW_NO_AUTO_UPDATE="1"), prog=link)
+    ok(code == 0 and err == "" and out.startswith(BREW_GETS_SWITCH + "==> Upgrading fewer 1.2.14.1.1.1 -> 1.2.14.1.1.1.1\n\n") and "\nfewer is on already in " in out and brew_calls(prefix) == BREW_UPDATE_CALLS * 3 + ["upgrade fewer"], "brew update, HOMEBREW_NO_AUTO_UPDATE set: %r %r %r\n%s" % (code, err, brew_calls(prefix), out))
+    code, out, err = c.pipe(["update"], env=c.env(HOMEBREW_NO_AUTO_UPDATE=""), prog=link)
+    ok(code == 0 and err == "" and out.startswith(BREW_GETS + BREW_UPDATED + "==> Upgrading fewer 1.2.14.1.1.1.1 -> 1.2.14.1.1.1.1.1\n\n") and brew_calls(prefix) == BREW_UPDATE_CALLS * 3 + ["upgrade fewer"] + BREW_UPDATE_CALLS, "brew update, HOMEBREW_NO_AUTO_UPDATE empty: %r %r %r\n%s" % (code, err, brew_calls(prefix), out))
+    calls_before = brew_calls(prefix)
+    # an upgrade that fails: said, the install not run
+    open(os.path.join(prefix, "brew-fails"), "w").close()
+    n = len(c.calls())
+    code, out, err = c.pipe(["update"], prog=link)
+    ok(code == 1 and out == BREW_GETS + BREW_UPDATED and err == "Error: a made-up failure\nfewer update: brew upgrade fewer did not work (exit status 1); Claude Code was left as it is.\n" and len(c.calls()) == n and brew_calls(prefix) == calls_before + BREW_UPDATE_CALLS, "brew update, brew fails: %r %r %r" % (code, out, err))
+    os.remove(os.path.join(prefix, "brew-fails"))
+    # no brew: what to run
+    os.remove(os.path.join(prefix, "bin", "brew"))
+    code, out, err = c.pipe(["update"], prog=link)
+    ok(code == 1 and out == "" and err == NO_BREW % prefix and brew_calls(prefix) == calls_before + BREW_UPDATE_CALLS, "brew update, no brew: %r %r %r" % (code, out, err))
+    c.done()
+    for how in ("never", "no", "uninstalled"):
+        c = Case(ctx, "brew-update-" + how)
+        prefix, link = brew_prefix(c, ctx.bin)
+        if how == "no":
+            c.tty(["install"], ["n"], prog=link)
+        elif how == "uninstalled":
+            c.pipe(["install", "--yes"], prog=link)
+            c.pipe(["uninstall", "--yes"], prog=link)
+        n = len(c.calls())
+        code, out, err = c.pipe(["update"], prog=link)
+        ok(code == 0 and err == "" and out == BREW_GETS + BREW_UPDATED + "==> Upgrading fewer 1.2.14 -> 1.2.14.1\n\n" + UPDATE_NOT_SET_UP and len(c.calls()) == n and c.server() is None, "brew update, not set up (%s): %r %r\n%s" % (how, code, err, out))
+        ok(not os.path.exists(c.settings_file()) and (how == "uninstalled") == os.path.exists(c.home), "brew update, not set up (%s): %r" % (how, os.listdir(c.base)))
+        c.done()
+
+
+def check_brew_uninstall(ctx):
+    """fewer uninstall for Homebrew's install: Claude Code's side out as after the one-line
+    install, what Fewer saved kept (--yes) or deleted (a yes in a terminal), Homebrew's programs
+    left as they were (the links, the Cellar), and the command that removes them the last line;
+    also when nothing of Fewer is in Claude Code, and by the store's record alone."""
+    c = Case(ctx, "brew-uninstall")
+    prefix, link = brew_prefix(c, ctx.bin)
+    c.pipe(["install", "--yes"], prog=link)
+    keg = os.path.join(prefix, "Cellar", "fewer", "1.2.14", "bin")
+    code, out, err = c.pipe(["uninstall", "--yes"], prog=link)
+    end = "\nRemoved from Claude Code.\n%s\nKept what fewer saved, in %s (to delete it: rm -r %s).\n%s" % (wrapped("", "", GONE_CHATS), c.home, c.home, BREW_UNINSTALL)
+    ok(code == 0 and err == "" and out.endswith(end), "brew uninstall: %r %r\n%s" % (code, err, out))
+    ok(c.server() is None and not os.path.exists(c.settings_file()) and sorted(os.listdir(keg)) == ["fewer", "fewer-pack"] and os.path.realpath(link) == os.path.join(keg, "fewer") and os.path.islink(os.path.join(prefix, "bin", "fewer-pack")), "brew uninstall: %r" % os.listdir(os.path.join(prefix, "bin")))
+    # (the store's record alone: BIN, not Homebrew's, runs it: the same last line)
+    code, out, err = c.pipe(["uninstall", "--yes"])
+    ok(code == 0 and out == "Claude Code has no MCP server named fewer and no fewer settings: nothing to remove.\nKept what fewer saved, in %s (to delete it: rm -r %s).\n%s" % (c.home, c.home, BREW_UNINSTALL) and os.path.exists(link), "brew uninstall by the record: %r %r\n%s" % (code, err, out))
+    c.done()
+    c = Case(ctx, "brew-uninstall-tty")
+    prefix, link = brew_prefix(c, ctx.bin)
+    c.pipe(["install", "--yes"], prog=link)
+    code, out, asked = c.tty(["uninstall"], ["y", "y"], prog=link)
+    ok(code == 0 and asked == 2 and out.endswith("\n✓ Deleted what fewer saved.\n" + BREW_UNINSTALL) and os.path.exists(link) and not os.path.exists(os.path.join(c.home, "config")), "brew uninstall in a terminal: %r\n%s" % (code, out))
+    c.done()
+    c = Case(ctx, "brew-uninstall-nothing")
+    prefix, link = brew_prefix(c, ctx.bin)
+    code, out, err = c.pipe(["uninstall", "--yes"], prog=link)
+    ok(code == 0 and err == "" and out == "Claude Code has no MCP server named fewer and no fewer settings: nothing to remove.\n" + BREW_UNINSTALL and os.path.exists(link), "brew uninstall, nothing in Claude Code: %r %r\n%s" % (code, err, out))
+    c.done()
+
+
+def check_brew_both_on_path(ctx):
+    """Homebrew's fewer and the one-line install's (a copy of BIN in a made-up .local/bin) both on
+    PATH, in either order: install, run by either, says the other's place (Homebrew's said to be),
+    that Claude Code will use the one that runs, and which one `fewer` in a terminal runs when
+    that is the other (the first on PATH); Claude Code is given the one that ran, and fewer's
+    reading rules name it by its path when PATH's first fewer is the other, else by its name. The
+    store records no install then (the other, unrecorded, could be a copy of 1.2.13 or older,
+    whose uninstall would take Homebrew's links for its own); Homebrew's alone on PATH, Homebrew's
+    record. One fewer on PATH, or two of other installs (none Homebrew's): nothing said, as before."""
+    for first in ("local", "brew"):
+        for runs in ("brew", "local"):
+            c = Case(ctx, "brew-both-%s-first-%s-runs" % (first, runs))
+            prefix, link = brew_prefix(c, ctx.bin)
+            local = os.path.join(os.path.realpath(c.base), "local", "bin")
+            os.makedirs(local)
+            shutil.copyfile(ctx.bin, os.path.join(local, "fewer"))
+            os.chmod(os.path.join(local, "fewer"), 0o755)
+            mine = os.path.join(local, "fewer")
+            dirs = [local, os.path.join(prefix, "bin")] if first == "local" else [os.path.join(prefix, "bin"), local]
+            prog, other = (link, mine) if runs == "brew" else (mine, link)
+            code, out, err = c.pipe(["install", "--yes"], env=c.env(PATH=":".join(dirs + [SYSTEM_PATH])), prog=prog)
+            said = "Another fewer is on your PATH: %s%s. Claude Code will use this one: %s%s." % (other, " (Homebrew's)" if runs == "local" else "", prog, " (Homebrew's)" if runs == "brew" else "")
+            if first != runs:
+                said += " `fewer` in a terminal runs %s, the first on PATH." % other
+            ok(code == 0 and out.startswith(wrapped("", "", said) + "\n\nfewer will make these changes in Claude Code:\n"), "both on PATH (%s first, %s runs): %r %r\n%s" % (first, runs, code, err, out))
+            word = "fewer" if first == runs else prog
+            allow = ((c.settings() or {}).get("permissions") or {}).get("allow") or []
+            ok((c.server() or {}).get("command") == prog and all(r in allow for r in read_rules(word)), "both on PATH (%s first, %s runs): %r %r" % (first, runs, c.server(), allow))
+            ok(b"install." not in (c.config() or b""), "both on PATH (%s first, %s runs): a record %r" % (first, runs, c.config()))
+            c.done()
+    c = Case(ctx, "brew-alone-on-path")
+    prefix, link = brew_prefix(c, ctx.bin)
+    code, out, err = c.pipe(["install", "--yes"], env=c.env(PATH=os.path.join(prefix, "bin") + ":" + SYSTEM_PATH), prog=link)
+    allow = ((c.settings() or {}).get("permissions") or {}).get("allow") or []
+    ok(code == 0 and out.startswith("fewer will make these changes in Claude Code:\n") and all(r in allow for r in read_rules("fewer")), "Homebrew's alone on PATH: %r %r\n%s" % (code, err, out))
+    ok(("\ninstall.from = homebrew\ninstall.bin = %s/bin\n" % prefix) in (c.config() or b"").decode(), "Homebrew's alone on PATH: the record %r" % c.config())
+    c.done()
+    # two fewers of other installs on PATH (two copies of BIN, the second one running), none
+    # Homebrew's: nothing said, as before Homebrew
+    c = Case(ctx, "two-others-on-path")
+    dirs = [os.path.join(os.path.realpath(c.base), d, "bin") for d in ("local", "other")]
+    for d in dirs:
+        os.makedirs(d)
+        shutil.copyfile(ctx.bin, os.path.join(d, "fewer"))
+        os.chmod(os.path.join(d, "fewer"), 0o755)
+    code, out, err = c.pipe(["install", "--yes"], env=c.env(PATH=":".join(dirs + [SYSTEM_PATH])), prog=os.path.join(dirs[1], "fewer"))
+    ok(code == 0 and out.startswith("fewer will make these changes in Claude Code:\n"), "two fewers of other installs on PATH: %r %r\n%s" % (code, err, out))
+    c.done()
+
+
+def one_line_copy(c, binary):
+    """The one-line install's copy in the case's folder, as get.sh leaves it: BINARY as
+    local/bin/fewer (a made-up fewer-pack beside it), and the folder's PATH line in a made-up shell
+    startup file after the person's own line. (the folder, the file, the environment get.sh gives
+    the install it runs)"""
+    local = os.path.join(os.path.realpath(c.base), "local", "bin")
+    os.makedirs(local)
+    shutil.copyfile(binary, os.path.join(local, "fewer"))
+    open(os.path.join(local, "fewer-pack"), "w").write("#!/bin/sh\n")
+    for n in ("fewer", "fewer-pack"):
+        os.chmod(os.path.join(local, n), 0o755)
+    rc = os.path.join(c.base, "zshrc")
+    open(rc, "w").write(RC_MINE + "\n# fewer: its programs on PATH (fewer uninstall takes this out)\nexport PATH=\"%s:$PATH\"\n" % local)
+    return local, rc, c.env(PATH=local + ":" + SYSTEM_PATH, FEWER_FROM="release", FEWER_BIN_DIR=local, FEWER_PATH_FILE=rc)
+
+
+def check_brew_over_one_line(ctx):
+    """Homebrew's fewer install over the one-line install (its yes recorded; its copy, a copy of
+    BIN, first on PATH): the store keeps the one-line install's record while that copy is there,
+    so that its own update and uninstall, 1.2.13's too, find it and never take Homebrew's links
+    for theirs; install says which one Claude Code will use and how to keep Homebrew's alone, and
+    the hooks are given Homebrew's link. Then that copy's own uninstall removes it and its PATH
+    line, says nothing of brew and leaves Homebrew's links, whose update still goes through brew;
+    or Homebrew's uninstall removes that copy and its PATH line too, and ends with brew's
+    command."""
+    for who in ("one-line", "homebrew"):
+        c = Case(ctx, "brew-over-one-line-" + who)
+        prefix, link = brew_prefix(c, ctx.bin)
+        local, rc, genv = one_line_copy(c, ctx.bin)
+        mine = os.path.join(local, "fewer")
+        code, out, err = c.pipe(["install", "--yes"], env=genv, prog=mine)
+        record = ["install.from = release", "install.bin = " + local, "install.path_file = " + rc]
+        installs = lambda: [l for l in (c.config() or b"").decode().splitlines() if l.startswith("install.")]
+        ok(code == 0 and installs() == record, "over the one-line install (%s): its install %r %r %r\n%s" % (who, code, err, installs(), out))
+        both = c.env(PATH=":".join([local, os.path.join(prefix, "bin"), SYSTEM_PATH]))
+        code, out, err = c.pipe(["install", "--yes"], env=both, prog=link)
+        said = "Another fewer is on your PATH: %s. Claude Code will use this one: %s (Homebrew's). `fewer` in a terminal runs %s, the first on PATH. To keep Homebrew's alone: %s uninstall (it takes Fewer out of Claude Code and removes that copy), then %s install." % (mine, link, mine, mine, link)
+        ok(code == 0 and err == "" and out.startswith(wrapped("", "", said) + "\n\n"), "over the one-line install (%s): Homebrew's install %r %r\n%s" % (who, code, err, out))
+        hooks = hook_commands(c)
+        ok(installs() == record and hooks and all((" %s hook " % link) in h for h in hooks), "over the one-line install (%s): the record %r, the hooks %r" % (who, installs(), hooks))
+        if who == "one-line":
+            # (that copy's own uninstall, as a terminal runs it: the first fewer on PATH)
+            code, out, err = c.pipe(["uninstall", "--yes"], env=both, prog=mine)
+            ok(code == 0 and err == "" and ("\n✓ Removed fewer and fewer-pack from %s.\n✓ Took fewer's PATH line out of %s.\n" % (local, rc)) in out and "Homebrew" not in out, "over the one-line install, its uninstall: %r %r\n%s" % (code, err, out))
+            # (Homebrew's, left as it was, updates through brew; Fewer is not in Claude Code now)
+            code, out, err = c.pipe(["update"], env=c.env(PATH=os.path.join(prefix, "bin") + ":" + SYSTEM_PATH), prog=link)
+            ok(code == 0 and err == "" and out == BREW_GETS + BREW_UPDATED + "==> Upgrading fewer 1.2.14 -> 1.2.14.1\n\n" + UPDATE_NOT_SET_UP, "over the one-line install, then Homebrew's update: %r %r\n%s" % (code, err, out))
+        else:
+            code, out, err = c.pipe(["uninstall", "--yes"], env=both, prog=link)
+            ok(code == 0 and err == "" and ("\n✓ Removed fewer and fewer-pack from %s.\n✓ Took fewer's PATH line out of %s.\n" % (local, rc)) in out and out.endswith(BREW_UNINSTALL), "over the one-line install, Homebrew's uninstall: %r %r\n%s" % (code, err, out))
+        kegs = os.path.join(prefix, "Cellar", "fewer")
+        ok(os.listdir(local) == [] and open(rc).read() == RC_MINE and os.path.realpath(link).startswith(kegs + os.sep) and os.path.realpath(os.path.join(prefix, "bin", "fewer-pack")).startswith(kegs + os.sep) and c.server() is None, "over the one-line install (%s): left %r %r %r" % (who, os.listdir(local), open(rc).read(), c.server()))
+        c.done()
+
+
+def check_brew_beside_one_line(ctx):
+    """Homebrew's fewer beside the one-line install's copy (a copy of BIN in a made-up .local/bin,
+    first on PATH), in the other ways they meet: the one-line install answered no, then Homebrew's
+    fewer update: the upgrade, the no's words, and the one-line install's record kept whole (the
+    answer too), so that copy's own uninstall removes it and its PATH line, says nothing of
+    Homebrew and leaves Homebrew's links; a copy the store does not record (as 1.2.13's no leaves
+    it): Homebrew's yes says which one Claude Code will use, not how to keep one, and writes no
+    record, so that no older copy's uninstall finds Homebrew's folder in it (that copy gone,
+    Homebrew's record); the one-line install's yes, then fewer off by that copy, then Homebrew's
+    install: fewer's MCP server runs that copy, so install says which one this is, not that Claude
+    Code will use it, then that the server runs another, left as it is."""
+    installs = lambda c: [l for l in (c.config() or b"").decode().splitlines() if l.startswith("install.")]
+    kegs = lambda prefix: os.path.join(prefix, "Cellar", "fewer")
+    c = Case(ctx, "brew-beside-one-line-no")
+    prefix, link = brew_prefix(c, ctx.bin)
+    local, rc, genv = one_line_copy(c, ctx.bin)
+    mine = os.path.join(local, "fewer")
+    code, out, asked = c.tty(["install"], ["n"], env=genv, prog=mine)
+    record = ["install.from = release", "install.bin = " + local, "install.path_file = " + rc, "install.answer = no"]
+    ok(code == 0 and asked == 1 and installs(c) == record, "beside the one-line install's no: its install %r %r\n%s" % (code, installs(c), out))
+    both = c.env(PATH=":".join([local, os.path.join(prefix, "bin"), SYSTEM_PATH]))
+    n = len(c.calls())
+    code, out, err = c.pipe(["update"], env=both, prog=link)
+    ok(code == 0 and err == "" and out == BREW_GETS + BREW_UPDATED + "==> Upgrading fewer 1.2.14 -> 1.2.14.1\n\n" + UPDATE_AFTER_NO and installs(c) == record and len(c.calls()) == n, "beside the one-line install's no, Homebrew's update: %r %r %r\n%s" % (code, err, installs(c), out))
+    code, out, err = c.pipe(["uninstall", "--yes"], env=both, prog=mine)
+    ok(code == 0 and err == "" and ("✓ Removed fewer and fewer-pack from %s.\n✓ Took fewer's PATH line out of %s.\n" % (local, rc)) in out and "Homebrew" not in out, "beside the one-line install's no, its uninstall: %r %r\n%s" % (code, err, out))
+    ok(os.listdir(local) == [] and open(rc).read() == RC_MINE and os.path.realpath(link).startswith(kegs(prefix) + os.sep) and os.path.realpath(os.path.join(prefix, "bin", "fewer-pack")).startswith(kegs(prefix) + os.sep), "beside the one-line install's no, left: %r %r" % (os.listdir(local), os.listdir(os.path.join(prefix, "bin"))))
+    c.done()
+    c = Case(ctx, "brew-beside-unrecorded")
+    prefix, link = brew_prefix(c, ctx.bin)
+    local, rc, _ = one_line_copy(c, ctx.bin)
+    mine = os.path.join(local, "fewer")
+    both = c.env(PATH=":".join([local, os.path.join(prefix, "bin"), SYSTEM_PATH]))
+    code, out, err = c.pipe(["install", "--yes"], env=both, prog=link)
+    said = "Another fewer is on your PATH: %s. Claude Code will use this one: %s (Homebrew's). `fewer` in a terminal runs %s, the first on PATH." % (mine, link, mine)
+    ok(code == 0 and err == "" and out.startswith(wrapped("", "", said) + "\n\nfewer will make these changes in Claude Code:\n") and (c.server() or {}).get("command") == link and installs(c) == [], "beside a copy the store does not record, Homebrew's install: %r %r %r\n%s" % (code, err, installs(c), out))
+    for name in ("fewer", "fewer-pack"):
+        os.remove(os.path.join(local, name))
+    code, out, err = c.pipe(["install", "--yes"], env=both, prog=link)
+    ok(code == 0 and installs(c) == ["install.from = homebrew", "install.bin = %s/bin" % prefix], "beside a copy the store does not record, that copy gone: %r %r\n%s" % (code, installs(c), out))
+    c.done()
+    c = Case(ctx, "brew-beside-one-line-off")
+    prefix, link = brew_prefix(c, ctx.bin)
+    local, rc, genv = one_line_copy(c, ctx.bin)
+    mine = os.path.join(local, "fewer")
+    first = c.pipe(["install", "--yes"], env=genv, prog=mine)
+    both = c.env(PATH=":".join([local, os.path.join(prefix, "bin"), SYSTEM_PATH]))
+    off = c.pipe(["off"], env=both, prog=mine)
+    code, out, err = c.pipe(["install", "--yes"], env=both, prog=link)
+    said = "Another fewer is on your PATH: %s. This one is %s (Homebrew's). `fewer` in a terminal runs %s, the first on PATH. To keep Homebrew's alone: %s uninstall (it takes Fewer out of Claude Code and removes that copy), then %s install." % (mine, link, mine, mine, link)
+    ok(first[0] == 0 and off[0] == 0 and code == 0 and err == "" and out.startswith(wrapped("", "", said) + "\n\nClaude Code has an MCP server named fewer already (claude mcp get fewer):\n") and ("\nIt runs another fewer than this one (%s). To register this one: fewer uninstall, then fewer install.\n" % link) in out and "Claude Code will use this one" not in flat(out), "beside the one-line install, fewer off, Homebrew's install: %r %r %r %r\n%s" % (first[0], off, code, err, out))
+    ok((c.server() or {}).get("command") == mine and installs(c) == ["install.from = release", "install.bin = " + local, "install.path_file = " + rc], "beside the one-line install, fewer off, Homebrew's install: %r %r" % (c.server(), installs(c)))
+    c.done()
+
+
+def check_install_sh_versioned_folder(ctx):
+    """install.sh's programs in a folder of the Cellar's shape (<somewhere>/fewer/<version>/bin,
+    as `sh install.sh /opt/fewer/1.2.14` makes it; Homebrew's Cellar is the folder named Cellar,
+    or the one HOMEBREW_CELLAR names), HOMEBREW_PREFIX and HOMEBREW_CELLAR naming a made-up
+    Homebrew or not: an installer's yes then uninstall --yes, and an installer's no then uninstall
+    --yes, say what they say for a plain folder (the folder written BIN_DIR, the case's BASE, lines
+    joined) and leave the same: the programs and the PATH line removed, nothing of brew."""
+    runs = dict()
+    for layout in ("prefix/bin", "opt/fewer/1.2.14/bin", "tools/fewer/current/bin", "mise/installs/fewer/1.2.14/bin", "opt/fewer/1.2.14/bin+brew-variables"):
+        for answer in ("yes", "no"):
+            c = Case(ctx, "versioned-%s-%s" % (layout.replace("/", "-").replace("+", "-"), answer))
+            bindir = os.path.join(os.path.realpath(c.base), *layout.split("+")[0].split("/"))
+            os.makedirs(bindir)
+            shutil.copyfile(ctx.bin, os.path.join(bindir, "fewer"))
+            open(os.path.join(bindir, "fewer-pack"), "w").write("#!/bin/sh\n")
+            for n in ("fewer", "fewer-pack"):
+                os.chmod(os.path.join(bindir, n), 0o755)
+            prog = os.path.join(bindir, "fewer")
+            rc = os.path.join(c.base, "zshrc")
+            open(rc, "w").write(RC_MINE + "\n# fewer: its programs on PATH (fewer uninstall takes this out)\nexport PATH=\"%s:$PATH\"\n" % bindir)
+            extra = dict()
+            if layout.endswith("+brew-variables"):
+                prefix, _ = brew_prefix(c, ctx.bin)
+                extra = dict(HOMEBREW_PREFIX=prefix, HOMEBREW_CELLAR=os.path.join(prefix, "Cellar"))
+            ienv = c.env(FEWER_FROM="release", FEWER_BIN_DIR=bindir, FEWER_PATH_FILE=rc, **extra)
+            if answer == "yes":
+                first = c.pipe(["install", "--yes"], env=ienv, prog=prog)
+            else:
+                first = c.tty(["install"], ["n"], env=ienv, prog=prog)
+            code, out, err = c.pipe(["uninstall", "--yes"], env=c.env(**extra), prog=prog)
+            norm = lambda s: flat(s.replace(bindir, "BIN_DIR").replace(os.path.realpath(c.base), "BASE").replace(c.base, "BASE"))
+            runs[(layout, answer)] = (first[0], norm(first[1]), code, norm(out), norm(err))
+            ok(code == 0 and os.listdir(bindir) == [] and open(rc).read() == RC_MINE and "Homebrew" not in out + err and "fewer and fewer-pack from" in out,"install.sh in %s (%s), uninstall: %r %r %r\n%s" % (layout, answer, code, err, os.listdir(bindir), out))
+            c.done()
+    for (layout, answer), said in sorted(runs.items()):
+        ok(said == runs[("prefix/bin", answer)], "install.sh in %s (%s): not what a plain folder says:\n%r\n%r" % (layout, answer, said, runs[("prefix/bin", answer)]))
+
+
+def check_brew_not_otherwise(ctx):
+    """Every other install as before: BIN (not in a Cellar) with HOMEBREW_PREFIX and HOMEBREW_CELLAR
+    naming a made-up Homebrew, as `brew shellenv` sets them, and a copy of BIN in folders that only
+    look like a Cellar's: install, update and uninstall say what BIN says without them, and leave
+    the same (each case's folder written BASE, the program ME): no Homebrew record, update still
+    says where Fewer came from is not known, uninstall says nothing of brew."""
+    runs = []
+    for how in ("plain", "brew-variables", "cellar-no-version", "cellar-of-another-name"):
+        c = Case(ctx, "not-brew-" + how)
+        prog, env = ctx.bin, c.env()
+        if how == "brew-variables":
+            prefix, _ = brew_prefix(c, ctx.bin)
+            env = c.env(HOMEBREW_PREFIX=prefix, HOMEBREW_CELLAR=os.path.join(prefix, "Cellar"))
+        elif how != "plain":
+            folder = os.path.join(c.base, "Cellar", "fewer", "bin") if how == "cellar-no-version" else os.path.join(c.base, "kegs", "fewer", "1.2.14", "bin")
+            os.makedirs(folder)
+            prog = os.path.join(folder, "fewer")
+            shutil.copyfile(ctx.bin, prog)
+            os.chmod(prog, 0o755)
+        said = []
+        shown = prog.replace(c.base, "BASE")
+        for args in (["install", "--yes"], ["update"], ["uninstall", "--yes"]):
+            code, out, err = c.pipe(args, env=env, prog=prog)
+            said.append((args, code, (out + err).replace(prog, "ME").replace(c.base, "BASE")))
+            if args[0] == "install":
+                state = dict((k, v.replace(shown, "ME") if isinstance(v, str) else [l.replace(shown, "ME") for l in v]) for k, v in end_state(c).items())
+                ok(b"install.from" not in (c.config() or b""), "not Homebrew (%s): a record %r" % (how, c.config()))
+        ok(BREW_UNINSTALL.strip() not in said[2][2] and "where Fewer came from is not known" in said[1][2], "not Homebrew (%s):\n%r" % (how, said))
+        runs.append((how, said, state))
+        c.done()
+    for how, said, state in runs[1:]:
+        ok(said == runs[0][1], "not Homebrew (%s): not what BIN says:\n%r\n%r" % (how, said, runs[0][1]))
+        ok(state == runs[0][2], "not Homebrew (%s): not what BIN leaves: %r" % (how, diff(state, runs[0][2])))
+
+
 def main():
     if len(sys.argv) != 3:
         sys.exit(__doc__)
@@ -1684,7 +2148,7 @@ def main():
     # WORK (safe_env.py)
     safe = safe_env.setup(work)
     ctx = Ctx(binary, work)
-    checks = [check_yes, check_no, check_dry_run, check_already, check_missing, check_claude_bin_required, check_editor_claude, check_not_terminal, check_exact_args, check_sessions_config, check_uninstall, check_savers, check_update_adds_new_rules, check_old_window, check_ahead_time, check_install_places, check_add_fails, check_misc, check_registered_command_serves, check_plugin, check_map, check_no_then_on, check_no_then_update, check_no_then_uninstall, check_old_records, check_no_after_on, check_no_then_registered, check_no_then_registered_without_claude, check_no_under_sudo, check_uninstall_deletes_the_store]
+    checks = [check_yes, check_no, check_dry_run, check_already, check_missing, check_claude_bin_required, check_editor_claude, check_not_terminal, check_exact_args, check_sessions_config, check_uninstall, check_savers, check_update_adds_new_rules, check_old_window, check_ahead_time, check_install_places, check_add_fails, check_misc, check_registered_command_serves, check_plugin, check_map, check_no_then_on, check_no_then_update, check_no_then_uninstall, check_old_records, check_no_after_on, check_no_then_registered, check_no_then_registered_without_claude, check_no_under_sudo, check_uninstall_deletes_the_store, check_brew_install, check_brew_update, check_brew_uninstall, check_brew_both_on_path, check_brew_not_otherwise, check_brew_over_one_line, check_brew_beside_one_line, check_install_sh_versioned_folder]
     only = safe.caller.get("CHECK_ONLY")
     for c in checks:
         if only and only not in c.__name__:

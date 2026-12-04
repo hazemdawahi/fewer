@@ -12,6 +12,13 @@
   facts found; the next step), and Fewer's rules tell the main chat to start a new helper from it.
   Only helpers the main chat starts, never a workflow's agents. One long helper (about 60 steps):
   2.18M tokens before, 577K now (Claude Code alone: 1.73M), every answer right.
+- New: Homebrew (macOS, Linux): `brew install hazemdawahi/fewer/fewer`, then `fewer install`.
+  Claude Code is given Homebrew's link (`<prefix>/bin/fewer`), never a Cellar folder, so a brew
+  upgrade breaks no hook. `fewer update` runs `brew update` (not with HOMEBREW_NO_AUTO_UPDATE set)
+  and `brew upgrade fewer`, then brings Claude Code's side up to it; `fewer uninstall` takes Fewer
+  out of Claude Code and ends with `brew uninstall fewer`. With Homebrew's fewer and another on
+  your PATH, `fewer install` says which one Claude Code uses. The formula and the script that
+  fills it are in `packaging/homebrew/`.
 - Benchmark: a long helper (A1), one Explore helper (E1) and `fewer-nosub`; each helper's steps,
   most one step read, and whether it was asked for a handoff and gave one; an answer's (a), (b),
   (c) split where they begin, not at a sentence naming them.
