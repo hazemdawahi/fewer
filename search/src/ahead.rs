@@ -176,13 +176,24 @@ pub fn helper_ahead(prompt: &str, mode: &str) -> Option<String> {
         return None;
     }
     let cwd = std::env::current_dir().ok()?;
-    let jobs = helper_jobs(jobs_of(prompt, &cwd, &crate::store::project_root(&cwd), mode), &cwd);
+    let named = jobs_of(prompt, &cwd, &crate::store::project_root(&cwd), mode);
+    // (every file the job names when read-ahead shows them all whole: files that fold well, a
+    // repeated block once, fit where their bytes would not (1.2.19: a workflow agent's five
+    // modules, 110K bytes, 6.5K characters); else HELPER_FILES bytes)
+    let jobs = if files_fit_whole(&named) { named.into_iter().filter(|j| !matches!(j, Job::Web)).collect() } else { helper_jobs(named, &cwd) };
     if jobs.is_empty() {
         return None;
     }
     let rules = crate::perms::Rules::load_session(&cwd);
     let text = give(prompt, &jobs, &cwd, &rules, mode, None);
     (!text.is_empty()).then(|| format!("{HELPER_HEAD}\n{text}"))
+}
+
+/// Whether read-ahead shows every file `jobs` name whole within its room for a helper (ROOM less
+/// HELPER_HEAD and a margin for its lines): false when they name none.
+fn files_fit_whole(jobs: &[Job]) -> bool {
+    let files: Vec<OsString> = jobs.iter().filter_map(|j| if let Job::Files(fs) = j { Some(fs) } else { None }).flatten().map(OsString::from).collect();
+    !files.is_empty() && crate::read::ahead_view(&files, ROOM.saturating_sub(HELPER_HEAD.len() + 400), &crate::savers::me()).1
 }
 
 /// What read-ahead does for a helper's job of `jobs`: no web read; of the files, in the job's
@@ -1325,6 +1336,28 @@ mod tests {
         let fits = "y".repeat((HELPER_FILES - 15) as usize);
         std::fs::write(d.join("notes.md"), fits).unwrap();
         assert_eq!(helper_jobs(vec![f(&["notes.md"]), f(&["calc/n03.py", "calc/pricing.py"])], &d), [f(&["notes.md"]), f(&["calc/pricing.py"])]);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn files_that_fold_well_are_given_whole_past_the_byte_budget() {
+        // (1.2.19: five files of a repeated block, past HELPER_FILES bytes in all, shown whole in
+        // read-ahead's room, a repeated block once: given; a file that does not fold, past the
+        // room: not, and the byte budget decides; no files: not)
+        let d = project("helper-fold");
+        let block = |k: usize| (0..200).map(|i| format!("def step_{k}_{i}(v):\n    return v * {i} + {k}\n\n")).collect::<String>();
+        let names: Vec<String> = (1..=5).map(|k| d.join(format!("fold/m{k}.py")).to_string_lossy().into_owned()).collect();
+        std::fs::create_dir_all(d.join("fold")).unwrap();
+        for (k, n) in names.iter().enumerate() {
+            std::fs::write(n, block(k)).unwrap();
+        }
+        let bytes: u64 = names.iter().map(|n| std::fs::metadata(n).unwrap().len()).sum();
+        assert!(bytes > 5 * HELPER_FILES, "{bytes}");
+        assert!(files_fit_whole(&[Job::Web, Job::Files(names.clone())]));
+        let mixed: String = (0..3_000).map(|i| format!("line {i}: {}\n", i * 7919 % 10007)).collect();
+        std::fs::write(d.join("fold/big.txt"), mixed).unwrap();
+        assert!(!files_fit_whole(&[Job::Files(vec![d.join("fold/big.txt").to_string_lossy().into_owned()])]));
+        assert!(!files_fit_whole(&[Job::Web, Job::Changes("HEAD".into())]));
         let _ = std::fs::remove_dir_all(&d);
     }
 
