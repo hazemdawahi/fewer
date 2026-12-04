@@ -45,7 +45,7 @@ by every column of 2 to 20 values that repeat (a category), the largest marked (
 each pair of categories the counts of one by the other. A log of key=value words is read as a
 table too: each key a column, and the plain words every line has, by their place (time, level,
 method, path, ...). Rows with another number of fields are counted and named. Secrets are
-hidden.";
+hidden. Numbers from 10,000 up are written in groups of three digits (36,116,815).";
 
 pub fn cmd_table(args: Vec<OsString>) -> i32 {
     if args.is_empty() || args.iter().any(|a| a == "-h" || a == "--help") {
@@ -144,10 +144,29 @@ impl Sum {
 
     fn text(&self) -> String {
         match self.int {
-            Some(v) => Dec { int: v, scale: self.scale }.text(),
+            Some(v) => grouped(&Dec { int: v, scale: self.scale }.text()),
             None => "too large to add up exactly".into(),
         }
     }
+}
+
+/// A number as people read a large one: its whole part from 10,000 up in groups of three digits
+/// (36,116,815), so that a long one is not misread (bench T5, 2026-12-03: Claude wrote a region's
+/// 36116815 cents as $360,168.15 in 4 of 72 runs); smaller ones, and words, as they are.
+fn grouped(s: &str) -> String {
+    let (sign, rest) = s.strip_prefix('-').map(|r| ("-", r)).unwrap_or(("", s));
+    let (whole, frac) = rest.split_once('.').map(|(a, b)| (a, Some(b))).unwrap_or((rest, None));
+    if whole.len() < 5 || !whole.bytes().all(|b| b.is_ascii_digit()) {
+        return s.to_string();
+    }
+    let mut out = String::new();
+    for (i, ch) in whole.chars().enumerate() {
+        if i > 0 && (whole.len() - i) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(ch);
+    }
+    format!("{sign}{out}{}", frac.map(|f| format!(".{f}")).unwrap_or_default())
 }
 
 struct Col {
@@ -878,8 +897,8 @@ fn describe(p: &Path, t: &Table) -> String {
                 "{}: {kind}, {filled}{empty}; sum {}, smallest {}, largest {}\n",
                 c.name,
                 c.sum.text(),
-                c.min.map(Dec::text).unwrap_or_default(),
-                c.max.map(Dec::text).unwrap_or_default()
+                c.min.map(|d| grouped(&d.text())).unwrap_or_default(),
+                c.max.map(|d| grouped(&d.text())).unwrap_or_default()
             ));
         } else if listed(c) {
             out.push_str(&format!("{}: text, {} filled{empty}, {}: {}\n", c.name, c.filled, plural_of(c.values.len() as u64, "value"), values(c)));
@@ -955,7 +974,9 @@ fn describe(p: &Path, t: &Table) -> String {
                     None => format!("{} none", cut(v, 40)),
                 })
                 .collect();
-            out.push_str(&format!("{} by {}: {}\n", cols[m].name, cols[a].name, parts.join(", ")));
+            // (a semicolon between the values when one holds a comma, a sum such as 36,116,815)
+            let sep = if parts.iter().any(|p| p.contains(',')) { "; " } else { ", " };
+            out.push_str(&format!("{} by {}: {}\n", cols[m].name, cols[a].name, parts.join(sep)));
         }
     }
     for (k, &(a, b)) in pairs.iter().enumerate() {
@@ -1091,6 +1112,20 @@ mod tests {
     }
 
     #[test]
+    fn large_numbers_in_groups_of_three() {
+        // from 10,000 up, the whole part grouped; the sign and the decimals kept; words as they are
+        for (n, want) in [("9999", "9999"), ("10000", "10,000"), ("36116815", "36,116,815"), ("136558975", "136,558,975"), ("-1234567", "-1,234,567"), ("1365589.75", "1,365,589.75"), ("-12345.006", "-12,345.006"), ("1234.5", "1234.5"), ("0.12345", "0.12345"), ("too large to add up exactly", "too large to add up exactly")] {
+            assert_eq!(grouped(n), want, "{n}");
+        }
+        // a sum keeps every digit: exact, only grouped
+        let mut s = Sum::new();
+        for d in ["36116815", "0.5", "-0.25"] {
+            s.add(Dec::parse(d).unwrap());
+        }
+        assert_eq!(s.text(), "36,116,815.25");
+    }
+
+    #[test]
     fn sums_by_category_exact() {
         let csv = "region,product,units,amount_cents\neast,dowel,37,8790\nnorth,easel,28,20052\nnorth,dowel,18,54107\nwest,easel,7,47683\neast,easel,3,1\n";
         let s = summary_of("sales.csv", csv);
@@ -1100,11 +1135,11 @@ mod tests {
 region: text, 5 filled, 3 values: east 2, north 2, west 1\n\
 product: text, 5 filled, 2 values: dowel 2, easel 3\n\
 units: whole numbers, 5 filled; sum 93, smallest 3, largest 37\n\
-amount_cents: whole numbers, 5 filled; sum 130633, smallest 1, largest 54107\n\
+amount_cents: whole numbers, 5 filled; sum 130,633, smallest 1, largest 54,107\n\
 units by region: east 40, north 46 (most), west 7\n\
-amount_cents by region: east 8791, north 74159 (most), west 47683\n\
+amount_cents by region: east 8791; north 74,159 (most); west 47,683\n\
 units by product: dowel 55 (most), easel 38\n\
-amount_cents by product: dowel 62897, easel 67736 (most)\n\
+amount_cents by product: dowel 62,897; easel 67,736 (most)\n\
 counts of product by region: east: dowel 1, easel 1; north: dowel 1, easel 1; west: easel 1\n"
         );
     }

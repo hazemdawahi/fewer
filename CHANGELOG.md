@@ -10,6 +10,9 @@
   Fewer decides when it is turned on and says which; `fewer tools` shows them, `fewer tools all`
   brings every tool back, `fewer tools lean` leaves the unused ones out again. Only Fewer's own
   agent file changes: your Claude Code settings stay as you set them.
+- Fixed: `fewer table` writes numbers from 10,000 up in groups of three digits (36,116,815), with
+  a semicolon between such values. Claude had copied a long total in cents wrong (36116815 as
+  $360,168.15) in 4 of 72 benchmark runs.
 - New: helpers of Claude Code's own kinds (Explore, general-purpose, Plan, a plugin's agents) get
   Fewer's few tool lines when they start (a SubagentStart hook, under 600 characters); Fewer's own
   helpers already carry them. One Explore helper reviewing 20 files: 2.49M tokens without Fewer,
