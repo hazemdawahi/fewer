@@ -8,7 +8,7 @@
 set -euo pipefail
 side=${1:?alone or fewer}
 stages=${2:-3}
-case "$side" in alone | fewer) ;; *) echo "side: alone or fewer" >&2; exit 2 ;; esac
+case "$side" in alone | fewer | fewer-minimal) ;; *) echo "side: alone, fewer or fewer-minimal" >&2; exit 2 ;; esac
 here=$(cd "$(dirname "$0")" && pwd)
 work=${WORK:-${RUNNER_TEMP:-/tmp}/scb}
 harness_commit=de70a47
@@ -41,7 +41,7 @@ cp "$here/models/opus-5.5.yaml" slop-code-bench/configs/models/
 
 # the base image both sides share: the harness's own, plus Fewer's programs and claude-fewer
 mkdir -p ctx
-cp "$FEWER_BIN/fewer" "$FEWER_BIN/fewer-pack" "$here/base/claude-fewer" "$here/base/Dockerfile" ctx/
+cp "$FEWER_BIN/fewer" "$FEWER_BIN/fewer-pack" "$here/base/claude-fewer" "$here/base/claude-fewer-minimal" "$here/base/Dockerfile" ctx/
 docker build -q -t scb-base:local ctx
 
 cd slop-code-bench
