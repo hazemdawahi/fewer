@@ -1,6 +1,8 @@
 #!/bin/sh
-# formula.sh: Fewer's Homebrew formula for a release: fewer.rb (beside this script) with the
-# release's version, its four tarballs' links and their checksums from the release's SHA256SUMS.
+# formula.sh: Fewer's Homebrew formula for a release: fewer.rb (beside this script) with its four
+# tarballs' links and their checksums from the release's SHA256SUMS. A release's own links name
+# its version (.../download/vX/...), which Homebrew reads from them, so the version line is left
+# out (brew audit calls it redundant there); FEWER_DOWNLOAD's links do not, so they keep it.
 #
 #   sh packaging/homebrew/formula.sh [-o FILE] TAG [SHA256SUMS]
 #
@@ -55,9 +57,10 @@ fi
 [ -s "$sums" ] || die "$sums is empty"
 
 # (the release's SHA256SUMS first: each tarball's checksum by its name; then the formula: the
-# version line gets the tag's version, each url line the tarball's link, and the sha256 line after
-# it that tarball's checksum. Written whole, or not at all)
-awk -v version="${tag#v}" -v base="$base" '
+# version line gets the tag's version for FEWER_DOWNLOAD's links and is left out for the release's
+# own, each url line the tarball's link, and the sha256 line after it that tarball's checksum.
+# Written whole, or not at all)
+awk -v version="${tag#v}" -v base="$base" -v keep="${FEWER_DOWNLOAD:+yes}" '
     FNR == NR {
         sub(/\r$/, "")
         name = $2
@@ -66,9 +69,10 @@ awk -v version="${tag#v}" -v base="$base" '
         next
     }
     /^[ \t]*version "/ {
+        versions++
+        if (keep != "yes") next
         match($0, /^[ \t]*/)
         print substr($0, 1, RLENGTH) "version \"" version "\""
-        versions++
         next
     }
     /^[ \t]*url "/ {

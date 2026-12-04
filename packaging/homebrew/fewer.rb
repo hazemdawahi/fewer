@@ -8,7 +8,8 @@
 #
 # This file is the formula with each release's values left to fill: the version, the four
 # tarballs' links and their checksums. formula.sh, beside it, fills them from the release's tag
-# and SHA256SUMS, so a release's tap update is one command:
+# and SHA256SUMS (and leaves the version line out for the release's own links, which name the
+# version: Homebrew reads it from them), so a release's tap update is one command:
 #   sh packaging/homebrew/formula.sh -o ../homebrew-fewer/Formula/fewer.rb v1.2.15
 class Fewer < Formula
   desc "Claude Code with fewer tokens and the same answers; the full text stays local"

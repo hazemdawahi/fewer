@@ -389,6 +389,49 @@ fn homebrews_install_update_and_uninstall() {
     c.done();
 }
 
+/// packaging/homebrew/formula.sh, the tap's formula from a release's SHA256SUMS: the release's
+/// own links name its version (.../download/vX/...), so there is no version line (brew audit
+/// calls one redundant there: the tap's first push failed on it); FEWER_DOWNLOAD's links
+/// (homebrew.yml's file:// ones) do not, so they keep it; a tag before 1.2.15 or a checksum
+/// missing is refused, with nothing written.
+#[test]
+fn homebrews_formula_names_its_version_only_where_its_links_do_not() {
+    let base = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("formula-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&base);
+    fs::create_dir_all(&base).unwrap();
+    let names = ["fewer-aarch64-apple-darwin.tar.gz", "fewer-x86_64-apple-darwin.tar.gz", "fewer-aarch64-unknown-linux-musl.tar.gz", "fewer-x86_64-unknown-linux-musl.tar.gz"];
+    let sum = |i: usize| format!("{i:x}").repeat(64);
+    let sums: String = names.iter().enumerate().map(|(i, n)| format!("{}  {n}\n", sum(i + 1))).collect();
+    let sums_file = base.join("SHA256SUMS");
+    fs::write(&sums_file, &sums).unwrap();
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../packaging/homebrew/formula.sh");
+    let run = |tag: &str, download: Option<&str>| {
+        let mut c = Command::new("/bin/sh");
+        c.arg(&script).arg(tag).arg(&sums_file).env_clear().env("PATH", SYSTEM_PATH).stdin(Stdio::null());
+        if let Some(d) = download {
+            c.env("FEWER_DOWNLOAD", d);
+        }
+        c.output().unwrap()
+    };
+    // the release's own links: no version line; each link and checksum filled, no blank left
+    let release = ok(&run("v1.2.15", None));
+    assert!(!release.contains("version \""), "{release}");
+    for (i, n) in names.iter().enumerate() {
+        assert!(release.contains(&format!("\n      url \"https://github.com/hazemdawahi/fewer/releases/download/v1.2.15/{n}\"\n      sha256 \"{}\"\n", sum(i + 1))), "{n}:\n{release}");
+    }
+    assert!(!release.contains("VERSION") && !release.contains("\"SHA256\"") && release.contains("assert_match \"fewer #{version}\""), "{release}");
+    // FEWER_DOWNLOAD's links: the version line kept, for links that do not name it
+    let local = ok(&run("v1.2.15.1", Some("file:///tmp/dist")));
+    assert!(local.contains("\n  version \"1.2.15.1\"\n") && local.contains("\n      url \"file:///tmp/dist/fewer-aarch64-apple-darwin.tar.gz\"\n"), "{local}");
+    // refused, nothing written: a tag before 1.2.15; a checksum missing
+    let old = run("v1.2.14", None);
+    assert!(!old.status.success() && old.stdout.is_empty() && text(&old.stderr).contains("older than v1.2.15"), "{old:?}");
+    fs::write(&sums_file, sums.lines().skip(1).map(|l| format!("{l}\n")).collect::<String>()).unwrap();
+    let short = run("v1.2.15", None);
+    assert!(!short.status.success() && short.stdout.is_empty() && text(&short.stderr).contains("fewer-aarch64-apple-darwin.tar.gz has no checksum"), "{short:?}");
+    let _ = fs::remove_dir_all(&base);
+}
+
 #[test]
 fn the_claude_md_switch_by_its_command() {
     // `fewer subagents claude-md [on|off]` from the command line (GitHub issue #1): the line set in
