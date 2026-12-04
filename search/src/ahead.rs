@@ -180,20 +180,27 @@ pub fn helper_ahead(prompt: &str, mode: &str) -> Option<String> {
     // (every file the job names when read-ahead shows them all whole: files that fold well, a
     // repeated block once, fit where their bytes would not (1.2.19: a workflow agent's five
     // modules, 110K bytes, 6.5K characters); else HELPER_FILES bytes)
-    let jobs = if files_fit_whole(&named) { named.into_iter().filter(|j| !matches!(j, Job::Web)).collect() } else { helper_jobs(named, &cwd) };
+    let whole = files_fit_whole(&named);
+    let jobs = if whole { named.into_iter().filter(|j| !matches!(j, Job::Web)).collect() } else { helper_jobs(named, &cwd) };
     if jobs.is_empty() {
         return None;
     }
     let rules = crate::perms::Rules::load_session(&cwd);
-    let text = give(prompt, &jobs, &cwd, &rules, mode, None);
+    let text = give_in(prompt, &jobs, &cwd, &rules, mode, None, if whole { HELPER_ROOM } else { ROOM });
     (!text.is_empty()).then(|| format!("{HELPER_HEAD}\n{text}"))
 }
 
-/// Whether read-ahead shows every file `jobs` name whole within its room for a helper (ROOM less
+/// A helper's read-ahead room when every file its job names fits whole in it (characters, about
+/// 7,500 tokens): a read-only helper given its files up front answers in a step or two, where one
+/// reading them itself took 22 (bench E1, 2026-12-04: `fewer read` one file a step, as its job
+/// said "one at a time").
+const HELPER_ROOM: usize = 30_000;
+
+/// Whether read-ahead shows every file `jobs` name whole within a helper's room (HELPER_ROOM less
 /// HELPER_HEAD and a margin for its lines): false when they name none.
 fn files_fit_whole(jobs: &[Job]) -> bool {
     let files: Vec<OsString> = jobs.iter().filter_map(|j| if let Job::Files(fs) = j { Some(fs) } else { None }).flatten().map(OsString::from).collect();
-    !files.is_empty() && crate::read::ahead_view(&files, ROOM.saturating_sub(HELPER_HEAD.len() + 400), &crate::savers::me()).1
+    !files.is_empty() && crate::read::ahead_view(&files, HELPER_ROOM.saturating_sub(HELPER_HEAD.len() + 400), &crate::savers::me()).1
 }
 
 /// What read-ahead does for a helper's job of `jobs`: no web read; of the files, in the job's
@@ -504,6 +511,12 @@ fn listed_end(text: &str, tag: &str, at: usize, own: bool) -> Option<usize> {
 /// What the jobs give, each after the command that gives it, within ROOM (with HEAD). `moved`: the
 /// job the MORE hooks give whole (long_file) and in how many pieces, named here in one line.
 fn give(prompt: &str, jobs: &[Job], cwd: &Path, rules: &crate::perms::Rules, mode: &str, moved: Option<(usize, usize)>) -> String {
+    give_in(prompt, jobs, cwd, rules, mode, moved, ROOM)
+}
+
+/// give, within `total` characters in place of ROOM (a helper's job whose files all fit whole:
+/// HELPER_ROOM).
+fn give_in(prompt: &str, jobs: &[Job], cwd: &Path, rules: &crate::perms::Rules, mode: &str, moved: Option<(usize, usize)>, total: usize) -> String {
     let start = Instant::now();
     let me = crate::savers::me();
     let mut out = String::new();
@@ -521,7 +534,7 @@ fn give(prompt: &str, jobs: &[Job], cwd: &Path, rules: &crate::perms::Rules, mod
             seen.extend(files.iter().map(|f| cwd.join(f).to_string_lossy().into_owned()));
             continue;
         }
-        let room = ROOM.saturating_sub(HEAD.len() + 1 + out.len());
+        let room = total.saturating_sub(HEAD.len() + 1 + out.len());
         if room < 400 {
             break;
         }
@@ -1354,7 +1367,18 @@ mod tests {
         let bytes: u64 = names.iter().map(|n| std::fs::metadata(n).unwrap().len()).sum();
         assert!(bytes > 5 * HELPER_FILES, "{bytes}");
         assert!(files_fit_whole(&[Job::Web, Job::Files(names.clone())]));
-        let mixed: String = (0..3_000).map(|i| format!("line {i}: {}\n", i * 7919 % 10007)).collect();
+        // (lines of pseudo-random letters, a xorshift's: nothing for read to fold, 93K characters)
+        let mut x: u64 = 0x9E37_79B9_7F4A_7C15;
+        let mut mixed = String::new();
+        for _ in 0..3_000 {
+            for _ in 0..30 {
+                x ^= x << 13;
+                x ^= x >> 7;
+                x ^= x << 17;
+                mixed.push((b'a' + (x % 26) as u8) as char);
+            }
+            mixed.push('\n');
+        }
         std::fs::write(d.join("fold/big.txt"), mixed).unwrap();
         assert!(!files_fit_whole(&[Job::Files(vec![d.join("fold/big.txt").to_string_lossy().into_owned()])]));
         assert!(!files_fit_whole(&[Job::Web, Job::Changes("HEAD".into())]));

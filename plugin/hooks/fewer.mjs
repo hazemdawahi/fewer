@@ -130,7 +130,7 @@ const READ_ONLY_TYPES = new Set(['Explore', 'Plan'])
 const readOnly = new Set()
 const READ_AS_IS = /\.(png|jpe?g|gif|webp|bmp|ico|svg|pdf|ipynb)$/i
 const READ_WITH = (file) =>
-  `Fewer: in this helper, read files with \`fewer read\` (Bash), not Read: \`fewer read ${file}\`, and several files in one call: \`fewer read --max 28000 FILE...\`. It shows each file whole (nothing lost, a repeated block once), so your chat stays small. Read still works for exact lines (offset and limit).`
+  `Fewer: in this helper, read files with \`fewer read\` (Bash), not Read: \`fewer read ${file}\`. Read every file you need in one call, \`fewer read --max 28000 FILE...\`, even when the job says one at a time (each call costs a step; their order is kept): it shows each file whole (nothing lost, a repeated block once), so your chat stays small. Read still works for exact lines (offset and limit).`
 
 // The line Fewer wrote, NOT_INSTALLED, or '' (none); whether it is the text of line.json
 let line = ''
