@@ -94,8 +94,10 @@ pub fn cmd_test(args: Vec<OsString>) -> i32 {
     let root = crate::store::project_root(&cwd);
     let seen = seen_files(&seen_list, &cwd);
     let rules = Rules::load_session(&cwd);
-    // (python starts to look pytest up only where the rules let it run)
-    let look = !matches!(rules.command(&[python(), "-m", "pytest"].map(OsString::from)), Verdict::Deny(..) | Verdict::Ask(..));
+    // (python starts to look pytest up only where the rules let it run: not where a rule denies
+    // or asks about it, nor where fewer cannot see every rule of the session, where nothing runs:
+    // the third check's finding 7)
+    let look = rules.command(&[python(), "-m", "pytest"].map(OsString::from)) == Verdict::Free;
     let (argv, dir): (Vec<OsString>, PathBuf) = if words.first().is_some_and(|w| w == "--") {
         if args.len() < 2 {
             eprintln!("fewer test: give the command to run after --");

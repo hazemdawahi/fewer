@@ -554,3 +554,170 @@ fn a_git_folder_that_is_a_link() {
     assert!(out.contains("secret.txt: not read: your permission rule Read(secret.txt)") && !out.contains("WT-SECRET-X"), "{out}");
     let _ = fs::remove_dir_all(&t);
 }
+
+#[test]
+fn settings_in_utf16_are_held_to() {
+    // (the third check's finding 1: settings files in UTF-16LE after FF FE, as Windows PowerShell
+    // 5.1 writes them, a project's and the session's --settings FILE; Claude Code holds to their
+    // rules, 1.2.14 read the files over. read, table and read-ahead)
+    let t = Tree::started("utf16", |t| ["--settings".to_string(), t.join("flag16.json").display().to_string(), "-p".into(), "x".into()].to_vec());
+    let utf16 = |s: &str| [0xFF, 0xFE].into_iter().chain(s.encode_utf16().flat_map(u16::to_le_bytes)).collect::<Vec<u8>>();
+    put(&t.proj.join("u16.txt"), "U16-X\n");
+    put(&t.proj.join("f16.txt"), "F16-X\n");
+    put(&t.proj.join("t16.csv"), "k,v\nT16-X,1\n");
+    fs::write(t.proj.join(".claude/settings.local.json"), utf16("{\"permissions\":{\"deny\":[\"Read(u16.txt)\",\"Read(t16.csv)\"]}}\r\n")).unwrap();
+    fs::write(t.t.join("flag16.json"), utf16(r#"{"permissions":{"deny":["Read(f16.txt)"]}}"#)).unwrap();
+    let out = t.read("u16.txt");
+    assert!(denied(&out, "u16.txt", "Read(u16.txt)", "w/proj/.claude/settings.local.json", "U16-X"), "{out}");
+    let out = t.read("f16.txt");
+    assert!(denied(&out, "f16.txt", "Read(f16.txt)", "(Claude Code's command line)", "F16-X"), "{out}");
+    let out = t.run(&["table", "t16.csv"], "");
+    assert!(out.contains("t16.csv: not read: your permission rule Read(t16.csv) (in ") && !out.contains("T16-X"), "{out}");
+    let input = format!(
+        r#"{{"session_id":"s","transcript_path":"/dev/null","cwd":"{}","hook_event_name":"UserPromptSubmit","permission_mode":"default","prompt":"look at u16.txt and ok.txt please"}}"#,
+        t.proj.display()
+    );
+    let out = t.run(&["hook", "ahead"], &input);
+    assert!(out.contains("OK-X") && !out.contains("U16-X"), "{out}");
+}
+
+#[test]
+fn a_path_with_blanks_at_its_ends_is_refused_as_claude_code_refuses_it() {
+    // (the differential run against Claude Code 2.1.332: its Read takes `trail.md ` as
+    // `trail.md`, which Read(**/trail.md) names, and refuses it; 1.2.14 showed the file)
+    let t = Tree::new("blanks");
+    put(&t.proj.join("trail.md "), "TRAIL-X\n");
+    put(&t.proj.join(".claude/settings.local.json"), r#"{"permissions":{"deny":["Read(**/trail.md)"]}}"#);
+    let out = t.read("trail.md ");
+    assert!(denied(&out, "trail.md ", "Read(**/trail.md)", "w/proj/.claude/settings.local.json", "TRAIL-X"), "{out}");
+    let out = t.read(&t.at("w/proj/trail.md "));
+    assert!(out.contains("not read: your permission rule Read(**/trail.md)") && !out.contains("TRAIL-X"), "{out}");
+}
+
+#[test]
+fn a_settings_file_nested_deep_is_held_to() {
+    // (the third check's finding 2: Claude Code holds to a settings file nested 200,000 levels
+    // deep; 1.2.14 read one deeper than 1,000 levels over)
+    let t = Tree::new("deep");
+    put(&t.proj.join("deep.txt"), "DEEP-X\n");
+    put(&t.proj.join(".claude/settings.local.json"), &format!("{{\"x\":{}{},\"permissions\":{{\"deny\":[\"Read(deep.txt)\"]}}}}", "[".repeat(200_000), "]".repeat(200_000)));
+    let out = t.read("deep.txt");
+    assert!(denied(&out, "deep.txt", "Read(deep.txt)", "w/proj/.claude/settings.local.json", "DEEP-X"), "{out}");
+    assert!(t.read("ok.txt").contains("OK-X"));
+}
+
+// (macOS: its firmlinks)
+#[cfg(target_os = "macos")]
+#[test]
+fn a_rule_through_a_firmlink_names_the_file_both_ways() {
+    // (the third check's finding 3: Claude Code's realpath names the data volume's
+    // /System/Volumes/Data/private/tmp/x as /private/tmp/x, so a rule written either way denies
+    // the file by either path; 1.2.14 read /private/tmp/x under a rule naming the other)
+    let t = Tree::started("firm", |t| {
+        let p = t.join("w/proj");
+        ["--disallowedTools".to_string(), format!("Read(//System/Volumes/Data{}/ok.txt)", p.display()), format!("Read(/{}/docs/b.md)", p.display()), "-p".into(), "x".into()].to_vec()
+    });
+    let data = format!("/System/Volumes/Data{}", t.proj.display());
+    if !Path::new(&data).is_dir() {
+        eprintln!("{} is not on the data volume: the firmlink case not run", t.proj.display());
+        return;
+    }
+    let out = t.read("ok.txt");
+    assert!(denied(&out, "ok.txt", &format!("Read(//System/Volumes/Data{}/ok.txt)", t.proj.display()), "(Claude Code's command line)", "OK-X"), "{out}");
+    let b = format!("{data}/docs/b.md");
+    let out = t.read(&b);
+    assert!(denied(&out, &b, &format!("Read(/{}/docs/b.md)", t.proj.display()), "(Claude Code's command line)", "PROJ-DOCS-X"), "{out}");
+    assert!(t.read("cli.txt").contains("CLI-X"));
+}
+
+#[test]
+fn a_bash_rule_with_escaped_parentheses_is_read_as_claude_code_reads_it() {
+    // (the third check's finding 4: under Bash(head x\(1\).txt) Claude Code denies
+    // `head 'x(1).txt'`; 1.2.14 ran it)
+    let t = Tree::new("parens");
+    put(&t.proj.join("x(1).txt"), "PAREN-X\n");
+    put(&t.proj.join(".claude/settings.local.json"), r#"{"permissions":{"deny":["Bash(head x\\(1\\).txt)"]}}"#);
+    let out = t.run(&["run", "--", "head", "x(1).txt"], "");
+    assert!(out.contains("fewer run: not run: your permission rule Bash(head x\\(1\\).txt) (in ") && !out.contains("PAREN-X"), "{out}");
+    let out = t.run(&["run", "--", "head", "ok.txt"], "");
+    assert!(out.contains("OK-X") && !out.contains("not run"), "{out}");
+}
+
+#[test]
+fn bash_rules_are_matched_as_claude_code_matches_them() {
+    // (a check of this work, against Claude Code 2.1.332: under Bash(cat \*) it denies `cat \*`,
+    // under Bash(head  m.txt) `head  m.txt`, under Bash(tail ./**/m.txt) `tail ./m.txt`; 1.2.14
+    // ran each through fewer run, which sees their words alone)
+    let t = Tree::started("bash-cc", |_| ["-p", "x"].map(String::from).to_vec());
+    put(&t.proj.join("*"), "STAR-X\n");
+    put(&t.proj.join("m.txt"), "M-X\n");
+    put(&t.proj.join(".claude/settings.local.json"), r#"{"permissions":{"deny":["Bash(cat \\*)","Bash(head  m.txt)","Bash(tail ./**/m.txt)"]}}"#);
+    for (cmd, rule) in [(&["cat", "*"][..], "Bash(cat \\*)"), (&["head", "m.txt"], "Bash(head  m.txt)"), (&["tail", "./m.txt"], "Bash(tail ./**/m.txt)")] {
+        let args: Vec<&str> = ["run", "--"].into_iter().chain(cmd.iter().copied()).collect();
+        let out = t.run(&args, "");
+        assert!(out.contains(&format!("fewer run: not run: your permission rule {rule} (in ")) && !out.contains("STAR-X") && !out.contains("M-X"), "{cmd:?} {out}");
+    }
+    for cmd in [&["cat", "ok.txt"][..], &["head", "ok.txt"], &["tail", "./ok.txt"]] {
+        let args: Vec<&str> = ["run", "--"].into_iter().chain(cmd.iter().copied()).collect();
+        let out = t.run(&args, "");
+        assert!(out.contains("OK-X") && !out.contains("not run"), "{cmd:?} {out}");
+    }
+}
+
+#[test]
+fn a_settings_file_over_2_mib_is_read_as_claude_code_reads_it() {
+    // (a check of this work: Claude Code 2.1.332 reads no settings file over 2 MiB, and showed
+    // d9.md under one nested 1.1 million levels; fewer 1.2.14 read none deeper than 1,000 levels,
+    // but did read one in UTF-8 of fewer levels, whose rules still refuse)
+    let t = Tree::new("big");
+    put(&t.proj.join("d9.txt"), "D9-X\n");
+    put(&t.proj.join("big.txt"), "BIG-X\n");
+    put(&t.proj.join(".claude/settings.local.json"), &format!("{{\"x\":{}{},\"permissions\":{{\"deny\":[\"Read(d9.txt)\"]}}}}", "[".repeat(1_100_000), "]".repeat(1_100_000)));
+    let out = t.read("d9.txt");
+    assert!(out.contains("D9-X") && !out.contains("not read"), "{out}");
+    put(&t.proj.join(".claude/settings.local.json"), &format!("{{\"x\":\"{}\",\"permissions\":{{\"deny\":[\"Read(big.txt)\"]}}}}", " ".repeat(2_200_000)));
+    let out = t.read("big.txt");
+    assert!(denied(&out, "big.txt", "Read(big.txt)", "w/proj/.claude/settings.local.json", "BIG-X"), "{out}");
+}
+
+#[test]
+fn test_runs_no_python_where_fewer_cannot_see_the_rules() {
+    // (the third check's finding 7: where fewer cannot see every rule of the session, `fewer test`
+    // still started python to look pytest up; nothing runs now)
+    use std::os::unix::fs::PermissionsExt;
+    let t = Tree::started("test-unseen", |_| ["--await-initialize", "--input-format", "stream-json", "--initialize-fields", "settings"].map(String::from).to_vec());
+    put(&t.proj.join("pytest.ini"), "[pytest]\n");
+    let (bin, ran) = (t.t.join("fakebin"), t.t.join("python-ran"));
+    put(&bin.join("python3"), &format!("#!/bin/sh\necho \"$@\" >> '{}'\nexit 0\n", ran.display()));
+    fs::set_permissions(bin.join("python3"), fs::Permissions::from_mode(0o755)).unwrap();
+    let path = format!("{}:/usr/bin:/bin", bin.display());
+    let out = t.run_with(&t.proj, &["test"], "", &[("PATH", &path)]);
+    assert!(out.contains("fewer test: not run: fewer cannot see every permission rule of this Claude Code session") && !ran.exists(), "{out}");
+}
+
+#[test]
+fn the_start_hook_takes_away_notes_more_than_a_week_old() {
+    // (the third check's finding 7: the notes the SessionStart hook writes are taken away after a
+    // week, but that of a process still running, whose commands may need it)
+    use std::time::{Duration, SystemTime};
+    let t = Tree::new("prune");
+    let dir = t.t.join("store/sessions-line");
+    let gone = {
+        let mut c = Command::new("/bin/sh").args(["-c", "exit 0"]).spawn().unwrap();
+        c.wait().unwrap();
+        c.id()
+    };
+    let live = t.holder.id();
+    let notes = [(format!("{gone}-s-old"), 8, false), (format!("{gone}-s-recent"), 6, true), (format!("{live}-s-live"), 30, true), (format!(".{gone}-s-part.1"), 8, false)];
+    for (name, days, _) in &notes {
+        put(&dir.join(name), "{}");
+        let when = SystemTime::now() - Duration::from_secs(days * 86_400 + 60);
+        fs::File::options().write(true).open(dir.join(name)).unwrap().set_modified(when).unwrap();
+    }
+    let hook = format!(r#"{{"session_id":"s-prune-1","transcript_path":"/dev/null","cwd":"{}","hook_event_name":"SessionStart","source":"startup"}}"#, t.proj.display());
+    t.run_with(&t.proj, &["hook", "start"], &hook, &[("CLAUDE_CODE_SESSION_ID", "s-prune-1")]);
+    assert!(dir.join(format!("{live}-s-prune-1")).is_file());
+    for (name, _, kept) in &notes {
+        assert_eq!(dir.join(name).exists(), *kept, "{name}");
+    }
+}

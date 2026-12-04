@@ -11,12 +11,14 @@
 //! The rules come from the settings Claude Code reads: the managed settings (FEWER_MANAGED_DIR,
 //! else macOS /Library/Application Support/ClaudeCode, Windows C:\Program Files\ClaudeCode and
 //! /etc/claude-code, which fewer read before, Linux /etc/claude-code) and the organization's
-//! other policy (its MDM profile, the server-managed settings Claude Code keeps: `policy`), the user's (Claude Code's folder: FEWER_CLAUDE_DIR, else
-//! its usual place), the project's (.claude/settings.json and settings.local.json of the folder
-//! Claude Code started in, the repository root's settings.local.json for a session started below
-//! it, and in a worktree its main repository's, which Claude Code 2.1.332 reads for it), and in a
-//! Claude Code session its own command line (the last --settings and --managed-settings, which it
-//! holds to, --disallowedTools, --tools, a tool it leaves out (Read, Bash) as good as denied,
+//! other policy (its MDM profile, the server-managed settings Claude Code keeps, and in WSL the
+//! Windows host's policy when one of its administrator sources says WSL inherits it: `policy`),
+//! the user's (Claude Code's folder: FEWER_CLAUDE_DIR, else its usual place), the project's
+//! (.claude/settings.json and settings.local.json of the folder Claude Code started in, the
+//! repository root's settings.local.json for a session started below it, and in a worktree its
+//! main repository's, which Claude Code 2.1.332 reads for it), and in a Claude Code session its
+//! own command line (the last --settings and --managed-settings, which it holds to,
+//! --disallowedTools, --tools, a tool it leaves out (Read, Bash) as good as denied,
 //! --project-config-root, --add-dir: web::session_line, read from the process CLAUDE_PID names,
 //! whose own folder is the one it started in: its Bash tool's `cd` does not move it, so a command
 //! run in a folder --add-dir adds is still held to the start folder's rules; in Claude Code's
@@ -24,9 +26,13 @@
 //! rules count only for `test` and read-ahead, as before). When fewer cannot see every rule of a
 //! session (that command line cannot be read and no note of it was made, or the session's program
 //! sends rules over the initialize request), nothing is read or run (Verdict::Unseen). Deny and ask
-//! rules come from each file as Claude Code reads it (json::parse_settings: a byte-order mark, a
-//! lone surrogate, every value of a key given twice); allow rules and the project's bounds only as
-//! before (the strict reading, a key's first value, the files fewer read before), never wider.
+//! rules come from each file as Claude Code reads it (json::parse_settings: UTF-16LE after FF FE,
+//! a byte-order mark, a lone surrogate, every value of a key given twice, any depth; none over
+//! 2 MiB, which Claude Code does not read, but one fewer 1.2.14 read: parse_settings_file); allow
+//! rules and the project's bounds only as before (the strict reading of UTF-8, a key's first value,
+//! the files fewer read before), never wider. In WSL reg.exe is asked about the Windows host's
+//! policy once for many commands, as Claude Code asks it when it starts and every 30 minutes, and
+//! a minute after it gave no answer (windows_registry).
 //! A Read deny or ask rule of the settings Claude Code reads is matched by Claude Code 2.1.332's
 //! own matcher (ccignore.rs: letter case ignored, gitignore's classes and escapes, `X/**` at any
 //! depth, a pattern it cannot compile as the path it spells), covering every file it covers, or
@@ -48,7 +54,9 @@
 //!   link at its end leads to, and by its real path; the rule as written and as it really is
 //!   (Claude Code's physical twin: its folder and the names after it up to the first with a
 //!   wildcard, links worked out: `~/work/x.md` with HOME reached through a link names the file's
-//!   real path too).
+//!   real path too). On macOS a path through a firmlink also as the system names it from `/`, as
+//!   Claude Code's realpath does (`/System/Volumes/Data/private/tmp/x` is `/private/tmp/x`): the
+//!   file's paths, and a rule's twin.
 //! - The file the system opens: a path with a `..` is opened with a link to a folder before the
 //!   `..` followed first (`deeplink/../d.txt` with deeplink leading to a/b/c opens a/b/d.txt, where
 //!   Claude Code's Read, which works the `..` out on paper, finds no file), so that file is
@@ -58,12 +66,24 @@
 //!   settings, those of this folder and every folder above it, and the command line as read-ahead
 //!   and `test` read it) is also matched as fewer matched it then (its own globs, letter case
 //!   kept), so that no file fewer refused before is read now; a rule of a folder above the one
-//!   Claude Code started in, which Claude Code does not read, only so.
+//!   Claude Code started in, which Claude Code does not read, only so. (Not a rule of a file fewer
+//!   1.2.14 read over, in UTF-16LE or of more than 1,000 levels: none refused a file then.)
+//! - A path given with blanks at its ends is also checked as Claude Code's Read takes the same
+//!   words: those blanks taken off (`u6r`), which names another file.
 //! - An allow rule (which only lets a file outside the project's bounds be read) is matched as
 //!   before, never wider: as written, letter case kept, `/path` of the managed settings from `/`.
 //! - Bash(COMMAND): `cmd:*` and `cmd *` a command that is cmd or starts with cmd and a space;
 //!   another `*` stands for any text; else the whole command. Bare `Bash` (or `Bash(*)`, or a bare
-//!   deny or ask rule whose name takes Bash) is every command. As Claude Code 2.1.332 checks a
+//!   deny or ask rule whose name takes Bash) is every command. A deny or an ask rule's COMMAND as
+//!   written, and as Claude Code reads it (`rr`: `\(`, `\)` and `\\` as `(`, `)` and `\`, as a
+//!   Read rule's); one of the settings Claude Code reads also as Claude Code 2.1.332 matches it
+//!   (cc_bash_covers: each run of blanks as one space, `\*` a star itself, `/**/` a slash too),
+//!   against the command written out each usual way, and by the words a shell reads from every
+//!   text it covers, which are all `fewer run` sees (under Bash(cat \*) `cat '*'` is refused too,
+//!   the same words; under Bash(cat m.tx?) `cat m.txt`, the file name the shell makes of it). A
+//!   rule fewer 1.2.14 did not hold (of a file it read over) only so; a --disallowedTools rule
+//!   Claude Code does not hold so (one of fewer's readings before) only as written. As Claude Code
+//!   2.1.332 checks a
 //!   command against them: the command a wrapper runs too (env, sudo, exec, command, nohup, nice,
 //!   time, timeout, stdbuf, watch and the others it reads, with their options), each by its
 //!   program's name alone too (`/bin/cat x` as `cat x`; a wrapper it takes off not by its own:
@@ -133,13 +153,19 @@ struct Rule {
     old: bool,
     /// matched by Claude Code's matcher: a rule of the settings Claude Code reads
     cc: bool,
+    /// a Bash rule fewer 1.2.14 held (a rule of the settings it read: not one of a file in
+    /// UTF-16LE or of more than 1,000 levels, nor the Windows host's in WSL): matched as it matched
+    /// one too (bash_covers, the command as written), so that no command it refused is run now
+    was: bool,
 }
 
 /// A deny or an ask rule as a Read rule: every file, or its patterns, each with where it starts.
 #[derive(Debug)]
 struct ReadRule {
     all: bool,
-    pats: Vec<(From, Pattern)>,
+    /// each pattern with where it starts, and whether Claude Code reads it so (else it is only
+    /// as fewer read the rule before: its physical twin with no firmlink worked out, as then)
+    pats: Vec<(From, Pattern, bool)>,
 }
 
 /// The deny and ask rules of every settings file Claude Code would read here, its Read allow
@@ -350,12 +376,14 @@ pub(crate) fn all_lists(settings: &Json, key: &str) -> Vec<String> {
 /// The organization's policy besides its managed-settings files, as Claude Code 2.1.332 reads it:
 /// its MDM profile (macOS: com.anthropic.claudecode.plist in /Library/Managed Preferences and in
 /// the user's folder there, read by plutil as Claude Code reads it, only when the file is there;
-/// Windows: the Settings value of HKLM's and HKCU's SOFTWARE\Policies\ClaudeCode) and the
-/// server-managed settings Claude Code keeps in its folder `config` (remote-settings.json, or
+/// Windows: the Settings value of HKLM's and HKCU's SOFTWARE\Policies\ClaudeCode), in WSL the
+/// Windows host's policy when WSL inherits it (wsl_policy), and the server-managed settings
+/// Claude Code keeps in its folder `config` (remote-settings.json, or
 /// CLAUDE_CODE_REMOTE_SETTINGS_PATH; and state/hybrid-settings*.json). Each document read, with
-/// where it came from (one that cannot be read gives no rules).
-fn policy(config: Option<&Path>) -> Vec<(Json, PathBuf)> {
-    let mut docs: Vec<(Json, PathBuf)> = Vec::new();
+/// where it came from (one that cannot be read gives no rules) and whether fewer 1.2.14 read it
+/// (json::read_by_1214; not the Windows host's: Rule::was).
+fn policy(config: Option<&Path>) -> Vec<(Json, PathBuf, bool)> {
+    let mut docs: Vec<(Json, PathBuf, bool)> = Vec::new();
     #[cfg(target_os = "macos")]
     {
         let mp = Path::new("/Library/Managed Preferences");
@@ -374,7 +402,7 @@ fn policy(config: Option<&Path>) -> Vec<(Json, PathBuf)> {
                 // (a binary list read here as plutil gives it, without plutil's 4 ms a file;
                 // anything else by plutil, the second check's finding 5)
                 if let Some(j) = std::fs::read(&f).ok().and_then(|b| crate::plist::json(&b)) {
-                    docs.push((j, f));
+                    docs.push((j, f, true));
                     continue;
                 }
                 let out = std::process::Command::new("/usr/bin/plutil")
@@ -383,18 +411,20 @@ fn policy(config: Option<&Path>) -> Vec<(Json, PathBuf)> {
                     .stdin(std::process::Stdio::null())
                     .stderr(std::process::Stdio::null())
                     .output();
-                if let Some(j) = out.ok().filter(|o| o.status.success()).and_then(|o| json::parse_settings(&o.stdout).ok()) {
-                    docs.push((j, f));
+                if let Some((j, was)) = out.ok().filter(|o| o.status.success()).and_then(|o| Some((json::parse_settings(&o.stdout).ok()?, json::read_by_1214(&o.stdout)))) {
+                    docs.push((j, f, was));
                 }
             }
         }
     }
     #[cfg(windows)]
     for (hive, name) in [(registry::HKLM, "HKLM"), (registry::HKCU, "HKCU")] {
-        if let Some(j) = registry::settings(hive).ok().flatten().and_then(|text| json::parse_settings(text.as_bytes()).ok()) {
-            docs.push((j, PathBuf::from(format!("{name}\\SOFTWARE\\Policies\\ClaudeCode"))));
+        if let Some((j, was)) = registry::settings(hive).ok().flatten().and_then(|text| Some((json::parse_settings(text.as_bytes()).ok()?, json::read_by_1214(text.as_bytes())))) {
+            docs.push((j, PathBuf::from(format!("{name}\\SOFTWARE\\Policies\\ClaudeCode")), was));
         }
     }
+    #[cfg(target_os = "linux")]
+    docs.extend(wsl_policy().into_iter().map(|(j, f)| (j, f, false)));
     let mut remote: Vec<PathBuf> = std::env::var_os("CLAUDE_CODE_REMOTE_SETTINGS_PATH").filter(|v| !v.is_empty()).map(PathBuf::from).into_iter().collect();
     if let Some(c) = config {
         remote.push(c.join("remote-settings.json"));
@@ -405,15 +435,298 @@ fn policy(config: Option<&Path>) -> Vec<(Json, PathBuf)> {
         }
     }
     for f in remote.into_iter().filter(|f| f.is_file()) {
-        if let Some(j) = std::fs::read(&f).ok().and_then(|b| json::parse_settings(&b).ok()) {
+        if let Some((j, was)) = std::fs::read(&f).ok().and_then(|b| Some((json::parse_settings(&b).ok()?, json::read_by_1214(&b)))) {
             // (the settings, or a document that holds them)
             if let Some(s) = j.get("settings").filter(|s| matches!(s, Json::Obj(_))) {
-                docs.push((s.clone(), f.clone()));
+                docs.push((s.clone(), f.clone(), was));
             }
-            docs.push((j, f));
+            docs.push((j, f, was));
         }
     }
     docs
+}
+
+/// The Windows host's managed settings folder and registry tool as a Claude Code in WSL reaches
+/// them (`SH`, `qLt`), and the registry keys it asks about (`AXt`, `E6r`).
+#[cfg(target_os = "linux")]
+const WSL_DIR: &str = "/mnt/c/Program Files/ClaudeCode";
+#[cfg(target_os = "linux")]
+const WSL_REG: &str = "/mnt/c/Windows/System32/reg.exe";
+#[cfg(any(target_os = "linux", test))]
+const WSL_HKLM: &str = "HKLM\\SOFTWARE\\Policies\\ClaudeCode";
+#[cfg(any(target_os = "linux", test))]
+const WSL_HKCU: &str = "HKCU\\SOFTWARE\\Policies\\ClaudeCode";
+
+/// The Windows host's policy a Claude Code in WSL holds to (`vt`, `$a`, `vn` @306660859): its
+/// managed settings files in C:\Program Files\ClaudeCode and the Settings value of HKLM's
+/// SOFTWARE\Policies\ClaudeCode (reg.exe's answer, as Claude Code asks it: windows_registry), when
+/// one of them turns wslInheritsWindowsSettings on, and then HKCU's value too when it turns it on
+/// itself (wsl_docs). None outside WSL, and nothing asked or read on a Linux with neither that
+/// folder nor reg.exe (one look at each).
+#[cfg(target_os = "linux")]
+fn wsl_policy() -> Vec<(Json, PathBuf)> {
+    let (dir, reg) = (Path::new(WSL_DIR), Path::new(WSL_REG));
+    let (has_dir, has_reg) = (dir.is_dir(), reg.is_file());
+    if !(has_dir || has_reg) || !in_wsl() {
+        return Vec::new();
+    }
+    let files: Vec<(Json, PathBuf)> = if has_dir {
+        managed_files(dir).into_iter().filter_map(|f| Some((std::fs::read(&f).ok().and_then(|b| json::parse_settings_file(&b).ok())?, f))).collect()
+    } else {
+        Vec::new()
+    };
+    // (in Claude Code's sandbox, the answer fewer's hooks noted outside it, whatever its age: a
+    // command there may not run reg.exe, nor note what it asks)
+    let kept = if std::env::var_os("SANDBOX_RUNTIME").is_some() { u64::MAX } else { REG_KEPT_SECS };
+    let (hklm, hkcu) = if has_reg { windows_registry(reg, registry_note().as_deref(), kept, REG_LIMIT) } else { (None, None) };
+    wsl_docs(files, hklm.as_deref(), hkcu.as_deref())
+}
+
+/// fewer's hooks (hook.rs), which run outside Claude Code's sandbox: in WSL, reg.exe asked about the
+/// Windows host's policy and its answer noted for the session's commands (windows_registry), at a
+/// session's start (`fresh`), as Claude Code asks when it starts, and at each message when the
+/// answer noted is 30 minutes old (a minute, when reg.exe gave none), as Claude Code asks again;
+/// each ask waits 5 seconds at most. Nothing elsewhere: on Linux, one look for reg.exe.
+pub fn note_windows_policy(fresh: bool) {
+    #[cfg(target_os = "linux")]
+    if Path::new(WSL_REG).is_file() && in_wsl() {
+        let _ = windows_registry(Path::new(WSL_REG), registry_note().as_deref(), if fresh { 0 } else { REG_KEPT_SECS }, REG_LIMIT);
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = fresh;
+}
+
+/// Whether this Linux is WSL, as Claude Code tells (`RZn`): WSL_DISTRO_NAME or WSL_INTEROP set,
+/// else /proc/version naming microsoft or wsl.
+#[cfg(target_os = "linux")]
+fn in_wsl() -> bool {
+    ["WSL_DISTRO_NAME", "WSL_INTEROP"].iter().any(|v| std::env::var_os(v).is_some_and(|x| !x.is_empty()))
+        || std::fs::read_to_string("/proc/version").is_ok_and(|t| {
+            let t = t.to_lowercase();
+            t.contains("microsoft") || t.contains("wsl")
+        })
+}
+
+/// Where reg.exe's last answer is noted: store/windows-policy (None without a store).
+#[cfg(target_os = "linux")]
+fn registry_note() -> Option<PathBuf> {
+    Some(crate::store::home().ok()?.join("windows-policy"))
+}
+
+/// How long Claude Code waits for an answer of reg.exe (`EGo`): here for all the questions of one
+/// ask together (windows_registry), so that a hook waits no longer.
+#[cfg(target_os = "linux")]
+const REG_LIMIT: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// How long an answer of reg.exe noted is taken as it is (seconds): as long as Claude Code holds to
+/// its own before it asks again (`mdmPollInterval`, 30 minutes).
+#[cfg(any(target_os = "linux", all(test, unix)))]
+const REG_KEPT_SECS: u64 = 1800;
+
+/// How long a note that reg.exe gave no answer about HKLM is taken as it is (seconds): as long as
+/// Claude Code waits before it reads a policy it could not read again (`jqs`, a minute).
+#[cfg(any(target_os = "linux", all(test, unix)))]
+const REG_RETRY_SECS: u64 = 60;
+
+/// reg.exe's answers about the Settings value of HKLM's and HKCU's SOFTWARE\Policies\ClaudeCode
+/// (its output to `query KEY /v Settings`; None where it printed none), as Claude Code 2.1.332
+/// gets them (`o6r`, `v`: both at once), all the questions of one ask within `limit` together,
+/// asked once for many commands: noted in `note` and taken from there while under `kept` seconds
+/// old (REG_KEPT_SECS, as Claude Code asks again after as long; 0 at a session's start, which
+/// Claude Code asks at), else asked again. An answer about HKLM that does not come (reg.exe fails
+/// or takes longer, or does not print the value: `E`, `BSa`) changes no answer: the one noted
+/// before is kept, as Claude Code keeps its last (`lastAnswered`), and with none noted, none of
+/// HKLM's, as a Claude Code that starts with no answer; noted so, and asked again a minute later
+/// (REG_RETRY_SECS, as Claude Code reads again a policy it could not read): Claude Code's own
+/// question may have had an answer (the second check of this work's finding 2). The note is a
+/// file of the user's, as a session's noted line is (web::note_session_line): a process of the
+/// user's may write another answer there, but not a command in Claude Code's sandbox, which cannot
+/// write fewer's store (and whose files are kept by the sandbox itself, which Claude Code gives
+/// its Read deny rules); a command outside the sandbox runs with the user's rights, as one `fewer
+/// run` runs does.
+#[cfg(any(target_os = "linux", all(test, unix)))]
+fn windows_registry(reg: &Path, note: Option<&Path>, kept: u64, limit: std::time::Duration) -> (Option<String>, Option<String>) {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    // (the note: {"asked": seconds, "hklm": answer or null, "hkcu": answer or null, "answered":
+    // whether HKLM's question had an answer then})
+    let noted = note.and_then(|n| std::fs::read(n).ok()).and_then(|b| json::parse(&b).ok()).and_then(|j| {
+        let answer = |k: &str| match j.get(k)? {
+            Json::Null => Some(None),
+            Json::Str(s) => Some(Some(s.clone())),
+            _ => None,
+        };
+        let answered = !matches!(j.get("answered"), Some(Json::Bool(false)));
+        Some((j.get("asked")?.int()?, answer("hklm")?, answer("hkcu")?, answered))
+    });
+    // (one from the future is asked again: a clock set back; in Claude Code's sandbox, `kept` is
+    // any age, a note of no answer too)
+    if let Some((at, lm, cu, answered)) = &noted
+        && u64::try_from(*at).is_ok_and(|at| at <= now && now - at < if *answered || kept == u64::MAX { kept } else { kept.min(REG_RETRY_SECS) })
+    {
+        return (lm.clone(), cu.clone());
+    }
+    let until = std::time::Instant::now() + limit;
+    let ask = |key: &'static str| {
+        let reg = reg.to_path_buf();
+        std::thread::spawn(move || reg_query(&reg, &["query", key, "/v", "Settings"], until))
+    };
+    let (lm, cu) = (ask(WSL_HKLM), ask(WSL_HKCU));
+    let (lm, cu) = (lm.join().ok().flatten(), cu.join().ok().flatten());
+    // (HKLM's answered: its value printed, or reg.exe's word that there is none; in another
+    // language, the word of the key or of the folder that would hold it, as Claude Code asks
+    // again: `b`, in the time left)
+    let hklm = match &lm {
+        Some((Some(0), out, _)) if names_value(out) => Some(Some(out.clone())),
+        Some((Some(1), _, err)) if err.contains("unable to find the specified registry key or value") => Some(None),
+        Some((Some(c), _, err)) if *c != 0 && !err.trim().is_empty() && hklm_holds_none(reg, until) => Some(None),
+        _ => None,
+    };
+    let answered = hklm.is_some();
+    let hkcu = cu.filter(|(code, ..)| *code == Some(0)).map(|(_, out, _)| out);
+    let (hklm, hkcu) = match (hklm, noted) {
+        (Some(lm), _) => (lm, hkcu),
+        (None, Some((_, lm, cu, _))) => (lm, cu),
+        (None, None) => (None, hkcu),
+    };
+    if let Some(n) = note {
+        // (written whole, then put in place: a command never reads half of it)
+        let text = Json::o(vec![
+            ("asked", Json::from(i64::try_from(now).unwrap_or(i64::MAX))),
+            ("hklm", hklm.as_deref().map_or(Json::Null, Json::from)),
+            ("hkcu", hkcu.as_deref().map_or(Json::Null, Json::from)),
+            ("answered", Json::Bool(answered)),
+        ]);
+        let part = n.with_file_name(format!(".windows-policy.{}", std::process::id()));
+        if std::fs::write(&part, text.to_string()).is_err() || std::fs::rename(&part, n).is_err() {
+            let _ = std::fs::remove_file(&part);
+        }
+    }
+    (hklm, hkcu)
+}
+
+/// Whether reg.exe says HKLM's SOFTWARE\Policies\ClaudeCode holds no Settings value, asked as
+/// Claude Code asks when the answer about the value is an error it cannot read (`b`): the key
+/// itself holds none, or the folder that would hold it lists no such key; each answer by `until`.
+#[cfg(any(target_os = "linux", all(test, unix)))]
+fn hklm_holds_none(reg: &Path, until: std::time::Instant) -> bool {
+    if let Some((Some(0), out, _)) = reg_query(reg, &["query", WSL_HKLM], until)
+        && !out.is_empty()
+    {
+        return !names_value(&out);
+    }
+    let Some((folder, key)) = WSL_HKLM.rsplit_once('\\') else { return false };
+    let Some((Some(0), out, _)) = reg_query(reg, &["query", folder], until) else { return false };
+    let keys: Vec<&str> = out.split('\n').map(|l| l.strip_suffix('\r').unwrap_or(l)).filter(|l| l.starts_with("HKEY_")).collect();
+    let end = format!("\\{}", key.to_lowercase());
+    !keys.is_empty() && !keys.iter().any(|k| k.trim_end().to_lowercase().ends_with(&end))
+}
+
+/// One question to reg.exe (`args`): its exit code, output and error output; None when it cannot
+/// be run or has not ended by `until` (then stopped; not started when that time has passed).
+#[cfg(any(target_os = "linux", all(test, unix)))]
+fn reg_query(reg: &Path, args: &[&str], until: std::time::Instant) -> Option<(Option<i32>, String, String)> {
+    if std::time::Instant::now() >= until {
+        return None;
+    }
+    use std::io::Read;
+    let mut child = std::process::Command::new(reg)
+        .args(args)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .ok()?;
+    let read = |r: Option<Box<dyn Read + Send>>| {
+        std::thread::spawn(move || {
+            let mut b = Vec::new();
+            if let Some(mut r) = r {
+                let _ = r.read_to_end(&mut b);
+            }
+            String::from_utf8_lossy(&b).into_owned()
+        })
+    };
+    let out = read(child.stdout.take().map(|o| Box::new(o) as Box<dyn Read + Send>));
+    let err = read(child.stderr.take().map(|e| Box::new(e) as Box<dyn Read + Send>));
+    loop {
+        match child.try_wait() {
+            Ok(Some(s)) => return Some((s.code(), out.join().ok()?, err.join().ok()?)),
+            Ok(None) if std::time::Instant::now() < until => std::thread::sleep(std::time::Duration::from_millis(5)),
+            // (its readers left to end with it)
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+        }
+    }
+}
+
+/// The documents of the Windows host's policy a Claude Code in WSL holds to (wsl_policy), from the
+/// host's managed settings files (as read) and reg.exe's answers about HKLM's and HKCU's Settings
+/// value: none unless one of the files or HKLM's value turns wslInheritsWindowsSettings on (true,
+/// "true", or a value Claude Code cannot read, which it fails closed on: refusing is the safe
+/// side); then those, and HKCU's value when it turns it on itself (true or "true").
+#[cfg(any(target_os = "linux", test))]
+fn wsl_docs(files: Vec<(Json, PathBuf)>, hklm: Option<&str>, hkcu: Option<&str>) -> Vec<(Json, PathBuf)> {
+    let value = |answer: Option<&str>| answer.and_then(reg_value).and_then(|v| json::parse_settings(v.as_bytes()).ok());
+    let (hklm, hkcu) = (value(hklm), value(hkcu));
+    let flag = |j: &Json, armed: bool| {
+        j.get_all("wslInheritsWindowsSettings").any(|v| match v {
+            Json::Bool(b) => *b,
+            Json::Str(s) if s == "true" || s == "false" => s == "true",
+            Json::Null => false,
+            _ => armed,
+        })
+    };
+    if !files.iter().any(|(j, _)| flag(j, true)) && !hklm.as_ref().is_some_and(|j| flag(j, true)) {
+        return Vec::new();
+    }
+    let mut docs = files;
+    docs.extend(hklm.map(|j| (j, PathBuf::from(WSL_HKLM))));
+    docs.extend(hkcu.filter(|j| flag(j, false)).map(|j| (j, PathBuf::from(WSL_HKCU))));
+    docs
+}
+
+/// The Settings value in reg.exe's answer to `query KEY /v Settings`, as Claude Code takes it
+/// (`Ot`): on the first line that starts with blanks, then `Settings`, blanks, REG_SZ or
+/// REG_EXPAND_SZ and blanks (in any letter case), the rest of the answer, the blanks at its end
+/// taken off; None when there is none or it is empty.
+#[cfg(any(target_os = "linux", test))]
+fn reg_value(answer: &str) -> Option<String> {
+    for at in line_starts(answer) {
+        let rest = reg_blanks(&answer[at..]).and_then(|s| reg_word(s, "Settings")).and_then(reg_blanks).and_then(|s| reg_word(s, "REG_")).map(|s| reg_word(s, "EXPAND_").unwrap_or(s)).and_then(|s| reg_word(s, "SZ")).and_then(reg_blanks);
+        if let Some(v) = rest {
+            let v = v.trim_end_matches(|c: char| c.is_whitespace() || c == '\u{feff}');
+            return (!v.is_empty()).then(|| v.to_string());
+        }
+    }
+    None
+}
+
+/// Whether reg.exe's answer prints the Settings value, of any type, as Claude Code tells (`_`: a
+/// line that starts with blanks, then `Settings`, blanks and `REG_`, in any letter case).
+#[cfg(any(target_os = "linux", test))]
+fn names_value(answer: &str) -> bool {
+    line_starts(answer).any(|at| reg_blanks(&answer[at..]).and_then(|s| reg_word(s, "Settings")).and_then(reg_blanks).and_then(|s| reg_word(s, "REG_")).is_some())
+}
+
+/// Each line's start in a text, as JavaScript's `^` takes it in a multiline expression.
+#[cfg(any(target_os = "linux", test))]
+fn line_starts(text: &str) -> impl Iterator<Item = usize> + '_ {
+    std::iter::once(0).chain(text.char_indices().filter(|(_, c)| matches!(c, '\n' | '\r' | '\u{2028}' | '\u{2029}')).map(|(i, c)| i + c.len_utf8()))
+}
+
+/// What follows one blank or more at the start of `s`.
+#[cfg(any(target_os = "linux", test))]
+fn reg_blanks(s: &str) -> Option<&str> {
+    let t = s.trim_start_matches([' ', '\t']);
+    (t.len() < s.len()).then_some(t)
+}
+
+/// What follows the word `w` at the start of `s`, in any letter case.
+#[cfg(any(target_os = "linux", test))]
+fn reg_word<'a>(s: &'a str, w: &str) -> Option<&'a str> {
+    s.get(..w.len()).filter(|h| h.eq_ignore_ascii_case(w)).map(|_| &s[w.len()..])
 }
 
 /// The organization's Claude Code policy in Windows' registry.
@@ -478,7 +791,7 @@ fn parse_rule(text: &str, file: &Path, root: &Path) -> Option<Rule> {
     if tool.is_empty() {
         return None;
     }
-    Some(Rule { raw: text.to_string(), text: t.to_string(), tool, spec, file: file.to_path_buf(), root: root.to_path_buf(), also: None, at_start: root.parent().is_none(), old: true, cc: true })
+    Some(Rule { raw: text.to_string(), text: t.to_string(), tool, spec, file: file.to_path_buf(), root: root.to_path_buf(), also: None, at_start: root.parent().is_none(), old: true, cc: true, was: true })
 }
 
 /// A rule from settings fewer did not read before (1.2.13): matched by Claude Code's matcher alone.
@@ -493,10 +806,10 @@ fn new_rule(mut r: Rule) -> Rule {
 /// read is none: the fifth check's differential run, `Read(x\)` given on the command line.)
 fn read_rule(r: &Rule) -> Option<ReadRule> {
     let mut all = false;
-    let mut contents: Vec<String> = Vec::new();
+    let mut contents: Vec<(String, bool)> = Vec::new();
     match ccignore::split_rule(&r.raw) {
         (tool, None) if ccignore::names_tool(&tool, "Read") => all = true,
-        (tool, Some(c)) if tool == "Read" => contents.push(c),
+        (tool, Some(c)) if tool == "Read" => contents.push((c, true)),
         _ => {}
     }
     if r.old && r.tool == "Read" {
@@ -504,17 +817,17 @@ fn read_rule(r: &Rule) -> Option<ReadRule> {
             None | Some("" | "*") => all = true,
             Some(s) => {
                 let c = ccignore::split_rule(&format!("Read({s})")).1.unwrap_or_else(|| s.to_string());
-                if !contents.contains(&c) {
-                    contents.push(c);
+                if !contents.iter().any(|(x, _)| *x == c) {
+                    contents.push((c, false));
                 }
             }
         }
     }
-    let pats: Vec<(From, Pattern)> = contents
+    let pats: Vec<(From, Pattern, bool)> = contents
         .iter()
-        .filter_map(|c| {
+        .filter_map(|(c, cc)| {
             let (from, pattern) = ccignore::split_pattern(c);
-            Pattern::deny(&pattern).map(|p| (from, p))
+            Pattern::deny(&pattern).map(|p| (from, p, *cc))
         })
         .collect();
     (all || !pats.is_empty()).then_some(ReadRule { all, pats })
@@ -562,14 +875,22 @@ impl Rules {
         }
         for (_, SettingsFile { file, root, old, cc }) in files {
             let Ok(bytes) = std::fs::read(&file) else { continue };
-            // (deny and ask rules: the file as Claude Code reads it, a byte-order mark, a lone
-            // surrogate, every value of a key given twice; allow rules and the project's bounds
+            // (deny and ask rules: the file as Claude Code reads it, UTF-16LE after FF FE, a
+            // byte-order mark, a lone surrogate, every value of a key given twice, any depth, none
+            // over 2 MiB that fewer 1.2.14 did not read either; allow rules and the project's bounds
             // as before, never wider: the strict reading, a key's first value)
-            if let Ok(s) = json::parse_settings(&bytes) {
+            if let Ok(s) = json::parse_settings_file(&bytes) {
+                // (a file fewer 1.2.14 read over, in UTF-16LE or of more than 1,000 levels: its
+                // rules by Claude Code's matcher alone, no file or command having been refused by
+                // them before: under Bash(git status :*), which Claude Code never matches, fewer
+                // 1.2.14 refused `git status`, the second check of this work's finding 4)
+                let was = json::read_by_1214(&bytes);
+                let old = old && was;
                 for (key, into) in [("deny", &mut r.deny), ("ask", &mut r.ask)] {
                     into.extend(all_lists(&s, key).iter().filter_map(|t| parse_rule(t, &file, &root)).map(|mut x| {
                         x.old = old;
                         x.cc = cc;
+                        x.was = was;
                         x
                     }));
                 }
@@ -602,9 +923,12 @@ impl Rules {
         // (the organization's other policy: its deny and ask rules, and its working folders; its
         // allow rules never, so that nothing is read that was not before)
         let claude = crate::defaults::setting("FEWER_CLAUDE_DIR").map(PathBuf::from);
-        for (s, file) in policy(claude.as_deref()) {
+        for (s, file, was) in policy(claude.as_deref()) {
             for (key, into) in [("deny", &mut r.deny), ("ask", &mut r.ask)] {
-                into.extend(all_lists(&s, key).iter().filter_map(|t| parse_rule(t, &file, Path::new("/"))).map(new_rule));
+                into.extend(all_lists(&s, key).iter().filter_map(|t| parse_rule(t, &file, Path::new("/"))).map(|mut x| {
+                    x.was = was;
+                    new_rule(x)
+                }));
             }
             for d in all_lists(&s, "additionalDirectories") {
                 let p = match (d.strip_prefix("~/"), &home) {
@@ -630,13 +954,14 @@ impl Rules {
     fn add_line(&mut self, line: &crate::web::Line, cwd: &Path) {
         let file = PathBuf::from("(Claude Code's command line)");
         let base = self.start.clone().unwrap_or_else(|| cwd.to_path_buf());
-        let settings = line.settings.iter().map(|(j, d)| (j, d.clone().or_else(claude_tmp)));
-        let docs = settings.chain(line.managed.iter().map(|j| (j, None)));
-        for (s, dir) in docs {
+        let settings = line.settings.iter().map(|(j, d, was)| (j, d.clone().or_else(claude_tmp), *was));
+        let docs = settings.chain(line.managed.iter().map(|(j, was)| (j, None, *was)));
+        for (s, dir, was) in docs {
             for (key, into) in [("deny", &mut self.deny), ("ask", &mut self.ask)] {
                 into.extend(all_lists(s, key).iter().filter_map(|t| parse_rule(t, &file, &base)).map(|mut r| {
                     r.at_start = dir.is_none();
                     r.also = dir.clone();
+                    r.was = was;
                     new_rule(r)
                 }));
             }
@@ -649,17 +974,22 @@ impl Rules {
         if let Some(root) = &line.project_config_root {
             for name in ["settings.json", "settings.local.json"] {
                 let f = root.join(".claude").join(name);
-                let Some(s) = std::fs::read(&f).ok().and_then(|b| json::parse_settings(&b).ok()) else { continue };
+                let Some((s, was)) = std::fs::read(&f).ok().and_then(|b| Some((json::parse_settings_file(&b).ok()?, json::read_by_1214(&b)))) else { continue };
                 for (key, into) in [("deny", &mut self.deny), ("ask", &mut self.ask)] {
                     into.extend(all_lists(&s, key).iter().filter_map(|t| parse_rule(t, &f, &base)).map(|mut r| {
                         r.at_start = true;
+                        r.was = was;
                         new_rule(r)
                     }));
                 }
             }
         }
-        self.deny.extend(line.disallowed.iter().filter_map(|t| parse_rule(t, &file, &base)).map(|mut r| {
+        // (a Bash rule Claude Code does not hold so, one of fewer's readings before alone: matched
+        // as fewer 1.2.14 matched it, as written, not as Claude Code would read it, the second
+        // check of this work's finding 4; a Read rule as before)
+        self.deny.extend(line.disallowed.iter().filter_map(|t| parse_rule(t, &file, &base).map(|r| (r, line.held.contains(t)))).map(|(mut r, held)| {
             r.at_start = true;
+            r.cc = held || !matches!(ccignore::split_rule(&r.raw), (tool, Some(_)) if tool == "Bash");
             new_rule(r)
         }));
         // (a tool --tools leaves out, which the session does not have: as a bare deny rule for it,
@@ -748,10 +1078,24 @@ impl Rules {
         }
         // (a deny or an ask rule, as Claude Code checks one: the file as given, by the paths a
         // link at its end leads to, and where it really is, each normalized as Claude Code
-        // normalizes it (NFC); and as fewer checked it before: as given and where it really is;
-        // the file the system opens, each way too)
+        // normalizes it (NFC), and through a firmlink also as Claude Code's realpath names it; and
+        // as fewer checked it before: as given and where it really is; the file the system opens,
+        // each way too)
         let mut names: Vec<PathBuf> = Vec::new();
-        for p in [abs.clone()].into_iter().chain(hops(&abs)).chain(real.clone()).chain(opened.iter().cloned()) {
+        let mut ways: Vec<PathBuf> = [abs.clone()].into_iter().chain(hops(&abs)).chain(real.clone()).chain(opened.iter().cloned()).collect();
+        // (the path Claude Code's Read takes for the same words: their blanks at the ends taken
+        // off (`u6r`), another file when there are any, and a rule that names that one refuses
+        // these words there)
+        let words = path.to_str().unwrap_or("");
+        let trimmed = words.trim_matches(|c: char| c.is_whitespace() || c == '\u{feff}');
+        if !trimmed.is_empty() && trimmed != words {
+            // (that file need not be there: where it would be, its folders' links worked out)
+            let t = normal(&cwd.join(trimmed));
+            ways.extend(hops(&t).into_iter().chain([real_far(&t)]));
+            ways.push(t);
+        }
+        let firm: Vec<PathBuf> = ways.iter().filter_map(|p| firmlinked(p)).collect();
+        for p in ways.into_iter().chain(firm) {
             let p = crate::nfc::path(&p).unwrap_or(p);
             if !names.contains(&p) {
                 names.push(p);
@@ -809,7 +1153,7 @@ impl Rules {
         if rr.all {
             return true;
         }
-        for (k, (from, pat)) in rr.pats.iter().enumerate() {
+        for (k, (from, pat, cc)) in rr.pats.iter().enumerate() {
             if *from == From::Home && home.is_none() {
                 return true;
             }
@@ -823,7 +1167,7 @@ impl Rules {
                 if maybe.iter().any(|p| pat.covers_parts(fp, p)) {
                     return true;
                 }
-                if *from != From::Working && self.twin_covers((at.0, at.1, k), pat, f, names) {
+                if *from != From::Working && self.twin_covers((at.0, at.1, k), pat, f, names, *cc) {
                     return true;
                 }
             }
@@ -963,22 +1307,45 @@ impl Rules {
 
     /// Whether the physical twin of a rule's pattern (`key`: which list, rule and pattern) from
     /// `folder` covers one of `names`; each twin found once.
-    fn twin_covers(&self, key: (usize, usize, usize), pat: &Pattern, folder: &Path, names: &[(&PathBuf, ccignore::Parts)]) -> bool {
+    fn twin_covers(&self, key: (usize, usize, usize), pat: &Pattern, folder: &Path, names: &[(&PathBuf, ccignore::Parts)], cc: bool) -> bool {
         let root = ccignore::parts(Path::new("/"));
         let k = (key.0, key.1, key.2, folder.to_path_buf());
         if let Some(t) = self.twins.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(&k) {
             return t.as_ref().is_some_and(|t| names.iter().any(|(_, p)| t.covers_parts(&root, p)));
         }
-        let t = pat.twin(folder, &|p| self.real_far(p));
+        // (a pattern only as fewer read its rule before, `Read( x )` as `Read(x)`, which Claude
+        // Code does not read so: its twin as then, with no firmlink worked out)
+        let t = pat.twin(folder, &|p| if cc { self.real_far(p) } else { real_far(p) });
         let hit = t.as_ref().is_some_and(|t| names.iter().any(|(_, p)| t.covers_parts(&root, p)));
         self.twins.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(k, t);
         hit
     }
 
-    /// What the Bash rules say about running `argv` (as `fewer run` would, with no shell).
+    /// What the Bash rules say about running `argv` (as `fewer run` would, with no shell): a deny
+    /// or ask rule fewer 1.2.14 held as it matched it (the command as written; one of the settings
+    /// Claude Code reads also as Claude Code reads it, unescaped_spec), and one of the settings
+    /// Claude Code reads as Claude Code matches it (cc_bash_covers): never a rule only fewer read
+    /// before by 1.2.14's matcher alone, nor one Claude Code does not hold by Claude Code's.
     pub fn command(&self, argv: &[OsString]) -> Verdict {
         let parts = command_parts(argv);
-        let hit = |r: &Rule| is_bash(r) && parts.iter().any(|c| bash_covers(r.spec.as_deref(), c));
+        let covers = |spec: Option<&str>| parts.iter().any(|c| bash_covers(spec, c));
+        let words: Vec<String> = argv.iter().map(|a| a.to_string_lossy().into_owned()).collect();
+        let lists = command_words(&words);
+        let mut texts = parts.clone();
+        for t in lists.iter().flat_map(|w| written(w)) {
+            if !texts.contains(&t) {
+                texts.push(t);
+            }
+        }
+        let joined: Vec<String> = lists.iter().map(|w| unquoted(&w.join(" "))).collect();
+        let home = crate::defaults::home_var().and_then(|h| h.into_string().ok());
+        let cc = |r: &Rule| match ccignore::split_rule(&r.raw) {
+            (tool, Some(c)) if tool == "Bash" => cc_bash_covers(&c, &texts, &joined, home.as_deref()),
+            // (a bare rule whose name takes Bash, Bash(*) and Bash(): every command)
+            (tool, None) => ccignore::names_tool(&tool, "Bash"),
+            _ => false,
+        };
+        let hit = |r: &Rule| is_bash(r) && ((r.was && (covers(r.spec.as_deref()) || (r.cc && unescaped_spec(r).is_some_and(|s| covers(Some(&s)))))) || (r.cc && cc(r)));
         match (verdict(&self.deny, &self.ask, hit), &self.unseen) {
             (Verdict::Free, Some(why)) => Verdict::Unseen(why.clone()),
             (v, _) => v,
@@ -1021,13 +1388,14 @@ impl Rules {
     }
 
     /// Where `p` really is (real_far), each path and each folder on its way found once for these
-    /// rules (thousands of rules under the same folders).
+    /// rules (thousands of rules under the same folders); through a firmlink as Claude Code's
+    /// realpath names it (a rule's physical twin).
     fn real_far(&self, p: &Path) -> PathBuf {
         if let Some(r) = self.found.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(p) {
             return r.clone();
         }
         let r = match crate::test::real(p) {
-            Some(r) => r,
+            Some(r) => firmlinked(&r).unwrap_or(r),
             None => match (p.parent(), p.file_name()) {
                 (Some(dir), Some(name)) => self.real_far(dir).join(name),
                 _ => p.to_path_buf(),
@@ -1041,6 +1409,17 @@ impl Rules {
 /// A Bash rule for a deny or an ask: `Bash`, or a bare rule whose name takes Bash (`*`).
 fn is_bash(r: &Rule) -> bool {
     r.tool == "Bash" || (r.spec.is_none() && ccignore::names_tool(&r.tool, "Bash"))
+}
+
+/// A Bash rule's command as Claude Code 2.1.332 reads it (`rr` @305061093, as a Read rule's:
+/// ccignore::split_rule, `\(`, `\)` and `\\` there being `(`, `)` and `\`), when that is not the
+/// command as written: under Bash(cat x\(1\).txt) Claude Code denies `cat 'x(1).txt'` (the third
+/// check's finding 4).
+fn unescaped_spec(r: &Rule) -> Option<String> {
+    match ccignore::split_rule(&r.raw) {
+        (tool, Some(c)) if tool == "Bash" && Some(c.as_str()) != r.spec.as_deref() => Some(c),
+        _ => None,
+    }
 }
 
 fn dedup(v: Vec<PathBuf>) -> Vec<PathBuf> {
@@ -1145,6 +1524,33 @@ fn real_far(p: &Path) -> PathBuf {
     }
 }
 
+/// (macOS) A path under one of the system's firmlinks as the system names it from `/`: the data
+/// volume's /System/Volumes/Data/private/tmp/x is /private/tmp/x, as /usr/share/firmlinks pairs
+/// them. That is what Claude Code's realpath gives for either (fcntl's F_GETPATH: the third check's
+/// finding 3), where std::fs::canonicalize keeps the path it was given. None for any other path,
+/// and on other systems. (With no list to read, every path there: refusing is the safe side.)
+fn firmlinked(p: &Path) -> Option<PathBuf> {
+    #[cfg(target_os = "macos")]
+    {
+        let rest = p.strip_prefix("/System/Volumes/Data").ok()?;
+        // (each line `/PATH<tab>PATH ON THE DATA VOLUME`)
+        static LINKS: OnceLock<Option<Vec<(PathBuf, PathBuf)>>> = OnceLock::new();
+        let links = LINKS.get_or_init(|| {
+            let text = std::fs::read_to_string("/usr/share/firmlinks").ok()?;
+            Some(text.lines().filter_map(|l| l.split_once('\t')).map(|(at, data)| (PathBuf::from(at.trim()), PathBuf::from(data.trim()))).filter(|(at, data)| at.is_absolute() && data.components().next().is_some()).collect())
+        });
+        match links {
+            Some(l) => l.iter().find_map(|(at, data)| rest.strip_prefix(data).ok().map(|r| if r.as_os_str().is_empty() { at.clone() } else { at.join(r) })),
+            None => rest.components().next().map(|_| Path::new("/").join(rest)),
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = p;
+        None
+    }
+}
+
 /// The paths a link at the end of `p` leads to, link after link (a relative link from the folder
 /// it really is in), as Claude Code spells a path it checks; at most 32.
 fn hops(p: &Path) -> Vec<PathBuf> {
@@ -1244,6 +1650,570 @@ fn bash_covers(spec: Option<&str>, cmd: &str) -> bool {
     }
     let (Some(s), Some(rest)) = (spec.map(str::trim), cmd.trim().strip_prefix("xargs ")) else { return false };
     s.contains('*') && bash_matches(spec, rest)
+}
+
+/// A Bash rule's command as Claude Code 2.1.332 takes it (`$yt`): `P:*` (P on one line) the prefix
+/// P, a command with a `*` that no odd run of `\` escapes a wildcard, any other the exact command.
+#[derive(Debug, PartialEq)]
+enum CcBash<'a> {
+    Prefix(&'a str),
+    Wildcard(&'a str),
+    Exact(&'a str),
+}
+
+fn cc_bash_kind(c: &str) -> CcBash<'_> {
+    if let Some(p) = c.strip_suffix(":*") {
+        return if p.is_empty() || p.contains(['\n', '\r', '\u{2028}', '\u{2029}']) { CcBash::Exact(c) } else { CcBash::Prefix(p) };
+    }
+    let b = c.as_bytes();
+    let free = |i: usize| b[..i].iter().rev().take_while(|&&x| x == b'\\').count() % 2 == 0;
+    if (0..b.len()).any(|i| b[i] == b'*' && free(i)) { CcBash::Wildcard(c) } else { CcBash::Exact(c) }
+}
+
+/// A command's text with each run of blanks as one space, as Claude Code matches a rule (`DXt`:
+/// two spaces or tabs or more, or one tab, as a space).
+fn one_blank(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut blank = false;
+    for c in s.chars() {
+        if c == ' ' || c == '\t' {
+            if !blank {
+                out.push(' ');
+            }
+            blank = true;
+        } else {
+            out.push(c);
+            blank = false;
+        }
+    }
+    out
+}
+
+/// Whether a wildcard pattern of a Bash rule covers a command's text, as Claude Code 2.1.332 matches
+/// them (`iX` @306212529, as its Bash deny and ask rules call it: `dSe`, the letter case kept): the
+/// pattern's blanks at its ends taken off, each run of blanks in either as one space; `\*` and
+/// `\\` a star and a backslash themselves, another `*` any text; `/**/` (and `/**/**/`) a slash,
+/// or any text between two (`Td`: `cat ./**/m.txt` covers `cat ./m.txt`); `P *` at the end P alone
+/// too; the pattern from the text's start to its end.
+fn cc_wildcard(pattern: &str, text: &str) -> bool {
+    if pattern.contains('\0') || !may_start(pattern, text) {
+        return false;
+    }
+    let p = one_blank(pattern.trim_matches(json::js_space));
+    let t = one_blank(text);
+    // (each character of the pattern: as it is, a character `\` escaped, or a star)
+    #[derive(Clone, Copy, PartialEq)]
+    enum Tok {
+        Ch(char),
+        Escaped(char),
+        Star,
+    }
+    let cs: Vec<char> = p.chars().collect();
+    let mut toks: Vec<Tok> = Vec::with_capacity(cs.len());
+    let mut i = 0;
+    while i < cs.len() {
+        if cs[i] == '\\' && matches!(cs.get(i + 1), Some('*' | '\\')) {
+            toks.push(Tok::Escaped(cs[i + 1]));
+            i += 2;
+            continue;
+        }
+        toks.push(if cs[i] == '*' { Tok::Star } else { Tok::Ch(cs[i]) });
+        i += 1;
+    }
+    // (apart at each `/**/`, `/**/**/`..., each piece but the first starting with its `/` and each
+    // but the last ending with its own; then apart at each star: its parts in turn, the first part
+    // of a piece but the first allowed to start on the last `/` of the part before)
+    let mut pieces: Vec<&[Tok]> = Vec::new();
+    let (mut from, mut k) = (0, 0);
+    while k < toks.len() {
+        let mut end = k + 1;
+        if toks[k] == Tok::Ch('/') {
+            while toks.get(end..end + 3) == Some(&[Tok::Star, Tok::Star, Tok::Ch('/')]) {
+                end += 3;
+            }
+        }
+        if end > k + 1 {
+            pieces.push(&toks[from..k]);
+            from = end;
+        }
+        k = end;
+    }
+    pieces.push(&toks[from..]);
+    let mut parts: Vec<(String, usize)> = Vec::new();
+    for (n, piece) in pieces.iter().enumerate() {
+        let mut cur = if n > 0 { "/".to_string() } else { String::new() };
+        let mut first = true;
+        for tok in piece.iter() {
+            match tok {
+                Tok::Star => {
+                    parts.push((std::mem::take(&mut cur), usize::from(n > 0 && first)));
+                    first = false;
+                }
+                Tok::Ch(c) | Tok::Escaped(c) => cur.push(*c),
+            }
+        }
+        if n + 1 < pieces.len() {
+            cur.push('/');
+        }
+        parts.push((cur, usize::from(n > 0 && first)));
+    }
+    // (`P *`: P then a space or the end)
+    let either = parts.len() == 2 && parts[1].0.is_empty() && parts[0].0.ends_with(' ');
+    let mut at = 0usize;
+    for (n, (part, overlap)) in parts.iter().enumerate() {
+        let last = n + 1 == parts.len();
+        if n == 0 {
+            if either {
+                let head = &part[..part.len() - 1];
+                if !t.starts_with(head) {
+                    return false;
+                }
+                at = if t[head.len()..].starts_with(' ') {
+                    head.len() + 1
+                } else if t.len() == head.len() {
+                    head.len()
+                } else {
+                    return false;
+                };
+            } else {
+                if !t.starts_with(part.as_str()) || (last && t.len() != part.len()) {
+                    return false;
+                }
+                at = part.len();
+            }
+            continue;
+        }
+        let from = at.saturating_sub(*overlap);
+        if last {
+            if !t.ends_with(part.as_str()) || t.len() - part.len() < from {
+                return false;
+            }
+            at = t.len();
+        } else {
+            match t.get(from..).and_then(|rest| rest.find(part.as_str())) {
+                Some(p) => at = from + p + part.len(),
+                None => return false,
+            }
+        }
+    }
+    true
+}
+
+/// Whether a text can start as cc_wildcard's pattern must: the pattern's characters before its first
+/// `*` or `\` (its blanks at its ends out, each run of blanks in it and in the text as one; before a
+/// last ` *` the text may end), with nothing made: the quick test before the whole one, which
+/// thousands of rules ask of each text of a command.
+fn may_start(pattern: &str, text: &str) -> bool {
+    let blank = |c: &char| *c == ' ' || *c == '\t';
+    let (mut p, mut t) = (pattern.trim_matches(json::js_space).chars().peekable(), text.chars().peekable());
+    while let Some(c) = p.next() {
+        if c == '*' || c == '\\' {
+            return true;
+        }
+        if blank(&c) {
+            while p.next_if(blank).is_some() {}
+            if p.peek() == Some(&'*') && t.peek().is_none() {
+                return true;
+            }
+            if t.next_if(blank).is_none() {
+                return false;
+            }
+            while t.next_if(blank).is_some() {}
+        } else if t.next() != Some(c) {
+            return false;
+        }
+    }
+    true
+}
+
+/// Whether a Bash rule's command, taken as Claude Code takes it (cc_bash_kind), covers one text of
+/// a command as its deny and ask rules check one (`one` @319817390): the exact command that text;
+/// a prefix that text, or it and a space, or `xargs ` and that, each run of blanks as one space; a
+/// wildcard pattern that text, or `xargs ` and it (cc_wildcard).
+fn cc_bash_text(kind: &CcBash, text: &str) -> bool {
+    match *kind {
+        CcBash::Exact(c) => c == text,
+        CcBash::Prefix(p) => {
+            // (quick, with nothing made: the text starts as the prefix does, or with xargs)
+            let first = |s: &str| s.chars().next().map(|c| if c == '\t' { ' ' } else { c });
+            if first(text) != first(p) && !text.starts_with("xargs") {
+                return false;
+            }
+            let (h, p) = (one_blank(text), one_blank(p));
+            let at = |x: &str| h == x || h.strip_prefix(x).is_some_and(|r| r.starts_with(' '));
+            at(&p) || at(&format!("xargs {p}"))
+        }
+        CcBash::Wildcard(w) => cc_wildcard(w, text) || (text.starts_with("xargs") && cc_wildcard(&format!("xargs {w}"), text)),
+    }
+}
+
+/// Whether a Bash deny or ask rule whose command Claude Code 2.1.332 reads as `content`
+/// (ccignore::split_rule) covers a command (fewer run's words), as Claude Code checks the command
+/// as written: `texts` are the command's texts (command_parts, and each of its simple commands
+/// written out with `\` and with double quotes: written), `joined` each of its simple commands'
+/// words (command_words) joined by spaces, their quotes and `\` taken out (unquoted). Claude Code
+/// matches the text as written, which fewer does not see: a rule also covers the words a shell
+/// reads from every text it covers (word_patterns), so that under Bash(cat \*), which Claude Code
+/// reads as the command `cat \*`, `cat '*'` is refused too, and under Bash(cat  m.txt) `cat m.txt`
+/// (measured against Claude Code 2.1.332: it denies `cat \*` and `cat  m.txt`, and runs `cat '*'`
+/// and `cat m.txt`; their words are the same); and under Bash(nohup "cat" *) `nohup cat ./x`, under
+/// Bash(cat m.tx?) `cat m.txt`, under Bash(cat $PWD/m.txt) `cat` and that file, the words the shell
+/// makes of the texts Claude Code denies (the second check of this work's finding 3).
+fn cc_bash_covers(content: &str, texts: &[String], joined: &[String], home: Option<&str>) -> bool {
+    let kind = cc_bash_kind(content);
+    if texts.iter().any(|t| cc_bash_text(&kind, t)) {
+        return true;
+    }
+    let pats = word_patterns(&kind, home, &shell_var);
+    joined.iter().any(|w| pats.iter().any(|p| cc_wildcard(p, w)))
+}
+
+/// A variable as the shell that runs fewer has it: this process's own (a shell gives its exported
+/// variables to the command it runs), PWD this folder when it gives none.
+fn shell_var(name: &str) -> Option<String> {
+    std::env::var(name).ok().or_else(|| if name == "PWD" { std::env::current_dir().ok()?.into_os_string().into_string().ok() } else { None })
+}
+
+/// A command's words joined by spaces, their quotes and `\` taken out, as word_patterns' patterns
+/// take them: how the shell quoted them, which fewer does not see, then counts for nothing.
+fn unquoted(text: &str) -> String {
+    text.chars().filter(|c| !matches!(c, '\'' | '"' | '\\')).collect()
+}
+
+/// The patterns (cc_wildcard's, `*` any text) of the words a shell reads from each text a Bash
+/// rule's command covers (cc_bash_kind, as cc_bash_text), joined by spaces, their quotes and `\`
+/// taken out (unquoted): an exact command's; a prefix's alone, and with a blank and more after it,
+/// and these after `xargs `; a wildcard pattern's, each `*` any text, and after `xargs `. None from
+/// a text that is no plain command (shell_pieces), nor from an exact command or a prefix with
+/// blanks at its ends: Claude Code matches a command with its own taken off (`one`: `trim`), so
+/// such a rule covers none (Bash(git status :*) not `git status`, the second check of this work's
+/// finding 4).
+fn word_patterns(kind: &CcBash, home: Option<&str>, var: &dyn Fn(&str) -> Option<String>) -> Vec<String> {
+    let known = |s: &str| s.chars().map(Some).collect::<Vec<Option<char>>>();
+    if let CcBash::Exact(s) | CcBash::Prefix(s) = *kind
+        && (s.starts_with(json::js_space) || s.ends_with(json::js_space))
+    {
+        return Vec::new();
+    }
+    let (texts, xargs) = match *kind {
+        CcBash::Exact(c) => (vec![known(c)], false),
+        CcBash::Prefix(p) => (vec![known(p), known(p).into_iter().chain([Some(' '), None]).collect()], true),
+        CcBash::Wildcard(w) => {
+            // (as cc_wildcard takes the pattern: its blanks at its ends out, each run as one; `P *`
+            // P alone too)
+            let t = wildcard_text(&one_blank(w.trim_matches(json::js_space)));
+            let alone = (t.iter().filter(|c| c.is_none()).count() == 1 && t.ends_with(&[Some(' '), None])).then(|| t[..t.len() - 2].to_vec());
+            ([t].into_iter().chain(alone).collect(), true)
+        }
+    };
+    let mut out: Vec<String> = Vec::new();
+    for t in &texts {
+        let Some(pieces) = shell_pieces(t, home, var) else { continue };
+        let mut p = String::new();
+        for piece in pieces {
+            match piece {
+                Sh::Ch('\'' | '"' | '\\') => {}
+                Sh::Ch('*') => p.push_str("\\*"),
+                Sh::Ch(c) => p.push(c),
+                Sh::Blank => p.push(' '),
+                Sh::Any => p.push('*'),
+            }
+        }
+        if xargs {
+            out.push(format!("xargs {p}"));
+        }
+        out.push(p);
+    }
+    out
+}
+
+/// The texts a wildcard pattern of a Bash rule covers (cc_wildcard), as shell_pieces reads one:
+/// `\*` and `\\` a star and a backslash, another `*` any text (None).
+fn wildcard_text(w: &str) -> Vec<Option<char>> {
+    let cs: Vec<char> = w.chars().collect();
+    let mut out = Vec::with_capacity(cs.len());
+    let mut i = 0;
+    while i < cs.len() {
+        if cs[i] == '\\' && matches!(cs.get(i + 1), Some('*' | '\\')) {
+            out.push(Some(cs[i + 1]));
+            i += 2;
+            continue;
+        }
+        out.push(if cs[i] == '*' { None } else { Some(cs[i]) });
+        i += 1;
+    }
+    out
+}
+
+/// What a shell reads from a command's text (shell_pieces): a character of a word, a blank between
+/// words, or any text.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Sh {
+    Ch(char),
+    Blank,
+    Any,
+}
+
+/// A command's text (its characters; None for any text, a wildcard rule's `*`) as a shell reads it
+/// into words: quotes and `\` taken off, `~` or `~/` that starts a word the home folder (`home`),
+/// `$NAME` and `${NAME}` the variable's value (`var`; apart at its blanks outside double quotes),
+/// and any text where fewer cannot tell what the shell makes: another expansion (`$(...)`,
+/// `` `...` ``, `$1`, a variable `var` has not), file names (`*`, `?`, `[...]`), braces (`{a,b}`,
+/// `{1..3}`), and after any text, where a quote may be open or not, each of these, every quote and
+/// `\` taken out. None when the text is no plain command: an operator or a parenthesis outside
+/// quotes (`fewer run` runs one plain command), or a quote or a `\` left open at its end.
+fn shell_pieces(text: &[Option<char>], home: Option<&str>, var: &dyn Fn(&str) -> Option<String>) -> Option<Vec<Sh>> {
+    #[derive(Clone, Copy, PartialEq)]
+    enum Q {
+        Plain,
+        Single,
+        Double,
+        Unknown,
+    }
+    let mut out: Vec<Sh> = Vec::new();
+    let (mut q, mut i, mut fresh) = (Q::Plain, 0usize, true);
+    while i < text.len() {
+        let Some(c) = text[i] else {
+            out.push(Sh::Any);
+            (q, i, fresh) = (Q::Unknown, i + 1, false);
+            continue;
+        };
+        // (whether c starts a word: `~` and `#` there)
+        let at_start = std::mem::replace(&mut fresh, false);
+        let next = text.get(i + 1).copied();
+        match (q, c) {
+            (Q::Single, '\'') | (Q::Double, '"') => q = Q::Plain,
+            (Q::Single, _) => out.push(Sh::Ch(c)),
+            (Q::Double | Q::Plain, '\\') => match next {
+                // (a line continued)
+                Some(Some('\n')) => {
+                    fresh = at_start;
+                    i += 1;
+                }
+                Some(Some(x)) if q == Q::Plain || matches!(x, '$' | '`' | '"' | '\\') => {
+                    out.push(Sh::Ch(x));
+                    i += 1;
+                }
+                Some(Some(_)) => out.push(Sh::Ch('\\')),
+                Some(None) => {}
+                None => return None,
+            },
+            (Q::Double | Q::Plain | Q::Unknown, '$' | '`') => {
+                let (e, after) = expansion(text, i, q == Q::Double);
+                match e {
+                    _ if q == Q::Unknown => out.push(Sh::Any),
+                    // (a value in double quotes as it is; else apart at its blanks, and file names
+                    // when it holds a pattern of them)
+                    Exp::Var(name) => match var(&name) {
+                        Some(v) if q == Q::Double => out.extend(v.chars().map(Sh::Ch)),
+                        Some(v) if !v.contains(['*', '?', '[']) => out.extend(v.chars().map(|c| if matches!(c, ' ' | '\t' | '\n') { Sh::Blank } else { Sh::Ch(c) })),
+                        _ => out.push(Sh::Any),
+                    },
+                    Exp::Any => out.push(Sh::Any),
+                    Exp::Lost => {
+                        out.push(Sh::Any);
+                        q = Q::Unknown;
+                    }
+                    Exp::Dollar => out.push(Sh::Ch('$')),
+                    Exp::Nothing => {}
+                    Exp::Open => return None,
+                }
+                i = after;
+                continue;
+            }
+            (Q::Double, _) => out.push(Sh::Ch(c)),
+            (Q::Plain, ' ' | '\t') | (Q::Unknown, ' ' | '\t') => {
+                if out.last() != Some(&Sh::Blank) {
+                    out.push(Sh::Blank);
+                }
+                fresh = q == Q::Plain;
+            }
+            (Q::Plain, '\'') => q = Q::Single,
+            (Q::Plain, '"') => q = Q::Double,
+            (Q::Plain, '*' | '?') => out.push(Sh::Any),
+            (Q::Plain, '[' | '{') => match group(text, i) {
+                Group::Whole(end) => {
+                    out.push(Sh::Any);
+                    i = end;
+                }
+                Group::Unsure => {
+                    out.push(Sh::Any);
+                    q = Q::Unknown;
+                }
+                Group::Not => out.push(Sh::Ch(c)),
+            },
+            (Q::Plain, '~') if at_start => match (next, home) {
+                (None | Some(Some('/' | ' ' | '\t')), Some(h)) => out.extend(h.chars().map(Sh::Ch)),
+                _ => {
+                    // (`~user`, `~+`: a folder fewer does not know, the name with it)
+                    out.push(Sh::Any);
+                    while let Some(Some(x)) = text.get(i + 1)
+                        && !matches!(x, '/' | ' ' | '\t' | '\'' | '"' | '\\')
+                    {
+                        i += 1;
+                    }
+                }
+            },
+            (Q::Plain, '#') if at_start => break,
+            (Q::Plain, '|' | '&' | ';' | '<' | '>' | '(' | ')' | '\n') => return None,
+            (Q::Plain, _) => out.push(Sh::Ch(c)),
+            // (after any text: what may be quoted or not)
+            (Q::Unknown, '\'' | '"' | '\\') => {}
+            (Q::Unknown, '*' | '?' | '[' | ']' | '{' | '}' | ',' | '~') => {
+                if out.last() != Some(&Sh::Any) {
+                    out.push(Sh::Any);
+                }
+                while c == '~'
+                    && let Some(Some(x)) = text.get(i + 1)
+                    && !matches!(x, '/' | ' ' | '\t' | '\'' | '"' | '\\')
+                {
+                    i += 1;
+                }
+            }
+            (Q::Unknown, '#') => {
+                out.push(Sh::Any);
+                break;
+            }
+            (Q::Unknown, _) => out.push(Sh::Ch(c)),
+        }
+        i += 1;
+    }
+    (!matches!(q, Q::Single | Q::Double)).then_some(out)
+}
+
+/// An expansion of a shell at a `$` or a `` ` `` (shell_pieces).
+enum Exp {
+    /// a variable's value: `$NAME`, `${NAME}`
+    Var(String),
+    /// text fewer cannot know: `$(...)`, `$((...))`, `` `...` ``, `${X:-y}`, `$1`, `$'...'`
+    Any,
+    /// the same, up to where any text starts (a quote may be open or not after it)
+    Lost,
+    /// the `$` itself
+    Dollar,
+    /// nothing: the `$` of `$"..."`, whose double quotes are read after it
+    Nothing,
+    /// the text ends inside it: no plain command
+    Open,
+}
+
+/// The expansion at `text[i]` (a `$` or a `` ` ``, `quoted` inside double quotes): what it gives,
+/// and where what follows it starts.
+fn expansion(text: &[Option<char>], i: usize, quoted: bool) -> (Exp, usize) {
+    // (the first `close` from `from`, a `\` escaping the character after it: Err(Some(any text's
+    // index)) when any text comes first, Err(None) when the end does)
+    let find = |from: usize, close: char| -> Result<usize, Option<usize>> {
+        let mut k = from;
+        while k < text.len() {
+            match text[k] {
+                None => return Err(Some(k)),
+                Some('\\') if text.get(k + 1) == Some(&None) => return Err(Some(k + 1)),
+                Some('\\') => k += 2,
+                Some(x) if x == close => return Ok(k),
+                Some(_) => k += 1,
+            }
+        }
+        Err(None)
+    };
+    let end = |r: Result<usize, Option<usize>>| match r {
+        Ok(k) => (Exp::Any, k + 1),
+        Err(Some(k)) => (Exp::Lost, k),
+        Err(None) => (Exp::Open, text.len()),
+    };
+    if text[i] == Some('`') {
+        return end(find(i + 1, '`'));
+    }
+    let name_char = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    match text.get(i + 1).copied() {
+        None => (Exp::Dollar, i + 1),
+        Some(None) => (Exp::Any, i + 1),
+        Some(Some('{')) => match find(i + 2, '}') {
+            Ok(k) => {
+                let name: String = text[i + 2..k].iter().flatten().collect();
+                let simple = name.chars().next().is_some_and(|c| c.is_ascii_alphabetic() || c == '_') && name.chars().all(name_char);
+                (if simple { Exp::Var(name) } else { Exp::Any }, k + 1)
+            }
+            r => end(r),
+        },
+        Some(Some('(')) => {
+            // (to the `)` that closes it)
+            let (mut depth, mut k) = (0usize, i + 1);
+            loop {
+                match text.get(k).copied() {
+                    None => return (Exp::Open, text.len()),
+                    Some(None) => return (Exp::Lost, k),
+                    Some(Some('\\')) => k += 1,
+                    Some(Some('(')) => depth += 1,
+                    Some(Some(')')) => {
+                        depth -= 1;
+                        if depth == 0 {
+                            return (Exp::Any, k + 1);
+                        }
+                    }
+                    Some(Some(_)) => {}
+                }
+                k += 1;
+            }
+        }
+        Some(Some('\'')) if !quoted => end(find(i + 2, '\'')),
+        Some(Some('"')) if !quoted => (Exp::Nothing, i + 1),
+        Some(Some(c)) if c.is_ascii_alphabetic() || c == '_' => {
+            let mut k = i + 1;
+            while text.get(k).copied().flatten().is_some_and(name_char) {
+                k += 1;
+            }
+            // (a name that any text may go on)
+            if text.get(k) == Some(&None) { (Exp::Any, k) } else { (Exp::Var(text[i + 1..k].iter().flatten().collect()), k) }
+        }
+        Some(Some(c)) if c.is_ascii_digit() || "@*#?-$!".contains(c) => (Exp::Any, i + 2),
+        Some(Some(_)) => (Exp::Dollar, i + 1),
+    }
+}
+
+/// A `[...]` or `{...}` at `text[i]` (shell_pieces): Whole (its last character's index) when the
+/// shell may make file names or words of it (a `{...}` with a comma or `..` in it), Unsure when
+/// fewer cannot tell (any text, a quote, `\` or an expansion inside), Not when it is itself.
+enum Group {
+    Whole(usize),
+    Unsure,
+    Not,
+}
+
+fn group(text: &[Option<char>], i: usize) -> Group {
+    let open = text[i];
+    let close = if open == Some('[') { ']' } else { '}' };
+    let (mut depth, mut list) = (0usize, false);
+    for k in i..text.len() {
+        match text[k] {
+            None | Some('\'' | '"' | '\\' | '$' | '`') => return Group::Unsure,
+            Some(' ' | '\t' | '\n' | '|' | '&' | ';' | '<' | '>' | '(' | ')') => return Group::Not,
+            x if x == open => depth += 1,
+            Some(x) if x == close => {
+                depth -= 1;
+                if depth == 0 {
+                    return if close == ']' || list { Group::Whole(k) } else { Group::Not };
+                }
+            }
+            Some(',') if depth == 1 => list = true,
+            Some('.') if depth == 1 && text.get(k + 1) == Some(&Some('.')) => list = true,
+            Some(_) => {}
+        }
+    }
+    Group::Not
+}
+
+/// A command's words written out the two other usual ways a shell reads them back (join's quotes
+/// are the first): each character the shell would take apart after a `\`, and each word that needs
+/// it in double quotes.
+fn written(w: &[String]) -> [String; 2] {
+    let special = |c: char| c.is_whitespace() || "'\"\\$`|&;<>()*?[]{}!#~".contains(c);
+    let escaped = w.iter().map(|x| if x.is_empty() { "''".to_string() } else { x.chars().flat_map(|c| if special(c) { vec!['\\', c] } else { vec![c] }).collect() }).collect::<Vec<String>>().join(" ");
+    let quoted = w
+        .iter()
+        .map(|x| if x.is_empty() || x.chars().any(special) { format!("\"{}\"", x.chars().flat_map(|c| if "\"\\$`".contains(c) { vec!['\\', c] } else { vec![c] }).collect::<String>()) } else { x.clone() })
+        .collect::<Vec<String>>()
+        .join(" ");
+    [escaped, quoted]
 }
 
 /// Claude Code 2.1.332's wrappers (`Iqs` @319813300, read by `gdt`): a program that runs the
@@ -1486,18 +2456,41 @@ fn unwrapped(w: &[String]) -> Vec<Vec<String>> {
 fn command_parts(argv: &[OsString]) -> Vec<String> {
     let words: Vec<String> = argv.iter().map(|a| a.to_string_lossy().into_owned()).collect();
     let mut out = vec![join(&words), words.join(" ")];
-    // (Claude Code's reading: each command, its program's name alone, and what each wrapper at
-    // its head runs, wrapper after wrapper)
-    let mut todo: Vec<Vec<String>> = vec![words.clone()];
-    let mut seen: Vec<Vec<String>> = Vec::new();
-    while let Some(w) = todo.pop() {
-        if w.is_empty() || seen.contains(&w) || seen.len() >= 64 {
-            continue;
-        }
+    for w in command_words(&words) {
         for s in [join(&w), w.join(" ")] {
             if !out.contains(&s) {
                 out.push(s);
             }
+        }
+    }
+    // a shell's -c script, part by part (of the command fewer's reading before runs)
+    let w = read_before(&words).last().copied().unwrap_or(&words);
+    if let Some(first) = w.first() {
+        let name = first.rsplit('/').next().unwrap_or(first);
+        if ["sh", "bash", "zsh", "dash", "ksh", "fish"].contains(&name)
+            && let Some(i) = w.iter().position(|x| x == "-c" || (x.starts_with('-') && !x.starts_with("--") && x.contains('c')))
+            && let Some(script) = w.get(i + 1)
+        {
+            for part in script.split(['\n', ';', '|', '&']) {
+                let p = part.trim();
+                if !p.is_empty() {
+                    out.push(p.to_string());
+                }
+            }
+        }
+    }
+    out
+}
+
+/// The simple commands `words` runs, each as its words (command_parts): as Claude Code reads them,
+/// the whole command, what each wrapper at its head runs, wrapper after wrapper, and each of these
+/// with its program's name alone; and as fewer read them before (read_before).
+fn command_words(words: &[String]) -> Vec<Vec<String>> {
+    let mut todo: Vec<Vec<String>> = vec![words.to_vec()];
+    let mut seen: Vec<Vec<String>> = Vec::new();
+    while let Some(w) = todo.pop() {
+        if w.is_empty() || seen.contains(&w) || seen.len() >= 64 {
+            continue;
         }
         // (not a wrapper Claude Code takes off first: it matches what that runs by its name alone,
         // not the wrapper, the second check's finding 6: `/usr/bin/env cat x` is `cat x`, never
@@ -1511,10 +2504,20 @@ fn command_parts(argv: &[OsString]) -> Vec<String> {
         todo.extend(unwrapped(&w));
         seen.push(w);
     }
-    // (fewer's reading before)
-    let mut w: &[String] = &words;
-    loop {
-        let Some(first) = w.first() else { break };
+    for w in read_before(words) {
+        if !seen.iter().any(|s| s == w) {
+            seen.push(w.to_vec());
+        }
+    }
+    seen
+}
+
+/// The commands fewer took `words` to run before (1.2.13), wrapper after wrapper: env with its
+/// options and NAME=value words, nohup, time, nice and timeout taken off.
+fn read_before(words: &[String]) -> Vec<&[String]> {
+    let mut out = Vec::new();
+    let mut w: &[String] = words;
+    while let Some(first) = w.first() {
         let name = first.rsplit('/').next().unwrap_or(first);
         let skip = match name {
             "env" => 1 + w[1..].iter().take_while(|x| x.starts_with('-') || x.contains('=')).count(),
@@ -1534,23 +2537,7 @@ fn command_parts(argv: &[OsString]) -> Vec<String> {
             break;
         }
         w = &w[skip..];
-        out.push(join(w));
-        out.push(w.join(" "));
-    }
-    // a shell's -c script, part by part
-    if let Some(first) = w.first() {
-        let name = first.rsplit('/').next().unwrap_or(first);
-        if ["sh", "bash", "zsh", "dash", "ksh", "fish"].contains(&name)
-            && let Some(i) = w.iter().position(|x| x == "-c" || (x.starts_with('-') && !x.starts_with("--") && x.contains('c')))
-            && let Some(script) = w.get(i + 1)
-        {
-            for part in script.split(['\n', ';', '|', '&']) {
-                let p = part.trim();
-                if !p.is_empty() {
-                    out.push(p.to_string());
-                }
-            }
-        }
+        out.push(w);
     }
     out
 }
@@ -2196,9 +3183,10 @@ mod tests {
         std::fs::write(pcr.join(".claude/settings.json"), r#"{"permissions":{"deny":["Read(/a.txt)"]}}"#).unwrap();
         let json = |s: &str| json::parse_settings(s.as_bytes()).unwrap();
         let line = |settings: Vec<(Json, Option<PathBuf>)>, managed: Vec<Json>, disallowed: Vec<String>, pcr: Option<PathBuf>| crate::web::Line {
-            settings,
-            managed,
+            settings: settings.into_iter().map(|(j, d)| (j, d, true)).collect(),
+            managed: managed.into_iter().map(|j| (j, true)).collect(),
             project_config_root: pcr,
+            held: disallowed.clone(),
             disallowed,
             add_dirs: Vec::new(),
             start: Some(proj.clone()),
@@ -2278,9 +3266,528 @@ mod tests {
         let before = policy(Some(&claude)).len();
         std::fs::write(claude.join("remote-settings.json"), r#"{"permissions":{"deny":["Read(**/*.key)"]}}"#).unwrap();
         let p = policy(Some(&claude));
-        assert!(p.iter().any(|(j, f)| list(j, "deny") == ["Read(**/*.key)"] && f.ends_with("remote-settings.json")), "{:?}", p.len());
+        assert!(p.iter().any(|(j, f, was)| list(j, "deny") == ["Read(**/*.key)"] && f.ends_with("remote-settings.json") && *was), "{:?}", p.len());
         std::fs::write(claude.join("remote-settings.json"), "not json").unwrap();
         assert_eq!(policy(Some(&claude)).len(), before, "settings that are not JSON give no rules");
         std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn settings_in_utf16_or_nested_deep_refuse_as_claude_code_reads_them() {
+        // (the third check's findings 1 and 2: a settings file in UTF-16LE after FF FE, as Windows
+        // PowerShell 5.1 writes one, and one nested 200,000 levels deep; Claude Code holds to both.
+        // Their allow rules and folders as before: none, from a file the strict reading refuses)
+        let d = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target").join("test-tmp").join(format!("{}-perms-utf16", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let rules = r#""permissions":{"deny":["Read(secret.txt)","Read(./notes/)"],"ask":["Bash(rm:*)"],"allow":["Read(//opt/x/**)"],"additionalDirectories":["/opt/y"]}"#;
+        let mut utf16 = vec![0xFF, 0xFE];
+        utf16.extend(format!("{{{rules}}}\r\n").encode_utf16().flat_map(u16::to_le_bytes));
+        let deep = format!("{{\"x\":{}{},{rules}}}", "[".repeat(200_000), "]".repeat(200_000)).into_bytes();
+        let plain = format!("{{\"x\":{}{},{rules}}}", "[".repeat(900), "]".repeat(900)).into_bytes();
+        for (k, (name, bytes)) in [("settings.json", &utf16), ("settings.local.json", &utf16), ("settings.json", &deep), ("settings.json", &plain)].into_iter().enumerate() {
+            let p = d.join(format!("p{k}"));
+            std::fs::create_dir_all(p.join(".git")).unwrap();
+            std::fs::create_dir_all(p.join(".claude")).unwrap();
+            std::fs::write(p.join(".claude").join(name), bytes).unwrap();
+            std::fs::write(p.join("notes"), "x").unwrap();
+            let r = Rules::load_files(&p, None);
+            assert!(matches!(r.read(&p.join("secret.txt"), &p), Verdict::Deny(..)), "{k}");
+            assert_eq!(r.read(&p.join("open.txt"), &p), Verdict::Free, "{k}");
+            assert!(matches!(r.command(&os(&["rm", "x"])), Verdict::Ask(..)), "{k}");
+            assert!(!r.allow.iter().any(|a| a.file.starts_with(&d)) && !r.roots.contains(&PathBuf::from("/opt/y")), "{k}");
+            // (a rule for a folder, and a file of that name: Claude Code reads it. Fewer 1.2.14
+            // also matched the rules of a file it read its own way, so it refused that file, and
+            // still does; never by the rules of a file it read over)
+            let notes = r.read(&p.join("notes"), &p);
+            assert!(if k < 3 { notes == Verdict::Free } else { matches!(notes, Verdict::Deny(..)) }, "{k} {notes:?}");
+        }
+        assert_eq!((json::levels(&deep), json::levels(&plain), json::levels(br#"{"a":"[[{","b":[{}]}"#)), (200_001, 901, 3));
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn a_path_with_blanks_at_its_ends_as_claude_code_takes_it() {
+        // (the differential run against Claude Code 2.1.332: its Read takes the path given with
+        // its blanks at the ends taken off, `trail.md ` as `trail.md`, and refuses those words by a
+        // rule naming that path; the file read here, `trail.md `, is refused so too)
+        let d = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target").join("test-tmp").join(format!("{}-perms-blanks", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let p = std::fs::canonicalize(&d).unwrap();
+        for f in ["trail.md ", " lead.md", "x .md", "open.md "] {
+            std::fs::write(p.join(f), "x").unwrap();
+        }
+        let r = Rules::of(&["Read(*?Md)", "Read(lead.md)"], &[], &p);
+        for f in [PathBuf::from("trail.md "), PathBuf::from(" lead.md"), p.join("trail.md "), PathBuf::from("\ttrail.md\n")] {
+            assert!(matches!(r.read(&f, &p), Verdict::Deny(..)), "{f:?}");
+        }
+        // (through a link to its folder: where that path would be, as Claude Code's realpath finds
+        // it, the second differential run's HOME reached through a link)
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(&p, p.join("lnk")).unwrap();
+            let dot = Rules::of(&["Read(./trail.md)"], &[], &p);
+            assert!(matches!(dot.read(&p.join("lnk/trail.md "), &p), Verdict::Deny(..)));
+            assert_eq!(dot.read(&p.join("lnk/x .md"), &p), Verdict::Free);
+        }
+        let x = Rules::of(&["Read(x.md)", "Read(lead.md)"], &[], &p);
+        assert_eq!(x.read(Path::new("x .md"), &p), Verdict::Free, "blanks inside stay");
+        assert_eq!(x.read(&p.join(" lead.md"), &p), Verdict::Free, "the name's own blank, not at the path's start");
+        assert_eq!(Rules::of(&["Read(open.txt)"], &[], &p).read(Path::new("open.md "), &p), Verdict::Free);
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    // (macOS: its firmlinks)
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_path_through_a_firmlink_is_named_both_ways() {
+        // (the third check's finding 3: under Read(//System/Volumes/Data/private/tmp/.../fl2.md)
+        // Claude Code denies /private/tmp/.../fl2.md, its realpath naming the data volume's path
+        // from `/`; and the other way round)
+        let d = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target").join("test-tmp").join(format!("{}-perms-firm", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("sub")).unwrap();
+        let t = std::fs::canonicalize(&d).unwrap();
+        let data = |p: &Path| PathBuf::from(format!("/System/Volumes/Data{}", p.display()));
+        if !data(&t).is_dir() {
+            eprintln!("{} is not on the data volume: the firmlink case not run", t.display());
+            return;
+        }
+        for f in ["fl.md", "fl2.md", "fl3.md", "sub/x.md"] {
+            std::fs::write(t.join(f), "x").unwrap();
+        }
+        assert_eq!(firmlinked(&data(&t.join("fl.md"))), Some(t.join("fl.md")));
+        assert_eq!(firmlinked(Path::new("/System/Volumes/Data/private/tmp")).as_deref(), Some(Path::new("/private/tmp")));
+        assert_eq!(firmlinked(&t.join("fl.md")), None);
+        assert_eq!(firmlinked(Path::new("/System/Volumes/Data")), None);
+        let r = Rules::of(&[&format!("Read(/{}/fl.md)", t.display()), &format!("Read(/{}/fl2.md)", data(&t).display()), &format!("Read(/{}/sub/**)", data(&t).display())], &[], &t);
+        for f in [t.join("fl2.md"), data(&t.join("fl2.md")), t.join("fl.md"), data(&t.join("fl.md")), t.join("sub/x.md"), data(&t.join("sub/x.md"))] {
+            assert!(matches!(r.read(&f, &t), Verdict::Deny(..)), "{}", f.display());
+        }
+        assert_eq!(r.read(&t.join("fl3.md"), &t), Verdict::Free);
+        assert_eq!(r.read(&data(&t.join("fl3.md")), &t), Verdict::Free);
+        // (a rule written with spaces, which Claude Code does not read, taken as fewer took it
+        // before: by the path it spells, its twin with no firmlink worked out)
+        let spaced = Rules::of(&[&format!("Read( /{}/fl3.md )", data(&t).display())], &[], &t);
+        assert_eq!(spaced.read(&t.join("fl3.md"), &t), Verdict::Free);
+        assert!(matches!(spaced.read(&data(&t.join("fl3.md")), &t), Verdict::Deny(..)));
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn a_bash_rule_is_also_read_with_its_escapes_taken_off() {
+        // (the third check's finding 4: under Bash(cat x\(1\).txt) Claude Code denies
+        // `cat 'x(1).txt'`; the rule as written still refuses what it refused before)
+        let root = Path::new("/w/proj");
+        let r = Rules::of(&["Bash(cat x\\(1\\).txt)", "Bash(echo a\\\\b)", "Bash(grep y\\(:*)"], &["Bash(cat \\(z\\))"], root);
+        let v = |a: &[&str]| r.command(&os(a));
+        for cmd in [&["cat", "x(1).txt"][..], &["/bin/cat", "x(1).txt"], &["cat", "x\\(1\\).txt"], &["echo", "a\\b"], &["grep", "y(", "f"], &["sh", "-c", "cat x(1).txt"]] {
+            assert!(matches!(v(cmd), Verdict::Deny(..)), "{cmd:?}");
+        }
+        assert!(matches!(v(&["cat", "(z)"]), Verdict::Ask(ref t, _) if t == "Bash(cat \\(z\\))"));
+        for cmd in [&["cat", "x(2).txt"][..], &["echo", "a\\c"], &["grep", "y"], &["cat", "z"]] {
+            assert_eq!(v(cmd), Verdict::Free, "{cmd:?}");
+        }
+        // (`echo a\b`, the command Claude Code reads there, runs echo with the word ab: refused, as
+        // fewer run cannot tell it from `echo ab`)
+        assert!(matches!(v(&["echo", "ab"]), Verdict::Deny(..)));
+        // (an allow rule as before: as written)
+        let a = Rules { allow: parse_rule("Bash(cat x\\(1\\).txt)", &root.join("s.json"), root).into_iter().collect(), ..Rules::default() };
+        assert!(!a.allows_command(&os(&["cat", "x(1).txt"])));
+    }
+
+    #[test]
+    fn the_windows_hosts_policy_in_wsl() {
+        // (the third check's finding 5, from Claude Code's program: in WSL it reads the Windows
+        // host's policy when HKLM's Settings value or a managed settings file of C:\Program
+        // Files\ClaudeCode turns wslInheritsWindowsSettings on; HKCU's when it does so itself)
+        let answer = |key: &str, json: &str| format!("\r\nHKEY_{key}\\SOFTWARE\\Policies\\ClaudeCode\r\n    Settings    REG_SZ    {json}\r\n\r\n");
+        assert_eq!(reg_value(&answer("LOCAL_MACHINE", r#"{"a":1}"#)).as_deref(), Some(r#"{"a":1}"#));
+        assert_eq!(reg_value("x\n\tsettings\treg_expand_sz\t{} \r\n").as_deref(), Some("{}"));
+        for none in ["    Settings    REG_DWORD    0x1\r\n", "Settings    REG_SZ    {}\r\n", "    Settings    REG_SZ    \r\n", "    SettingsX    REG_SZ    {}", ""] {
+            assert_eq!(reg_value(none), None, "{none:?}");
+        }
+        let deny = |rule: &str, more: &str| format!(r#"{{"permissions":{{"deny":["{rule}"]}}{more}}}"#);
+        let file = |text: &str| (json::parse_settings(text.as_bytes()).unwrap(), PathBuf::from("/mnt/c/Program Files/ClaudeCode/managed-settings.json"));
+        let hklm = |more: &str| answer("LOCAL_MACHINE", &deny("Read(a)", more));
+        let hkcu = |more: &str| answer("CURRENT_USER", &deny("Read(c)", more));
+        let got = |files: Vec<(Json, PathBuf)>, lm: Option<&str>, cu: Option<&str>| -> Vec<String> { wsl_docs(files, lm, cu).iter().flat_map(|(j, _)| all_lists(j, "deny")).collect() };
+        // (not turned on, or turned off: nothing of the host's)
+        for off in ["", r#","wslInheritsWindowsSettings":false"#, r#","wslInheritsWindowsSettings":"false""#, r#","wslInheritsWindowsSettings":null"#] {
+            assert!(got(vec![file(&deny("Read(f)", off))], Some(&hklm(off)), Some(&hkcu(r#","wslInheritsWindowsSettings":true"#))).is_empty(), "{off}");
+        }
+        // (on in HKLM, in a file, or a value Claude Code cannot read: the host's; HKCU's only when on there too)
+        for on in [r#","wslInheritsWindowsSettings":true"#, r#","wslInheritsWindowsSettings":"true""#, r#","wslInheritsWindowsSettings":1"#] {
+            assert_eq!(got(Vec::new(), Some(&hklm(on)), Some(&hkcu(""))), ["Read(a)"], "{on}");
+            assert_eq!(got(vec![file(&deny("Read(f)", on))], Some(&hklm("")), Some(&hkcu(r#","wslInheritsWindowsSettings":"true""#))), ["Read(f)", "Read(a)", "Read(c)"], "{on}");
+            assert_eq!(got(vec![file(&deny("Read(f)", on))], None, Some(&hkcu(r#","wslInheritsWindowsSettings":1"#))), ["Read(f)"], "{on}");
+        }
+        let docs = wsl_docs(Vec::new(), Some(&hklm(r#","wslInheritsWindowsSettings":true"#)), Some(&hkcu(r#","wslInheritsWindowsSettings":true"#)));
+        assert_eq!(docs.iter().map(|(_, f)| f.display().to_string()).collect::<Vec<_>>(), [WSL_HKLM, WSL_HKCU]);
+        assert!(names_value("\r\nHKEY_X\r\n    Settings    REG_DWORD    0x1\r\n") && !names_value("Settings    REG_SZ    {}") && !names_value(""));
+    }
+
+    // (a made-up reg.exe: a shell script)
+    #[cfg(unix)]
+    #[test]
+    fn reg_exe_is_asked_once_for_many_commands() {
+        // (a check of this work found every reading command in WSL starting reg.exe twice; Claude
+        // Code asks when it starts and every 30 minutes: the answer is noted, taken while under 30
+        // minutes old, asked again at a session's start, and kept when reg.exe gives none. The
+        // second check of this work: no answer is asked again a minute later, and one ask waits
+        // 5 seconds at most in all. Each step that waits for an answer may wait a minute, and one
+        // that must not get an answer sleeps two: the made-up reg.exe once took over 2 seconds on
+        // a busy machine)
+        use std::os::unix::fs::PermissionsExt;
+        use std::time::{Duration, Instant};
+        let d = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target").join("test-tmp").join(format!("{}-perms-reg", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let reg = d.join("reg.exe");
+        // (its answers in DIR/hklm and DIR/hkcu, none when the file is not there; DIR/key answers
+        // about the HKLM key itself, DIR/folder lists HKLM\SOFTWARE\Policies; DIR/X.code an exit
+        // with nothing said, DIR/X.sleep no end; DIR/german its errors in German)
+        let script = r#"#!/bin/sh
+echo "$2 $3" >> 'DIR/asked'
+case "$2|$3" in
+  'HKLM\SOFTWARE\Policies|') [ -f 'DIR/folder' ] && { cat 'DIR/folder'; exit 0; }; exit 1 ;;
+  'HKLM\SOFTWARE\Policies\ClaudeCode|') f='DIR/key' ;;
+  HKLM*) f='DIR/hklm' ;;
+  *) f='DIR/hkcu' ;;
+esac
+[ -f "$f.sleep" ] && exec sleep 120
+[ -f "$f.code" ] && exit "$(cat "$f.code")"
+if [ ! -f "$f" ]; then
+  if [ -f 'DIR/german' ]; then echo 'FEHLER: Der angegebene Registrierungsschluessel oder Wert wurde nicht gefunden.' >&2
+  else echo 'ERROR: The system was unable to find the specified registry key or value.' >&2; fi
+  exit 1
+fi
+printf '\r\nHKEY_X\\SOFTWARE\\Policies\\ClaudeCode\r\n    Settings    REG_SZ    %s\r\n\r\n' "$(cat "$f")"
+"#;
+        std::fs::write(&reg, script.replace("DIR", &d.display().to_string())).unwrap();
+        std::fs::set_permissions(&reg, std::fs::Permissions::from_mode(0o755)).unwrap();
+        // (run once before: on Linux a program just written may not start while another test's
+        // new process still holds it open)
+        for _ in 0..200 {
+            if std::process::Command::new(&reg).arg("ready").status().is_ok() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let note = d.join("windows-policy");
+        // (the questions about the Settings value: two each time it is asked)
+        let asked = || std::fs::read_to_string(d.join("asked")).map_or(0, |t| t.lines().filter(|l| l.ends_with("/v")).count());
+        let value = |a: &(Option<String>, Option<String>)| (a.0.as_deref().and_then(reg_value), a.1.as_deref().and_then(reg_value));
+        let noted = |n: &Path| {
+            let j = json::parse(&std::fs::read(n).unwrap()).unwrap();
+            let v = |k: &str| j.get(k).and_then(Json::str).and_then(reg_value);
+            (v("hklm"), v("hkcu"), j.get("answered") == Some(&Json::Bool(true)))
+        };
+        let aged = |n: &Path, secs: i64| {
+            let mut j = json::parse(&std::fs::read(n).unwrap()).unwrap();
+            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as i64;
+            j.set("asked", Json::from(now - secs));
+            std::fs::write(n, j.to_string()).unwrap();
+        };
+        let limit = Duration::from_secs(60);
+        std::fs::write(d.join("hklm"), r#"{"a":1}"#).unwrap();
+        // (asked once, both keys; HKCU has none)
+        let first = windows_registry(&reg, Some(&note), REG_KEPT_SECS, limit);
+        assert_eq!((value(&first), asked()), ((Some(r#"{"a":1}"#.into()), None), 2));
+        assert!(note.is_file());
+        // (taken from the note while under 30 minutes old, whatever reg.exe would say now)
+        std::fs::write(d.join("hklm"), r#"{"a":2}"#).unwrap();
+        std::fs::write(d.join("hkcu"), r#"{"c":1}"#).unwrap();
+        assert_eq!((value(&windows_registry(&reg, Some(&note), REG_KEPT_SECS, limit)), asked()), ((Some(r#"{"a":1}"#.into()), None), 2));
+        // (a session's start asks again)
+        assert_eq!((value(&windows_registry(&reg, Some(&note), 0, limit)), asked()), ((Some(r#"{"a":2}"#.into()), Some(r#"{"c":1}"#.into())), 4));
+        // (a note 30 minutes old, or from the future, is asked again)
+        for at in [1800i64, -120] {
+            aged(&note, at);
+            let before = asked();
+            windows_registry(&reg, Some(&note), REG_KEPT_SECS, limit);
+            assert_eq!(asked(), before + 2, "{at}");
+        }
+        // (no answer about HKLM, reg.exe failing or too slow: the noted answer kept, and noted
+        // again as no answer, so that it is not asked again for a minute, and then is)
+        let held = (Some(r#"{"a":2}"#.to_string()), Some(r#"{"c":1}"#.to_string()));
+        std::fs::write(d.join("hklm"), r#"{"a":3}"#).unwrap();
+        std::fs::write(d.join("hklm.code"), "5").unwrap();
+        assert_eq!(value(&windows_registry(&reg, Some(&note), 0, limit)), held);
+        assert_eq!(noted(&note), (held.0.clone(), held.1.clone(), false));
+        aged(&note, 50);
+        let before = asked();
+        assert_eq!((value(&windows_registry(&reg, Some(&note), REG_KEPT_SECS, limit)), asked()), (held.clone(), before));
+        aged(&note, 70);
+        assert_eq!((value(&windows_registry(&reg, Some(&note), REG_KEPT_SECS, limit)), asked()), (held.clone(), before + 2));
+        // (answered again: kept 30 minutes again)
+        std::fs::remove_file(d.join("hklm.code")).unwrap();
+        aged(&note, 70);
+        assert_eq!(value(&windows_registry(&reg, Some(&note), REG_KEPT_SECS, limit)).0.as_deref(), Some(r#"{"a":3}"#));
+        aged(&note, 70);
+        let before = asked();
+        windows_registry(&reg, Some(&note), REG_KEPT_SECS, limit);
+        assert_eq!(asked(), before);
+        // (too slow: the whole ask stopped at its time, the noted answer kept)
+        std::fs::write(d.join("hklm"), r#"{"a":2}"#).unwrap();
+        windows_registry(&reg, Some(&note), 0, limit);
+        std::fs::write(d.join("hklm.sleep"), "").unwrap();
+        let t0 = Instant::now();
+        assert_eq!(value(&windows_registry(&reg, Some(&note), 0, Duration::from_secs(1))), held);
+        assert!(t0.elapsed() < Duration::from_secs(60), "{:?}", t0.elapsed());
+        assert_eq!(noted(&note), (held.0.clone(), held.1.clone(), false));
+        std::fs::remove_file(d.join("hklm.sleep")).unwrap();
+        // (with none noted: none of HKLM's, HKCU's as given; noted so)
+        let other = d.join("other-note");
+        std::fs::write(d.join("hklm.code"), "5").unwrap();
+        assert_eq!(value(&windows_registry(&reg, Some(&other), REG_KEPT_SECS, limit)), (None, Some(r#"{"c":1}"#.into())));
+        std::fs::remove_file(d.join("hklm.code")).unwrap();
+        // (in Claude Code's sandbox, a note of any age as it is, one of no answer too)
+        let mut j = json::parse(&std::fs::read(&other).unwrap()).unwrap();
+        j.set("asked", Json::from(1i64));
+        std::fs::write(&other, j.to_string()).unwrap();
+        let before = asked();
+        assert_eq!((value(&windows_registry(&reg, Some(&other), u64::MAX, limit)), asked()), ((None, Some(r#"{"c":1}"#.into())), before));
+        assert_eq!(noted(&other), (None, Some(r#"{"c":1}"#.into()), false));
+        // (no value there, as reg.exe says, in English or, the key and its folder asked, in German:
+        // an answer, noted; a folder that lists the key leaves no answer)
+        std::fs::remove_file(d.join("hklm")).unwrap();
+        for (german, folder, answered) in [(false, None, true), (true, Some("HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Google\r\nHKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Microsoft\r\n"), true), (true, Some("HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\ClaudeCode\r\n"), false), (true, None, false)] {
+            let _ = std::fs::remove_file(&note);
+            std::fs::write(&note, r#"{"asked":1,"hklm":"    Settings    REG_SZ    {\"held\":1}","hkcu":null}"#).unwrap();
+            let _ = std::fs::remove_file(d.join("german"));
+            let _ = std::fs::remove_file(d.join("folder"));
+            if german {
+                std::fs::write(d.join("german"), "").unwrap();
+            }
+            if let Some(f) = folder {
+                std::fs::write(d.join("folder"), f).unwrap();
+            }
+            let got = windows_registry(&reg, Some(&note), REG_KEPT_SECS, limit);
+            assert_eq!(value(&got).0, if answered { None } else { Some(r#"{"held":1}"#.into()) }, "{german} {folder:?}");
+            assert_eq!(noted(&note).2, answered, "{german} {folder:?}");
+        }
+        // (in German, the key asked after it taking too long: one time for the whole ask, not one
+        // for each question)
+        std::fs::write(d.join("german"), "").unwrap();
+        let _ = std::fs::remove_file(d.join("folder"));
+        std::fs::write(d.join("key.sleep"), "").unwrap();
+        let t0 = Instant::now();
+        assert_eq!(value(&windows_registry(&reg, Some(&note), 0, Duration::from_secs(2))).0.as_deref(), Some(r#"{"held":1}"#));
+        assert!(t0.elapsed() < Duration::from_secs(60), "{:?}", t0.elapsed());
+        assert!(reg_query(&reg, &["query", WSL_HKLM], Instant::now()).is_none(), "no question once the time has passed");
+        std::fs::remove_file(d.join("key.sleep")).unwrap();
+        std::fs::remove_file(d.join("german")).unwrap();
+        // (no store: asked each time)
+        let before = asked();
+        windows_registry(&reg, None, REG_KEPT_SECS, limit);
+        windows_registry(&reg, None, REG_KEPT_SECS, limit);
+        assert_eq!(asked(), before + 4);
+        assert_eq!(reg_query(&d.join("none"), &["query", WSL_HKLM], Instant::now() + limit), None);
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn bash_rules_as_claude_code_matches_them() {
+        // (a check of this work, against Claude Code 2.1.332: under Bash(cat \*) and Bash(cat \\*)
+        // in JSON it denies `cat \*`, under Bash(cat  m.txt) `cat  m.txt`, under
+        // Bash(cat ./**/m.txt) `cat ./m.txt`; fewer run ran each. It sees the words alone: the
+        // same words written another way, which Claude Code runs, are refused too)
+        let root = Path::new("/w/proj");
+        let r = Rules::of(&["Bash(cat \\*)", "Bash(head  m.txt)", "Bash(tail ./**/m.txt)", "Bash(grep  -r *)", "Bash(sed  -n:*)", "Bash(echo \\* *)"], &["Bash(less \\\\*)"], root);
+        let v = |a: &[&str]| r.command(&os(a));
+        for cmd in [
+            &["cat", "*"][..],
+            &["cat", "\\*"],
+            &["head", "m.txt"],
+            &["tail", "./m.txt"],
+            &["tail", "./a/b/m.txt"],
+            &["grep", "-r", "x"],
+            &["grep", "-r"],
+            &["sed", "-n", "1p"],
+            &["echo", "*", "x"],
+            &["echo", "*"],
+            &["env", "A=1", "cat", "*"],
+            &["xargs", "tail", "./m.txt"],
+        ] {
+            assert!(matches!(v(cmd), Verdict::Deny(..)), "{cmd:?}");
+        }
+        assert!(matches!(v(&["less", "*"]), Verdict::Ask(ref t, _) if t == "Bash(less \\\\*)"));
+        for cmd in [&["cat", "m.txt"][..], &["head", "ok.txt"], &["tail", "m.txt"], &["tail", "./am.txt"], &["grep", "x"], &["sed", "x"], &["less", "x"], &["printf", "a", "x"]] {
+            assert_eq!(v(cmd), Verdict::Free, "{cmd:?}");
+        }
+        // (the second check of this work: `echo * x`, which Bash(echo \* *) covers, is `echo a x`
+        // once the shell makes file names of the star; so `echo *`, the pattern's `P *` alone)
+        for cmd in [&["echo", "a", "x"][..], &["echo", "a"]] {
+            assert!(matches!(v(cmd), Verdict::Deny(..)), "{cmd:?}");
+        }
+        // (a rule of settings Claude Code does not read: as fewer matched it before)
+        let mut old = Rules::of(&["Bash(tail ./**/m.txt)"], &[], root);
+        old.deny[0].cc = false;
+        assert_eq!(old.command(&os(&["tail", "./m.txt"])), Verdict::Free);
+        assert!(matches!(old.command(&os(&["tail", "./a/m.txt"])), Verdict::Deny(..)));
+        // (`~/` in an exact rule: the home folder, as the shell reads it)
+        if let Some(home) = crate::defaults::home_var().and_then(|h| h.into_string().ok()) {
+            let t = Rules::of(&["Bash(cat ~/.ssh/id_x)"], &[], root);
+            assert!(matches!(t.command(&os(&["cat", &format!("{home}/.ssh/id_x")])), Verdict::Deny(..)));
+        }
+    }
+
+    #[test]
+    fn claude_codes_bash_matcher() {
+        // (`iX` and `$yt` @306212529, as Claude Code 2.1.332's Bash deny and ask rules use them)
+        for (p, t, hit) in [
+            ("cat *", "cat", true),
+            ("cat *", "cat x y", true),
+            ("cat *", "catx", false),
+            ("a/**/b", "a/b", true),
+            ("a/**/b", "a/x/y/b", true),
+            ("a/**/b", "ab", false),
+            ("a/**/**/b", "a/b", true),
+            ("a/**/b/**/c", "a/b/c", true),
+            ("a/**/b/**/c", "a/x/b/y/c", true),
+            ("/**/x", "/x", true),
+            ("*.txt", "x.txt", true),
+            ("x\\*", "x*", true),
+            ("x\\*", "xy", false),
+            ("x\\\\*", "x\\abc", true),
+            ("x\\*y*", "x*yz", true),
+            ("x\\y*", "x\\yz", true),
+            ("  ls   -la  *", "ls -la x", true),
+            ("git push *", "git  push \t origin", true),
+            ("a*b*c", "abc", true),
+            ("a*b*c", "aXbYc", true),
+            ("a*b*c", "acb", false),
+            ("a*b", "ab b", true),
+            ("rm -rf /*", "rm -rf /", true),
+            ("*", "anything", true),
+            ("*x", "x", true),
+            ("x*", "y", false),
+            ("a\0*", "a", false),
+        ] {
+            assert_eq!(cc_wildcard(p, t), hit, "{p:?} {t:?}");
+            // (its quick test never says no where the whole one says yes)
+            assert!(may_start(p, t) || !hit, "{p:?} {t:?}");
+        }
+        assert!(may_start("cat *", "cat") && may_start(" ls  -la *", "ls\t-la x") && may_start("\\*x", "y") && may_start("cat\u{a0} *", "cat\u{a0}"));
+        assert!(!may_start("git push *", "git pull") && !may_start("cat *", "catx") && !may_start("a b*", "ab"));
+        assert_eq!(cc_bash_kind("x:*"), CcBash::Prefix("x"));
+        assert_eq!(cc_bash_kind(":*"), CcBash::Exact(":*"));
+        assert_eq!(cc_bash_kind("a\nb:*"), CcBash::Exact("a\nb:*"));
+        assert_eq!(cc_bash_kind("cat \\*"), CcBash::Exact("cat \\*"));
+        assert_eq!(cc_bash_kind("cat \\\\*"), CcBash::Wildcard("cat \\\\*"));
+        assert_eq!(cc_bash_kind("cat *:*"), CcBash::Prefix("cat *"));
+        assert_eq!(one_blank("a  b\tc \t d "), "a b c d ");
+        assert!(cc_bash_text(&CcBash::Prefix("git  push"), "git push origin") && cc_bash_text(&CcBash::Prefix("git push"), "xargs git push x") && !cc_bash_text(&CcBash::Prefix("git push"), "git pushx"));
+        // (what a shell reads from a text a rule covers: word_patterns, quotes and `\` out)
+        let var = |n: &str| match n {
+            "X" => Some("x1".to_string()),
+            "SP" => Some("a  b".to_string()),
+            "G" => Some("*.txt".to_string()),
+            _ => None,
+        };
+        let pats = |t: &str, home: Option<&str>| word_patterns(&cc_bash_kind(t), home, &var);
+        let one = |t: &str| pats(t, Some("/h")).into_iter().next();
+        for (t, p) in [
+            ("cat \\*", "cat \\*"),
+            ("cat  m.txt", "cat m.txt"),
+            ("cat 'x y' \"a\\\"b\\c\" a\\ b ''", "cat x y abc a b "),
+            ("cat ~/x ~ a~ ~u", "cat /h/x /h a~ *"),
+            ("a#b x\\\ny # c", "a#b xy "),
+            ("echo $X \"$SP\" $SP ${X} $G $NONE $1 $(date) `id` $'\\t' $ x$", "echo x1 a  b a  b x1 * * * * * * $ x$"),
+            ("cat m.tx?", "cat m.tx*"),
+            ("cat m.t[x]t [ab", "cat m.t*t [ab"),
+            ("cat {m,n}.txt {1..3} {} {a} test [ x ]", "cat *.txt * {} {a} test [ x ]"),
+            ("cat {a,'b c'}", "cat *a*b c*"),
+        ] {
+            assert_eq!(one(t).as_deref(), Some(p), "{t:?}");
+        }
+        for none in ["x | y", "a; b", "x > y", "(x)", "cat 'open", "cat x\\", "echo $(date", "echo `id", "echo ${X", " cat x", "cat x "] {
+            assert_eq!(pats(none, Some("/h")), Vec::<String>::new(), "{none:?}");
+        }
+        assert_eq!(one("cat ~/x").as_deref(), Some("cat /h/x"));
+        assert_eq!(pats("cat ~/x", None), ["cat */x"]);
+        assert_eq!(pats("git push:*", None), ["xargs git push", "git push", "xargs git push *", "git push *"]);
+        assert_eq!(pats("git status :*", None), Vec::<String>::new());
+        assert_eq!(pats("echo \"a:*", None), ["xargs echo a *", "echo a *"]);
+        // (a wildcard pattern: its `*` any text, and after it, where a quote may be open or not,
+        // quotes out and each expansion any text)
+        assert_eq!(pats("nohup  \"cat\" * ", None), ["xargs nohup cat *", "nohup cat *", "xargs nohup cat", "nohup cat"]);
+        assert_eq!(pats("cat * \"$HOME\" 'a' x? {b,c} ~ \\*", None), ["xargs cat * * a x* *b*c* * *", "cat * * a x* *b*c* * *"]);
+        assert_eq!(pats("tail ./**/m.txt", None)[1], "tail ./**/m.txt");
+        assert_eq!(unquoted("cat 'a b' \"c\\\"d\""), "cat a b cd");
+        assert_eq!(written(&["cat".into(), "x (1).txt".into(), "*".into()]), ["cat x\\ \\(1\\).txt \\*".to_string(), "cat \"x (1).txt\" \"*\"".to_string()]);
+    }
+
+    #[test]
+    fn bash_rules_cover_the_words_the_shell_makes() {
+        // (the second check of this work's finding 3, against Claude Code 2.1.332: under
+        // Bash(nohup "cat" *) it denies `nohup "cat"  ./\*`, under Bash(cat m.tx?), Bash(cat
+        // m.t[x]t), Bash(cat {m,n}.txt) and Bash(cat $PWD/m.txt) that text; fewer run sees the words
+        // the shell makes of it)
+        let root = Path::new("/w/proj");
+        let r = Rules::of(&["Bash(nohup \"cat\" *)", "Bash(cat m.tx?)", "Bash(head m.t[x]t)", "Bash(tail {m,n}.txt)", "Bash(less $PWD/m.txt)"], &[], root);
+        let v = |a: &[&str]| r.command(&os(a));
+        let pwd = shell_var("PWD").unwrap();
+        for cmd in [&["nohup", "cat", "./*"][..], &["nohup", "cat"], &["cat", "m.txt"], &["head", "m.txt"], &["tail", "m.txt", "n.txt"], &["less", &format!("{pwd}/m.txt")]] {
+            assert!(matches!(v(cmd), Verdict::Deny(..)), "{cmd:?}");
+        }
+        for cmd in [&["nohup", "tail", "x"][..], &["cat", "a.md"], &["head", "m.md"], &["less", "/elsewhere/m.md"], &["tail", "m.md"]] {
+            assert_eq!(v(cmd), Verdict::Free, "{cmd:?}");
+        }
+        // (a common rule: as before)
+        let c = Rules::of(&["Bash(rm -rf:*)", "Bash(git push:*)", "Bash(curl *)", "Bash(npm publish)"], &[], root);
+        for cmd in [&["rm", "-rf", "x"][..], &["git", "push", "origin"], &["curl", "https://x"], &["npm", "publish"], &["xargs", "rm", "-rf"]] {
+            assert!(matches!(c.command(&os(cmd)), Verdict::Deny(..)), "{cmd:?}");
+        }
+        for cmd in [&["rm", "x"][..], &["git", "pull"], &["npm", "publish", "--dry-run"], &["npm", "test"], &["git", "pushx"]] {
+            assert_eq!(c.command(&os(cmd)), Verdict::Free, "{cmd:?}");
+        }
+    }
+
+    #[test]
+    fn a_rule_fewer_did_not_hold_is_matched_as_claude_code_matches_it() {
+        // (the second check of this work's finding 4: Bash(git status :*), which Claude Code never
+        // matches (it takes the blanks off a command's ends), refused `git status` when it came from
+        // a file fewer 1.2.14 read over, as 1.2.14 matched the rules of the files it read; and a
+        // --disallowedTools rule Claude Code does not hold, as fewer 1.2.14 matched it alone)
+        let root = Path::new("/w/proj");
+        let mut r = Rules::of(&["Bash(git status :*)", "Bash", "Bash(cat x\\(1\\).txt)"], &[], root);
+        assert!(matches!(r.command(&os(&["git", "status"])), Verdict::Deny(ref t, _) if t == "Bash(git status :*)"));
+        for x in r.deny.iter_mut() {
+            x.was = false;
+        }
+        assert!(matches!(r.command(&os(&["git", "status"])), Verdict::Deny(ref t, _) if t == "Bash"), "a bare Bash rule: every command");
+        r.deny.remove(1);
+        assert_eq!(r.command(&os(&["git", "status"])), Verdict::Free);
+        assert!(matches!(r.command(&os(&["cat", "x(1).txt"])), Verdict::Deny(..)));
+        let mut d = Rules::of(&["Bash(cat y\\(2\\) z.txt)"], &[], root);
+        assert!(matches!(d.command(&os(&["cat", "y(2) z.txt"])), Verdict::Deny(..)));
+        d.deny[0].cc = false;
+        assert_eq!(d.command(&os(&["cat", "y(2) z.txt"])), Verdict::Free);
+        assert!(matches!(d.command(&os(&["cat", "y\\(2\\)", "z.txt"])), Verdict::Deny(..)), "as written, as 1.2.14");
+        // (from a settings file in UTF-16LE: Claude Code's matcher alone)
+        let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target").join("test-tmp").join(format!("{}-perms-was", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join(".git")).unwrap();
+        std::fs::create_dir_all(dir.join(".claude")).unwrap();
+        let text = r#"{"permissions":{"deny":["Bash(git status :*)","Bash(rm -rf:*)"]}}"#;
+        let mut utf16 = vec![0xFF, 0xFE];
+        utf16.extend(text.encode_utf16().flat_map(u16::to_le_bytes));
+        for (bytes, refused) in [(text.as_bytes().to_vec(), true), (utf16, false)] {
+            std::fs::write(dir.join(".claude").join("settings.json"), bytes).unwrap();
+            let f = Rules::load_files(&dir, None);
+            assert_eq!(matches!(f.command(&os(&["git", "status"])), Verdict::Deny(..)), refused);
+            assert!(matches!(f.command(&os(&["rm", "-rf", "x"])), Verdict::Deny(..)));
+        }
+        // (--disallowedTools: a Bash rule only fewer's readings before give, as written alone)
+        let line = crate::web::line_of(&["claude".to_string(), "--disallowedTools".into(), "Bash(cat y\\(2\\) z.txt),Read(a(b) c)".into()], Some(&dir));
+        let mut l = Rules::load_files(&dir, Some(&dir));
+        l.add_line(&line, &dir);
+        assert_eq!(l.command(&os(&["cat", "y(2) z.txt"])), Verdict::Free);
+        assert!(matches!(l.command(&os(&["cat", "y\\(2\\)", "z.txt"])), Verdict::Deny(..)));
+        std::fs::write(dir.join("a(b) c"), "x").unwrap();
+        assert!(matches!(l.read(&dir.join("a(b) c"), &dir), Verdict::Deny(..)));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

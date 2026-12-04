@@ -16,14 +16,17 @@
 //!   when Fewer's Claude Code plugin is installed, at most every 10 minutes a new count of the
 //!   line the plugin shows above the prompt (tokens::refresh_line); it waits for neither. It notes
 //!   the rules on Claude Code's command line for the session's commands, which Claude Code's
-//!   sandbox keeps from reading it (web::note_session_line).
+//!   sandbox keeps from reading it (web::note_session_line), and in WSL the Windows host's policy
+//!   as reg.exe gives it (perms::note_windows_policy).
 //! - `fewer hook precompact` (PreCompact): when fewer saves
 //!   Claude Code's sessions (`sessions = on`), it asks for a short summary (Claude Code adds a
 //!   PreCompact hook's output to its summary's instructions): the whole session is kept by fewer,
 //!   and the card after the compaction gives back its commands, edits and last errors exactly.
 //!   When sessions are not saved it prints nothing, and the summary is Claude Code's own.
 //! - `fewer hook ahead` (UserPromptSubmit): read-ahead (ahead.rs), what the message names read
-//!   and run before Claude's first reply (`additionalContext`); nothing when it names nothing.
+//!   and run before Claude's first reply (`additionalContext`); nothing when it names nothing. In
+//!   WSL it also asks reg.exe again when the answer noted is 30 minutes old, or a minute old when
+//!   reg.exe gave none (perms::note_windows_policy).
 //! - `fewer hook subagent-start` (SubagentStart): a helper of Claude Code's own kinds (Explore,
 //!   general-purpose, Plan, a plugin's or a workflow's agents with no type of ours) gets fewer's few
 //!   tool lines (`additionalContext`, AGENT_LINES); fewer's own agents, whose files carry the rules,
@@ -378,6 +381,10 @@ pub const SHORT_SUMMARY: &str = "Keep this summary short, about 1,500 tokens: th
 /// person (systemMessage).
 fn ahead(b: &[u8]) -> Option<String> {
     let j = input(b)?;
+    // (in WSL, the Windows host's policy asked again when the answer noted is 30 minutes old, or a
+    // minute old when reg.exe gave none, as Claude Code asks again: for the commands of a session
+    // in Claude Code's sandbox, which take the note as it is)
+    crate::perms::note_windows_policy(false);
     let out = crate::ahead::ahead(&j);
     let hint = crate::store::home().ok().and_then(|home| {
         let id = j.get("session_id").and_then(Json::str)?;
@@ -457,8 +464,10 @@ fn start(b: &[u8]) -> Option<String> {
     let j = input(b)?;
     note_session_folder(&j);
     // (the rules on the session's command line, for its commands that cannot read it: a hook runs
-    // outside Claude Code's sandbox, its commands inside)
+    // outside Claude Code's sandbox, its commands inside; in WSL, the Windows host's policy as
+    // reg.exe gives it, asked as the session starts, as Claude Code asks it)
     crate::web::note_session_line(&j);
+    crate::perms::note_windows_policy(true);
     // (Claude Code's chats saved in the background when sessions are on: the last session's whole
     // chat, for the token card and this card)
     if let Ok(home) = crate::store::home() {
