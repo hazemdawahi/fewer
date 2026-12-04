@@ -13,7 +13,7 @@
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-6366F1?style=flat-square" alt="License: Apache 2.0"></a>
-  <img src="https://img.shields.io/badge/version-1.2.17-818CF8?style=flat-square" alt="Version 1.2.17">
+  <img src="https://img.shields.io/badge/version-1.2.18-818CF8?style=flat-square" alt="Version 1.2.18">
 </p>
 
 <p align="center">
@@ -111,8 +111,9 @@ On Windows, in PowerShell:
 irm https://github.com/hazemdawahi/fewer/releases/latest/download/install.ps1 | iex
 ```
 
-It shows every change it will make, then asks you. One more yes adds Fewer's plugin: a line above
-the prompt with what Fewer saved. Then open a new Claude Code chat.
+It shows every change it will make, then asks you. It also adds Fewer's plugin (a line above the
+prompt with what Fewer saved, and fresh chats when one grows long; `--no-plugin` skips it). Then
+open a new Claude Code chat.
 
 Or with Homebrew (macOS, Linux): `brew install hazemdawahi/fewer/fewer`, then `fewer install`.
 

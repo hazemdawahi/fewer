@@ -1,6 +1,11 @@
 # Changelog
 
-## Unreleased
+## 1.2.18 (2026-12-04)
+
+- `fewer install` adds Fewer's plugin by default, with Claude Code's own commands (the plugin
+  holds fresh chats and helpers together, and the line above the prompt): no second question.
+  `--no-plugin` skips it; an earlier no stands; `fewer update` adds nothing to a setup made
+  before, it says how to add it in a chat.
 
 - Fresh helpers, off unless you turn them on (`fresh_helpers = on` in Fewer's config): once one
   step of a helper (subagent) reads 200K tokens, Fewer's plugin stops it (its next tool calls are

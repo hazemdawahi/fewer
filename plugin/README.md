@@ -14,8 +14,9 @@ In a Claude Code chat:
 /plugin install fewer@fewer
 ```
 
-Or say yes when `fewer install` offers it, after its own question (updates do not ask again). It
-adds it with Claude Code's own commands, and `fewer uninstall` takes back only what it added.
+`fewer install` adds it too, by default since Fewer 1.2.18 (`--no-plugin` skips it; an earlier no
+stands, and `fewer update` adds nothing to a setup made before, it says how). It adds it with
+Claude Code's own commands, and `fewer uninstall` takes back only what it added.
 
 ## What it shows
 

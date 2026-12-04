@@ -102,18 +102,30 @@ fn registers_with_the_exact_arguments() {
     let home = c.home.display().to_string();
     let out = ok(&c.cmd(&["install", "claude", "--yes"]).output().unwrap());
     let add = strings(&["mcp", "add", "--scope", "user", "fewer", "-e", &format!("FEWER_HOME={home}"), "--", BIN, "mcp"]);
-    // (then whether Claude Code has Fewer's plugin: with --yes, only said how to add it)
-    assert_eq!(c.calls(), [strings(&["mcp", "get", "fewer"]), add, strings(&["plugin", "list", "--json"])]);
+    // (then whether Claude Code has Fewer's plugin, and its adding: by default, --yes too)
+    assert_eq!(
+        c.calls(),
+        [
+            strings(&["mcp", "get", "fewer"]),
+            add,
+            strings(&["plugin", "list", "--json"]),
+            strings(&["plugin", "marketplace", "list", "--json"]),
+            strings(&["plugin", "marketplace", "add", "--scope", "user", "hazemdawahi/fewer"]),
+            strings(&["plugin", "install", "--scope", "user", "fewer@fewer"]),
+        ]
+    );
     // the stub read them as claude does: user scope, this program, mcp, the store
     assert_eq!(c.registered().unwrap(), format!("scope=user\ncommand={BIN}\narg=mcp\nenv=FEWER_HOME={home}\n"));
     assert!(out.contains(&format!("Added stdio MCP server fewer with command: {BIN} mcp to user config\n")), "{out}");
     assert!(out.ends_with("  fewer off      turn fewer off (fewer on turns it back on)\n"), "{out}");
-    // no one to ask the sessions question: the config is not touched
-    assert!(!c.home.join("config").exists());
+    // no one to ask the sessions question: the config holds only the plugin's records (what
+    // fewer added, for uninstall)
+    assert_eq!(fs::read_to_string(c.home.join("config")).unwrap(), "savers.plugin = yes\nsavers.plugin_added = marketplace,plugin\n");
     // again: registered already, nothing else run
     let out = ok(&c.cmd(&["install", "claude", "--yes"]).output().unwrap());
     assert!(out.starts_with("Claude Code has an MCP server named fewer already"), "{out}");
-    assert_eq!(c.calls().len(), 4);
+    // (the first install's six, then one look: the plugin, recorded, is not looked for again)
+    assert_eq!(c.calls().len(), 7);
     c.done();
 }
 
@@ -122,7 +134,8 @@ fn finds_a_named_claude_on_path() {
     // FEWER_CLAUDE_BIN a name: looked up on the PATH given (here the stub's folder)
     let c = Case::new("path");
     let path = format!("{}:{SYSTEM_PATH}", c.stub_dir.display());
-    let out = ok(&c.cmd(&["install", "claude", "--yes"]).env("FEWER_CLAUDE_BIN", "claude").env("PATH", &path).output().unwrap());
+    // (without the plugin: its uninstall is checked elsewhere)
+    let out = ok(&c.cmd(&["install", "claude", "--yes", "--no-plugin"]).env("FEWER_CLAUDE_BIN", "claude").env("PATH", &path).output().unwrap());
     assert!(out.contains("\n       claude mcp add --scope user fewer -e "), "{out}");
     assert!(c.registered().is_some());
     let out = ok(&c.cmd(&["uninstall", "claude", "--yes"]).env("FEWER_CLAUDE_BIN", "claude").env("PATH", &path).output().unwrap());
@@ -285,7 +298,9 @@ fn on_after_a_no_makes_installs_changes() {
     let get = strings(&["mcp", "get", "fewer"]);
     let add = strings(&["mcp", "add", "--scope", "user", "fewer", "-e", &format!("FEWER_HOME={}", c.home.display()), "--", BIN, "mcp"]);
     let list = strings(&["plugin", "list", "--json"]);
-    assert_eq!(c.calls(), [get.clone(), list.clone(), get.clone(), add, list]);
+    let adding = [strings(&["plugin", "marketplace", "list", "--json"]), strings(&["plugin", "marketplace", "add", "--scope", "user", "hazemdawahi/fewer"]), strings(&["plugin", "install", "--scope", "user", "fewer@fewer"])];
+    let [mlist, madd, pinstall] = adding;
+    assert_eq!(c.calls(), [get.clone(), list.clone(), get.clone(), add, list, mlist, madd, pinstall]);
     assert!(c.registered().is_some() && claude.join("commands").join("fewer-on.md").exists() && fs::read_to_string(claude.join("settings.json")).unwrap().contains("\"agent\": \"fewer-lean\""));
     // (the answer forgotten, where fewer is kept; the chats saved, fewer on)
     let cfg = fs::read_to_string(c.home.join("config")).unwrap();

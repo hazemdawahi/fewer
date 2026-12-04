@@ -226,10 +226,10 @@ hidden), for the token card and the start card (to stop: fewer memory sessions o
 Nothing else in Claude Code changes. A no changes nothing there; fewer install asks again
 later. After a no to the one-line install or install.sh (not run with sudo), where it put fewer
 is noted in the store's config, and while Fewer is not set up (never on, or uninstalled) fewer
-on makes these changes. Then, after a yes, in a terminal, it asks once more: whether to add
-Fewer's Claude Code plugin (one line above the prompt with what Fewer saved, fresh chats once
-a chat grows long (fewer autoclear), and /fewer-install); with --yes it only says how to add it
-in a chat. Run again (fewer update does),
+on makes these changes. Then it adds Fewer's Claude Code plugin with Claude Code's own commands
+(one line above the prompt with what Fewer saved, fresh chats once a chat grows long (fewer
+autoclear), and /fewer-install); --no-plugin skips it, an earlier no stands, and an update says
+how to add it in a chat. Run again (fewer update does),
 it brings fewer's files up to this version and leaves fewer on or off as you set it. Its last
 line is your Fewer map (fewer analyze): its page once you have 10 chats, else how many so far.
 Installed with Homebrew, Claude Code is given Homebrew's link (<prefix>/bin/fewer), which brew
@@ -275,6 +275,8 @@ pub struct Opts {
     pub dry_run: bool,
     /// the developer's yes given ahead (scripts): registered or removed without asking
     pub yes: bool,
+    /// install without Fewer's plugin (added by default since 1.2.18)
+    pub no_plugin: bool,
 }
 
 /// What install and uninstall need from the system, read once (the tests make their own).
@@ -890,7 +892,7 @@ pub fn cmd_update(args: Vec<OsString>) -> i32 {
 fn parse(cmd: &str, args: Vec<OsString>, help: &str) -> Result<Opts, i32> {
     let usage = |msg: String| {
         eprintln!("fewer {cmd}: {msg}");
-        eprintln!("usage: fewer {cmd} [claude] [--dry-run] [--yes]");
+        eprintln!("usage: fewer {cmd} [claude] [--dry-run] [--yes]{}", if cmd == "install" { " [--no-plugin]" } else { "" });
         Err(2)
     };
     let mut o = Opts::default();
@@ -899,6 +901,7 @@ fn parse(cmd: &str, args: Vec<OsString>, help: &str) -> Result<Opts, i32> {
         match a.to_str() {
             Some("--dry-run") => o.dry_run = true,
             Some("--yes") => o.yes = true,
+            Some("--no-plugin") if cmd == "install" => o.no_plugin = true,
             Some("-h" | "--help") => {
                 println!("{help}");
                 return Err(0);
@@ -1287,11 +1290,12 @@ fn wrapped_whole(text: &str) -> String {
     wrapped("", "", &joined).replace('\u{1}', " ")
 }
 
-/// Install's one more question, after its own and a setup that went through (plugin_step).
-const PLUGIN_QUESTION: &str = "Add Fewer's plugin (a savings line above the prompt, fresh chats when one grows long)?";
+/// What Fewer's plugin does, as install says it (plugin_step).
+const PLUGIN_WHAT: &str = "a savings line above the prompt, and fresh chats when one grows long";
 
-/// Said after a yes to it, before Claude Code's commands run (plugin_step).
-const PLUGIN_ADDING: &str = "Adding it with Claude Code (this can take a minute)…";
+/// Said before Claude Code's commands add it (plugin_step): install adds it by default (1.2.18,
+/// the founder's choice), and --no-plugin skips it.
+const PLUGIN_ADDING: &str = "Adding Fewer's plugin with Claude Code (a savings line above the prompt, and fresh chats when one grows long; --no-plugin skips it). This can take a minute…";
 
 /// Fewer's records of its plugin, in the store's config with its other records: the answer to
 /// PLUGIN_QUESTION (yes or no: asked once), and what fewer itself added with that yes
@@ -1450,7 +1454,8 @@ fn plugin_parts_said(parts: &[&str]) -> &'static str {
 /// marketplace only when Claude Code does not know it yet, then the plugin, at user scope, each
 /// recorded as fewer's once added (PLUGIN_ADDED). A failure (no network, anything else) is said
 /// with the two chat commands; install still succeeds.
-fn plugin_step(o: Opts, t: &mut Talk, claude: &Path, home: &Path) -> io::Result<()> {
+fn plugin_step(o: Opts, t: &mut Talk, claude: &Path, home: &Path, updating: bool) -> io::Result<()> {
+    // (an answer given before, a yes or a no, stands: asked once, as until 1.2.17)
     if config::get(&config::read(home), PLUGIN_ANSWER).is_some_and(|v| !v.is_empty()) {
         return Ok(());
     }
@@ -1458,21 +1463,22 @@ fn plugin_step(o: Opts, t: &mut Talk, claude: &Path, home: &Path) -> io::Result<
     if had == Ok(true) {
         return Ok(());
     }
-    if o.yes || (!o.dry_run && !t.asks) {
-        return writeln!(t.out, "{}", wrapped_whole(&format!("To see what Fewer saved in one line above the prompt, add Fewer's plugin in a Claude Code chat: {PLUGIN_BY_HAND}")));
+    if o.no_plugin {
+        let _ = config::set(home, PLUGIN_ANSWER, "no");
+        return writeln!(t.out, "{}", wrapped_whole(&format!("Fewer's plugin is not added (--no-plugin). To add it later, type in a Claude Code chat: {PLUGIN_BY_HAND}")));
+    }
+    // (an update adds nothing to a setup made before: it says how)
+    if updating {
+        return writeln!(t.out, "{}", wrapped_whole(&format!("Fewer's plugin ({PLUGIN_WHAT}) is not in Claude Code: to add it, type in a Claude Code chat: {PLUGIN_BY_HAND}")));
     }
     if let Err(why) = had {
         return writeln!(t.out, "{}", wrapped_whole(&format!("Fewer's plugin cannot be added now. {why} To add it, type in a Claude Code chat: {PLUGIN_BY_HAND}")));
     }
     if o.dry_run {
-        return writeln!(t.out, "{}", wrapped("", "", &format!("After the setup, one more question: \"{PLUGIN_QUESTION} [y/N]\"")));
+        return writeln!(t.out, "{}", wrapped("", "", &format!("After the setup, it adds Fewer's plugin with Claude Code ({PLUGIN_WHAT}); --no-plugin skips it.")));
     }
-    let yes = t.ask(PLUGIN_QUESTION)?;
-    let _ = config::set(home, PLUGIN_ANSWER, if yes { "yes" } else { "no" });
-    if !yes {
-        return writeln!(t.out, "{}", wrapped_whole(&format!("Not added. To add it later, type in a Claude Code chat: {PLUGIN_BY_HAND}")));
-    }
-    writeln!(t.out, "{PLUGIN_ADDING}")?;
+    let _ = config::set(home, PLUGIN_ANSWER, "yes");
+    writeln!(t.out, "{}", wrapped("", "", PLUGIN_ADDING))?;
     t.out.flush()?;
     let added = (|| -> Result<(), String> {
         let mut parts = Vec::new();
@@ -1487,7 +1493,7 @@ fn plugin_step(o: Opts, t: &mut Talk, claude: &Path, home: &Path) -> io::Result<
         Ok(())
     })();
     match added {
-        Ok(()) => writeln!(t.out, "✓ Fewer's plugin is added: new chats show what Fewer saved above the prompt."),
+        Ok(()) => writeln!(t.out, "✓ Fewer's plugin is added: new chats show what Fewer saved above the prompt, and start fresh when one grows long."),
         Err(why) => writeln!(t.out, "{}", wrapped_whole(&format!("Fewer's plugin was not added. {why} To add it, type in a Claude Code chat: {PLUGIN_BY_HAND}"))),
     }
 }
@@ -1834,7 +1840,7 @@ fn install_as(s: &Setup, o: Opts, t: &mut Talk, by: By) -> io::Result<i32> {
     writeln!(t.out)?;
     // (and fewer's changes, before the question that covers them: they were said only after
     // the yes, the release check of 2026-11-25)
-    tenx_step(s, Opts { dry_run: true, yes: o.yes }, t, me, Plan::Preview)?;
+    tenx_step(s, Opts { dry_run: true, yes: o.yes, ..o }, t, me, Plan::Preview)?;
     let file = config::path(home);
     let cfg = config::read(home);
     // Claude Code's chats, saved by install itself, said here
@@ -1856,7 +1862,7 @@ fn install_as(s: &Setup, o: Opts, t: &mut Talk, by: By) -> io::Result<i32> {
     // 4. the developer's yes
     if o.dry_run {
         // (and the question about Fewer's plugin, when it would be asked)
-        plugin_step(plugin_o, t, claude, home)?;
+        plugin_step(plugin_o, t, claude, home, s.updating)?;
         if by == By::On {
             writeln!(t.out, "Dry run: nothing was changed. `fewer on` makes these changes; `fewer off` takes fewer back out.")?;
         } else {
@@ -1917,7 +1923,7 @@ fn install_as(s: &Setup, o: Opts, t: &mut Talk, by: By) -> io::Result<i32> {
     // (install's changes made: an earlier no is forgotten, and `fewer on` only turns fewer on again)
     forget_no(home);
     // 8. Fewer's plugin: one more question, once
-    plugin_step(plugin_o, t, claude, home)?;
+    plugin_step(plugin_o, t, claude, home, s.updating)?;
     // 9. what to do next
     writeln!(t.out, "{USE_LINE}")?;
     Ok(0)
@@ -1989,7 +1995,7 @@ fn again_tenx(s: &Setup, o: Opts, t: &mut Talk, me: &Path) -> io::Result<bool> {
     if o.dry_run {
         return tenx_step(s, o, t, me, Plan::Show);
     }
-    tenx_step(s, Opts { dry_run: true, yes: o.yes }, t, me, Plan::Preview)?;
+    tenx_step(s, Opts { dry_run: true, yes: o.yes, ..o }, t, me, Plan::Preview)?;
     if !o.yes {
         if !t.asks {
             writeln!(t.out, "fewer is not turned on: stdin is not a terminal, so no one can answer \"Turn fewer on (the changes above)? [y/N]\". To turn it on: fewer on")?;
@@ -2501,7 +2507,7 @@ pub fn cmd_tenx(args: Vec<OsString>) -> i32 {
         // (fewer install was answered no: `fewer on` is the yes, and makes install's changes first,
         // shown as install shows them; then the Fewer map's line, as install ends)
         ["on"] if s.home.as_ref().is_ok_and(|h| answered_no(&config::read(h))) => {
-            let o = Opts { dry_run, yes: true };
+            let o = Opts { dry_run, yes: true, ..Opts::default() };
             let code = with_terminal(|t| install_as(&s, o, t, By::On));
             if let Some(line) = map_line(&s, o, code, MAP_WAIT) {
                 let _ = writeln!(io::stdout(), "{line}");
@@ -2518,7 +2524,7 @@ pub fn cmd_tenx(args: Vec<OsString>) -> i32 {
             };
             // (one line when done: it was asked for by name; the list of changes with --dry-run)
             let plan = if dry_run { Plan::Show } else { Plan::Quiet };
-            Ok(if tenx_step(&s, Opts { dry_run, yes: true }, t, &me, plan)? { 0 } else { 1 })
+            Ok(if tenx_step(&s, Opts { dry_run, yes: true, ..Opts::default() }, t, &me, plan)? { 0 } else { 1 })
         }),
         ["off"] => with_terminal(|t| tenx_off(&s, dry_run, t)),
         _ => {
@@ -3316,14 +3322,29 @@ mod tests {
     const PUNINSTALL: [&str; 5] = ["plugin", "uninstall", "--scope", "user", "fewer@fewer"];
     const MREMOVE: [&str; 6] = ["plugin", "marketplace", "remove", "--scope", "user", "fewer"];
 
-    /// What install says after the plugin's question when the answer is no (or the input ended).
-    fn plugin_no() -> String {
-        format!("{PLUGIN_QUESTION} [y/N] \n{}\n", wrapped_whole(&format!("Not added. To add it later, type in a Claude Code chat: {PLUGIN_BY_HAND}")))
+    /// What install says of the plugin as it adds it (by default since 1.2.18), and once added.
+    fn plugin_added() -> String {
+        format!("{}\n✓ Fewer's plugin is added: new chats show what Fewer saved above the prompt, and start fresh when one grows long.\n", wrapped("", "", PLUGIN_ADDING))
     }
 
-    /// The line install says with --yes, or no one to ask.
+    /// What a dry run says of it.
+    fn plugin_dry() -> String {
+        format!("{}\n", wrapped("", "", &format!("After the setup, it adds Fewer's plugin with Claude Code ({PLUGIN_WHAT}); --no-plugin skips it.")))
+    }
+
+    /// What install says with --no-plugin.
+    fn plugin_no() -> String {
+        format!("{}\n", wrapped_whole(&format!("Fewer's plugin is not added (--no-plugin). To add it later, type in a Claude Code chat: {PLUGIN_BY_HAND}")))
+    }
+
+    /// The line an update says (it adds nothing to a setup made before).
     fn plugin_hint() -> String {
-        format!("{}\n", wrapped_whole(&format!("To see what Fewer saved in one line above the prompt, add Fewer's plugin in a Claude Code chat: {PLUGIN_BY_HAND}")))
+        format!("{}\n", wrapped_whole(&format!("Fewer's plugin ({PLUGIN_WHAT}) is not in Claude Code: to add it, type in a Claude Code chat: {PLUGIN_BY_HAND}")))
+    }
+
+    /// Claude Code's own commands an install adds the plugin with, the marketplace first.
+    fn plugin_calls() -> [Vec<String>; 4] {
+        [call(&PLIST), call(&MLIST), call(&MADD), call(&PINSTALL)]
     }
 
     /// Whether the stub (Claude Code) has a plugin or marketplace: its state file there (plugin-ID-SCOPE,
@@ -3547,17 +3568,17 @@ mod tests {
         let said = format!("Claude Code's `claude` is not on PATH, so fewer uses the one that comes with the Claude Code extension in VS Code: {}", tilde(&stub));
         let add = String::from_utf8(shell_line(stub.as_os_str(), &add_args(s.home_var.as_deref(), Path::new(ME)))).unwrap();
         // a dry run, the install, then again (registered already)
-        for (o, answers) in [(Opts { dry_run: true, yes: false }, ""), (Opts::default(), "y\n"), (Opts::default(), "")] {
+        for (o, answers) in [(Opts { dry_run: true, yes: false, ..Opts::default() }, ""), (Opts::default(), "y\n"), (Opts::default(), "")] {
             let (code, out, err) = talk(install, &s, o, true, answers);
             assert_eq!((code, err.as_str()), (0, ""), "{out}");
             assert!(flat(&out).starts_with(&said) && out.matches("is not on PATH").count() == 1, "{out}");
             assert!(out.contains(&format!("\n       {add}\n")) || out.contains("Claude Code has an MCP server named fewer already"), "{out}");
         }
-        // (the plugin's question: listed by the dry run, asked after the install's own)
-        assert_eq!(calls(&d), [get_call(), call(&PLIST), get_call(), add_call(&d.join("home")), call(&PLIST), get_call()]);
+        // (the plugin: listed by the dry run, added after the install's own question)
+        assert_eq!(calls(&d), [get_call(), call(&PLIST), get_call(), add_call(&d.join("home")), call(&PLIST), call(&MLIST), call(&MADD), call(&PINSTALL), get_call()]);
         // uninstall names it by its path too
         let remove = String::from_utf8(shell_line(stub.as_os_str(), &remove_args())).unwrap();
-        let (code, out, _) = talk(uninstall, &s, Opts { dry_run: false, yes: true }, false, "");
+        let (code, out, _) = talk(uninstall, &s, Opts { dry_run: false, yes: true, ..Opts::default() }, false, "");
         assert!(code == 0 && out.contains(&format!("The command:\n  {remove}\n")), "{out}");
         fs::remove_dir_all(&d).unwrap();
     }
@@ -3568,7 +3589,7 @@ mod tests {
         let (code, out, err) = talk(install, &s, Opts::default(), true, "y\n");
         assert_eq!((code, err.as_str()), (0, ""));
         let home = d.join("home");
-        assert_eq!(calls(&d), [get_call(), add_call(&home), call(&PLIST)]);
+        assert_eq!(calls(&d), [get_call(), add_call(&home), call(&PLIST), call(&MLIST), call(&MADD), call(&PINSTALL)]);
         // what changes is shown before the question, then claude's own output
         let h = home.display();
         assert!(out.starts_with(&format!("fewer will make these changes in Claude Code:\n\n  1. Register fewer's MCP server for all your projects (user scope):\n       claude mcp add --scope user fewer -e FEWER_HOME={h} -- {ME} mcp\n\n  2. Turn fewer on, 86% fewer tokens in our tests")), "{out}");
@@ -3576,11 +3597,11 @@ mod tests {
         assert!(flat(&out).contains("Settings you set yourself stay as they are; fewer off takes all of this back out. 3. Save your Claude Code chats ("), "{out}");
         // (the chats, saved by the same yes, said before the question too)
         assert!(flat(&out).contains(&format!("3. Save your Claude Code chats ({}) on this computer too, in {}, with secrets hidden: the token card and the start card come from them (sessions = on in {}; to stop: fewer memory sessions off). 4. Add fewer's slash commands to Claude Code ({}): /fewer-tokens, /fewer-analyze, /fewer-off, /fewer-on, /fewer-memory and /fewer-subagents-claude-md[-on|-off]. Only you run them: Claude is not told about them. Register fewer and turn it on (the changes above)? [y/N] Added stdio MCP server fewer with command: ", shown(&d, "claude/projects"), tilde(&home), shown(&home, "config"), shown(&d, "claude/commands"))), "{out}");
-        // (and the plugin's, once the setup went through: the end of input, a no)
-        assert_eq!(out.matches("[y/N]").count(), 2, "{out}");
+        // (and none of the plugin's: it is added once the setup went through)
+        assert_eq!(out.matches("[y/N]").count(), 1, "{out}");
         assert_eq!(out.matches("fewer on, 86% fewer tokens in our tests").count(), 1, "{out}");
         assert!(out.contains(&format!("✓ Your Claude Code chats will be saved (sessions = on in {}).\n", shown(&home, "config"))), "{out}");
-        assert!(out.ends_with(&format!("{}{USE_LINE}\n", plugin_no())), "{out}");
+        assert!(out.ends_with(&format!("{}{USE_LINE}\n", plugin_added())), "{out}");
         // the stub read the arguments as claude does
         let server = fs::read_to_string(d.join("stub").join("server-fewer")).unwrap();
         assert_eq!(server, format!("scope=user\ncommand={ME}\narg=mcp\nenv=FEWER_HOME={h}\n"));
@@ -3603,12 +3624,12 @@ mod tests {
         let (d, s) = setup("yes-no");
         let (code, out, _) = talk(install, &s, Opts::default(), true, "yes\nno\n");
         assert_eq!(code, 0);
-        assert_eq!(calls(&d).len(), 3);
+        assert_eq!(calls(&d).len(), 6);
         assert!(d.join("stub").join("server-fewer").exists());
-        // no question of the chats: they are saved under the same yes; the second answers the
-        // plugin's
-        assert_eq!(out.matches("[y/N]").count(), 2, "{out}");
-        assert!(out.contains(&format!("{PLUGIN_QUESTION} [y/N] Not added.")), "{out}");
+        // no question of the chats: they are saved under the same yes; none of the plugin's: it is
+        // added (the second answer is not read)
+        assert_eq!(out.matches("[y/N]").count(), 1, "{out}");
+        assert!(out.contains(&plugin_added()), "{out}");
         assert_eq!(config_rest(&d).as_deref(), Some("sessions = on\nsessions.codex = off\nsessions.aider = off\nsessions.cline = off\nsessions.cursor = off\n"));
         fs::remove_dir_all(&d).unwrap();
 
@@ -3630,22 +3651,22 @@ mod tests {
     fn install_without_asking() {
         // --dry-run: only shown; claude is only asked whether fewer is registered
         let (d, s) = setup("dry");
-        let (code, out, _) = talk(install, &s, Opts { dry_run: true, yes: false }, true, "y\ny\n");
+        let (code, out, _) = talk(install, &s, Opts { dry_run: true, yes: false, ..Opts::default() }, true, "y\ny\n");
         assert_eq!(code, 0);
         let file = d.join("home").join("config");
         assert!(flat(&out).contains(&format!("2. Turn fewer on, 86% fewer tokens in our tests, with the same answers: it makes {} (there is none yet)", shown(&d, "claude/settings.json"))), "{out}");
         assert!(flat(&out).contains(&format!("3. Save your Claude Code chats ({}) on this computer too, in {}, with secrets hidden: the token card and the start card come from them (sessions = on in {}; to stop: fewer memory sessions off).", shown(&d, "claude/projects"), tilde(&d.join("home")), tilde(&file))), "{out}");
         assert!(out.ends_with("Dry run: nothing was changed. `fewer install` asks \"Register fewer and turn it on (the changes above)? [y/N]\" and makes them on a yes; `fewer off` takes fewer back out.\n"), "{out}");
         assert!(!out.contains("Register it?") && !out.contains("[y/N] "));
-        // (the plugin's question, which a yes and the setup are followed by, listed)
-        assert!(flat(&out).contains(&format!("After the setup, one more question: \"{PLUGIN_QUESTION} [y/N]\" Dry run: nothing was changed.")), "{out}");
+        // (the plugin, which the setup is followed by, listed)
+        assert!(flat(&out).contains(&flat(&format!("{}Dry run: nothing was changed.", plugin_dry()))), "{out}");
         // (fewer sets no window: the plan says nothing of one)
         assert!(flat(&out).contains("new and compacted chats start with fewer's card. ") && !out.contains("autoCompactWindow") && !out.contains("compacted at"), "{out}");
         assert!(!d.join("claude").exists());
-        let (code, out, _) = talk(install, &s, Opts { dry_run: true, yes: true }, false, "");
+        let (code, out, _) = talk(install, &s, Opts { dry_run: true, yes: true, ..Opts::default() }, false, "");
         assert_eq!(code, 0);
-        // (with --yes: the line it would say instead)
-        assert!(out.contains(&plugin_hint()) && !out.contains(PLUGIN_QUESTION), "{out}");
+        // (with --yes: the same)
+        assert!(out.contains(&plugin_dry()), "{out}");
         assert_eq!(calls(&d), [get_call(), call(&PLIST), get_call(), call(&PLIST)]);
         assert!(config_text(&d).is_none() && !stub_has(&d, "marketplace-fewer"));
         assert!(!d.join("stub").join("server-fewer").exists());
@@ -3662,15 +3683,15 @@ mod tests {
 
         // --yes: registered without the question; the sessions question is not answered for the
         // developer; fewer comes on under the same yes
-        let (code, out, err) = talk(install, &s, Opts { dry_run: false, yes: true }, false, "y\ny\n");
+        let (code, out, err) = talk(install, &s, Opts { dry_run: false, yes: true, ..Opts::default() }, false, "y\ny\n");
         assert_eq!((code, err.as_str()), (0, ""));
         assert!(!out.contains("[y/N]"));
         // (--yes is the yes to the one question: the chats are saved too)
         assert!(out.contains("✓ Your Claude Code chats will be saved (sessions = on in "), "{out}");
         assert!(flat(&out).contains("✓ fewer is on: new Claude Code chats get all of it; older chats you reopen get its shorter outputs and read-ahead"), "{out}");
-        // (Fewer's plugin not added: how to add it in a chat, said once, before the use line)
-        assert!(out.ends_with(&format!("{}{USE_LINE}\n", plugin_hint())), "{out}");
-        assert_eq!(calls(&d)[5..], [get_call(), add_call(&d.join("home")), call(&PLIST)]);
+        // (Fewer's plugin added, said before the use line)
+        assert!(out.ends_with(&format!("{}{USE_LINE}\n", plugin_added())), "{out}");
+        assert_eq!(calls(&d)[5..], [get_call(), add_call(&d.join("home")), call(&PLIST), call(&MLIST), call(&MADD), call(&PINSTALL)]);
         assert_eq!(config_rest(&d).as_deref(), Some("sessions = on\nsessions.codex = off\nsessions.aider = off\nsessions.cline = off\nsessions.cursor = off\n"));
         let settings = fs::read_to_string(d.join("claude").join("settings.json")).unwrap();
         assert!(settings.contains(&format!("\"command\": \"FEWER_HOME={} {ME} hook post-bash\"", hook_home(&d.join("home")))), "{settings}");
@@ -3706,7 +3727,8 @@ mod tests {
         assert!(out.contains(&format!("  Command: {ME}\n")));
         assert!(out.contains("It is left as it is.\n"), "{out}");
         assert!(!out.contains("[y/N]") && out.contains("fewer is on already in"), "{out}");
-        assert_eq!(calls(&d).len(), 9);
+        // (the plugin's three commands: the marketplace's list, its add, the plugin's install)
+        assert_eq!(calls(&d).len(), 12);
         // uninstall takes it all back: the settings as they were, the agents' files gone
         let (code, out, _) = talk(uninstall, &s, Opts::default(), true, "y\n");
         assert_eq!(code, 0, "{out}");
@@ -3724,7 +3746,7 @@ mod tests {
         // a 1.1 install: workflows, the Artifact tool and the session titles turned off by fewer,
         // recorded as fewer's
         let (d, s) = setup("switches-back");
-        let (code, _, err) = talk(install, &s, Opts { dry_run: false, yes: true }, false, "y\ny\n");
+        let (code, _, err) = talk(install, &s, Opts { dry_run: false, yes: true, ..Opts::default() }, false, "y\ny\n");
         assert_eq!((code, err.as_str()), (0, ""));
         let file = d.join("claude").join("settings.json");
         let text = fs::read_to_string(&file).unwrap();
@@ -3736,7 +3758,7 @@ mod tests {
         let lean = config::get(&config::read(&home), "savers.lean").unwrap().to_string();
         config::set(&home, "savers.lean", &format!("{lean},lean:env:CLAUDE_CODE_DISABLE_TERMINAL_TITLE")).unwrap();
         // the update (fewer update runs install --yes): fewer's own values taken back, said so
-        let (code, out, err) = talk(install, &s, Opts { dry_run: false, yes: true }, false, "y\ny\n");
+        let (code, out, err) = talk(install, &s, Opts { dry_run: false, yes: true, ..Opts::default() }, false, "y\ny\n");
         assert_eq!((code, err.as_str()), (0, ""), "{out}");
         assert!(flat(&out).contains("Claude Code's features are as you have them again: workflows, subagents, skills, plan mode"), "{out}");
         let now = fs::read_to_string(&file).unwrap();
@@ -3746,7 +3768,7 @@ mod tests {
         // a developer who turned workflows off themselves keeps them off
         let theirs = now.replacen("\"env\": {\n", "\"env\": {\n    \"CLAUDE_CODE_DISABLE_WORKFLOWS\": \"1\",\n", 1);
         fs::write(&file, &theirs).unwrap();
-        let (code, _, _) = talk(install, &s, Opts { dry_run: false, yes: true }, false, "y\ny\n");
+        let (code, _, _) = talk(install, &s, Opts { dry_run: false, yes: true, ..Opts::default() }, false, "y\ny\n");
         assert_eq!(code, 0);
         assert!(fs::read_to_string(&file).unwrap().contains("\"CLAUDE_CODE_DISABLE_WORKFLOWS\": \"1\""));
         fs::remove_dir_all(&d).unwrap();
@@ -3766,7 +3788,7 @@ mod tests {
         // in development, FEWER_CLAUDE_BIN not set: exit 2 and how to set it, also for a dry run;
         // claude is not looked for, nothing is written
         s.claude = None;
-        for o in [Opts::default(), Opts { dry_run: true, yes: false }, Opts { dry_run: false, yes: true }] {
+        for o in [Opts::default(), Opts { dry_run: true, yes: false, ..Opts::default() }, Opts { dry_run: false, yes: true, ..Opts::default() }] {
             let (code, out, err) = talk(install, &s, o, true, "y\ny\n");
             assert_eq!((code, out.as_str()), (2, ""), "{o:?}");
             assert!(err.starts_with("fewer install: FEWER_CLAUDE_BIN is not set. In development (FEWER_DEV), fewer runs Claude Code's `claude` only from FEWER_CLAUDE_BIN"), "{err}");
@@ -3828,8 +3850,8 @@ mod tests {
             fs::write(d.join("home").join("config"), before).unwrap();
             let (code, out, _) = talk(install, &s, Opts::default(), true, "y\n");
             assert_eq!(code, 0, "{before:?}");
-            // (install's question and the plugin's: none of the chats)
-            assert_eq!(out.matches("[y/N]").count(), 2, "{out}");
+            // (install's question alone: none of the chats, none of the plugin)
+            assert_eq!(out.matches("[y/N]").count(), 1, "{out}");
             assert_eq!(config_rest(&d).as_deref(), Some(*after), "{before:?}");
             fs::remove_dir_all(&d).unwrap();
         }
@@ -4066,9 +4088,10 @@ mod tests {
             let rest = out.strip_prefix(&format!("{why}\n")).unwrap_or_else(|| panic!("{out}"));
             let rest_yes = out_yes.strip_prefix("fewer will make these changes in Claude Code:\n").unwrap();
             assert_eq!(rest, rest_yes.replacen("Register fewer and turn it on (the changes above)? [y/N] ", "", 1));
-            assert_eq!(out.matches("[y/N]").count(), usize::from(asks), "{out}");
-            assert!(out.ends_with(&format!("{}{USE_LINE}\n", if asks { plugin_no() } else { plugin_hint() })), "{out}");
-            assert_eq!(calls(&d), [get_call(), get_call(), add_call(&d.join("home")), call(&PLIST)]);
+            // (no question: the plugin is added either way)
+            assert_eq!(out.matches("[y/N]").count(), 0, "{out}");
+            assert!(out.ends_with(&format!("{}{USE_LINE}\n", plugin_added())), "{out}");
+            assert_eq!(calls(&d), [get_call(), get_call(), add_call(&d.join("home")), call(&PLIST), call(&MLIST), call(&MADD), call(&PINSTALL)]);
             // the files a yes leaves; the no forgotten, so `fewer on` only turns fewer on now
             assert_eq!(left(&d), after_yes);
             assert!(!answered_no(&config::read(&d.join("home"))) && !config_text(&d).unwrap().contains("install.answer"));
@@ -4094,7 +4117,7 @@ mod tests {
         for asks in [false, true] {
             let (code, out, _) = talk(ON_AFTER_NO, &s, dry, asks, "y\n");
             let why = wrapped("", "", "Fewer is not in Claude Code yet, as its install was answered no: fewer on makes these changes in Claude Code (a dry run: nothing is changed now):");
-            let plugin = if asks { format!("{}\n", wrapped("", "", &format!("After the setup, one more question: \"{PLUGIN_QUESTION} [y/N]\""))) } else { plugin_hint() };
+            let plugin = plugin_dry();
             assert!(code == 0 && out.starts_with(&format!("{why}\n\n  1. Register fewer's MCP server for all your projects (user scope):\n")) && !out.contains("[y/N] "), "{out}");
             assert!(out.ends_with(&format!("{plugin}Dry run: nothing was changed. `fewer on` makes these changes; `fewer off` takes fewer back out.\n")), "{out}");
         }
@@ -4134,7 +4157,7 @@ mod tests {
         assert_eq!(config_text(&d), Some(no_record(&d).replace(&d.join("bin").display().to_string(), &d.join("bin2").display().to_string())));
         assert!(calls(&d).iter().all(|c| *c == get_call()) && !d.join("claude").exists() && !d.join("stub").join("server-fewer").exists());
         // (a dry run of it, or an update in a terminal without --yes, as no update runs it: as before)
-        let (code, out, _) = talk(install, &update, Opts { dry_run: true, yes: true }, false, "");
+        let (code, out, _) = talk(install, &update, Opts { dry_run: true, yes: true, ..Opts::default() }, false, "");
         assert!(code == 0 && out.starts_with("fewer will make these changes in Claude Code (a dry run: nothing is changed now):\n"), "{out}");
         // then fewer on; an update after it is an update of fewer that is on
         let (code, _, _) = talk(ON_AFTER_NO, &s, Opts::default(), false, "");
@@ -4198,9 +4221,9 @@ mod tests {
         assert!(code == 0 && err.is_empty() && out.ends_with(&no_said_of(&d, "where it is installed")), "{out}{err}");
         let cfg = config::read(&d.join("home"));
         assert!(!answered_no(&cfg) && config::get(&cfg, ANSWER).is_none() && config::get(&cfg, "install.bin").is_some(), "{cfg:?}");
-        // (the plugin's question gets the end of input, a no)
+        // (the plugin added, as by default)
         let (code, out, _) = talk(install, &s, Opts::default(), true, "y\n");
-        assert!(code == 0 && out.ends_with(&format!("{}{USE_LINE}\n", plugin_no())), "{out}");
+        assert!(code == 0 && out.ends_with(&format!("{}{USE_LINE}\n", plugin_added())), "{out}");
         assert!(d.join("stub").join("server-fewer").exists() && d.join("claude").join("commands").join("fewer-on.md").exists());
         fs::remove_dir_all(&d).unwrap();
     }
@@ -4217,7 +4240,7 @@ mod tests {
         assert_eq!(talk(install, &s, Opts::default(), true, "n\n").0, 0);
         let stub = s.claude.clone().unwrap().unwrap();
         assert!(run_claude(&stub, &add_args(s.home_var.as_deref(), Path::new(ME))).unwrap().1.success());
-        let (code, out, _) = talk(ON_AFTER_NO, &s, Opts { dry_run: true, yes: false }, false, "");
+        let (code, out, _) = talk(ON_AFTER_NO, &s, Opts { dry_run: true, yes: false, ..Opts::default() }, false, "");
         assert!(code == 0 && out.ends_with("Dry run: nothing was changed.\n") && answered_no(&config::read(&home)), "{out}");
         let (code, out, err) = talk(ON_AFTER_NO, &s, Opts::default(), false, "");
         assert!(code == 0 && err.is_empty() && out.starts_with("Claude Code has an MCP server named fewer already (claude mcp get fewer):\n") && out.contains("\nIt is left as it is.\n"), "{out}{err}");
@@ -4264,7 +4287,7 @@ mod tests {
         let (code, out, err) = talk(uninstall, &s, Opts::default(), false, "");
         assert_eq!((code, out.as_str(), err.as_str()), (1, said.as_str(), no_one));
         assert_eq!(talk(uninstall, &s, Opts::default(), true, "n\n"), (1, format!("{said}Remove it? [y/N] Not removed. Nothing was changed.\n"), String::new()));
-        assert_eq!(talk(uninstall, &s, Opts { dry_run: true, yes: false }, true, "y\n"), (0, format!("{said}Dry run: nothing was changed.\n"), String::new()));
+        assert_eq!(talk(uninstall, &s, Opts { dry_run: true, yes: false, ..Opts::default() }, true, "y\n"), (0, format!("{said}Dry run: nothing was changed.\n"), String::new()));
         // claude not found: the command that removes an MCP server named fewer added by hand, for
         // later (fewer registered none), and exit 3 once the rest goes on, as without claude after
         // a yes (a dry run too); no one to ask, or a no: exit 1, nothing removed
@@ -4272,7 +4295,7 @@ mod tests {
         let said = format!("{}\n  claude mcp remove --scope user fewer\n{put}", wrapped("", "", "Fewer's install was answered no, so it put nothing in Claude Code. FEWER_CLAUDE_BIN=claude was not found on PATH: if you added fewer's MCP server yourself, run this when Claude Code is there:"));
         assert_eq!(talk(uninstall, &missing, Opts::default(), false, ""), (1, said.clone(), no_one.to_string()));
         assert_eq!(talk(uninstall, &missing, Opts::default(), true, "n\n"), (1, format!("{said}Remove it? [y/N] Not removed. Nothing was changed.\n"), String::new()));
-        assert_eq!(talk(uninstall, &missing, Opts { dry_run: true, yes: false }, true, "y\n"), (3, format!("{said}Dry run: nothing was changed.\n"), String::new()));
+        assert_eq!(talk(uninstall, &missing, Opts { dry_run: true, yes: false, ..Opts::default() }, true, "y\n"), (3, format!("{said}Dry run: nothing was changed.\n"), String::new()));
         assert_eq!(talk(uninstall, &missing, Opts { yes: true, ..Opts::default() }, false, ""), (3, said.clone(), String::new()));
         assert!(calls(&d).iter().all(|c| *c == get_call()) && program("fewer").exists() && answered_no(&config::read(&d.join("home"))));
         // the yes, then the rest: the programs, the PATH line, and the store deleted, its lock too
@@ -4449,8 +4472,8 @@ mod tests {
     const OFF_DRY: Flow = |s, _, t| tenx_off(s, true, t);
     const ON: Flow = |s, o, t| tenx_step(s, o, t, Path::new(ME), Plan::Quiet).map(|ok| if ok { 0 } else { 1 });
     /// `fewer on --dry-run`, and fewer's part of install's screen before its question.
-    const ON_DRY: Flow = |s, _, t| tenx_step(s, Opts { dry_run: true, yes: false }, t, Path::new(ME), Plan::Show).map(|ok| if ok { 0 } else { 1 });
-    const PREVIEW: Flow = |s, _, t| tenx_step(s, Opts { dry_run: true, yes: true }, t, Path::new(ME), Plan::Preview).map(|ok| if ok { 0 } else { 1 });
+    const ON_DRY: Flow = |s, _, t| tenx_step(s, Opts { dry_run: true, yes: false, ..Opts::default() }, t, Path::new(ME), Plan::Show).map(|ok| if ok { 0 } else { 1 });
+    const PREVIEW: Flow = |s, _, t| tenx_step(s, Opts { dry_run: true, yes: true, ..Opts::default() }, t, Path::new(ME), Plan::Preview).map(|ok| if ok { 0 } else { 1 });
 
     #[test]
     fn an_update_takes_fewers_old_window_line_back_once() {
@@ -4531,7 +4554,7 @@ mod tests {
                     }
                     let what = format!("{v}, {way}, record {record}");
                     // a dry run: listed, nothing changed, no restart line
-                    let (code, out, _) = if way == "off" { talk(OFF_DRY, &s, Opts::default(), false, "") } else { talk(uninstall, &s, Opts { dry_run: true, yes: true }, false, "") };
+                    let (code, out, _) = if way == "off" { talk(OFF_DRY, &s, Opts::default(), false, "") } else { talk(uninstall, &s, Opts { dry_run: true, yes: true, ..Opts::default() }, false, "") };
                     assert!(code == 0 && out.contains("autoCompactWindow removed") && !restart_said(&out), "{what}: {out}");
                     assert_eq!(json_in(&file), json_of(&set), "{what}");
                     let (code, out, err) = if way == "off" { talk(OFF, &s, Opts::default(), false, "") } else { talk(uninstall, &s, Opts { yes: true, ..Opts::default() }, false, "") };
@@ -4889,12 +4912,12 @@ mod tests {
         fs::write(&file, theirs).unwrap();
         let (code, out, err) = talk(install, &s, Opts::default(), true, "y\n");
         assert_eq!((code, err.as_str()), (0, ""), "{out}");
-        // (and the plugin's question, after the setup)
-        assert_eq!(out.matches("[y/N]").count(), 2, "{out}");
+        // (and no question of the plugin: it is added)
+        assert_eq!(out.matches("[y/N]").count(), 1, "{out}");
         // (the developer's window is theirs: kept, and not mentioned)
         assert!(!out.contains("autoCompactWindow") && !restart_said(&out), "{out}");
         let h = d.join("home").display().to_string();
-        assert!(flat(&out).contains("✓ fewer is on (a copy of the file before this change: ") && flat(&out).ends_with(&flat(&format!("new Claude Code chats get all of it; older chats you reopen get its shorter outputs and read-ahead.\n✓ fewer's slash commands are in Claude Code: type /fewer in a chat (/fewer-tokens, /fewer-analyze, /fewer-off, /fewer-on, /fewer-memory, /fewer-subagents-claude-md[-on|-off]).\n{}{USE_LINE}", plugin_no()))), "{out}");
+        assert!(flat(&out).contains("✓ fewer is on (a copy of the file before this change: ") && flat(&out).ends_with(&flat(&format!("new Claude Code chats get all of it; older chats you reopen get its shorter outputs and read-ahead.\n✓ fewer's slash commands are in Claude Code: type /fewer in a chat (/fewer-tokens, /fewer-analyze, /fewer-off, /fewer-on, /fewer-memory, /fewer-subagents-claude-md[-on|-off]).\n{}{USE_LINE}", plugin_added()))), "{out}");
         let now = fs::read_to_string(&file).unwrap();
         let h_cmd = hook_home(Path::new(&h));
         assert!(now.starts_with("{\n  \"model\": \"opus\",\n  \"autoCompactWindow\": 400000,\n  \"hooks\": {\n") && now.contains(&format!("FEWER_HOME={h_cmd} /opt/fewer/bin/fewer hook precompact")), "{now}");
@@ -4974,7 +4997,7 @@ mod tests {
         fs::write(d2.join("claude").join("settings.json"), "{ // mine\n}").unwrap();
         let (code, out, _) = talk(install, &s2, Opts::default(), true, "y\n");
         assert_eq!(code, 0);
-        assert_eq!(out.matches("[y/N]").count(), 2, "{out}");
+        assert_eq!(out.matches("[y/N]").count(), 1, "{out}");
         assert!(out.contains("fewer is not turned on: ") && out.contains("left as it is"), "{out}");
         assert_eq!(fs::read_to_string(d2.join("claude").join("settings.json")).unwrap(), "{ // mine\n}");
         // an agent file of someone else's: not turned on, nothing written
@@ -5006,7 +5029,7 @@ mod tests {
         assert_eq!(out, "fewer is off already.\n");
         // on again, then uninstall: its dry run says nothing of it; the uninstall says it once, last
         assert_eq!(talk(ON, &s, yes, false, "").0, 0);
-        let (code, out, _) = talk(uninstall, &s, Opts { dry_run: true, yes: true }, false, "");
+        let (code, out, _) = talk(uninstall, &s, Opts { dry_run: true, yes: true, ..Opts::default() }, false, "");
         assert!(code == 0 && !flat(&out).contains(GONE_CHATS), "{out}");
         let (code, out, _) = talk(uninstall, &s, yes, false, "");
         assert!(code == 0 && out.ends_with(&gone_said()) && flat(&out).matches(GONE_CHATS).count() == 1, "{out}");
@@ -5284,14 +5307,15 @@ mod tests {
         // not registered: nothing to remove, nothing asked
         let (code, out, _) = talk(uninstall, &s, Opts::default(), true, "y\n");
         assert_eq!((code, out.as_str()), (0, "Claude Code has no MCP server named fewer and no fewer settings: nothing to remove.\n"));
-        // registered: no, dry run, not a terminal, then yes
-        talk(install, &s, Opts { dry_run: false, yes: true }, false, "");
+        // registered (without the plugin: its own tests take it back): no, dry run, not a
+        // terminal, then yes
+        talk(install, &s, Opts { dry_run: false, yes: true, no_plugin: true }, false, "");
         let n = calls(&d).len();
         let (code, out, _) = talk(uninstall, &s, Opts::default(), true, "n\n");
         // (a no is no removal: exit 1, so that a script keeps the programs)
         assert_eq!(code, 1);
         assert!(out.contains("The command:\n  claude mcp remove --scope user fewer\nClaude Code's settings (") && out.ends_with("; the file goes, as fewer made it and nothing else is in it.\nRemove it? [y/N] Not removed. Nothing was changed.\n"), "{out}");
-        let (code, _, _) = talk(uninstall, &s, Opts { dry_run: true, yes: true }, true, "y\n");
+        let (code, _, _) = talk(uninstall, &s, Opts { dry_run: true, yes: true, ..Opts::default() }, true, "y\n");
         assert_eq!(code, 0);
         let (code, _, err) = talk(uninstall, &s, Opts::default(), false, "y\n");
         assert_eq!(code, 1);
@@ -5310,7 +5334,7 @@ mod tests {
         assert!(d.join("stub").join("server-fewer").exists());
         // claude mcp remove fails: the command to run by hand
         fs::write(d.join("stub").join("fail-remove"), "").unwrap();
-        let (code, _, err) = talk(uninstall, &s, Opts { dry_run: false, yes: true }, false, "");
+        let (code, _, err) = talk(uninstall, &s, Opts { dry_run: false, yes: true, ..Opts::default() }, false, "");
         assert_eq!(code, 1);
         assert!(err.ends_with("claude mcp remove failed (exit status 1). To remove fewer's MCP server yourself, run:\n  claude mcp remove --scope user fewer\n"), "{err}");
         // claude missing: the command to run later
@@ -5322,7 +5346,7 @@ mod tests {
         assert!(out.ends_with("so fewer's MCP server cannot be taken out of Claude Code now. When Claude Code is there, run:\n  claude mcp remove --scope user fewer\n"), "{out}");
         // in development, FEWER_CLAUDE_BIN not set: exit 2 and how to set it
         s2.claude = None;
-        let (code, out, err) = talk(uninstall, &s2, Opts { dry_run: false, yes: true }, true, "y\n");
+        let (code, out, err) = talk(uninstall, &s2, Opts { dry_run: false, yes: true, ..Opts::default() }, true, "y\n");
         assert_eq!((code, out.as_str()), (2, ""));
         assert!(err.contains("FEWER_CLAUDE_BIN is not set") && err.ends_with("fewer uninstall\n"), "{err}");
         assert!(calls(&d2).is_empty());
@@ -5347,7 +5371,7 @@ mod tests {
     /// Whether `out` says anything of Fewer's plugin (the tests' folders, in the paths shown, are
     /// named for it).
     fn says_plugin(out: &str) -> bool {
-        ["Fewer's plugin", "/plugin ", "claude plugin", PLUGIN_QUESTION].iter().any(|w| out.contains(w))
+        ["Fewer's plugin", "/plugin ", "claude plugin", PLUGIN_WHAT].iter().any(|w| out.contains(w))
     }
 
     #[test]
@@ -5361,8 +5385,8 @@ mod tests {
         // (fetching from GitHub can take long); Claude Code's own commands: the marketplace first
         // (Claude Code did not know it), then the plugin, at user scope; one line says what
         // happened (Claude Code's own lines are not shown)
-        assert_eq!(out.matches(PLUGIN_QUESTION).count(), 1, "{out}");
-        assert!(out.ends_with(&format!("{PLUGIN_QUESTION} [y/N] {PLUGIN_ADDING}\n✓ Fewer's plugin is added: new chats show what Fewer saved above the prompt.\n{USE_LINE}\n")), "{out}");
+        assert_eq!(out.matches("[y/N]").count(), 1, "{out}");
+        assert!(out.ends_with(&format!("\n{}{USE_LINE}\n", plugin_added())), "{out}");
         assert!(!out.contains("Adding marketplace") && !out.contains("Installing plugin"), "{out}");
         assert_eq!(calls(&d), [get_call(), add_call(&home), call(&PLIST), call(&MLIST), call(&MADD), call(&PINSTALL)]);
         assert!(stub_has(&d, "marketplace-fewer") && stub_has(&d, "plugin-fewer@fewer-user"));
@@ -5382,7 +5406,7 @@ mod tests {
         assert_eq!(plugin_record(&d), (Some("yes".into()), Some("marketplace,plugin".into())));
         // uninstall: a dry run lists it and runs nothing of it; then listed, and taken back with
         // Claude Code's own commands; the records cleared, so an install after it asks again
-        let (code, out, _) = talk(uninstall, &s, Opts { dry_run: true, yes: true }, false, "");
+        let (code, out, _) = talk(uninstall, &s, Opts { dry_run: true, yes: true, ..Opts::default() }, false, "");
         assert!(code == 0 && out.ends_with("Claude Code's plugins: take out Fewer's plugin and its marketplace, which fewer added. The commands:\n  claude plugin uninstall --scope user fewer@fewer\n  claude plugin marketplace remove --scope user fewer\nDry run: nothing was changed.\n"), "{out}");
         assert_eq!(calls(&d)[n + 2..], [get_call()]);
         assert!(stub_has(&d, "plugin-fewer@fewer-user") && plugin_record(&d).1.as_deref() == Some("marketplace,plugin"));
@@ -5396,9 +5420,14 @@ mod tests {
         assert_eq!(calls(&d)[n + 2..], [get_call(), call(&MCP_REMOVE), call(&PLIST), call(&PUNINSTALL), call(&MLIST), call(&MREMOVE)]);
         assert!(!stub_has(&d, "marketplace-fewer") && !stub_has(&d, "plugin-fewer@fewer-user"));
         assert_eq!(plugin_record(&d), (Some(String::new()), Some(String::new())));
-        let (code, out, _) = talk(install, &s, Opts::default(), true, "y\nn\n");
-        assert!(code == 0 && out.contains(&format!("{PLUGIN_QUESTION} [y/N] Not added. To add it later")), "{out}");
+        // (an install after it with --no-plugin: not added, the no recorded; one after that
+        // stands by the no, and says nothing of it)
+        let (code, out, _) = talk(install, &s, Opts { no_plugin: true, ..Opts::default() }, true, "y\n");
+        assert!(code == 0 && out.ends_with(&format!("{}{USE_LINE}\n", plugin_no())), "{out}");
         assert_eq!(plugin_record(&d).0.as_deref(), Some("no"));
+        let (code, out, _) = talk(install, &s, Opts::default(), true, "y\n");
+        assert!(code == 0 && !says_plugin(&out), "{out}");
+        assert!(!stub_has(&d, "plugin-fewer@fewer-user"));
         fs::remove_dir_all(&d).unwrap();
     }
 
@@ -5474,7 +5503,7 @@ mod tests {
         let (code, out, err) = talk(install, &s, Opts::default(), true, "y\ny\n");
         assert_eq!((code, err.as_str()), (0, ""), "{out}");
         let said = wrapped_whole(&format!("Fewer's plugin was not added. Claude Code said: Failed to add marketplace: Fetching the marketplace from GitHub failed on both attempts. To add it, type in a Claude Code chat: {PLUGIN_BY_HAND}"));
-        assert!(out.ends_with(&format!("{PLUGIN_QUESTION} [y/N] {PLUGIN_ADDING}\n{said}\n{USE_LINE}\n")), "{out}");
+        assert!(out.ends_with(&format!("\n{}\n{said}\n{USE_LINE}\n", wrapped("", "", PLUGIN_ADDING))), "{out}");
         assert_eq!(plugin_record(&d), (Some("yes".into()), None));
         assert!(!stub_has(&d, "marketplace-fewer"));
         fs::remove_dir_all(&d).unwrap();
@@ -5491,32 +5520,41 @@ mod tests {
         assert!(!stub_has(&d, "marketplace-fewer"));
         fs::remove_dir_all(&d).unwrap();
 
-        // a Claude Code without plugin commands (as 2.0.11): it cannot list its plugins, so a yes
-        // could not be carried out: not asked, no answer recorded (a later first install asks),
-        // why said with the chat commands, also by a dry run; never a chat started; with --yes the
-        // line on how to add it, as when Claude Code does not have it
+        // a Claude Code without plugin commands (as 2.0.11): it cannot list its plugins, so the
+        // plugin cannot be added: no answer recorded (a later install adds it), why said with the
+        // chat commands, also by a dry run; never a chat started; with --yes the same
         for (o, asks) in [(Opts::default(), true), (Opts { yes: true, ..Opts::default() }, false)] {
             let (d, s) = setup(&format!("plugin-old-claude-{}", o.yes));
             stub_put(&d, "no-plugin-commands", "");
             let cannot = format!("{}\n", wrapped_whole(&format!("Fewer's plugin cannot be added now. {TOO_OLD} To add it, type in a Claude Code chat: {PLUGIN_BY_HAND}")));
             if asks {
                 let (code, out, _) = talk(install, &s, Opts { dry_run: true, ..o }, asks, "");
-                assert!(code == 0 && out.contains(&format!("{cannot}Dry run: nothing was changed.")) && !out.contains(PLUGIN_QUESTION), "{out}");
+                assert!(code == 0 && out.contains(&format!("{cannot}Dry run: nothing was changed.")), "{out}");
             }
             let n = calls(&d).len();
             let (code, out, _) = talk(install, &s, o, asks, "y\ny\n");
-            let want = if asks { cannot } else { plugin_hint() };
-            assert!(code == 0 && out.ends_with(&format!("{want}{USE_LINE}\n")) && out.matches("[y/N]").count() == usize::from(asks) && !out.contains(PLUGIN_QUESTION), "{out}");
+            assert!(code == 0 && out.ends_with(&format!("{cannot}{USE_LINE}\n")) && out.matches("[y/N]").count() == usize::from(asks), "{out}");
             assert_eq!(calls(&d)[n..], [get_call(), add_call(&d.join("home")), call(&PLIST)]);
             assert!(!stub_has(&d, "chat-started") && plugin_record(&d) == (None, None));
             fs::remove_dir_all(&d).unwrap();
         }
 
-        // --yes in a terminal: no question, nothing added, the line on how to add it
-        let (d, s) = setup("plugin-yes-in-terminal");
-        let (code, out, _) = talk(install, &s, Opts { yes: true, ..Opts::default() }, true, "y\ny\n");
-        assert!(code == 0 && !out.contains("[y/N]") && out.ends_with(&format!("{}{USE_LINE}\n", plugin_hint())), "{out}");
-        assert!(plugin_record(&d) == (None, None) && !calls(&d).iter().any(|c| *c == call(&MLIST) || *c == call(&MADD) || *c == call(&PINSTALL)), "{:?}", calls(&d));
+        // --yes (the one-line install), in a terminal or not: no question, the plugin added
+        for asks in [true, false] {
+            let (d, s) = setup(&format!("plugin-yes-{asks}"));
+            let (code, out, _) = talk(install, &s, Opts { yes: true, ..Opts::default() }, asks, "y\ny\n");
+            assert!(code == 0 && !out.contains("[y/N]") && out.ends_with(&format!("{}{USE_LINE}\n", plugin_added())), "{out}");
+            assert_eq!(plugin_record(&d), (Some("yes".into()), Some("marketplace,plugin".into())));
+            assert!(stub_has(&d, "plugin-fewer@fewer-user") && calls(&d).ends_with(&plugin_calls()), "{:?}", calls(&d));
+            fs::remove_dir_all(&d).unwrap();
+        }
+
+        // an update (FEWER_UPDATE) adds nothing to a setup made before: it says how
+        let (d, s) = setup("plugin-update");
+        let s = Setup { updating: true, ..s };
+        let (code, out, _) = talk(install, &s, Opts { yes: true, ..Opts::default() }, false, "");
+        assert!(code == 0 && out.ends_with(&format!("{}{USE_LINE}\n", plugin_hint())), "{out}");
+        assert!(plugin_record(&d) == (None, None) && !stub_has(&d, "plugin-fewer@fewer-user"));
         fs::remove_dir_all(&d).unwrap();
     }
 
@@ -5524,8 +5562,8 @@ mod tests {
     fn after_a_no_the_plugin_is_not_asked_again() {
         let (d, s) = setup("plugin-no");
         let yes = Opts { yes: true, ..Opts::default() };
-        let (code, out, _) = talk(install, &s, Opts::default(), true, "y\nn\n");
-        assert!(code == 0 && out.contains(&format!("{PLUGIN_QUESTION} [y/N] Not added. To add it later")), "{out}");
+        let (code, out, _) = talk(install, &s, Opts { no_plugin: true, ..Opts::default() }, true, "y\n");
+        assert!(code == 0 && out.ends_with(&format!("{}{USE_LINE}\n", plugin_no())), "{out}");
         assert_eq!(plugin_record(&d), (Some("no".into()), None));
         assert!(!stub_has(&d, "marketplace-fewer"));
         let n = calls(&d).len();
@@ -5602,9 +5640,11 @@ mod tests {
         assert_eq!(plugin_record(&d), (Some(String::new()), Some(String::new())));
         fs::remove_dir_all(&d).unwrap();
 
-        // an install from before the plugin was offered (1.2.12 and before: no record), the
-        // plugin added by the person: uninstall says and runs nothing of it, as before
+        // an install from before the plugin was offered (1.2.12 and before: no record; as an
+        // update installs now, adding nothing), the plugin added by the person: uninstall says
+        // and runs nothing of it, as before
         let (d, s) = setup("plugin-old-install");
+        let s = Setup { updating: true, ..s };
         assert_eq!(talk(install, &s, yes, false, "").0, 0);
         let cfg = config::read(&d.join("home"));
         assert!(config::get(&cfg, PLUGIN_ANSWER).is_none() && config::get(&cfg, PLUGIN_ADDED).is_none(), "{cfg:?}");
@@ -5887,7 +5927,7 @@ mod tests {
         assert_eq!(talk(install, &update, yes, false, ""), not_in);
         assert!(calls(&d).is_empty() && !d.join("claude").exists() && config_text(&d).is_none());
         // (a dry run of it, as no update runs it: as before)
-        let (code, out, _) = talk(install, &update, Opts { dry_run: true, yes: true }, false, "");
+        let (code, out, _) = talk(install, &update, Opts { dry_run: true, yes: true, ..Opts::default() }, false, "");
         assert!(code == 0 && out.starts_with("fewer will make these changes in Claude Code (a dry run: nothing is changed now):\n"), "{out}");
         // put in: brought up to the new version, as after the release's update
         assert_eq!(talk(install, &brew_setup(&d, &b), yes, false, "").0, 0);
@@ -5993,26 +6033,26 @@ mod tests {
         assert_eq!(others_said(&other, &on_path, false, None, false), Some(format!("Another fewer is on your PATH: {} (Homebrew's). This one is {}.", tilde(&link), tilde(&other))));
         // install says it first, before its screen (a dry run here); nothing without another
         let s = Setup { on_path: on_path.clone(), ..brew_setup(&d, &b) };
-        let (code, out, _) = talk(install, &s, Opts { dry_run: true, yes: false }, false, "");
+        let (code, out, _) = talk(install, &s, Opts { dry_run: true, yes: false, ..Opts::default() }, false, "");
         let said = wrapped("", "", &both);
         assert!(code == 0 && out.starts_with(&format!("{said}\n\nfewer will make these changes in Claude Code (a dry run: nothing is changed now):\n")), "{out}");
-        let (_, out, _) = talk(install, &Setup { on_path: on_path[1..].to_vec(), ..brew_setup(&d, &b) }, Opts { dry_run: true, yes: false }, false, "");
+        let (_, out, _) = talk(install, &Setup { on_path: on_path[1..].to_vec(), ..brew_setup(&d, &b) }, Opts { dry_run: true, yes: false, ..Opts::default() }, false, "");
         assert!(out.starts_with("fewer will make these changes in Claude Code (a dry run: nothing is changed now):\n"), "{out}");
         // (the store recording the one-line install, whose fewer is there: the way to keep one)
         let home = d.join("home");
         config::set(&home, "install.from", "release").unwrap();
         config::set(&home, "install.bin", other.parent().unwrap().to_str().unwrap()).unwrap();
-        let (_, out, _) = talk(install, &s, Opts { dry_run: true, yes: false }, false, "");
+        let (_, out, _) = talk(install, &s, Opts { dry_run: true, yes: false, ..Opts::default() }, false, "");
         assert!(out.starts_with(&format!("{}\n\nfewer will make these changes", wrapped("", "", &format!("{both}{keep}")))), "{out}");
         // (fewer's MCP server registered with the one-line install's fewer, as after its yes and
         // fewer off: which one this is, then that the server runs another, left as it is)
         fs::write(d.join("stub").join("server-fewer"), format!("scope=user\ncommand={}\narg=mcp\n", other.display())).unwrap();
-        let (code, out, _) = talk(install, &s, Opts { dry_run: true, yes: false }, false, "");
+        let (code, out, _) = talk(install, &s, Opts { dry_run: true, yes: false, ..Opts::default() }, false, "");
         let first = format!("{}\n\nClaude Code has an MCP server named fewer already (claude mcp get fewer):\n", wrapped("", "", &format!("{this_is}{keep}")));
         assert!(code == 0 && out.starts_with(&first) && out.contains(&format!("\nIt runs another fewer than this one ({}). To register this one: fewer uninstall, then fewer install.\n", link.display())), "{out}");
         // (registered with this one: Claude Code will use it, as said)
         fs::write(d.join("stub").join("server-fewer"), format!("scope=user\ncommand={}\narg=mcp\n", link.display())).unwrap();
-        let (code, out, _) = talk(install, &s, Opts { dry_run: true, yes: false }, false, "");
+        let (code, out, _) = talk(install, &s, Opts { dry_run: true, yes: false, ..Opts::default() }, false, "");
         assert!(code == 0 && out.starts_with(&format!("{}\n\nClaude Code has an MCP server named fewer already", wrapped("", "", &format!("{both}{keep}")))) && out.contains("\nIt is left as it is.\n"), "{out}");
         fs::remove_dir_all(&d).unwrap();
     }
