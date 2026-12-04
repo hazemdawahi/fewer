@@ -1732,7 +1732,7 @@ fn tenx_step(s: &Setup, o: Opts, t: &mut Talk, me: &Path, plan_shown: Plan) -> i
     let old_start = s.home.as_ref().ok().and_then(|h| config::get(&config::read(h), "savers.start").map(str::to_string)).unwrap_or_default();
     let (retired_start, kept_start) = savers::retired_start(&old_start);
     let features_back = !savers::remove_start(&mut after, &retired_start).is_empty() || !retired_start.is_empty();
-    let skills = savers::skills_found(&dir);
+    let skills = savers::start_skills(&dir);
     // (a time the person set on fewer's read-ahead hook, which fewer off or uninstall kept: the
     // hook gets it back)
     let own_time = s.home.as_ref().ok().and_then(|h| config::get(&config::read(h), "savers.ahead_time").filter(|v| !v.is_empty()).map(str::to_string));
