@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- New: a smaller start, on by default. Every step re-reads each tool's description, so Fewer
+  leaves out of Claude's start the Claude Code tools your chats of the last 30 days never used:
+  ScheduleWakeup (`/loop`), ReportFindings (`/code-review`'s list of findings), ListAgents
+  (messages to other sessions), and Workflow once you have 10 chats. Without the first three a
+  chat's start is 7,115 tokens instead of 9,633; without all four, 5,587 (Claude Code 2.1.332).
+  Fewer decides when it is turned on and says which; `fewer tools` shows them, `fewer tools all`
+  brings every tool back, `fewer tools lean` leaves the unused ones out again. Only Fewer's own
+  agent file changes: your Claude Code settings stay as you set them.
 - New: helpers of Claude Code's own kinds (Explore, general-purpose, Plan, a plugin's agents) get
   Fewer's few tool lines when they start (a SubagentStart hook, under 600 characters); Fewer's own
   helpers already carry them. One Explore helper reviewing 20 files: 2.49M tokens without Fewer,

@@ -137,8 +137,14 @@ Use Claude Code as usual, in any project: it uses Fewer by itself. These are for
 | `fewer memory` | What Fewer saved, its size, and delete what you want |
 | `fewer off` / `fewer on` | Turn Fewer off or on |
 | `fewer subagents claude-md on` / `off` | Subagents, workflows and helpers start with your CLAUDE.md files, or not (the default) |
+| `fewer tools` / `fewer tools all` | Which Claude Code tools Fewer leaves out of a chat's start, or every tool back |
 
 In a Claude Code chat: `/fewer-tokens`, `/fewer-analyze`, `/fewer-memory`, `/fewer-off`, `/fewer-on`, `/fewer-subagents-claude-md` (and its `-on`, `-off`).
+
+A smaller start, on by default: every step re-reads each tool's description, so Fewer leaves out
+the Claude Code tools your chats of the last 30 days never used (ScheduleWakeup for `/loop`,
+ReportFindings for `/code-review`, ListAgents, and Workflow once you have 10 chats). It says which
+when it turns on. To keep them all: `fewer tools all`.
 
 When you switch tasks, type `/clear`: Fewer carries over where you were, and the new chat costs
 far less than a long one.

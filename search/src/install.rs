@@ -140,6 +140,20 @@ fn claude_md_later(on: bool) -> &'static str {
     }
 }
 
+/// `fewer tools`'s help and usage (cmd_tools).
+const TOOLS_HELP: &str = "\
+usage: fewer tools [all|lean]
+  tools        which of Claude Code's tools fewer leaves out of Claude's start, and why
+  tools all    leave none out: every tool in Claude's start again, from the next new chat
+  tools lean   leave out again the ones your chats of the last 30 days never used (the default)
+Claude Code's tool descriptions are most of a chat's start, and every step reads them again.
+A smaller start: fewer leaves out of its lean agent the ones your chats never use, from
+ScheduleWakeup (/loop), ReportFindings (/code-review's list of findings), ListAgents (messages to
+other Claude sessions) and, once your chats of those days are 10 or more, Workflow. It decides
+when fewer is turned on, from your chats of the last 30 days on this computer, and says which. It
+writes only fewer's own agent's file (fewer off takes it out): your Claude Code settings stay as
+you set them. It sets tools in the store's config (FEWER_HOME's, default ~/.fewer/config).";
+
 /// `fewer subagents claude-md`'s help and usage (cmd_subagents).
 const SUBAGENTS_HELP: &str = "\
 usage: fewer subagents claude-md [on|off]
@@ -1685,8 +1699,11 @@ fn tenx_step(s: &Setup, o: Opts, t: &mut Talk, me: &Path, plan_shown: Plan) -> i
     // on already or not)
     let (md, md_notes) = s.home.as_ref().map(|h| savers::claude_md_switch(&config::text(h))).unwrap_or_default();
     let config_file = s.home.as_ref().map(|h| tilde(&config::path(h))).unwrap_or_else(|_| "Fewer's config".into());
+    // (the smaller start's tools: as the store's config says, or decided now from the person's
+    // chats, written to the config unless nothing is to change yet)
+    let (left, decided) = tools_for(s, &dir, o.dry_run || plan_shown == Plan::Preview);
     // (the agents' files are this version's for the switch's other state: it changed since)
-    let switched = savers::agents_there(&dir, &word, !md);
+    let switched = savers::agents_there(&dir, &word, !md, &left);
     // (a config line meant for the switch that does not say what it seems to: said in the list of
     // changes when there is one, else under what was said; not again after install's question,
     // whose screen said it)
@@ -1744,7 +1761,10 @@ fn tenx_step(s: &Setup, o: Opts, t: &mut Talk, me: &Path, plan_shown: Plan) -> i
             let _ = config::set(h, "savers.start", &kept_start);
         }
     }
-    if after == now && savers::agents_there(&dir, &word, md) {
+    // (the smaller start's tools said once, when decided, and only while fewer's lean agent is
+    // Claude Code's main one: with the person's own agent they change nothing)
+    let tools_due = decided && !left.is_empty() && after.get("agent").and_then(crate::json::Json::str) == Some(savers::LEAN_AGENT);
+    if after == now && savers::agents_there(&dir, &word, md, &left) {
         if plan_shown == Plan::Quiet {
             writeln!(t.out, "Fewer is on already. To turn it off: fewer off")?;
         } else {
@@ -1772,9 +1792,12 @@ fn tenx_step(s: &Setup, o: Opts, t: &mut Talk, me: &Path, plan_shown: Plan) -> i
             if notes_due {
                 say_md_notes(t, &md_notes, &config_file, "  ", "  ")?;
             }
+            if tools_due {
+                say_tools(t, &left, true)?;
+            }
             return Ok(true);
         }
-        if let Err(e) = savers::write_lean_agent(&dir, &word, md) {
+        if let Err(e) = savers::write_lean_agent(&dir, &word, md, &left) {
             writeln!(t.err, "fewer: its agents' files could not be written: {e}")?;
             return Ok(false);
         }
@@ -1788,6 +1811,9 @@ fn tenx_step(s: &Setup, o: Opts, t: &mut Talk, me: &Path, plan_shown: Plan) -> i
         say_claude_md(t, md, switched, plan_shown)?;
         if notes_due {
             say_md_notes(t, &md_notes, &config_file, "  ", "  ")?;
+        }
+        if tools_due {
+            say_tools(t, &left, false)?;
         }
         return Ok(true);
     }
@@ -1825,6 +1851,9 @@ fn tenx_step(s: &Setup, o: Opts, t: &mut Talk, me: &Path, plan_shown: Plan) -> i
         if reads {
             writeln!(t.out, "{}", wrapped("  - ", "    ", &reads_line))?;
         }
+        if tools_due {
+            writeln!(t.out, "{}", wrapped("  - ", "    ", &tools_part(&left, true)))?;
+        }
     } else if !matches!(plan_shown, Plan::Shown | Plan::Quiet) {
     // (numbered as the second part of install's screen; alone for `fewer on`)
     let numbered = plan_shown == Plan::Preview;
@@ -1859,7 +1888,8 @@ fn tenx_step(s: &Setup, o: Opts, t: &mut Talk, me: &Path, plan_shown: Plan) -> i
         ""
     };
     let skills_part = if n_skills > 0 { format!("{} skills listed by name only (each still works)", n_skills) } else { String::new() };
-    let start_parts: Vec<String> = [skills_part, add_ons.trim_start_matches("; ").to_string()].into_iter().filter(|p| !p.is_empty()).collect();
+    let tools = if tools_due { tools_part(&left, false) } else { String::new() };
+    let start_parts: Vec<String> = [skills_part, tools, add_ons.trim_start_matches("; ").to_string()].into_iter().filter(|p| !p.is_empty()).collect();
     let start_line = if start_parts.is_empty() { String::new() } else { format!("{}; ", start_parts.join("; ")) };
     bullet(t, &format!("A smaller start: {start_line}no note of the tokens left after each step, and the note on commit lines moved into the Bash tool's own text (the lines are still written). Your Claude Code switches stay as you set them."))?;
     if reads {
@@ -1881,7 +1911,7 @@ fn tenx_step(s: &Setup, o: Opts, t: &mut Talk, me: &Path, plan_shown: Plan) -> i
     // not left as "{}" and an empty folder, the release check)
     let made_file = was.is_none();
     let made_agents = !dir.join("agents").exists();
-    if let Err(e) = savers::write_lean_agent(&dir, &word, md) {
+    if let Err(e) = savers::write_lean_agent(&dir, &word, md, &left) {
         writeln!(t.err, "fewer: not turned on: {e}")?;
         return Ok(false);
     }
@@ -1942,6 +1972,10 @@ fn tenx_step(s: &Setup, o: Opts, t: &mut Talk, me: &Path, plan_shown: Plan) -> i
             // (fewer's old window line is out now: written above)
             if window_back {
                 say_window_back(t)?;
+            }
+            // (install's screen said it before its question)
+            if tools_due && plan_shown != Plan::Shown {
+                say_tools(t, &left, false)?;
             }
             Ok(true)
         }
@@ -2042,6 +2076,9 @@ fn take_back(s: &Setup, (file, was, after, said, _): &TakeBack) -> Result<Option
         let _ = config::set(h, "savers.lean", "");
         let _ = config::set(h, "savers.made", "");
         let _ = config::set(h, "savers.made_agents", "");
+        // (the smaller start's tools decided again from the chats when fewer is turned on again:
+        // the person may have used one while it was off)
+        let _ = config::set(h, savers::TOOLS_LEFT_OUT, "");
         // (no line above the prompt while fewer is off or out: Fewer's plugin draws none)
         crate::tokens::line_off(h);
         // (a time the person set on fewer's read-ahead hook goes out with the hook: kept, for fewer
@@ -2268,7 +2305,7 @@ fn subagents_claude_md(s: &Setup, set: Option<bool>, t: &mut Talk) -> io::Result
     let (with, other) = if md { ("with", "off") } else { ("without", "on") };
     let fewer_on = is_on(s);
     if set.is_some() {
-        if fewer_on && let Err(e) = write_agents_for(s, md) {
+        if fewer_on && let Err(e) = write_agents_for(s, md, &tools_in_config(s)) {
             let said = format!("fewer subagents claude-md: {} is {} in {config_file}, but fewer's agents' files could not be written: {e}", savers::CLAUDE_MD_SWITCH, if md { "on" } else { "off" });
             writeln!(t.err, "{}", wrapped("", "", &said))?;
             return Ok(1);
@@ -2293,7 +2330,7 @@ fn subagents_claude_md(s: &Setup, set: Option<bool>, t: &mut Talk) -> io::Result
     say_md_notes(t, &notes, &config_file, "", "  ")?;
     if !fewer_on {
         writeln!(t.out, "{}", wrapped("", "", "Fewer is off: fewer helper and fewer workflow follow it now, a chat's subagents and workflows once Fewer is turned on (fewer on)."))?;
-    } else if agents_for(s, !md) {
+    } else if agents_for(s, !md, &tools_in_config(s)) {
         // (the line changed by hand since the agents' files were written: fewer on follows it)
         writeln!(t.out, "Fewer's agents' files were written with it {other}: fewer on writes them again.")?;
     }
@@ -2301,23 +2338,162 @@ fn subagents_claude_md(s: &Setup, set: Option<bool>, t: &mut Talk) -> io::Result
     Ok(0)
 }
 
-/// Fewer's agents' files written for CLAUDE_MD_SWITCH (`md`) as `fewer on` writes them
-/// (tenx_step): in Claude Code's folder, naming fewer as agents_word does; left as they are when
-/// they are so already.
-fn write_agents_for(s: &Setup, md: bool) -> Result<(), String> {
+/// Fewer's agents' files written for CLAUDE_MD_SWITCH (`md`) and the tools left out (`left`) as
+/// `fewer on` writes them (tenx_step): in Claude Code's folder, naming fewer as agents_word does;
+/// left as they are when they are so already.
+fn write_agents_for(s: &Setup, md: bool, left: &[String]) -> Result<(), String> {
     let dir = savers::settings_file(&s.places)?.parent().map(Path::to_path_buf).unwrap_or_default();
     let me = s.me.clone()?;
     let word = agents_word(me.to_str().ok_or("this program's path is not UTF-8, so the agents' files cannot name it")?);
-    if savers::agents_there(&dir, &word, md) {
+    if savers::agents_there(&dir, &word, md, left) {
         return Ok(());
     }
-    savers::write_lean_agent(&dir, &word, md)
+    savers::write_lean_agent(&dir, &word, md, left)
 }
 
-/// Whether fewer's agents' files are there as this version writes them for CLAUDE_MD_SWITCH `md`.
-fn agents_for(s: &Setup, md: bool) -> bool {
+/// Whether fewer's agents' files are there as this version writes them for CLAUDE_MD_SWITCH `md`
+/// and the tools left out (`left`).
+fn agents_for(s: &Setup, md: bool, left: &[String]) -> bool {
     let (Ok(settings), Ok(me)) = (savers::settings_file(&s.places), &s.me) else { return false };
-    me.to_str().is_some_and(|me| savers::agents_there(settings.parent().unwrap_or(Path::new("")), &agents_word(me), md))
+    me.to_str().is_some_and(|me| savers::agents_there(settings.parent().unwrap_or(Path::new("")), &agents_word(me), md, left))
+}
+
+/// The tools the store's config leaves out (savers::tools_left_out), none when it is not decided
+/// yet: what the agents' files have when fewer on has not decided since 1.2.16.
+fn tools_in_config(s: &Setup) -> Vec<String> {
+    s.home.as_ref().ok().and_then(|h| savers::tools_left_out(&config::text(h))).unwrap_or_default()
+}
+
+/// The tools fewer's lean agent leaves out (savers::RARE_TOOLS, the smaller start): as the
+/// store's config says, or, when it says none yet, those the person's chats of the last
+/// TOOLS_DAYS days in Claude Code's folder (`dir`) never called, written to the config (`none`
+/// when there are none) unless `dry`. And whether they were decided now (then they are said).
+fn tools_for(s: &Setup, dir: &Path, dry: bool) -> (Vec<String>, bool) {
+    let Ok(h) = &s.home else { return (Vec::new(), false) };
+    if let Some(left) = savers::tools_left_out(&config::text(h)) {
+        return (left, false);
+    }
+    let days = std::time::Duration::from_secs(savers::TOOLS_DAYS * 86_400);
+    let since = std::time::SystemTime::now().checked_sub(days).unwrap_or(std::time::UNIX_EPOCH);
+    let (chats, used) = savers::tools_used(dir, since);
+    let left = savers::tools_to_leave_out(chats, &used);
+    if !dry {
+        let _ = config::set(h, savers::TOOLS_LEFT_OUT, &if left.is_empty() { "none".to_string() } else { left.join(", ") });
+    }
+    (left, true)
+}
+
+/// Names as a person reads them: "A", "A and B", "A, B and C".
+fn and_list(names: &[String]) -> String {
+    match names {
+        [] => String::new(),
+        [one] => one.clone(),
+        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+    }
+}
+
+/// The tools left out (`left`), said in a list of what fewer changes (`alone`: as a line of its
+/// own, else as a part of install's "A smaller start" line).
+fn tools_part(left: &[String], alone: bool) -> String {
+    let them = if left.len() == 1 { "it" } else { "them" };
+    let what = format!("{} left out, as your chats of the last {} days never used {them} ({TOOLS_ALL} brings {them} back)", and_list(left), savers::TOOLS_DAYS);
+    if alone { format!("A smaller start: {what}.") } else { what }
+}
+
+/// The command that brings every tool back.
+const TOOLS_ALL: &str = "fewer tools all";
+
+/// The line that says which tools fewer leaves out of Claude's start (`left`), and how to bring
+/// them back (`would`: nothing is changed yet).
+fn say_tools(t: &mut Talk, left: &[String], would: bool) -> io::Result<()> {
+    let (verb, from) = if would { ("would leave", "") } else { ("leaves", " from the next new chat") };
+    let them = if left.len() == 1 { "it" } else { "them" };
+    let line = format!(
+        "A smaller start: fewer {verb} {} out of Claude's start{from}, as your chats of the last {} days never used {them} (about {} tokens less each step). To bring {them} back: {TOOLS_ALL}",
+        and_list(left),
+        savers::TOOLS_DAYS,
+        crate::tokens::human(savers::tools_tokens(left))
+    );
+    writeln!(t.out, "{}", wrapped("  ", "  ", &line))
+}
+
+/// `fewer tools [all|lean]` (the smaller start's tools, 1.2.16): which of Claude Code's tools
+/// fewer's lean agent leaves out and why, or the switch set: `all` keeps every tool, `lean` leaves
+/// out again those the person's chats never used, decided again now. Words in any case; a wrong
+/// one: the usage, exit 2.
+pub fn cmd_tools(args: Vec<OsString>) -> i32 {
+    let words: Vec<String> = args.iter().map(|a| a.to_string_lossy().to_ascii_lowercase()).collect();
+    let all = match words.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
+        ["-h" | "--help"] => {
+            println!("{TOOLS_HELP}");
+            return 0;
+        }
+        [] => None,
+        ["all"] => Some(true),
+        ["lean"] => Some(false),
+        _ => {
+            eprintln!("fewer tools: unknown arguments '{}'\n{TOOLS_HELP}", words.join(" "));
+            return 2;
+        }
+    };
+    let s = Setup::from_env();
+    with_terminal(|t| tools_step(&s, all, t))
+}
+
+/// What `fewer tools [all|lean]` does. `all` or `lean`: savers::TOOLS_SWITCH set through
+/// config::set and the list decided again (TOOLS_LEFT_OUT), then, with fewer on, its agents'
+/// files written for it at once; with fewer off, it applies once fewer is turned on. No word:
+/// which tools are left out (or would be, not decided yet), and how to change it.
+fn tools_step(s: &Setup, all: Option<bool>, t: &mut Talk) -> io::Result<i32> {
+    let (home, dir) = match (&s.home, savers::settings_file(&s.places)) {
+        (Ok(h), Ok(f)) => (h, f.parent().map(Path::to_path_buf).unwrap_or_default()),
+        (Err(e), _) => {
+            writeln!(t.err, "fewer tools: {e}")?;
+            return Ok(1);
+        }
+        (_, Err(e)) => {
+            writeln!(t.err, "fewer tools: {e}")?;
+            return Ok(1);
+        }
+    };
+    if let Some(all) = all
+        && let Err(e) = config::set(home, savers::TOOLS_SWITCH, if all { "all" } else { "lean" }).and_then(|_| config::set(home, savers::TOOLS_LEFT_OUT, ""))
+    {
+        writeln!(t.err, "fewer tools: cannot write {}: {e}", config::path(home).display())?;
+        return Ok(1);
+    }
+    let (left, _) = tools_for(s, &dir, all.is_none());
+    let fewer_on = is_on(s);
+    if all.is_some() && fewer_on && let Err(e) = write_agents_for(s, savers::claude_md_on(&config::text(home)), &left) {
+        writeln!(t.err, "{}", wrapped("", "", &format!("fewer tools: the switch is set in {}, but fewer's agents' files could not be written: {e}", tilde(&config::path(home)))))?;
+        return Ok(1);
+    }
+    let when = if fewer_on { "from the next new chat" } else { "once fewer is on (fewer on)" };
+    let line = match (all, left.is_empty()) {
+        (Some(true), _) => format!("✓ fewer leaves none of Claude Code's tools out of Claude's start {when}. To leave out again the ones your chats never use: fewer tools lean"),
+        (_, true) => {
+            let workflow = if savers::tools_to_leave_out(savers::TOOLS_HISTORY, &[]).len() > savers::tools_to_leave_out(0, &[]).len() { format!(" (Workflow is kept until your chats of those days are {})", savers::TOOLS_HISTORY) } else { String::new() };
+            let switch_all = savers::tools_left_out(&config::text(home)).is_some() && config::get(&config::read(home), savers::TOOLS_SWITCH).is_some_and(|v| v.split('#').next().unwrap_or_default().trim().eq_ignore_ascii_case("all"));
+            if switch_all {
+                format!("fewer leaves none of Claude Code's tools out of Claude's start (tools = all in {}). To leave out the ones your chats never use: fewer tools lean", tilde(&config::path(home)))
+            } else {
+                let mark = if all.is_some() { "✓ " } else { "" };
+                format!("{mark}fewer leaves none of Claude Code's tools out of Claude's start: your chats of the last {} days used each one it would leave out{workflow}.", savers::TOOLS_DAYS)
+            }
+        }
+        (_, false) => {
+            let them = if left.len() == 1 { "it" } else { "them" };
+            let (mark, verb) = if all.is_some() { ("✓ ", format!("leaves {} out of Claude's start {when}", and_list(&left))) } else { ("", format!("leaves {} out of Claude's start", and_list(&left))) };
+            format!("{mark}fewer {verb}: your chats of the last {} days never used {them} (about {} tokens less each step). To bring {them} back: {TOOLS_ALL}", savers::TOOLS_DAYS, crate::tokens::human(savers::tools_tokens(&left)))
+        }
+    };
+    writeln!(t.out, "{}", wrapped("", "", &line))?;
+    if all.is_none() && !fewer_on {
+        writeln!(t.out, "Fewer is off: this applies once it is on (fewer on).")?;
+    } else if all.is_none() && !agents_for(s, savers::claude_md_on(&config::text(home)), &left) {
+        writeln!(t.out, "Fewer's agents' files were written before this was decided: fewer on writes them again.")?;
+    }
+    Ok(0)
 }
 
 /// `uninstall claude`, after its options: the exit status (0 removed, or nothing to remove,
@@ -2710,6 +2886,33 @@ mod tests {
     fn config_rest(d: &Path) -> Option<String> {
         let t: String = config_text(d)?.lines().filter(|l| !l.starts_with("savers.")).map(|l| format!("{l}\n")).collect();
         (!t.is_empty()).then_some(t)
+    }
+
+    /// The smaller start's tools fewer on leaves out in a made-up Claude Code folder with no
+    /// chats (Workflow kept: under TOOLS_HISTORY chats): the line said when it turns on, and the
+    /// line in a list of what an update would change.
+    fn tools_said() -> String {
+        format!("{}\n", wrapped("  ", "  ", "A smaller start: fewer leaves ScheduleWakeup, ReportFindings and ListAgents out of Claude's start from the next new chat, as your chats of the last 30 days never used them (about 2,520 tokens less each step). To bring them back: fewer tools all"))
+    }
+    fn tools_bullet() -> String {
+        format!("{}\n", wrapped("  - ", "    ", "A smaller start: ScheduleWakeup, ReportFindings and ListAgents left out, as your chats of the last 30 days never used them (fewer tools all brings them back)."))
+    }
+
+    #[test]
+    fn the_tools_command_reads_its_words() {
+        // a wrong word: the usage, exit 2, nothing read or written (it stops before the setup)
+        let w = |v: &[&str]| v.iter().map(OsString::from).collect::<Vec<_>>();
+        for bad in [&["maybe"][..], &["all", "lean"], &["al l"], &["--dry-run"], &["all", "--yes"]] {
+            assert_eq!(cmd_tools(w(bad)), 2, "{bad:?}");
+        }
+        for help in [&["--help"][..], &["-h"], &["-H"]] {
+            assert_eq!(cmd_tools(w(help)), 0, "{help:?}");
+        }
+        assert!(TOOLS_HELP.starts_with("usage: fewer tools [all|lean]\n"));
+        // the tools named as a person reads them
+        let names = |v: &[&str]| and_list(&v.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+        assert_eq!([names(&[]), names(&["A"]), names(&["A", "B"]), names(&["A", "B", "C"])], ["", "A", "A and B", "A, B and C"]);
+        assert_eq!(tools_part(&["ListAgents".to_string()], true), "A smaller start: ListAgents left out, as your chats of the last 30 days never used it (fewer tools all brings it back).");
     }
 
     #[test]
@@ -3409,7 +3612,7 @@ mod tests {
             // off, on again and uninstall: as after the yes
             assert_eq!(talk(OFF, &s, Opts::default(), false, ""), (0, off_said(), String::new()));
             assert_eq!(left(&d), off_yes);
-            assert_eq!(talk(ON, &s, yes, false, ""), (0, "✓ Fewer is on. To turn it off: fewer off\n".to_string(), String::new()));
+            assert_eq!(talk(ON, &s, yes, false, ""), (0, format!("✓ Fewer is on. To turn it off: fewer off\n{}", tools_said()), String::new()));
             assert_eq!(left(&d), on_yes);
             assert_eq!(talk(uninstall, &s, yes, false, ""), (0, gone_yes, String::new()));
             assert_eq!(left(&d), out_yes_left);
@@ -3806,7 +4009,7 @@ mod tests {
                         if n == 0 {
                             assert!(flat(&out).starts_with("fewer is on; this version changes it in ") && !out.contains("brings it up to date"), "{v}: {out}");
                         } else {
-                            assert_eq!(out, format!("{general}{then}"), "{v}");
+                            assert_eq!(out, format!("{general}{}{then}", tools_bullet()), "{v}");
                         }
                         assert_eq!(json_in(&file), json_of(&set), "{v}");
                         assert_eq!(config::get(&config::read(&home), "savers.lean"), Some(lean.as_str()), "{v}");
@@ -3820,7 +4023,8 @@ mod tests {
                 assert_eq!(flat(&out).matches(&window_back()).count(), 1, "{v}, {way}: {out}");
                 assert_eq!(out.matches("autoCompactWindow").count(), 1, "{v}, {way}: {out}");
                 if way == "on" {
-                    assert_eq!(out, format!("✓ Fewer is on. To turn it off: fewer off\n{}\n", wrapped("✓ ", "  ", WINDOW_BACK)), "{v}");
+                    // (an update from before 1.2.16: the smaller start's tools decided, and said)
+                    assert_eq!(out, format!("✓ Fewer is on. To turn it off: fewer off\n{}\n{}", wrapped("✓ ", "  ", WINDOW_BACK), tools_said()), "{v}");
                 } else {
                     assert!(flat(&out).contains(&format!("fewer tokens shows the tokens saved; fewer off turns it off. {}", window_back())) && flat(&out).contains("✓ fewer is brought up to this version (a copy of the file before this change: "), "{v}: {out}");
                     // (1.2.0's own change said as before; nothing more listed for 1.2.0)
@@ -4119,7 +4323,7 @@ mod tests {
                 let general = format!("{}\n", wrapped("", "", &format!("fewer is on; this version brings it up to date in {} (a copy of the file is kept first) and in its agents' files.", tilde(&file))));
                 for (flow, then) in [(ON_DRY, "Dry run: nothing was changed. fewer on turns it on; fewer off turns it off.\n"), (PREVIEW, "")] {
                     let (code, out, _) = talk(flow, &s, Opts::default(), false, "");
-                    assert_eq!((code, out), (0, format!("{general}{then}")));
+                    assert_eq!((code, out), (0, format!("{general}{}{then}", tools_bullet())));
                     assert_eq!(json_in(&file), json_of(&set));
                 }
             }
@@ -4143,7 +4347,8 @@ mod tests {
             }
             assert_eq!(json_in(&file), json_of(&set_after), "{way}: {out}");
             if way == "on" {
-                assert_eq!(out, "✓ Fewer is on. To turn it off: fewer off\n");
+                // (an update from before 1.2.16: the smaller start's tools decided, and said)
+                assert_eq!(out, format!("✓ Fewer is on. To turn it off: fewer off\n{}", tools_said()));
             } else {
                 let said = flat(&out);
                 assert!(said.contains("✓ fewer is brought up to this version (a copy of the file before this change: ") && !said.contains("turns it on, 86%") && !said.contains("this version changes it in"), "{out}");
@@ -4195,8 +4400,9 @@ mod tests {
             let ahead = |file: &Path| json_in(file).get("hooks").and_then(|h| h.get("UserPromptSubmit")).map(|l| l.to_string());
             let kept = || config::get(&config::read(&home), "savers.ahead_time").map(str::to_string);
             assert_eq!(kept().as_deref(), Some(t));
+            // (fewer off let go of the tools it left out: decided again, and said)
             let (code, out, _) = talk(ON, &s, yes, false, "");
-            assert_eq!((code, out.as_str()), (0, "✓ Fewer is on. To turn it off: fewer off\n"), "{t}");
+            assert_eq!((code, out), (0, format!("✓ Fewer is on. To turn it off: fewer off\n{}", tools_said())), "{t}");
             assert_eq!(ahead(&file), Some(back.clone()), "{t}");
             assert_eq!(kept().as_deref(), Some(""), "{t}");
             let (code, out, _) = talk(uninstall, &s, yes, false, "");
@@ -4263,7 +4469,7 @@ mod tests {
         assert_eq!(line().as_deref(), Some(""));
         // `fewer on` itself: one line, and one when it is on already
         let (code, out, _) = talk(|s, o, t| tenx_step(s, o, t, Path::new(ME), Plan::Quiet).map(|ok| if ok { 0 } else { 1 }), &s, Opts::default(), false, "");
-        assert_eq!((code, out.as_str()), (0, "✓ Fewer is on. To turn it off: fewer off\n"));
+        assert_eq!((code, out), (0, format!("✓ Fewer is on. To turn it off: fewer off\n{}", tools_said())));
         // (the line due at the next start: its file's time set back)
         assert_eq!(fs::metadata(&line_file).unwrap().modified().unwrap(), std::time::UNIX_EPOCH);
         assert_eq!(fs::read_to_string(&file).unwrap(), now);
@@ -4430,7 +4636,8 @@ mod tests {
         // on` writes them so at once
         let (code, out, _) = talk(ON_DRY, &s, Opts::default(), false, "");
         assert!(code == 0 && flat(&out).contains("The agents it starts in workflows and subagents are lean: they start without your add-ons, to keep each step small, but with your CLAUDE.md files (to start them without: fewer subagents claude-md off), and fewer's rules tell Claude to put the CLAUDE.md rules they must keep into the job it writes for them. Every file change") && !flat(&out).contains(&flat(&md_on)), "{out}");
-        assert_eq!(talk(ON, &s, Opts::default(), false, "").1, done_on);
+        // (fewer off let go of the tools it left out: decided again, and said)
+        assert_eq!(talk(ON, &s, Opts::default(), false, "").1, format!("{done_on}{}", tools_said()));
         assert!(!worker().contains("omitClaudeMd") && lean() == main, "{}", worker());
         // uninstall: the files go too
         let (code, out, _) = talk(uninstall, &s, yes, false, "");
@@ -4475,6 +4682,8 @@ mod tests {
         let write = |t: &str| fs::write(config::path(&home), t).unwrap();
         let run = |f: Flow| talk(f, &s, Opts::default(), false, "");
         let word = agents_word(ME);
+        // (the smaller start's tools as fewer on decided them: the agents' files have them)
+        let left = || savers::tools_left_out(&read()).unwrap_or_default();
         let one = |text: &str| format!("{}\n", wrapped("✓ ", "  ", text));
         // (when it applies: new chats, open chats within seconds unless idle; the rule that
         // carries the CLAUDE.md rules into each job is there either way)
@@ -4509,14 +4718,14 @@ mod tests {
         // Fewer turned on (install), the switch off: the agents' files without the CLAUDE.md files
         let (code, out, _) = talk(install, &s, Opts { yes: true, ..Opts::default() }, false, "");
         assert_eq!(code, 0, "{out}");
-        assert!(savers::agents_there(&claude, &word, false));
+        assert!(savers::agents_there(&claude, &word, false, &left()));
         // on, Fewer on: the line set, the agents' files written for it at once as `fewer on` writes
         // them, one line on when it applies; `fewer on` finds nothing left to do
         let before = read();
         let (code, out, err) = run(MD_ON);
         assert_eq!((code, out, err), (0, on_now.clone(), String::new()));
         assert_eq!(read(), before.replace("subagents_claude_md = off\n", "subagents_claude_md = on\n"));
-        assert!(savers::agents_there(&claude, &word, true));
+        assert!(savers::agents_there(&claude, &word, true, &left()));
         assert_eq!(run(ON).1, format!("Fewer is on already. To turn it off: fewer off\n{}\n", wrapped("  ", "  ", CLAUDE_MD_ON)));
         assert_eq!(run(MD).1, format!("{}\n{}", wrapped("", "", &format!("subagents_claude_md is on in {config_file}: subagents, workflows and helpers start with your CLAUDE.md files.")), turn("off")));
         // the same again: the same line, nothing else changes
@@ -4525,14 +4734,14 @@ mod tests {
         let before = read();
         assert_eq!(run(MD_OFF), (0, off_now.clone(), String::new()));
         assert_eq!(read(), before.replace("subagents_claude_md = on\n", "subagents_claude_md = off\n"));
-        assert!(savers::agents_there(&claude, &word, false));
+        assert!(savers::agents_there(&claude, &word, false, &left()));
         assert_eq!(run(ON).1, "Fewer is on already. To turn it off: fewer off\n");
         // the line by hand still works: the state says the agents' files were written before it,
         // and `fewer on` writes them for it
         write(&read().replace("subagents_claude_md = off\n", "subagents_claude_md = on # mine\n"));
         let (_, out, _) = run(MD);
         assert!(out.ends_with(&format!("Fewer's agents' files were written with it off: fewer on writes them again.\n{}", turn("off"))), "{out}");
-        assert!(run(ON).1.ends_with(&format!("{}\n", wrapped("  ", "  ", CLAUDE_MD_ON))) && savers::agents_there(&claude, &word, true));
+        assert!(run(ON).1.ends_with(&format!("{}\n", wrapped("  ", "  ", CLAUDE_MD_ON))) && savers::agents_there(&claude, &word, true, &left()));
         assert!(!run(MD).1.contains("Fewer's agents' files"));
         // the issue's own line (its comment, a CR LF end) and the key again further down: the
         // first set in its place with its own line end, the other taken out, every other line
@@ -4541,12 +4750,12 @@ mod tests {
         write(&format!("subagents_claude_md = on    # off by default\r\n{rest}# below\r\nsubagents_claude_md = yes\r\n"));
         assert_eq!(run(MD_OFF), (0, off_now.clone(), String::new()));
         assert_eq!(read(), format!("subagents_claude_md = off\r\n{rest}# below\r\n"));
-        assert!(savers::agents_there(&claude, &word, false));
+        assert!(savers::agents_there(&claude, &word, false, &left()));
         // a key like it that is not it: the switch set all the same; the line like it said not read
         write(&format!("{}SUBAGENTS_CLAUDE_MD = on\n", read()));
         let (code, out, _) = run(MD_ON);
         assert_eq!((code, out), (0, format!("{on_now}{}\n", wrapped("  ", "  ", &format!("{config_file}: `SUBAGENTS_CLAUDE_MD = on` is not read: the switch is written subagents_claude_md.")))));
-        assert!(savers::agents_there(&claude, &word, true));
+        assert!(savers::agents_there(&claude, &word, true, &left()));
         // someone else's agent file in the way: the line is set, the error said, exit 1
         fs::write(agents.join("fewer-worker.md"), "---\nname: fewer-worker\n---\nmine\n").unwrap();
         let (code, out, err) = run(MD_OFF);
@@ -4560,7 +4769,7 @@ mod tests {
         assert!(["fewer-lean.md", "fewer-lean-workflow.md", "fewer-worker.md"].iter().all(|f| !agents.join(f).exists()));
         // `fewer on` then writes them for it
         assert_eq!(run(ON).0, 0);
-        assert!(savers::agents_there(&claude, &word, true));
+        assert!(savers::agents_there(&claude, &word, true, &left()));
         // a wrong word: the usage, exit 2, nothing read or written (it stops before the setup)
         let w = |v: &[&str]| v.iter().map(OsString::from).collect::<Vec<_>>();
         for bad in [&[][..], &["claude-md", "maybe"], &["claude-md", "o n"], &["claude-md", "on", "off"], &["claude-md", "--dry-run"], &["claude_md", "on"], &["on"], &["claude-md", "on", "--yes"]] {
