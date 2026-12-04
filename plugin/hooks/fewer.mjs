@@ -50,6 +50,11 @@
 // with the command to use instead, `fewer read FILE...` (nothing lost, a repeated block once,
 // many files in one call); a Read of exact lines (offset, limit) and of pictures and PDFs runs.
 //
+// The workflow card (1.2.19; the same switch): Claude Code's guide for writing workflows is ~20K
+// characters, which every later step of the main chat re-reads; the Skill tool's load of it gives
+// Fewer's one-page card instead (`fewer skill workflow-authoring`: the common job, fan out and
+// combine, with lean `fewer-worker` agents and short reports), the guide kept for --all.
+//
 // Helpers together (1.2.18; the same switch): each background helper's report wakes the main
 // chat, and each wake re-reads it. The reports of the background helpers one main-chat turn
 // started are held ({ consumed }) until the last of them is done; its report carries them all,
@@ -265,6 +270,15 @@ export function register(on) {
     return together(e, await freshReport($, e, next))
   })
 
+  // The workflow card: Claude Code's guide for writing workflows, as the Skill tool loads it, is
+  // given as Fewer's one-page card (`fewer skill workflow-authoring`), the guide saved in Fewer's
+  // store for `fewer skill workflow-authoring --all`
+  on('skill.prompt', { skill: 'workflow-authoring' }, async ($, e, next) => {
+    auto = await autoOn($)
+    const card = auto ? await workflowCard($, e.text) : null
+    return next(card ? { ...e, text: card } : e)
+  })
+
   // Helpers together: the main chat's turn, for the helpers it starts
   on('turn.start', async ($, e, next) => {
     if (!e.agentId) mainTurn = e.turnId
@@ -459,6 +473,23 @@ async function workflowJob($, e) {
     if (r.exitCode !== 0 || !r.stdout?.trim()) return null
     const prompt = JSON.parse(r.stdout)?.hookSpecificOutput?.updatedInput?.prompt
     return typeof prompt === 'string' && prompt.length > e.prompt.length ? prompt : null
+  } catch {
+    return null
+  }
+}
+
+// The workflow card: the guide (`guide`, as Claude Code expanded it) saved in Fewer's store, and
+// the card as Fewer prints it; null where Fewer's program is not found or prints no card (the
+// guide is then given as it is)
+async function workflowCard($, guide) {
+  const bin = await fewerBin($)
+  const dir = await store($).catch(() => '')
+  if (!bin || !dir) return null
+  try {
+    await $.fs.write(join(dir, 'builtin-skills', 'workflow-authoring.md'), guide)
+    const r = await $.process.run([bin, 'skill', 'workflow-authoring'], { timeoutMs: 10000 })
+    const card = (r.stdout ?? '').trim()
+    return r.exitCode === 0 && card.startsWith("Fewer's card") ? card : null
   } catch {
     return null
   }
