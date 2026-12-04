@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- The smaller start leaves out more of the tools your chats never used: also Monitor,
+  SendMessage, the Cron tools, TaskStop and a few account tools, and, once you have 10 chats,
+  the worktree tools and NotebookEdit (with Workflow). In a usual chat Claude Code holds back
+  most of these anyway, so they cost little there; where it loads every tool in full (its tool
+  search off: some providers, proxies, and harnesses such as SlopCodeBench's), they were about
+  20,000 characters of every step. Install and `fewer on` say how many were left out; `fewer
+  tools` lists them.
+- Fixed: the smaller start left nothing out on a computer with chats, because Claude Code writes
+  its whole tool list into every chat and Fewer took that for use. Only a real call counts now.
+- Claude makes many changes to one file in one message, or writes the file whole when most of
+  it changes, instead of one change a step.
 - New: fewer steps for helpers. Every step of a helper re-reads its whole chat, so a long job
   costs by its steps. Just before the main chat starts a helper, Fewer adds a short recipe to its
   job: the same facts from many files with one python3 program, not one file a step; failing

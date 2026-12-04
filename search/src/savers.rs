@@ -462,12 +462,14 @@ mod tests {
     fn the_smaller_start_leaves_out_the_tools_the_chats_never_used() {
         let three: Vec<String> = ["ScheduleWakeup", "ReportFindings", "ListAgents"].map(String::from).to_vec();
         // the lean agent's file: the tools in its disallowedTools line, after fewer's own, and one
-        // rule naming them and the command that brings them back; none left out: neither
+        // rule saying tools were left out and the command that brings them back (not by name: as
+        // short however many); none left out: neither
         let main = lean_agent_text("fewer", &three);
         assert!(main.contains("\ndisallowedTools: mcp__fewer, ScheduleWakeup, ReportFindings, ListAgents\n") && !main.contains("\ntools:"), "{main}");
-        assert!(main.contains(" Left out of this chat by fewer, as the user's chats of the last 30 days never used them: ScheduleWakeup, ReportFindings, ListAgents; a job that needs one: tell the user `fewer tools all` brings them back in a new chat."), "{main}");
-        assert_eq!(main.replacen(", ScheduleWakeup, ReportFindings, ListAgents\n", "\n", 1).replacen(&tools_rule("fewer", &three), "", 1), lean_agent_text("fewer", &[]));
-        assert!(!lean_agent_text("fewer", &[]).contains("Left out of this chat"));
+        let rule = " Some of Claude Code's tools are left out by fewer, as the user's chats of the last 30 days never used them; a job that needs one: tell the user `fewer tools all` brings them back in a new chat.";
+        assert!(main.contains(rule) && tools_rule("fewer", &three) == rule && tools_rule("fewer", &tools_to_leave_out(50, &[])) == rule, "{main}");
+        assert_eq!(main.replacen(", ScheduleWakeup, ReportFindings, ListAgents\n", "\n", 1).replacen(rule, "", 1), lean_agent_text("fewer", &[]));
+        assert!(!lean_agent_text("fewer", &[]).contains("are left out by fewer"));
         assert!(lean_agent_text("'/opt/my tools/fewer'", &three).contains("`'/opt/my tools/fewer' tools all`"));
         // the store's config: not decided yet (no line, an empty one), decided (`none` or names),
         // or every tool kept (`tools = all`, any case, a comment after it); only RARE_TOOLS' names,
@@ -481,12 +483,21 @@ mod tests {
         assert_eq!(left("tools = ALL   # every tool\nsavers.tools = Workflow\n"), Some(vec![]));
         assert_eq!(left("tools = lean\nsavers.tools = Workflow\n").unwrap(), ["Workflow"]);
         assert_eq!(left("tools = all\n"), Some(vec![]));
-        // what to leave out: the never-used ones, Workflow only after TOOLS_HISTORY chats
-        assert_eq!(tools_to_leave_out(0, &[]), three);
-        assert_eq!(tools_to_leave_out(TOOLS_HISTORY - 1, &["ListAgents"]), ["ScheduleWakeup", "ReportFindings"]);
-        assert_eq!(tools_to_leave_out(TOOLS_HISTORY, &[]), ["ScheduleWakeup", "ReportFindings", "ListAgents", "Workflow"]);
-        assert_eq!(tools_to_leave_out(50, &["Workflow", "ScheduleWakeup", "ReportFindings", "ListAgents"]), Vec::<String>::new());
+        // what to leave out: the never-used ones; Workflow, the worktree tools and NotebookEdit only
+        // after TOOLS_HISTORY chats
+        let fresh = ["ScheduleWakeup", "ReportFindings", "ListAgents", "Monitor", "SendMessage", "CronCreate", "CronDelete", "CronList", "TaskStop", "RemoteTrigger", "PushNotification", "DesignSync"];
+        let later = ["Workflow", "EnterWorktree", "ExitWorktree", "NotebookEdit"];
+        assert_eq!(tools_to_leave_out(0, &[]), fresh);
+        assert_eq!(tools_to_leave_out(TOOLS_HISTORY - 1, &["ListAgents", "Monitor"]), fresh.iter().filter(|n| !["ListAgents", "Monitor"].contains(n)).map(|n| n.to_string()).collect::<Vec<_>>());
+        let all: Vec<&str> = RARE_TOOLS.iter().map(|t| t.name).collect();
+        assert_eq!(tools_to_leave_out(TOOLS_HISTORY, &[]), all);
+        assert!(all.len() == fresh.len() + later.len() && later.iter().all(|n| all.contains(n)));
+        assert_eq!(tools_to_leave_out(50, &all), Vec::<String>::new());
+        // (the tokens of a usual chat: the tools it does not defer; a deferred one's name alone is
+        // there)
         assert_eq!(tools_tokens(&three), 2_520);
+        assert_eq!(tools_tokens(&tools_to_leave_out(TOOLS_HISTORY, &[])), 2_520 + 1_530);
+        assert!(RARE_TOOLS.iter().filter(|t| !t.deferred).map(|t| t.name).eq(["ScheduleWakeup", "ReportFindings", "ListAgents", "Workflow"]));
         // the chats: each chat's own file in projects/ changed in those days; a call split between
         // two pieces found; an older chat, a helper's file, a file not .jsonl not counted; and the
         // tool list Claude Code 2.1.332 writes into every chat (its api-request-shape and
@@ -511,7 +522,7 @@ mod tests {
         let (chats, mut used) = tools_used(&d, since);
         used.sort();
         assert_eq!((chats, used), (2, vec!["ListAgents", "Workflow"]));
-        assert_eq!(tools_to_leave_out(chats, &tools_used(&d, since).1), ["ScheduleWakeup", "ReportFindings"]);
+        assert_eq!(tools_to_leave_out(chats, &tools_used(&d, since).1), fresh.iter().filter(|n| **n != "ListAgents").map(|n| n.to_string()).collect::<Vec<_>>());
         assert_eq!(tools_used(&d.join("none"), since), (0, vec![]));
         let _ = fs::remove_dir_all(&d);
     }
@@ -1349,7 +1360,40 @@ pub const LEAN_LEAVES_OUT: &str = "mcp__fewer";
 /// workflows); `fewer tools all` brings them back. Only the lean agent's file says it (its
 /// `disallowedTools`): the person's own settings stay as they are. A general-purpose helper has
 /// none of the four either way (8 tools, the same with and without the line).
-pub const RARE_TOOLS: [(&str, u64); 4] = [("ScheduleWakeup", 1_320), ("ReportFindings", 670), ("ListAgents", 530), ("Workflow", 1_530)];
+/// 1.2.17: also the tools Claude Code defers in a usual chat (their names alone until ToolSearch
+/// loads one) but loads in full wherever its tool search is off (CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS,
+/// as SlopCodeBench's harness sets, and some providers): there a request's start held 21 tools in
+/// full, ~61,000 characters (S/probes/scb_start_probe.py, 2.1.332). Those a new person may want
+/// soon (the worktree tools, NotebookEdit for notebooks) wait for TOOLS_HISTORY chats, as Workflow.
+pub const RARE_TOOLS: [RareTool; 16] = [
+    RareTool { name: "ScheduleWakeup", tokens: 1_320, deferred: false, history: false },
+    RareTool { name: "ReportFindings", tokens: 670, deferred: false, history: false },
+    RareTool { name: "ListAgents", tokens: 530, deferred: false, history: false },
+    RareTool { name: "Workflow", tokens: 1_530, deferred: false, history: true },
+    RareTool { name: "Monitor", tokens: 2_030, deferred: true, history: false },
+    RareTool { name: "SendMessage", tokens: 1_660, deferred: true, history: false },
+    RareTool { name: "CronCreate", tokens: 1_310, deferred: true, history: false },
+    RareTool { name: "CronDelete", tokens: 120, deferred: true, history: false },
+    RareTool { name: "CronList", tokens: 80, deferred: true, history: false },
+    RareTool { name: "TaskStop", tokens: 210, deferred: true, history: false },
+    // (seen in a logged-in account's tool list, not measured: 0)
+    RareTool { name: "RemoteTrigger", tokens: 0, deferred: true, history: false },
+    RareTool { name: "PushNotification", tokens: 0, deferred: true, history: false },
+    RareTool { name: "DesignSync", tokens: 0, deferred: true, history: false },
+    RareTool { name: "EnterWorktree", tokens: 1_070, deferred: true, history: true },
+    RareTool { name: "ExitWorktree", tokens: 770, deferred: true, history: true },
+    RareTool { name: "NotebookEdit", tokens: 440, deferred: true, history: true },
+];
+
+/// One of the smaller start's tools: its name; about the tokens its description and schema add to
+/// every step where Claude Code loads it in full (characters / 3.8); whether a usual chat defers
+/// it (then only its name is there); whether it is left out only after TOOLS_HISTORY chats.
+pub struct RareTool {
+    pub name: &'static str,
+    pub tokens: u64,
+    pub deferred: bool,
+    pub history: bool,
+}
 
 /// The days of chats the smaller start looks at.
 pub const TOOLS_DAYS: u64 = 30;
@@ -1376,7 +1420,7 @@ pub fn tools_left_out(config: &str) -> Option<Vec<String>> {
         return Some(Vec::new());
     }
     let list = value(TOOLS_LEFT_OUT).filter(|v| !v.is_empty())?;
-    Some(RARE_TOOLS.iter().map(|(n, _)| n.to_string()).filter(|n| list.split(',').any(|w| w.trim() == n)).collect())
+    Some(RARE_TOOLS.iter().map(|t| t.name.to_string()).filter(|n| list.split(',').any(|w| w.trim() == n)).collect())
 }
 
 /// The chats in Claude Code's folder (`claude_dir`: each chat's own file in projects/, not its
@@ -1386,7 +1430,7 @@ pub fn tools_left_out(config: &str) -> Option<Vec<String>> {
 /// a chat changed in those days counts whole, so a tool is kept when in doubt). The files are read
 /// in pieces, and no further once every tool is found.
 pub fn tools_used(claude_dir: &Path, since: std::time::SystemTime) -> (usize, Vec<&'static str>) {
-    let needles: Vec<(&'static str, String)> = RARE_TOOLS.iter().map(|(n, _)| (*n, format!("\"name\":\"{n}\",\"input\""))).collect();
+    let needles: Vec<(&'static str, String)> = RARE_TOOLS.iter().map(|t| (t.name, format!("\"name\":\"{}\",\"input\"", t.name))).collect();
     let (mut chats, mut used) = (0, Vec::new());
     let Ok(projects) = fs::read_dir(claude_dir.join("projects")) else { return (0, used) };
     for project in projects.flatten() {
@@ -1437,23 +1481,24 @@ fn calls_in(path: &Path, needles: &[&(&'static str, String)]) -> Vec<&'static st
 }
 
 /// The tools to leave out, from the chats of those days (`chats`) and the tools they called
-/// (`used`): RARE_TOOLS none called, Workflow only after TOOLS_HISTORY chats.
+/// (`used`): RARE_TOOLS none called, those marked `history` only after TOOLS_HISTORY chats.
 pub fn tools_to_leave_out(chats: usize, used: &[&str]) -> Vec<String> {
-    RARE_TOOLS.iter().map(|(n, _)| *n).filter(|n| !used.contains(n) && (*n != "Workflow" || chats >= TOOLS_HISTORY)).map(str::to_string).collect()
+    RARE_TOOLS.iter().filter(|t| !used.contains(&t.name) && (!t.history || chats >= TOOLS_HISTORY)).map(|t| t.name.to_string()).collect()
 }
 
-/// About the tokens the tools `left` add to every step (RARE_TOOLS).
+/// About the tokens the tools `left` add to every step of a usual chat (RARE_TOOLS: a deferred
+/// tool's name alone is there, a few tokens, not counted; where every tool is loaded in full, more).
 pub fn tools_tokens(left: &[String]) -> u64 {
-    RARE_TOOLS.iter().filter(|(n, _)| left.iter().any(|l| l == n)).map(|(_, t)| t).sum()
+    RARE_TOOLS.iter().filter(|t| !t.deferred && left.iter().any(|l| l == t.name)).map(|t| t.tokens).sum()
 }
 
-/// The rule that names the tools the lean agent leaves out (`left`), so that a job that needs one
-/// is told how to bring it back; none left out: no rule.
+/// The rule that says tools were left out (`left`; not by name, so that it is as short whatever
+/// is left out), so that a job that needs one is told how to bring it back; none left out: no rule.
 fn tools_rule(c: &str, left: &[String]) -> String {
     if left.is_empty() {
         return String::new();
     }
-    format!(" Left out of this chat by fewer, as the user's chats of the last {TOOLS_DAYS} days never used them: {}; a job that needs one: tell the user `{c} tools all` brings them back in a new chat.", left.join(", "))
+    format!(" Some of Claude Code's tools are left out by fewer, as the user's chats of the last {TOOLS_DAYS} days never used them; a job that needs one: tell the user `{c} tools all` brings them back in a new chat.")
 }
 /// The tools of a worker (a helper's or a workflow agent's): no add-ons (`fewer helper` starts
 /// its session with none).
@@ -1530,7 +1575,8 @@ it), heredocs included, so use dict(...) and set([...]), keep quotes out of an f
 and no $(...) in a command (asked about too). Tests: `{c} test [the runner's own test names]` (it finds the project's runner; \
 each failure with the code it points at; Bash and PowerShell alike). Builds and lints: the command itself, ending in ` 2>&1 || true` \
 in Bash (a long output comes back short, all of it saved; PowerShell: the command alone); a commit's changes: `{c} changes [REV]`. \
-Change files only with Edit and Write, never with python3 or the shell, so the user's rewind and permission rules cover every change. \
+Change files only with Edit and Write, never with python3 or the shell, so the user's rewind and permission rules cover every change; \
+many changes to one file: all its Edits in one message, or one Write of the whole file when most of it changes. \
 New code: Write each file once, its tests run in the same step. A change: Edit with an exact piece of text you have seen, never a \
 whole file again, no Read first (only if Edit says to, Read just the lines you change, with offset and limit). A fix: the failing \
 test and the code it uses in one step, the Edit and `{c} test` again in one step, then answer. Answer briefly: exact names, \
