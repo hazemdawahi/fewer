@@ -287,7 +287,8 @@ fn on_after_a_no_makes_installs_changes() {
     assert!(ok(&cmd(&["off"])).starts_with("✓ Fewer is off. To turn it on: fewer on\n"));
     // (fewer off let go of the tools it left out: on again decides them again, and says so)
     let out = ok(&cmd(&["on"]));
-    assert!(out.starts_with("✓ Fewer is on. To turn it off: fewer off\n  A smaller start: fewer leaves ScheduleWakeup, ReportFindings and ListAgents out of Claude's\n") && out.ends_with("To bring them back: fewer tools all\n"), "{out}");
+    let flat = out.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(out.starts_with("✓ Fewer is on. To turn it off: fewer off\n") && flat.contains("A smaller start: fewer leaves 12 of Claude Code's tools out of Claude's start from the next new chat") && flat.ends_with("to bring them back: fewer tools all"), "{out}");
     let out = ok(&cmd(&["uninstall", "--yes"]));
     assert!(out.contains("\nRemoved from Claude Code.\n") && out.contains(&format!("\n✓ Removed fewer and fewer-pack from {}.\n", bin.display())), "{out}");
     assert!(c.registered().is_none() && !claude.join("commands").exists() && !claude.join("settings.json").exists() && fs::read_dir(&bin).unwrap().count() == 0);

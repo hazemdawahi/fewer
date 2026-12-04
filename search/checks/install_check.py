@@ -351,7 +351,9 @@ def wrapped(first, rest, text, width=96):
 
 # (1.2.16: `fewer on` after fewer off or an uninstall decides the smaller start's tools again and
 # says so; a made-up Claude Code folder has no chats, so the three are left out, Workflow kept)
-ON_TOOLS = "✓ Fewer is on. To turn it off: fewer off\n" + wrapped("  ", "  ", "A smaller start: fewer leaves ScheduleWakeup, ReportFindings and ListAgents out of Claude's start from the next new chat, as your chats of the last 30 days never used them (about 2,520 tokens less each step). To bring them back: fewer tools all") + "\n"
+ON_TOOLS = "✓ Fewer is on. To turn it off: fewer off\n" + wrapped("  ", "  ", "A smaller start: fewer leaves 12 of Claude Code's tools out of Claude's start from the next new chat, as your chats of the last 30 days never used them (about 2,520 tokens less each step; more where Claude Code loads every tool in full). To see them: fewer tools; to bring them back: fewer tools all") + "\n"
+# (the tools a made-up home with no chats leaves out: all but those that wait for 10 chats)
+FRESH_TOOLS = "ScheduleWakeup, ReportFindings, ListAgents, Monitor, SendMessage, CronCreate, CronDelete, CronList, TaskStop, RemoteTrigger, PushNotification, DesignSync"
 
 PLUGIN_QUESTION = "Add Fewer's plugin (one line above the prompt with what Fewer saved, and /fewer-install)?"
 BY_HAND = "/plugin marketplace add hazemdawahi/fewer, then /plugin install fewer@fewer"
@@ -800,12 +802,12 @@ def check_savers(ctx):
     ok(stat.S_IMODE(os.stat(c.settings_file()).st_mode) == 0o600 and sorted(os.listdir(c.agent_dir("FEWER_CLAUDE_DIR"))) == ["agents", "commands", "settings.json"], "savers: a new file, mode 600, the agent's folder and the slash commands' folder")
     lean = open(os.path.join(c.agent_dir("FEWER_CLAUDE_DIR"), "agents", "fewer-lean.md")).read()
     ok(lean.startswith("---\nname: fewer-lean\n") and ("`%s changes [REV]`" % shlex.quote(ctx.bin)) in lean and ("`%s test [the runner's own test names]`" % shlex.quote(ctx.bin)) in lean and "ending in ` 2>&1 || true` in Bash" in lean and "its tools, as usual (ToolSearch loads them)" in lean and "mcp list" not in lean
-       and "\ndisallowedTools: mcp__fewer, ScheduleWakeup, ReportFindings, ListAgents\n" in lean and "\ntools:" not in lean.split("\n---\n")[0] and "agentType: 'fewer-worker' for every" in lean and "Change files only with Edit and Write" in lean, "savers: the lean agent's file: %r" % lean[:200])
+       and ("\ndisallowedTools: mcp__fewer, %s\n" % FRESH_TOOLS) in lean and "\ntools:" not in lean.split("\n---\n")[0] and "agentType: 'fewer-worker' for every" in lean and "Change files only with Edit and Write" in lean, "savers: the lean agent's file: %r" % lean[:200])
     # (1.2.16, the smaller start: a made-up Claude Code folder with no chats, so the three tools
     # are left out and Workflow kept; the rule names them and the command that brings them back;
     # `fewer tools all` brings them back at once, `fewer tools lean` leaves them out again, and
     # `fewer tools` says which; Claude Code's settings.json stays as it is)
-    ok(("`%s tools all` brings them back in a new chat." % shlex.quote(ctx.bin)) in lean and b"savers.tools = ScheduleWakeup, ReportFindings, ListAgents\n" in (c.config() or b""), "savers: the tools left out: %r" % c.config())
+    ok(("`%s tools all` brings them back in a new chat." % shlex.quote(ctx.bin)) in lean and ("savers.tools = %s\n" % FRESH_TOOLS).encode() in (c.config() or b""), "savers: the tools left out: %r" % c.config())
     before = open(c.settings_file(), "rb").read()
     t_code, t_out, t_err = c.pipe(["tools", "all"])
     lean_all = open(os.path.join(c.agent_dir("FEWER_CLAUDE_DIR"), "agents", "fewer-lean.md")).read()
@@ -813,7 +815,7 @@ def check_savers(ctx):
     t_code, t_out, t_err = c.pipe(["tools"])
     ok(t_code == 0 and "fewer leaves none of Claude Code's tools out of Claude's start (tools = all in" in flat(t_out), "fewer tools, all: %r %r" % (t_code, t_out))
     t_code, t_out, t_err = c.pipe(["tools", "lean"])
-    ok(t_code == 0 and open(os.path.join(c.agent_dir("FEWER_CLAUDE_DIR"), "agents", "fewer-lean.md")).read() == lean and "fewer leaves ScheduleWakeup, ReportFindings and ListAgents out of Claude's start from the next new chat" in flat(t_out), "fewer tools lean: %r %r %r" % (t_code, t_out, t_err))
+    ok(t_code == 0 and open(os.path.join(c.agent_dir("FEWER_CLAUDE_DIR"), "agents", "fewer-lean.md")).read() == lean and ("fewer leaves %s and DesignSync out of Claude's start from the next new chat" % FRESH_TOOLS.rsplit(", DesignSync", 1)[0]) in flat(t_out), "fewer tools lean: %r %r %r" % (t_code, t_out, t_err))
     t_code, t_out, t_err = c.pipe(["tools", "maybe"])
     ok(t_code == 2 and t_err.startswith("fewer tools: unknown arguments 'maybe'\nusage: fewer tools [all|lean]\n") and open(c.settings_file(), "rb").read() == before, "fewer tools maybe: %r %r" % (t_code, t_err))
     wf = open(os.path.join(c.agent_dir("FEWER_CLAUDE_DIR"), "agents", "fewer-lean-workflow.md")).read()

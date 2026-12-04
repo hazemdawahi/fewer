@@ -148,9 +148,10 @@ usage: fewer tools [all|lean]
   tools lean   leave out again the ones your chats of the last 30 days never used (the default)
 Claude Code's tool descriptions are most of a chat's start, and every step reads them again.
 A smaller start: fewer leaves out of its lean agent the ones your chats never use, from
-ScheduleWakeup (/loop), ReportFindings (/code-review's list of findings), ListAgents (messages to
-other Claude sessions) and, once your chats of those days are 10 or more, Workflow. It decides
-when fewer is turned on, from your chats of the last 30 days on this computer, and says which. It
+ScheduleWakeup (/loop), ReportFindings (/code-review's list of findings), ListAgents and
+SendMessage (other Claude sessions), Monitor, the Cron tools, TaskStop and a few account tools,
+and, once your chats of those days are 10 or more, Workflow, the worktree tools and NotebookEdit.
+It decides when fewer is turned on, from your chats of the last 30 days on this computer. It
 writes only fewer's own agent's file (fewer off takes it out): your Claude Code settings stay as
 you set them. It sets tools in the store's config (FEWER_HOME's, default ~/.fewer/config).";
 
@@ -2396,8 +2397,13 @@ fn and_list(names: &[String]) -> String {
 /// own, else as a part of install's "A smaller start" line).
 fn tools_part(left: &[String], alone: bool) -> String {
     let them = if left.len() == 1 { "it" } else { "them" };
-    let what = format!("{} left out, as your chats of the last {} days never used {them} ({TOOLS_ALL} brings {them} back)", and_list(left), savers::TOOLS_DAYS);
+    let what = format!("{} left out, as your chats of the last {} days never used {them} (fewer tools lists {them}; {TOOLS_ALL} brings {them} back)", tools_count(left), savers::TOOLS_DAYS);
     if alone { format!("A smaller start: {what}.") } else { what }
+}
+
+/// The tools left out as a count: "1 of Claude Code's tools", "12 of Claude Code's tools".
+fn tools_count(left: &[String]) -> String {
+    format!("{} of Claude Code's tools", left.len())
 }
 
 /// The command that brings every tool back.
@@ -2409,8 +2415,8 @@ fn say_tools(t: &mut Talk, left: &[String], would: bool) -> io::Result<()> {
     let (verb, from) = if would { ("would leave", "") } else { ("leaves", " from the next new chat") };
     let them = if left.len() == 1 { "it" } else { "them" };
     let line = format!(
-        "A smaller start: fewer {verb} {} out of Claude's start{from}, as your chats of the last {} days never used {them} (about {} tokens less each step). To bring {them} back: {TOOLS_ALL}",
-        and_list(left),
+        "A smaller start: fewer {verb} {} out of Claude's start{from}, as your chats of the last {} days never used {them} (about {} tokens less each step; more where Claude Code loads every tool in full). To see {them}: fewer tools; to bring {them} back: {TOOLS_ALL}",
+        tools_count(left),
         savers::TOOLS_DAYS,
         crate::tokens::human(savers::tools_tokens(left))
     );
@@ -2472,7 +2478,8 @@ fn tools_step(s: &Setup, all: Option<bool>, t: &mut Talk) -> io::Result<i32> {
     let line = match (all, left.is_empty()) {
         (Some(true), _) => format!("✓ fewer leaves none of Claude Code's tools out of Claude's start {when}. To leave out again the ones your chats never use: fewer tools lean"),
         (_, true) => {
-            let workflow = if savers::tools_to_leave_out(savers::TOOLS_HISTORY, &[]).len() > savers::tools_to_leave_out(0, &[]).len() { format!(" (Workflow is kept until your chats of those days are {})", savers::TOOLS_HISTORY) } else { String::new() };
+            let waiting: Vec<String> = savers::RARE_TOOLS.iter().filter(|t| t.history).map(|t| t.name.to_string()).collect();
+            let workflow = if waiting.is_empty() { String::new() } else { format!(" ({} are kept until your chats of those days are {})", and_list(&waiting), savers::TOOLS_HISTORY) };
             let switch_all = savers::tools_left_out(&config::text(home)).is_some() && config::get(&config::read(home), savers::TOOLS_SWITCH).is_some_and(|v| v.split('#').next().unwrap_or_default().trim().eq_ignore_ascii_case("all"));
             if switch_all {
                 format!("fewer leaves none of Claude Code's tools out of Claude's start (tools = all in {}). To leave out the ones your chats never use: fewer tools lean", tilde(&config::path(home)))
@@ -2892,10 +2899,10 @@ mod tests {
     /// chats (Workflow kept: under TOOLS_HISTORY chats): the line said when it turns on, and the
     /// line in a list of what an update would change.
     fn tools_said() -> String {
-        format!("{}\n", wrapped("  ", "  ", "A smaller start: fewer leaves ScheduleWakeup, ReportFindings and ListAgents out of Claude's start from the next new chat, as your chats of the last 30 days never used them (about 2,520 tokens less each step). To bring them back: fewer tools all"))
+        format!("{}\n", wrapped("  ", "  ", "A smaller start: fewer leaves 12 of Claude Code's tools out of Claude's start from the next new chat, as your chats of the last 30 days never used them (about 2,520 tokens less each step; more where Claude Code loads every tool in full). To see them: fewer tools; to bring them back: fewer tools all"))
     }
     fn tools_bullet() -> String {
-        format!("{}\n", wrapped("  - ", "    ", "A smaller start: ScheduleWakeup, ReportFindings and ListAgents left out, as your chats of the last 30 days never used them (fewer tools all brings them back)."))
+        format!("{}\n", wrapped("  - ", "    ", "A smaller start: 12 of Claude Code's tools left out, as your chats of the last 30 days never used them (fewer tools lists them; fewer tools all brings them back)."))
     }
 
     #[test]
@@ -2912,7 +2919,7 @@ mod tests {
         // the tools named as a person reads them
         let names = |v: &[&str]| and_list(&v.iter().map(|s| s.to_string()).collect::<Vec<_>>());
         assert_eq!([names(&[]), names(&["A"]), names(&["A", "B"]), names(&["A", "B", "C"])], ["", "A", "A and B", "A, B and C"]);
-        assert_eq!(tools_part(&["ListAgents".to_string()], true), "A smaller start: ListAgents left out, as your chats of the last 30 days never used it (fewer tools all brings it back).");
+        assert_eq!(tools_part(&["ListAgents".to_string()], true), "A smaller start: 1 of Claude Code's tools left out, as your chats of the last 30 days never used it (fewer tools lists it; fewer tools all brings it back).");
     }
 
     #[test]
