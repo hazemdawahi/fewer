@@ -13,6 +13,11 @@
   its whole tool list into every chat and Fewer took that for use. Only a real call counts now.
 - Claude makes many changes to one file in one message, or writes the file whole when most of
   it changes, instead of one change a step.
+- Read-ahead gives a file your message names whole up to about 35,000 characters (was about
+  17,000), with two more of its hooks: past the old size Claude got an outline, then read the
+  whole file again itself, a step more and both copies in every later step.
+- A new chat's start card ends with the folder at a glance (its files and their sizes, and
+  Python's version where it helps), so Claude's first step is the work, not an `ls`.
 - New: fewer steps for helpers. Every step of a helper re-reads its whole chat, so a long job
   costs by its steps. Just before the main chat starts a helper, Fewer adds a short recipe to its
   job: the same facts from many files with one python3 program, not one file a step; failing

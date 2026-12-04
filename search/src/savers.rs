@@ -42,7 +42,7 @@ const PAST_WINDOWS: [u64; 3] = [LEAN_WINDOW, 120_000, 150_000];
 
 /// Our hooks: (event, matcher, the argument after `hook`, the time given to it in seconds, its
 /// "timeout": None for Claude Code's own).
-const HOOKS: [(&str, Option<&str>, &str, Option<u64>); 11] = [
+const HOOKS: [(&str, Option<&str>, &str, Option<u64>); 13] = [
     ("PostToolUse", Some("Bash"), "post-bash", None),
     ("SessionStart", None, "start", None),
     ("PreCompact", None, "precompact", None),
@@ -53,6 +53,9 @@ const HOOKS: [(&str, Option<&str>, &str, Option<u64>); 11] = [
     // its own 10,000 characters in Claude Code; they read a file or two, Claude Code's own time)
     ("UserPromptSubmit", None, "ahead-2", None),
     ("UserPromptSubmit", None, "ahead-3", None),
+    // (1.2.17: two more, a named file up to ~35,000 characters given whole)
+    ("UserPromptSubmit", None, "ahead-4", None),
+    ("UserPromptSubmit", None, "ahead-5", None),
     // (1.2.15: fewer's tool lines for helpers of Claude Code's own kinds; a helper's handoff past
     // ~100K, checked after its tools, out at once outside a helper)
     ("SubagentStart", None, "subagent-start", None),
@@ -704,6 +707,8 @@ mod tests {
             "SessionEnd hook added: /opt/fewer/fewer hook end",
             "UserPromptSubmit hook added: /opt/fewer/fewer hook ahead-2",
             "UserPromptSubmit hook added: /opt/fewer/fewer hook ahead-3",
+            "UserPromptSubmit hook added: /opt/fewer/fewer hook ahead-4",
+            "UserPromptSubmit hook added: /opt/fewer/fewer hook ahead-5",
             "SubagentStart hook added: /opt/fewer/fewer hook subagent-start",
             "PostToolUse hook added: /opt/fewer/fewer hook agent-size",
             "PostToolUse hook added: /opt/fewer/fewer hook agent-done",
@@ -728,10 +733,10 @@ mod tests {
         let again = add(&mut s, None, ME).unwrap();
         assert!(again[0].starts_with("PostToolUse hook there already") && again[1].starts_with("SessionStart hook there already"), "{again:?}");
         assert!(again[2].starts_with("PreCompact hook there already") && again[3].starts_with("UserPromptSubmit hook there already"), "{again:?}");
-        assert!(again[4].starts_with("SessionEnd hook there already") && again[5..7].iter().all(|l| l.starts_with("UserPromptSubmit hook there already")), "{again:?}");
-        assert!(again[7].starts_with("SubagentStart hook there already") && again[8..10].iter().all(|l| l.starts_with("PostToolUse hook there already")), "{again:?}");
-        assert!(again[10].starts_with("PreToolUse hook there already"), "{again:?}");
-        assert_eq!(again.len(), 11, "{again:?}");
+        assert!(again[4].starts_with("SessionEnd hook there already") && again[5..9].iter().all(|l| l.starts_with("UserPromptSubmit hook there already")), "{again:?}");
+        assert!(again[9].starts_with("SubagentStart hook there already") && again[10..12].iter().all(|l| l.starts_with("PostToolUse hook there already")), "{again:?}");
+        assert!(again[12].starts_with("PreToolUse hook there already"), "{again:?}");
+        assert_eq!(again.len(), HOOKS.len(), "{again:?}");
         assert_eq!(s.to_string(), t);
         // fewer moved: our hooks follow it, nothing is added twice
         let moved = add(&mut s, None, "/new place/fewer").unwrap();
@@ -743,7 +748,7 @@ mod tests {
         assert_eq!(crate::hook::pipelines("FEWER_HOME='/w/my store' /opt/fewer/fewer hook start"), [vec![vec!["FEWER_HOME=/w/my store", "/opt/fewer/fewer", "hook", "start"]]]);
         // uninstall: ours away (wherever fewer is), the developer's own hook kept
         let gone = remove(&mut s);
-        assert_eq!(gone, ["PostToolUse hook removed", "SessionStart hook removed", "PreCompact hook removed", "UserPromptSubmit hook removed", "SessionEnd hook removed", "UserPromptSubmit hook removed", "UserPromptSubmit hook removed", "SubagentStart hook removed", "PostToolUse hook removed", "PostToolUse hook removed", "PreToolUse hook removed"]);
+        assert_eq!(gone, ["PostToolUse hook removed", "SessionStart hook removed", "PreCompact hook removed", "UserPromptSubmit hook removed", "SessionEnd hook removed", "UserPromptSubmit hook removed", "UserPromptSubmit hook removed", "UserPromptSubmit hook removed", "UserPromptSubmit hook removed", "SubagentStart hook removed", "PostToolUse hook removed", "PostToolUse hook removed", "PreToolUse hook removed"]);
         assert_eq!(s.to_string(), theirs);
         assert!(!present(&s));
         // a window the developer set is theirs: add and remove leave it as it is (fewer's own old
@@ -782,7 +787,7 @@ mod tests {
         assert_eq!(write(&file, None, &j).unwrap(), None);
         let text = fs::read_to_string(&file).unwrap();
         assert!(text.starts_with("{\n  \"hooks\": {\n    \"PostToolUse\": [\n      {\n        \"matcher\": \"Bash\",\n"), "{text}");
-        assert!(text.contains("hook ahead\",\n            \"timeout\": 120\n          }\n        ]\n      },\n") && text.contains("hook ahead-3\"\n          }\n        ]\n      }\n    ],\n"), "{text}");
+        assert!(text.contains("hook ahead\",\n            \"timeout\": 120\n          }\n        ]\n      },\n") && text.contains("hook ahead-5\"\n          }\n        ]\n      }\n    ],\n"), "{text}");
         assert!(text.contains("hook end\"\n          }\n        ]\n      }\n    ],\n    \"SubagentStart\": [\n") && !text.contains(WINDOW_KEY), "{text}");
         assert!(text.contains("hook subagent-start\"\n          }\n        ]\n      }\n    ],\n    \"PreToolUse\": [\n"), "{text}");
         assert!(text.ends_with("hook agent-job\",\n            \"timeout\": 120\n          }\n        ]\n      }\n    ]\n  }\n}\n"), "{text}");
@@ -2443,11 +2448,11 @@ pub(crate) mod window_tests {
             && said[..3].iter().all(|l| l.contains(" hook there already: "))
             && said[3] == fourth
             && said[4].starts_with("SessionEnd hook ")
-            && said[5..7].iter().all(|l| l.starts_with("UserPromptSubmit hook ") && l.contains(" hook ahead-"))
-            && said[7].starts_with("SubagentStart hook ")
-            && said[8].starts_with("PostToolUse hook ") && said[8].ends_with(" hook agent-size")
-            && said[9].starts_with("PostToolUse hook ") && said[9].ends_with(" hook agent-done")
-            && said[10].starts_with("PreToolUse hook ") && said[10].ends_with(" hook agent-job")
+            && said[5..9].iter().all(|l| l.starts_with("UserPromptSubmit hook ") && l.contains(" hook ahead-"))
+            && said[9].starts_with("SubagentStart hook ")
+            && said[10].starts_with("PostToolUse hook ") && said[10].ends_with(" hook agent-size")
+            && said[11].starts_with("PostToolUse hook ") && said[11].ends_with(" hook agent-done")
+            && said[12].starts_with("PreToolUse hook ") && said[12].ends_with(" hook agent-job")
     }
 
     #[test]
@@ -2484,7 +2489,7 @@ pub(crate) mod window_tests {
             let mut old = parse(&set);
             let (gone, gone_old) = (remove(&mut s), remove(&mut old));
             assert_eq!(gone[..gone_old.len()], gone_old[..]);
-            assert_eq!(gone[gone_old.len()..], ["SessionEnd hook removed", "UserPromptSubmit hook removed", "UserPromptSubmit hook removed", "SubagentStart hook removed", "PostToolUse hook removed", "PostToolUse hook removed", "PreToolUse hook removed"]);
+            assert_eq!(gone[gone_old.len()..], ["SessionEnd hook removed", "UserPromptSubmit hook removed", "UserPromptSubmit hook removed", "UserPromptSubmit hook removed", "UserPromptSubmit hook removed", "SubagentStart hook removed", "PostToolUse hook removed", "PostToolUse hook removed", "PreToolUse hook removed"]);
             assert_eq!(s, old);
             assert!(!s.to_string().contains("hook"), "{s}");
         }

@@ -148,7 +148,12 @@ except ValueError:
 ok(code == 0 and h.get("hookEventName") == "SessionStart" and "history of " in h.get("additionalContext", ""), "start adds the card: %r" % t[:200])
 os.makedirs(WORK + "/empty")
 code, t = hook("start", dict(start, cwd=WORK + "/empty"), cwd=WORK + "/empty", e=dict(env, FEWER_PROJECT=WORK + "/empty"))
-ok(code == 0 and t == "", "start prints nothing for a folder with no memory: %r" % t[:200])
+# (1.2.17: no memory, so no card; the folder at a glance alone, empty here)
+try:
+    ctx = json.loads(t).get("hookSpecificOutput", {}).get("additionalContext", "")
+except ValueError:
+    ctx = None
+ok(code == 0 and ctx is not None and ctx.startswith("this folder: empty") and "history of " not in ctx, "start gives only the folder for a folder with no memory: %r" % t[:200])
 # precompact: nothing while sessions are not saved (the summary is Claude Code's own); a short
 # summary asked for once they are (fewer keeps the whole session)
 pre = {"session_id": "s3", "transcript_path": "/dev/null", "cwd": PROJ, "hook_event_name": "PreCompact", "trigger": "auto", "custom_instructions": ""}
@@ -211,11 +216,12 @@ texts = [json.loads(t)["hookSpecificOutput"]["additionalContext"] if t else "" f
 ok(code == 0 and " read calc/ledger.py\n(given whole with this message, in read-ahead's parts 2 to 3: no need to read it again)" in first and "FIRST_LINE" not in first, "ahead names a long file the next parts give: %r" % first[-300:])
 ok(all(c == 0 for c, _ in parts) and texts[0].startswith("fewer, before your first reply (read-ahead, part 2 of 3)") and "FIRST_LINE = 1" in texts[0] and "LAST_LINE = 220" in texts[1]
    and all(len(t) < 10000 for t in texts) and "read --from" not in "".join(texts), "ahead-2 and ahead-3 give it whole: %r" % [t[:200] for t in texts])
-for k in (2, 3):
+for k in (2, 3, 4, 5):
     code, t = hook("ahead-%d" % k, dict(asked, prompt="What does calc/price.py set TAX to?"))
     ok(code == 0 and t.strip() == "", "ahead-%d gives nothing for a short file: %r" % (k, t[:200]))
-code, t = hook("ahead-4", dict(asked, prompt=q))
-ok(code == 2, "no ahead-4: %r" % t[:200])
+# (1.2.17: four next parts, ahead-2 to ahead-5)
+code, t = hook("ahead-6", dict(asked, prompt=q))
+ok(code == 2, "no ahead-6: %r" % t[:200])
 # the user's Read rules: a file they deny is not read ahead
 os.makedirs(PROJ + "/.claude", exist_ok=True)
 open(PROJ + "/.claude/settings.local.json", "w").write(json.dumps({"permissions": {"deny": ["Read(calc/**)"]}}))

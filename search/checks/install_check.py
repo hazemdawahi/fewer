@@ -805,7 +805,7 @@ def check_savers(ctx):
     precompact = "FEWER_HOME=%s %s hook precompact" % (shlex.quote(c.home), shlex.quote(ctx.bin))
     ahead = "FEWER_HOME=%s %s hook ahead" % (shlex.quote(c.home), shlex.quote(ctx.bin))
     end = "FEWER_HOME=%s %s hook end" % (shlex.quote(c.home), shlex.quote(ctx.bin))
-    more = [{"hooks": [{"type": "command", "command": "FEWER_HOME=%s %s hook ahead-%d" % (shlex.quote(c.home), shlex.quote(ctx.bin), k)}]} for k in (2, 3)]
+    more = [{"hooks": [{"type": "command", "command": "FEWER_HOME=%s %s hook ahead-%d" % (shlex.quote(c.home), shlex.quote(ctx.bin), k)}]} for k in (2, 3, 4, 5)]
     sub = "FEWER_HOME=%s %s hook subagent-start" % (shlex.quote(c.home), shlex.quote(ctx.bin))
     size = "FEWER_HOME=%s %s hook agent-size" % (shlex.quote(c.home), shlex.quote(ctx.bin))
     # (the read-ahead hook with its time, Claude Code's own 30 seconds being too short for it; the
@@ -883,7 +883,7 @@ def check_savers(ctx):
     # taken away, not left as {}; the copy of the second install's change stays
     code, out, asked = c.tty(["uninstall", "claude"], ["y", "n"])
     ok(code == 0 and asked == 2 and c.server() is None and c.settings() is None, "savers uninstall: %r %d %r\n%s" % (code, asked, c.settings(), out))
-    ok("take out fewer (PostToolUse hook removed, SessionStart hook removed, PreCompact hook removed, UserPromptSubmit hook removed, SessionEnd hook removed, UserPromptSubmit hook removed, UserPromptSubmit hook removed, SubagentStart hook removed, PostToolUse hook removed, PostToolUse hook removed, PreToolUse hook removed, 2 skills listed in full again, agent removed" in out and not any(os.path.exists(os.path.join(c.agent_dir("FEWER_CLAUDE_DIR"), "agents", f)) for f in ("fewer-lean.md", "fewer-lean-workflow.md", "fewer-worker.md")), "savers uninstall: shown:\n%s" % out)
+    ok("take out fewer (PostToolUse hook removed, SessionStart hook removed, PreCompact hook removed, UserPromptSubmit hook removed, SessionEnd hook removed, UserPromptSubmit hook removed, UserPromptSubmit hook removed, UserPromptSubmit hook removed, UserPromptSubmit hook removed, SubagentStart hook removed, PostToolUse hook removed, PostToolUse hook removed, PreToolUse hook removed, 2 skills listed in full again, agent removed" in out and not any(os.path.exists(os.path.join(c.agent_dir("FEWER_CLAUDE_DIR"), "agents", f)) for f in ("fewer-lean.md", "fewer-lean-workflow.md", "fewer-worker.md")), "savers uninstall: shown:\n%s" % out)
     copies = [n for n in os.listdir(c.agent_dir("FEWER_CLAUDE_DIR")) if n.startswith("settings.json.before-fewer-")]
     ok(len(copies) == 1, "savers uninstall: copies %r" % copies)
     c.done()
@@ -1076,7 +1076,8 @@ def check_ahead_time(ctx):
         times = dict((ev, [h.get("timeout") for e in hooks.get(ev, []) for h in e.get("hooks", [])]) for ev in events)
         # (read-ahead's next parts with Claude Code's own time; 1.2.15's handoff entry, PostToolUse's
         # second, too)
-        ok(code == 0 and times == dict(PostToolUse=[None, None, None], SessionStart=[None], PreCompact=[None], UserPromptSubmit=[AHEAD_SECS, None, None]), "ahead time, %s: the fresh install's hooks %r\n%s" % (way, times, out))
+        # (1.2.17: read-ahead's four next parts)
+        ok(code == 0 and times == dict(PostToolUse=[None, None, None], SessionStart=[None], PreCompact=[None], UserPromptSubmit=[AHEAD_SECS, None, None, None, None]), "ahead time, %s: the fresh install's hooks %r\n%s" % (way, times, out))
         mine, record = open(c.settings_file(), encoding="utf-8").read(), c.config()
         open(c.settings_file(), "w", encoding="utf-8").write(json.dumps(without_time(json.loads(mine)), indent=2) + "\n")
         code, out, err = c.pipe(runs[way])
@@ -1122,7 +1123,7 @@ def check_ahead_time(ctx):
         # fewer on after off, and install after uninstall: fewer's hook back with their time
         # (and read-ahead's next parts after it, with Claude Code's own time)
         back = [theirs, {"hooks": [{"type": "command", "command": "FEWER_HOME=%s %s hook ahead" % (shlex.quote(c.home), shlex.quote(ctx.bin)), "timeout": t}]}] + [
-            {"hooks": [{"type": "command", "command": "FEWER_HOME=%s %s hook ahead-%d" % (shlex.quote(c.home), shlex.quote(ctx.bin), k)}]} for k in (2, 3)]
+            {"hooks": [{"type": "command", "command": "FEWER_HOME=%s %s hook ahead-%d" % (shlex.quote(c.home), shlex.quote(ctx.bin), k)}]} for k in (2, 3, 4, 5)]
         for way in ("on", "uninstall"):
             if way == "uninstall":
                 code, out, err = c.pipe(runs["uninstall"])
