@@ -1,0 +1,42 @@
+name: scb-quick
+# SlopCodeBench (SprocketLab/slop-code-bench), a quick look: circuit_eval's first 3 checkpoints,
+# Claude Code 2.1.332 alone and with Fewer (this commit's build), Claude Opus 5.5, both sides at
+# the same hour, logged in with the repository's secret CLAUDE_CODE_OAUTH_TOKEN; a hard stop of
+# $7 a side in Claude API list prices (bench/scb/agents). Runs only on a push to scb-quick.
+on:
+  push:
+    branches: [scb-quick]
+permissions:
+  contents: read
+jobs:
+  scb:
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [alone, fewer]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    env:
+      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build Fewer
+        run: |
+          cargo build --release --locked
+          (cd search && cargo build --release --locked)
+          mkdir -p "$RUNNER_TEMP/fewer-bin"
+          cp target/release/fewer-pack search/target/release/fewer "$RUNNER_TEMP/fewer-bin/"
+          "$RUNNER_TEMP/fewer-bin/fewer" --version
+      - name: uv
+        run: |
+          curl -LsSf https://astral.sh/uv/install.sh | sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: SlopCodeBench, ${{ matrix.side }}
+        env:
+          FEWER_BIN: ${{ runner.temp }}/fewer-bin
+        run: bash bench/scb/run.sh ${{ matrix.side }} 3
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: scb-${{ matrix.side }}
+          path: ${{ runner.temp }}/scb/out

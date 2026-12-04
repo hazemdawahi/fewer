@@ -1,0 +1,11 @@
+# Claude Code with Fewer: everything as claude-alone.yaml, but Claude Code is started through
+# claude-fewer, which turns Fewer on in the Claude Code folder the harness mounts, then starts
+# Claude Code with the harness's own arguments.
+type: claude_code
+binary: claude-fewer
+permission_mode: bypassPermissions
+version: 2.1.332
+cost_limits:
+  cost_limit: 0
+  step_limit: 100
+  net_cost_limit: 7
