@@ -557,6 +557,156 @@ test('autoclear: a message Claude Code will not take again goes back into the pr
   expect(entered).toEqual([])
 })
 
+// Fresh helpers: Claude Code beneath the plugin for helpers. agent.spawn answers the next id;
+// a helper's step answers `size` tokens; a helper's tool call runs; a report goes on as it is;
+// the main chat's own Agent call ($.agent.call) runs a helper as Claude Code does (its spawn, a
+// step that read `fresh(prompt, n).size`, a tool call, its report `fresh(prompt, n).text`, each
+// raised so the plugin sees it; n counts the calls), or is refused with `refuse`
+type Fresh = (prompt: string, n: number) => { size: number; text: string }
+function helpers(on: any, $: any, fresh: Fresh, refuse?: string) {
+  let n = 0
+  const calls: any[] = []
+  const ran: string[] = []
+  on('agent.spawn', () => ({ model: 'claude-opus-5-5', agentId: `a${++n}` }))
+  on('turn.step', async function* ($: unknown, e: any) {
+    return { turnId: e.turnId, index: e.index, answer: '', toolUses: [], stopReason: 'tool_use', usage: { input_tokens: 1, cache_read_input_tokens: e.size ?? 0, cache_creation_input_tokens: 0, output_tokens: 1 } }
+  })
+  on('tool.call', ($: unknown, e: any) => {
+    ran.push(`${e.agentId ?? 'main'}:${e.tool}`)
+    return { result: 'ok' }
+  })
+  on('agent.report', ($: unknown, e: any) => ({ text: e.text, review: 'none' }))
+  on('agent.call', async ($x: unknown, e: any) => {
+    calls.push(e.input)
+    if (refuse) return { deny: refuse }
+    const { agentId } = await $.agent.spawn(spawnOf(e.input.prompt, false, e.input.subagent_type))
+    const { size, text } = fresh(e.input.prompt, calls.length)
+    await helperStep($, agentId, size)
+    await $.tool.call({ tool: 'Bash', command: 'x', agentId } as any)
+    const r = await $.agent.report(reportOf(text, agentId) as any)
+    return { value: { result: { status: 'completed', agentId, content: [{ type: 'text', text: '<tools-used-before-summary>Bash</tools-used-before-summary>\n' }, { type: 'text', text: r.text }] }, text: 'framed' } }
+  })
+  return { calls, ran }
+}
+
+const spawnOf = (prompt: string, background = true, subagentType = 'general-purpose') => ({
+  prompt, description: 'review the ledger', subagentType, provider: { plugin: 'engine', tier: 'core' }, parentModel: 'claude-opus-5-5',
+  permissionMode: 'default', background, fork: false, cwd: '/work',
+})
+
+// A helper's step that read `tokens`, as Claude Code raises it (the stream read to its end)
+async function helperStep($: any, agentId: string, tokens: number) {
+  const s = $.turn.step({ turnId: 't-' + agentId, index: 0, model: 'claude-opus-5-5', messageCount: 5, agentId, size: tokens } as any)
+  for await (const _ of s) {
+    // (no chunks)
+  }
+  return s.result
+}
+
+// A tool call Fewer refused (the kit may refuse a helper's call on its own, as no one is there
+// to allow it: Fewer's refusal is told by its words); and the words
+const said = (r: any) => String(r?.deny ?? r?.text ?? '')
+const refused = (r: any) => said(r).includes("Fewer: this helper's chat")
+
+const reportOf = (text: string, agentId: string, status = 'completed') => ({ agentId, subagentType: 'general-purpose', provider: { plugin: 'engine', tier: 'core' }, status, text })
+
+test('fresh helpers: a helper past 100K a step is stopped, and a fresh one goes on from its note', async ($, on) => {
+  mock.clock(on)
+  machine(on, { '/home/u/.fewer': '', '/home/u/.fewer/config': 'savers.on = 2026-12-04\n' }, { HOME: '/home/u' })
+  chat(on)
+  const { calls, ran } = helpers(on, $, (p) => ({ size: 20000, text: 'DONE after ' + (p.match(/NOTE-\w+/g) ?? []).join(',') }))
+  await start($)
+  const { agentId } = await $.agent.spawn(spawnOf('SK-JOB review ledger/l01.py to l40.py'))
+  expect(agentId).toBe('a1')
+  // (under 100K: its tools run; the step's 1 input token makes it 99,999)
+  await helperStep($, 'a1', 99998)
+  expect(refused(await $.tool.call({ tool: 'Bash', command: 'cat l01.py', agentId: 'a1' } as any))).toBe(false)
+  await helperStep($, 'a1', 120000)
+  const denied = await $.tool.call({ tool: 'Bash', command: 'cat l02.py', agentId: 'a1' } as any)
+  expect(refused(denied)).toBe(true)
+  expect(said(denied)).toContain("Fewer: this helper's chat re-reads 120K tokens a step, so a fresh helper goes on with the job. Stop now")
+  // (the main chat's own tools are never refused)
+  expect(refused(await $.tool.call({ tool: 'Bash', command: 'ls' } as any))).toBe(false)
+  const report = await $.agent.report(reportOf('NOTE-A: l01 done', 'a1') as any)
+  expect(report.text).toBe('DONE after NOTE-A')
+  expect(calls.length).toBe(1)
+  expect(calls[0]).toEqual(expect.objectContaining({ description: 'review the ledger', subagent_type: 'general-purpose', run_in_background: false }))
+  expect(calls[0].prompt.startsWith('SK-JOB review ledger/l01.py to l40.py\n\nA helper before you did part of this job')).toBe(true)
+  expect(calls[0].prompt.endsWith('NOTE-A: l01 done')).toBe(true)
+  expect(ran).toEqual(['a1:Bash', 'main:Bash', 'a2:Bash'])
+})
+
+test('fresh helpers: at most 4 a job; a stopped or failed helper, a fork and a helper of a helper are left alone; off: none', async ($, on) => {
+  mock.clock(on)
+  const files: Files = { '/home/u/.fewer': '', '/home/u/.fewer/config': 'savers.on = 2026-12-04\n' }
+  machine(on, files, { HOME: '/home/u' })
+  chat(on)
+  // (every fresh helper grows long too: the first 3 are stopped and hand back their notes; the
+  // 4th, the last a job may have, is not stopped)
+  const { calls } = helpers(on, $, (p, n) => ({ size: 150000, text: `NOTE-${n}` }))
+  await start($)
+  await $.agent.spawn(spawnOf('SK-JOB long'))
+  await helperStep($, 'a1', 150000)
+  expect(refused(await $.tool.call({ tool: 'Bash', command: 'x', agentId: 'a1' } as any))).toBe(true)
+  const last = await $.agent.report(reportOf('NOTE-0', 'a1') as any)
+  expect(last.text).toBe('NOTE-4')
+  expect(calls.length).toBe(4)
+  // (one after another, each from the note before it, the first helper's job kept)
+  for (let n = 0; n < 4; n++) {
+    expect(calls[n].prompt.startsWith('SK-JOB long\n\nA helper before you')).toBe(true)
+    expect(calls[n].prompt.endsWith(`NOTE-${n}`)).toBe(true)
+  }
+  // a helper the person stopped: no fresh one
+  await $.agent.spawn(spawnOf('SK-JOB two'))
+  await helperStep($, 'a6', 150000)
+  expect(refused(await $.tool.call({ tool: 'Bash', command: 'x', agentId: 'a6' } as any))).toBe(true)
+  expect((await $.agent.report(reportOf('half', 'a6', 'stopped') as any)).text).toBe('half')
+  // a fork and a helper's own helper: never stopped
+  await $.agent.spawn({ ...spawnOf('SK-JOB fork'), fork: true })
+  await $.agent.spawn({ ...spawnOf('SK-JOB child'), parentAgentId: 'a1' } as any)
+  for (const a of ['a7', 'a8']) {
+    await helperStep($, a, 300000)
+    expect(refused(await $.tool.call({ tool: 'Bash', command: 'x', agentId: a } as any))).toBe(false)
+  }
+  // off: none
+  files['/home/u/.fewer/config'] = 'savers.on = 2026-12-04\nautoclear = off\n'
+  await $.turn.complete({ turnId: 't', answer: 'ok', durationMs: 5, isAborted: false, usage: usage(1000) })
+  await $.agent.spawn(spawnOf('SK-JOB three'))
+  await helperStep($, 'a9', 300000)
+  expect(refused(await $.tool.call({ tool: 'Bash', command: 'x', agentId: 'a9' } as any))).toBe(false)
+  expect(calls.length).toBe(4)
+})
+
+test('fresh helpers: where the fresh helper cannot start, the main chat gets the note and why', async ($, on) => {
+  mock.clock(on)
+  machine(on, { '/home/u/.fewer': '', '/home/u/.fewer/config': 'savers.on = 2026-12-04\n' }, { HOME: '/home/u' })
+  chat(on)
+  helpers(on, $, () => 'never', 'a Stop stands')
+  await start($)
+  await $.agent.spawn(spawnOf('SK-JOB'))
+  await helperStep($, 'a1', 200000)
+  await $.tool.call({ tool: 'Bash', command: 'x', agentId: 'a1' } as any)
+  const r = await $.agent.report(reportOf('NOTE-A: half done', 'a1') as any)
+  expect(r.text).toBe('Fewer stopped this helper because its chat had grown long, and could not start a fresh one (a Stop stands). The note of where it stopped:\nNOTE-A: half done')
+})
+
+test('fresh chats wait while a helper runs in the background', async ($, on) => {
+  const clock = mock.clock(on)
+  machine(on, { '/home/u/.fewer': '', '/home/u/.fewer/config': 'savers.on = 2026-12-04\n' }, { HOME: '/home/u' })
+  chat(on)
+  const { commands } = engine(on)
+  helpers(on, $, () => 'r')
+  await start($)
+  await $.agent.spawn(spawnOf('SK-JOB background'))
+  await longChat($, 200000)
+  expect((await $.prompt.submit({ text: LONG_ASK, ...TYPED })).drop).toBeUndefined()
+  // its report came: a fresh chat again
+  await $.agent.report(reportOf('done', 'a1') as any)
+  expect((await $.prompt.submit({ text: LONG_ASK, ...TYPED })).drop).toContain('Fewer:')
+  for (let i = 0; i < 4 && commands.length < 1; i++) await clock.advance(250)
+  expect(commands).toEqual(['clear'])
+})
+
 // The answer to /fewer-install's question (null: dismissed), the Fewer programs on the machine
 // (path -> what --version prints) and what the install does; `home` the home folder
 function installer(on: any, answer: string | null, files: Files, versions: Record<string, string> = {}, outcome: Outcome = 'ok', home = '/home/u') {

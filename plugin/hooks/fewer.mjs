@@ -29,7 +29,18 @@
 // reply of fewer than AUTO_WORDS words ("yes", "go on": an answer to the last reply), a slash, !
 // or # line, a message with a picture or an @file (a mod's message carries neither), one typed
 // while Claude works, and every message of a chat that started work in the background (a /clear
-// would stop it). Fewer off: nothing.
+// would stop it, a helper still running included). Fewer off: nothing.
+//
+// Fresh helpers (1.2.18; with fresh chats, the same switch): a helper (a subagent the main chat
+// started with the Agent tool) re-reads its whole chat every step too. Once one of its steps read
+// HELPER_AT tokens (turn.step's usage), its next tool calls are refused with "stop now and reply
+// with a short note for a fresh helper", so it ends with that note. At its report (agent.report)
+// Fewer runs the same job again in a fresh helper of the same type, the note in its job, in the
+// foreground as the main chat's own Agent call ($.agent.call: its wait is not the hook's time),
+// and answers the first helper's report with the fresh one's: the main chat waits as for any
+// helper and reads one report. At most HELPER_RESTARTS fresh helpers a job; a helper the person
+// stopped, a fork, a teammate and a helper's own helpers are left alone; where the fresh helper
+// cannot start, the main chat gets the note with why.
 //
 // /fewer-install shows the one-line install it runs, asks yes or no, and only on a yes runs it:
 // the same command as Fewer's README. Then it says what the install left: Fewer installed and on
@@ -70,12 +81,28 @@ const AUTO_WORDS = 4
 const AUTO_KINDS = ['composer', 'sdk', 'bridge']
 const WATCH_MS = 250
 
+// Fresh helpers: the size of a helper's step from which it is stopped (tokens); how many fresh
+// helpers a job may have; the line before the note in a fresh helper's job
+const HELPER_AT = 100000
+const HELPER_RESTARTS = 4
+const NOTE_INTRO = '\n\nA helper before you did part of this job and stopped, as Fewer asked, because its chat had grown long. Its note of what is done, what is left and the facts found; go on from it, without doing again what it did:\n'
+
 // Fewer's own /clear: on (autoOn); the message held back until
 // the watcher sends it again; the watcher; whether this chat started work in the background
 let auto = false
 let held = null
 let watcher = null
 let background = false
+
+// Fresh helpers: each helper's last step's size; each tracked helper's job ({ prompt, description,
+// subagentType, restarts }, the prompt the first helper's); the jobs a fresh helper is about to
+// start with, by its prompt; the helpers told to stop; the helpers running in the background
+const helperSize = new Map()
+const jobs = new Map()
+const freshJobs = new Map()
+const stopping = new Set()
+const stoppedFresh = new Set()
+const running = new Set()
 
 // The line Fewer wrote, NOT_INSTALLED, or '' (none); whether it is the text of line.json
 let line = ''
@@ -96,6 +123,8 @@ export function register(on) {
     hosted = info?.isHosted === true
     size = (await chatSize($)) ?? 0
     await refresh($)
+    // (a first message may start a long helper before any reply ends)
+    auto = await autoOn($)
     // Fewer writes line.json in the background: the new text is picked up with no turn. And a
     // compaction takes the chat's size away with no measure (only taken away here: the measure
     // after each reply sets it)
@@ -133,11 +162,93 @@ export function register(on) {
     return { drop: `Fewer: this chat re-reads ${short(size)} tokens a reply, so your message goes to a fresh chat; where you were is carried over` }
   })
 
-  // Work started in the background: a /clear would stop it, so this chat is not cleared
-  on('tool.call', { tool: ['Bash', 'Agent', 'Monitor'] }, ($, e, next) => {
-    // (the tool's arguments sit beside `tool`: e.run_in_background for Bash and Agent)
+  // Work started in the background: a /clear would stop it, so this chat is not cleared (a
+  // helper: while it runs, from agent.spawn to its report)
+  on('tool.call', { tool: ['Bash', 'Monitor'] }, ($, e, next) => {
+    // (the tool's arguments sit beside `tool`: e.run_in_background for Bash)
     if (!e.agentId && (e.tool === 'Monitor' || e.run_in_background === true)) background = true
     return next(e)
+  })
+
+  // Fresh helpers: each helper the main chat starts, its job noted (a fresh one's: its first
+  // helper's job, its count of restarts), and the ones in the background as running
+  on('agent.spawn', async ($, e, next) => {
+    const result = await next(e)
+    const id = result?.agentId
+    if (!id) return result
+    if (e.background) running.add(id)
+    // (a fresh helper's job, found in its prompt: Fewer's helper recipe may have added to it)
+    const key = typeof e.prompt === 'string' ? [...freshJobs.keys()].find((k) => e.prompt.includes(k)) : undefined
+    if (key !== undefined) {
+      jobs.set(id, freshJobs.get(key))
+      freshJobs.delete(key)
+    } else if (!e.fork && !e.name && !e.parentAgentId && e.subagentType !== 'fork') {
+      jobs.set(id, { prompt: e.prompt, description: e.description, subagentType: e.subagentType, restarts: 0 })
+    }
+    return result
+  })
+
+  // Fresh helpers: each step of a helper, its size (a helper's steps only: the matcher)
+  on('turn.step', { agentId: /./ }, async function* ($, e, next) {
+    const result = yield* next(e)
+    if (result?.usage) helperSize.set(e.agentId, tokensOf(result.usage))
+    return result
+  })
+
+  // Fresh helpers: a helper past HELPER_AT, its tool calls refused until it ends with its note
+  on('tool.call', { agentId: /./ }, ($, e, next) => {
+    const job = jobs.get(e.agentId)
+    const n = helperSize.get(e.agentId) ?? 0
+    if (!auto || !job || n < HELPER_AT || job.restarts >= HELPER_RESTARTS) return next(e)
+    stopping.add(e.agentId)
+    return {
+      deny:
+        `Fewer: this helper's chat re-reads ${short(n)} tokens a step, so a fresh helper goes on with the job. ` +
+        'Stop now and call no more tools: reply with only a short note for it, of what is done, what is left and every fact found so far ' +
+        '(those of any earlier note too), with file paths and line numbers.',
+    }
+  })
+
+  // Fresh helpers: a stopped helper's note becomes a fresh helper's job, and its report is the
+  // fresh one's. The fresh helpers run one after another from here, never one inside another
+  // (Claude Code refuses helpers nested past 3): one that is stopped in its turn hands its note
+  // back to this loop
+  on('agent.report', async ($, e, next) => {
+    running.delete(e.agentId)
+    const job = jobs.get(e.agentId)
+    if (!stopping.has(e.agentId) || !job) return next(e)
+    stopping.delete(e.agentId)
+    // (stopped by the person, or failed: as it is)
+    if (e.status !== 'completed') return next(e)
+    // (a fresh helper stopped in its turn: its note goes back to the loop that started it)
+    if (job.fresh) {
+      stoppedFresh.add(e.agentId)
+      return next(e)
+    }
+    let note = e.text
+    for (let k = 1; k <= HELPER_RESTARTS; k++) {
+      const prompt = job.prompt + NOTE_INTRO + note
+      freshJobs.set(prompt, { ...job, restarts: k, fresh: true })
+      $.ui.toast(`Fewer: a helper's chat grew long; a fresh helper goes on from its note (${k} of ${HELPER_RESTARTS})`, { timeoutMs: 6000 })
+      let ran
+      try {
+        ran = await $.agent.call({ tool: 'Agent', input: { description: job.description, subagent_type: job.subagentType, run_in_background: false, prompt } })
+      } catch (err) {
+        // (a hook's refusal rejects, named "<plugin>: $.agent.call: <reason>": the reason)
+        ran = { deny: String(err?.message ?? err).replace(/^[^:]*: \$\.agent\.call: /, '') }
+      }
+      freshJobs.delete(prompt)
+      const report = reportOf(ran)
+      if (report === null) {
+        const why = String(ran?.deny ?? (typeof ran?.text === 'string' ? ran.text : 'no report')).slice(0, 200)
+        return { text: `Fewer stopped this helper because its chat had grown long, and could not start a fresh one (${why}). The note of where it stopped:\n${note}` }
+      }
+      const id = ran.result?.agentId
+      if (!(id && stoppedFresh.has(id))) return { text: report }
+      stoppedFresh.delete(id)
+      note = report
+    }
+    return { text: note }
   })
 
   // After each reply of the main conversation, the chat's size (a subagent's turn raises none)
@@ -152,6 +263,7 @@ export function register(on) {
     if (e.reason === 'clear' || e.reason === 'resume') {
       size = 0
       background = false
+      running.clear()
       draw($)
     }
     return next(e)
@@ -201,7 +313,7 @@ async function autoOn($) {
 
 // Whether this message goes to a fresh chat (the header's rules)
 function clearsFirst(e) {
-  if (!auto || !watcher || held !== null || background || size < AUTO_AT) return false
+  if (!auto || !watcher || held !== null || background || running.size > 0 || size < AUTO_AT) return false
   if (!AUTO_KINDS.includes(e.origin?.kind) || e.command || e.isMeta || e.turnId || e.attachments?.length) return false
   const text = typeof e.text === 'string' ? e.text.trim() : ''
   if (/^[/!#]/.test(text) || /(^|\s)@\S/.test(text)) return false
@@ -239,6 +351,30 @@ async function resend($) {
   } finally {
     held = null
   }
+}
+
+// A step's size, as Claude Code counts a chat's: input, cache read and cache written together
+function tokensOf(usage) {
+  return (usage.input_tokens ?? 0) + (usage.cache_read_input_tokens ?? 0) + (usage.cache_creation_input_tokens ?? 0)
+}
+
+// A fresh helper's report: the text of its result (Claude Code's own note of the tools it used
+// left out); null where it did not run (refused, or no report)
+function reportOf(ran) {
+  // (refused, an error, or a helper that did not complete, such as Claude Code's nesting limit)
+  if (!ran || ran.deny !== undefined || ran.isError === true) return null
+  if (typeof ran.result?.status === 'string' && ran.result.status !== 'completed') return null
+  if (typeof ran.text === 'string' && /^\s*Subagent nesting limit reached/.test(ran.text)) return null
+  const content = Array.isArray(ran.result?.content) ? ran.result.content : null
+  if (content) {
+    const text = content
+      .filter((b) => b?.type === 'text' && typeof b.text === 'string' && !b.text.startsWith('<tools-used-before-summary>'))
+      .map((b) => b.text)
+      .join('\n')
+      .trim()
+    if (text) return text
+  }
+  return typeof ran.text === 'string' && ran.text.trim() ? ran.text : null
 }
 
 // ------------------------------------------------------------------ the line

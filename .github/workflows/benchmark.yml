@@ -23,7 +23,7 @@ on:
         description: "the model (the main page's numbers are claude-opus-5-5's)"
         default: "claude-opus-5-5"
       setups:
-        description: "setups (claude,fewer: the main page's; fewer-old: a chat begun before Fewer was on, reopened with it; fewer-short: Fewer with a 150,000 autoCompactWindow, for the long tasks L1,L2; fewer-clear: Fewer with /clear before each new task, for the workday L3; fewer-auto: Fewer whose plugin clears long chats itself, for L3; fewer-rules: Fewer with its agents loading CLAUDE.md, needs claude_md yes)"
+        description: "setups (claude,fewer: the main page's; fewer-old: a chat begun before Fewer was on, reopened with it; fewer-short: Fewer with a 150,000 autoCompactWindow, for the long tasks L1,L2; fewer-clear: Fewer with /clear before each new task, for the workday L3; fewer-auto: Fewer whose plugin clears long chats itself, for L3; fewer-plugin: Fewer and its plugin with its defaults, any task; fewer-rules: Fewer with its agents loading CLAUDE.md, needs claude_md yes)"
         default: "claude,fewer"
       claude_code:
         description: "the Claude Code version, such as 2.1.332 (the main page's numbers are 2.1.332's); its results are named for it"

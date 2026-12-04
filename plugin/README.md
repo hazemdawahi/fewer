@@ -53,8 +53,15 @@ search tools find anything in it.
 It leaves in the chat: a short reply (under 4 words, such as "yes", which answers the last
 reply), a slash command, a message with a picture or an `@file`, a message sent while Claude is
 working, and every message of a chat that started work in the background (a `/clear` would stop
-it). If the message cannot be sent again, it goes back into the prompt box. `fewer autoclear off`
-turns it off; with Fewer off it does nothing.
+it, a helper still running included). If the message cannot be sent again, it goes back into
+the prompt box. `fewer autoclear off` turns it off; with Fewer off it does nothing.
+
+The same goes for helpers (subagents), with the same switch: once one step of a helper reads
+100,000 tokens, the plugin stops it (its next tool calls are refused, so it ends with a short
+note of what is done, what is left and what it found) and runs the same job in a fresh helper
+that goes on from the note. Up to 4 fresh helpers a job, one after another; Claude waits as for
+any helper and gets one report, the last one's. Forks, teammates, a helper's own helpers and
+helpers you stop are left alone.
 
 ## What `/fewer-install` runs
 

@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- Fresh helpers: a helper (subagent) re-reads its whole chat every step too. Once one step of a
+  helper reads 100K tokens, Fewer's plugin stops it (its next tool calls are refused, so it ends
+  with a short note of what is done, what is left and what it found) and runs the same job in a
+  fresh helper that goes on from the note. Up to 4 fresh helpers a job, one after another; the
+  main chat waits as for any helper and gets one report, the last one's. Forks, teammates, a
+  helper's own helpers and helpers you stop are left alone. The same switch as fresh chats:
+  `fewer autoclear off` turns both off.
+- Fresh chats wait while a helper runs in the background (helpers run there by default since
+  Claude Code 2.1.3xx), so a fresh chat never cuts off a helper's report.
+
 ## 1.2.17 (2026-12-04)
 
 - Fresh chats by themselves: Fewer's plugin does the `/clear` for you. Once a chat re-reads 80K
