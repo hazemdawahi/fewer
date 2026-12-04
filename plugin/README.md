@@ -56,12 +56,17 @@ working, and every message of a chat that started work in the background (a `/cl
 it, a helper still running included). If the message cannot be sent again, it goes back into
 the prompt box. `fewer autoclear off` turns it off; with Fewer off it does nothing.
 
-The same goes for helpers (subagents), with the same switch: once one step of a helper reads
-100,000 tokens, the plugin stops it (its next tool calls are refused, so it ends with a short
+For helpers (subagents) the same can be turned on, with `fresh_helpers = on` in Fewer's config
+(off by default: on our long helper benchmark it cost more, as a fresh helper redoes work): once
+one step of a helper reads 200,000 tokens, the plugin stops it (its next tool calls are refused, so it ends with a short
 note of what is done, what is left and what it found) and runs the same job in a fresh helper
 that goes on from the note. Up to 4 fresh helpers a job, one after another; Claude waits as for
 any helper and gets one report, the last one's. Forks, teammates, a helper's own helpers and
 helpers you stop are left alone.
+
+And when Claude starts several helpers in the background at once, the plugin holds their reports
+until the last one is done and hands them over in one message, each as its helper wrote it, so
+the main chat reads its whole chat once instead of once a helper.
 
 ## What `/fewer-install` runs
 

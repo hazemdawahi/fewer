@@ -31,7 +31,9 @@
 // while Claude works, and every message of a chat that started work in the background (a /clear
 // would stop it, a helper still running included). Fewer off: nothing.
 //
-// Fresh helpers (1.2.18; with fresh chats, the same switch): a helper (a subagent the main chat
+// Fresh helpers (1.2.18; off unless Fewer's config says `fresh_helpers = on`: on the long helper
+// job of bench.py, A1, they cost more, 770K tokens a run against 167K, as today's helpers finish
+// near 100K and a fresh one redoes work): a helper (a subagent the main chat
 // started with the Agent tool) re-reads its whole chat every step too. Once one of its steps read
 // HELPER_AT tokens (turn.step's usage), its next tool calls are refused with "stop now and reply
 // with a short note for a fresh helper", so it ends with that note. At its report (agent.report)
@@ -41,6 +43,11 @@
 // helper and reads one report. At most HELPER_RESTARTS fresh helpers a job; a helper the person
 // stopped, a fork, a teammate and a helper's own helpers are left alone; where the fresh helper
 // cannot start, the main chat gets the note with why.
+//
+// Helpers together (1.2.18; the same switch): each background helper's report wakes the main
+// chat, and each wake re-reads it. The reports of the background helpers one main-chat turn
+// started are held ({ consumed }) until the last of them is done; its report carries them all,
+// each as its helper wrote it. A helper alone, or in the foreground, reports as it is.
 //
 // /fewer-install shows the one-line install it runs, asks yes or no, and only on a yes runs it:
 // the same command as Fewer's README. Then it says what the install left: Fewer installed and on
@@ -83,13 +90,14 @@ const WATCH_MS = 250
 
 // Fresh helpers: the size of a helper's step from which it is stopped (tokens); how many fresh
 // helpers a job may have; the line before the note in a fresh helper's job
-const HELPER_AT = 100000
+const HELPER_AT = 200000
 const HELPER_RESTARTS = 4
 const NOTE_INTRO = '\n\nA helper before you did part of this job and stopped, as Fewer asked, because its chat had grown long. Its note of what is done, what is left and the facts found; go on from it, without doing again what it did:\n'
 
 // Fewer's own /clear: on (autoOn); the message held back until
 // the watcher sends it again; the watcher; whether this chat started work in the background
 let auto = false
+let freshOn = false
 let held = null
 let watcher = null
 let background = false
@@ -103,6 +111,12 @@ const freshJobs = new Map()
 const stopping = new Set()
 const stoppedFresh = new Set()
 const running = new Set()
+
+// Helpers together: the main chat's turn now; the background helpers each turn started (the ones
+// still running, and the reports held: { description, text }); each such helper's turn and job
+let mainTurn = null
+const batches = new Map()
+const batchOf = new Map()
 
 // The line Fewer wrote, NOT_INSTALLED, or '' (none); whether it is the text of line.json
 let line = ''
@@ -177,6 +191,16 @@ export function register(on) {
     const id = result?.agentId
     if (!id) return result
     if (e.background) running.add(id)
+    // (the switches read here too: a first message's helpers start before any reply has ended)
+    auto = await autoOn($)
+    freshOn = auto && (await freshHelpersOn($))
+    // (helpers together: the main chat's background helpers, by the turn that started them)
+    if (auto && e.background && !e.fork && !e.name && !e.parentAgentId && e.subagentType !== 'fork' && mainTurn) {
+      const batch = batches.get(mainTurn) ?? { open: new Set(), held: [] }
+      batch.open.add(id)
+      batches.set(mainTurn, batch)
+      batchOf.set(id, { turn: mainTurn, description: e.description })
+    }
     // (a fresh helper's job, found in its prompt: Fewer's helper recipe may have added to it)
     const key = typeof e.prompt === 'string' ? [...freshJobs.keys()].find((k) => e.prompt.includes(k)) : undefined
     if (key !== undefined) {
@@ -199,7 +223,7 @@ export function register(on) {
   on('tool.call', { agentId: /./ }, ($, e, next) => {
     const job = jobs.get(e.agentId)
     const n = helperSize.get(e.agentId) ?? 0
-    if (!auto || !job || n < HELPER_AT || job.restarts >= HELPER_RESTARTS) return next(e)
+    if (!auto || !freshOn || !job || n < HELPER_AT || job.restarts >= HELPER_RESTARTS) return next(e)
     stopping.add(e.agentId)
     return {
       deny:
@@ -209,46 +233,17 @@ export function register(on) {
     }
   })
 
-  // Fresh helpers: a stopped helper's note becomes a fresh helper's job, and its report is the
-  // fresh one's. The fresh helpers run one after another from here, never one inside another
-  // (Claude Code refuses helpers nested past 3): one that is stopped in its turn hands its note
-  // back to this loop
+  // A helper's report: a fresh helper's when Fewer stopped it (freshReport), then held with the
+  // other helpers started with it until the last is done (together)
   on('agent.report', async ($, e, next) => {
     running.delete(e.agentId)
-    const job = jobs.get(e.agentId)
-    if (!stopping.has(e.agentId) || !job) return next(e)
-    stopping.delete(e.agentId)
-    // (stopped by the person, or failed: as it is)
-    if (e.status !== 'completed') return next(e)
-    // (a fresh helper stopped in its turn: its note goes back to the loop that started it)
-    if (job.fresh) {
-      stoppedFresh.add(e.agentId)
-      return next(e)
-    }
-    let note = e.text
-    for (let k = 1; k <= HELPER_RESTARTS; k++) {
-      const prompt = job.prompt + NOTE_INTRO + note
-      freshJobs.set(prompt, { ...job, restarts: k, fresh: true })
-      $.ui.toast(`Fewer: a helper's chat grew long; a fresh helper goes on from its note (${k} of ${HELPER_RESTARTS})`, { timeoutMs: 6000 })
-      let ran
-      try {
-        ran = await $.agent.call({ tool: 'Agent', input: { description: job.description, subagent_type: job.subagentType, run_in_background: false, prompt } })
-      } catch (err) {
-        // (a hook's refusal rejects, named "<plugin>: $.agent.call: <reason>": the reason)
-        ran = { deny: String(err?.message ?? err).replace(/^[^:]*: \$\.agent\.call: /, '') }
-      }
-      freshJobs.delete(prompt)
-      const report = reportOf(ran)
-      if (report === null) {
-        const why = String(ran?.deny ?? (typeof ran?.text === 'string' ? ran.text : 'no report')).slice(0, 200)
-        return { text: `Fewer stopped this helper because its chat had grown long, and could not start a fresh one (${why}). The note of where it stopped:\n${note}` }
-      }
-      const id = ran.result?.agentId
-      if (!(id && stoppedFresh.has(id))) return { text: report }
-      stoppedFresh.delete(id)
-      note = report
-    }
-    return { text: note }
+    return together(e, await freshReport($, e, next))
+  })
+
+  // Helpers together: the main chat's turn, for the helpers it starts
+  on('turn.start', async ($, e, next) => {
+    if (!e.agentId) mainTurn = e.turnId
+    return next(e)
   })
 
   // After each reply of the main conversation, the chat's size (a subagent's turn raises none)
@@ -311,6 +306,18 @@ async function autoOn($) {
   }
 }
 
+// Whether fresh helpers are on: `fresh_helpers = on` in Fewer's config (off unless it says so)
+async function freshHelpersOn($) {
+  try {
+    const dir = await store($)
+    const file = dir ? join(dir, 'config') : ''
+    if (!file || !(await $.fs.exists(file))) return false
+    return setting(await $.fs.read(file), 'fresh_helpers').split('#')[0].trim().toLowerCase() === 'on'
+  } catch {
+    return false
+  }
+}
+
 // Whether this message goes to a fresh chat (the header's rules)
 function clearsFirst(e) {
   if (!auto || !watcher || held !== null || background || running.size > 0 || size < AUTO_AT) return false
@@ -351,6 +358,69 @@ async function resend($) {
   } finally {
     held = null
   }
+}
+
+// Fresh helpers: a stopped helper's note becomes a fresh helper's job, and its report is the
+// fresh one's. The fresh helpers run one after another from here, never one inside another
+// (Claude Code refuses helpers nested past 3): one that is stopped in its turn hands its note
+// back to this loop
+async function freshReport($, e, next) {
+  const job = jobs.get(e.agentId)
+  if (!stopping.has(e.agentId) || !job) return next(e)
+  stopping.delete(e.agentId)
+  // (stopped by the person, or failed: as it is)
+  if (e.status !== 'completed') return next(e)
+  // (a fresh helper stopped in its turn: its note goes back to the loop that started it)
+  if (job.fresh) {
+    stoppedFresh.add(e.agentId)
+    return next(e)
+  }
+  let note = e.text
+  for (let k = 1; k <= HELPER_RESTARTS; k++) {
+    const prompt = job.prompt + NOTE_INTRO + note
+    freshJobs.set(prompt, { ...job, restarts: k, fresh: true })
+    $.ui.toast(`Fewer: a helper's chat grew long; a fresh helper goes on from its note (${k} of ${HELPER_RESTARTS})`, { timeoutMs: 6000 })
+    let ran
+    try {
+      ran = await $.agent.call({ tool: 'Agent', input: { description: job.description, subagent_type: job.subagentType, run_in_background: false, prompt } })
+    } catch (err) {
+      // (a hook's refusal rejects, named "<plugin>: $.agent.call: <reason>": the reason)
+      ran = { deny: String(err?.message ?? err).replace(/^[^:]*: \$\.agent\.call: /, '') }
+    }
+    freshJobs.delete(prompt)
+    const report = reportOf(ran)
+    if (report === null) {
+      const why = String(ran?.deny ?? (typeof ran?.text === 'string' ? ran.text : 'no report')).slice(0, 200)
+      return { text: `Fewer stopped this helper because its chat had grown long, and could not start a fresh one (${why}). The note of where it stopped:\n${note}` }
+    }
+    const id = ran.result?.agentId
+    if (!(id && stoppedFresh.has(id))) return { text: report }
+    stoppedFresh.delete(id)
+    note = report
+  }
+  return { text: note }
+}
+
+// Helpers together: a background helper's report, `result` as the hooks beneath answered it. While
+// others the same turn started still run, it is held (consumed: the main chat is not woken for
+// it); the last one's carries every report held, so the main chat reads them all in one turn
+function together(e, result) {
+  const at = batchOf.get(e.agentId)
+  if (!at || result?.consumed !== undefined || typeof result?.text !== 'string') return result
+  batchOf.delete(e.agentId)
+  const batch = batches.get(at.turn)
+  if (!batch) return result
+  batch.open.delete(e.agentId)
+  const mine = { description: at.description, text: result.text }
+  if (batch.open.size > 0) {
+    batch.held.push(mine)
+    return { consumed: 'Fewer holds this report until the other helpers started with it are done: they reach the main chat in one message' }
+  }
+  batches.delete(at.turn)
+  if (batch.held.length === 0) return result
+  const all = [...batch.held, mine]
+  const parts = all.map((h) => `[the helper "${h.description}"]\n${h.text}`)
+  return { ...result, text: `Fewer held the reports of the ${all.length} helpers started together, so they reach you in one message. Each report, as its helper wrote it:\n\n${parts.join('\n\n')}` }
 }
 
 // A step's size, as Claude Code counts a chat's: input, cache read and cache written together

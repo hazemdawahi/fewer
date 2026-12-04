@@ -610,21 +610,21 @@ const refused = (r: any) => said(r).includes("Fewer: this helper's chat")
 
 const reportOf = (text: string, agentId: string, status = 'completed') => ({ agentId, subagentType: 'general-purpose', provider: { plugin: 'engine', tier: 'core' }, status, text })
 
-test('fresh helpers: a helper past 100K a step is stopped, and a fresh one goes on from its note', async ($, on) => {
+test('fresh helpers (fresh_helpers = on): a helper past 200K a step is stopped, and a fresh one goes on from its note', async ($, on) => {
   mock.clock(on)
-  machine(on, { '/home/u/.fewer': '', '/home/u/.fewer/config': 'savers.on = 2026-12-04\n' }, { HOME: '/home/u' })
+  machine(on, { '/home/u/.fewer': '', '/home/u/.fewer/config': 'savers.on = 2026-12-04\nfresh_helpers = on\n' }, { HOME: '/home/u' })
   chat(on)
   const { calls, ran } = helpers(on, $, (p) => ({ size: 20000, text: 'DONE after ' + (p.match(/NOTE-\w+/g) ?? []).join(',') }))
   await start($)
   const { agentId } = await $.agent.spawn(spawnOf('SK-JOB review ledger/l01.py to l40.py'))
   expect(agentId).toBe('a1')
-  // (under 100K: its tools run; the step's 1 input token makes it 99,999)
-  await helperStep($, 'a1', 99998)
+  // (under 200K: its tools run; the step's 1 input token makes it 199,999)
+  await helperStep($, 'a1', 199998)
   expect(refused(await $.tool.call({ tool: 'Bash', command: 'cat l01.py', agentId: 'a1' } as any))).toBe(false)
-  await helperStep($, 'a1', 120000)
+  await helperStep($, 'a1', 240000)
   const denied = await $.tool.call({ tool: 'Bash', command: 'cat l02.py', agentId: 'a1' } as any)
   expect(refused(denied)).toBe(true)
-  expect(said(denied)).toContain("Fewer: this helper's chat re-reads 120K tokens a step, so a fresh helper goes on with the job. Stop now")
+  expect(said(denied)).toContain("Fewer: this helper's chat re-reads 240K tokens a step, so a fresh helper goes on with the job. Stop now")
   // (the main chat's own tools are never refused)
   expect(refused(await $.tool.call({ tool: 'Bash', command: 'ls' } as any))).toBe(false)
   const report = await $.agent.report(reportOf('NOTE-A: l01 done', 'a1') as any)
@@ -636,17 +636,17 @@ test('fresh helpers: a helper past 100K a step is stopped, and a fresh one goes 
   expect(ran).toEqual(['a1:Bash', 'main:Bash', 'a2:Bash'])
 })
 
-test('fresh helpers: at most 4 a job; a stopped or failed helper, a fork and a helper of a helper are left alone; off: none', async ($, on) => {
+test('fresh helpers: at most 4 a job; a stopped or failed helper, a fork and a helper of a helper are left alone; off (the default): none', async ($, on) => {
   mock.clock(on)
-  const files: Files = { '/home/u/.fewer': '', '/home/u/.fewer/config': 'savers.on = 2026-12-04\n' }
+  const files: Files = { '/home/u/.fewer': '', '/home/u/.fewer/config': 'savers.on = 2026-12-04\nfresh_helpers = on # mine\n' }
   machine(on, files, { HOME: '/home/u' })
   chat(on)
   // (every fresh helper grows long too: the first 3 are stopped and hand back their notes; the
   // 4th, the last a job may have, is not stopped)
-  const { calls } = helpers(on, $, (p, n) => ({ size: 150000, text: `NOTE-${n}` }))
+  const { calls } = helpers(on, $, (p, n) => ({ size: 250000, text: `NOTE-${n}` }))
   await start($)
   await $.agent.spawn(spawnOf('SK-JOB long'))
-  await helperStep($, 'a1', 150000)
+  await helperStep($, 'a1', 250000)
   expect(refused(await $.tool.call({ tool: 'Bash', command: 'x', agentId: 'a1' } as any))).toBe(true)
   const last = await $.agent.report(reportOf('NOTE-0', 'a1') as any)
   expect(last.text).toBe('NOTE-4')
@@ -658,7 +658,7 @@ test('fresh helpers: at most 4 a job; a stopped or failed helper, a fork and a h
   }
   // a helper the person stopped: no fresh one
   await $.agent.spawn(spawnOf('SK-JOB two'))
-  await helperStep($, 'a6', 150000)
+  await helperStep($, 'a6', 250000)
   expect(refused(await $.tool.call({ tool: 'Bash', command: 'x', agentId: 'a6' } as any))).toBe(true)
   expect((await $.agent.report(reportOf('half', 'a6', 'stopped') as any)).text).toBe('half')
   // a fork and a helper's own helper: never stopped
@@ -668,26 +668,60 @@ test('fresh helpers: at most 4 a job; a stopped or failed helper, a fork and a h
     await helperStep($, a, 300000)
     expect(refused(await $.tool.call({ tool: 'Bash', command: 'x', agentId: a } as any))).toBe(false)
   }
-  // off: none
-  files['/home/u/.fewer/config'] = 'savers.on = 2026-12-04\nautoclear = off\n'
+  // off: autoclear off, and no fresh_helpers line (the default)
+  files['/home/u/.fewer/config'] = 'savers.on = 2026-12-04\nautoclear = off\nfresh_helpers = on\n'
   await $.turn.complete({ turnId: 't', answer: 'ok', durationMs: 5, isAborted: false, usage: usage(1000) })
   await $.agent.spawn(spawnOf('SK-JOB three'))
   await helperStep($, 'a9', 300000)
   expect(refused(await $.tool.call({ tool: 'Bash', command: 'x', agentId: 'a9' } as any))).toBe(false)
+  files['/home/u/.fewer/config'] = 'savers.on = 2026-12-04\n'
+  await $.agent.spawn(spawnOf('SK-JOB four'))
+  await helperStep($, 'a10', 300000)
+  expect(refused(await $.tool.call({ tool: 'Bash', command: 'x', agentId: 'a10' } as any))).toBe(false)
   expect(calls.length).toBe(4)
 })
 
 test('fresh helpers: where the fresh helper cannot start, the main chat gets the note and why', async ($, on) => {
   mock.clock(on)
-  machine(on, { '/home/u/.fewer': '', '/home/u/.fewer/config': 'savers.on = 2026-12-04\n' }, { HOME: '/home/u' })
+  machine(on, { '/home/u/.fewer': '', '/home/u/.fewer/config': 'savers.on = 2026-12-04\nfresh_helpers = on\n' }, { HOME: '/home/u' })
   chat(on)
-  helpers(on, $, () => 'never', 'a Stop stands')
+  helpers(on, $, () => ({ size: 0, text: 'never' }), 'a Stop stands')
   await start($)
   await $.agent.spawn(spawnOf('SK-JOB'))
-  await helperStep($, 'a1', 200000)
+  await helperStep($, 'a1', 250000)
   await $.tool.call({ tool: 'Bash', command: 'x', agentId: 'a1' } as any)
   const r = await $.agent.report(reportOf('NOTE-A: half done', 'a1') as any)
   expect(r.text).toBe('Fewer stopped this helper because its chat had grown long, and could not start a fresh one (a Stop stands). The note of where it stopped:\nNOTE-A: half done')
+})
+
+test('helpers together: reports of helpers one turn started reach the main chat in one message', async ($, on) => {
+  mock.clock(on)
+  machine(on, { '/home/u/.fewer': '', '/home/u/.fewer/config': 'savers.on = 2026-12-04\n' }, { HOME: '/home/u' })
+  chat(on)
+  helpers(on, $, () => ({ size: 1000, text: 'x' }))
+  on('turn.start', ($x: unknown, e: any) => ({ turnId: e.turnId }))
+  await start($)
+  await $.turn.start({ turnId: 'm1', text: 'review the four parts' } as any)
+  for (const p of ['part one', 'part two', 'part three']) await $.agent.spawn({ ...spawnOf('SK-JOB ' + p), description: p })
+  // (the first two held: the main chat is not woken for them)
+  expect((await $.agent.report(reportOf('ONE', 'a1') as any)).consumed).toContain('Fewer holds this report')
+  expect((await $.agent.report(reportOf('TWO', 'a2') as any)).consumed).toContain('Fewer holds this report')
+  const last = await $.agent.report(reportOf('THREE', 'a3') as any)
+  expect(last.text).toBe('Fewer held the reports of the 3 helpers started together, so they reach you in one message. Each report, as its helper wrote it:\n\n[the helper "part one"]\nONE\n\n[the helper "part two"]\nTWO\n\n[the helper "part three"]\nTHREE')
+  // a helper alone in its turn, and helpers of two turns: as they come
+  await $.turn.start({ turnId: 'm2', text: 'one more' } as any)
+  await $.agent.spawn({ ...spawnOf('SK-JOB alone'), description: 'alone' })
+  expect((await $.agent.report(reportOf('ALONE', 'a4') as any)).text).toBe('ALONE')
+  await $.agent.spawn({ ...spawnOf('SK-JOB first'), description: 'first' })
+  await $.turn.start({ turnId: 'm3', text: 'and another' } as any)
+  await $.agent.spawn({ ...spawnOf('SK-JOB second'), description: 'second' })
+  expect((await $.agent.report(reportOf('FIRST', 'a5') as any)).text).toBe('FIRST')
+  expect((await $.agent.report(reportOf('SECOND', 'a6') as any)).text).toBe('SECOND')
+  // a foreground helper is never held
+  await $.turn.start({ turnId: 'm4', text: 'two in front' } as any)
+  await $.agent.spawn({ ...spawnOf('SK-JOB f1', false), description: 'f1' })
+  await $.agent.spawn({ ...spawnOf('SK-JOB f2', false), description: 'f2' })
+  expect((await $.agent.report(reportOf('F1', 'a7') as any)).text).toBe('F1')
 })
 
 test('fresh chats wait while a helper runs in the background', async ($, on) => {

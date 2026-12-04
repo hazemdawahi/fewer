@@ -2,13 +2,18 @@
 
 ## Unreleased
 
-- Fresh helpers: a helper (subagent) re-reads its whole chat every step too. Once one step of a
-  helper reads 100K tokens, Fewer's plugin stops it (its next tool calls are refused, so it ends
-  with a short note of what is done, what is left and what it found) and runs the same job in a
-  fresh helper that goes on from the note. Up to 4 fresh helpers a job, one after another; the
-  main chat waits as for any helper and gets one report, the last one's. Forks, teammates, a
-  helper's own helpers and helpers you stop are left alone. The same switch as fresh chats:
-  `fewer autoclear off` turns both off.
+- Fresh helpers, off unless you turn them on (`fresh_helpers = on` in Fewer's config): once one
+  step of a helper (subagent) reads 200K tokens, Fewer's plugin stops it (its next tool calls are
+  refused, so it ends with a short note of what is done, what is left and what it found) and runs
+  the same job in a fresh helper that goes on from the note. Up to 4 fresh helpers a job, one
+  after another; the main chat waits as for any helper and gets one report, the last one's. Off
+  by default because on our long helper benchmark it cost more, not less: today's helpers finish
+  in a few big steps, and a fresh one redoes work.
+- Helpers together: when Claude starts several helpers in the background at once, each report
+  used to wake the main chat on its own, and each wake re-read the whole chat ("2 of 4 helpers
+  done, waiting..."). Fewer's plugin now holds the reports until the last helper of that turn is
+  done and hands them over in one message, each as its helper wrote it. A helper started alone,
+  or in the foreground, reports as before. The same switch: `fewer autoclear off`.
 - Fresh chats wait while a helper runs in the background (helpers run there by default since
   Claude Code 2.1.3xx), so a fresh chat never cuts off a helper's report.
 
