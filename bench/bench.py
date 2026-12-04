@@ -821,8 +821,23 @@ def agents_of(res, config):
         # Fewer asked it for a handoff, and whether it ended with one: its file's text, counted)
         with open(fn, encoding="utf-8", errors="replace") as f:
             text = f.read()
+        # (its tool calls in order, each its tool and the start of its first argument, the first
+        # 40; and the Reads Fewer's plugin refused it: why a read-only helper took many steps)
+        calls = []
+        for line in text.splitlines():
+            if '"tool_use"' not in line:
+                continue
+            try:
+                parts_ = (json.loads(line).get("message") or dict()).get("content") or []
+            except ValueError:
+                continue
+            for b in parts_ if isinstance(parts_, list) else []:
+                if isinstance(b, dict) and b.get("type") == "tool_use":
+                    arg = next(iter((b.get("input") or dict()).values()), "")
+                    calls.append("%s %s" % (b.get("name"), str(arg)[:70]))
         agents.append(dict(kind="workflow agent" if parts[0] == "workflows" else "subagent", tokens=n, when=when, steps=st.get("steps", 0), most=st.get("most", 0),
-                           asked=text.count("this helper's chat is now about"), handed=text.count("HANDOFF: not finished.") > text.count("this helper's chat is now about")))
+                           asked=text.count("this helper's chat is now about"), handed=text.count("HANDOFF: not finished.") > text.count("this helper's chat is now about"),
+                           calls=calls[:40], steered=text.count("Fewer: in this helper, read files with")))
     # (the replies of the main chat and its agents, against what the run's modelUsage counts)
     usage = sum(int(m.get("inputTokens") or 0) + int(m.get("cacheReadInputTokens") or 0) + int(m.get("cacheCreationInputTokens") or 0)
                 for m in (res.get("modelUsage") or {}).values())
@@ -860,7 +875,8 @@ def agents_of(res, config):
     return dict(n=len(agents), kinds=kinds, tokens=sum(a["tokens"] for a in agents), main=own, model_usage=usage,
                 steps=sum(a.get("steps", 0) for a in agents), most_read=max([a.get("most", 0) for a in agents] or [0]),
                 asked=sum(1 for a in agents if a.get("asked")), handed=sum(1 for a in agents if a.get("handed")),
-                uncounted=uncounted, most_at_once=most, workflows=len(workflows) + runs, found=bool(main))
+                uncounted=uncounted, most_at_once=most, workflows=len(workflows) + runs, found=bool(main),
+                calls=[a.get("calls") for a in agents if a.get("calls")], steered=sum(a.get("steered", 0) for a in agents))
 
 
 def tokens(res):
