@@ -1,7 +1,13 @@
 # Changelog
 
-## 1.2.15 (2026-12-03)
+## Unreleased
 
+- The smaller start also lists by name only the skills Claude Code shows in every chat that sit
+  in no folder (its own bundled ones: 14 in 2.1.332, about 7,000 characters of every step), as
+  it does for your own skills; each still works and `/name` still types. Fewer reads them from
+  your newest chat; `fewer off` takes them back.
+- Claude sends the command that checks a change in the same message as the change, a step less
+  each time.
 - The smaller start leaves out more of the tools your chats never used: also Monitor,
   SendMessage, the Cron tools, TaskStop and a few account tools, and, once you have 10 chats,
   the worktree tools and NotebookEdit (with Workflow). In a usual chat Claude Code holds back
@@ -39,6 +45,8 @@
   `priceCents`, as Rails apps name money) in whole units too: 36,116,815 (361,168.15). This came
   from our own benchmark: Claude turned a total in cents into dollars by hand wrong in 5 of 115
   runs of its CSV task (36116815 as $360,168.15).
+## 1.2.15 (2026-12-03)
+
 - New: helpers of Claude Code's own kinds (Explore, general-purpose, Plan, a plugin's agents) get
   Fewer's few tool lines when they start (a SubagentStart hook, under 600 characters); Fewer's own
   helpers already carry them. One Explore helper reviewing 20 files: 2.49M tokens without Fewer,
