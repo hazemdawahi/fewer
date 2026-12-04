@@ -2384,7 +2384,7 @@ fn fewer_on(cfg: &[(String, String)]) -> bool {
 fn start_left(places: &Places) -> Option<(Vec<String>, u64)> {
     let file = crate::savers::settings_file(places).ok()?;
     let (_, now) = crate::savers::read(&file).ok()?;
-    let skills = crate::savers::skills_found(file.parent()?);
+    let skills = crate::savers::start_skills(file.parent()?);
     let names = crate::savers::start_plan(&now, &skills);
     let tokens = skills.iter().filter(|s| names.contains(&s.name)).map(|s| s.description as u64).sum::<u64>() / 4;
     (!names.is_empty() && tokens > 0).then_some((names, tokens))
@@ -2564,7 +2564,7 @@ fn smaller_start_on(home: &Path, places: &Places) -> Result<(usize, Option<PathB
     let file = crate::savers::settings_file(places)?;
     let dir = file.parent().ok_or("Claude Code's settings have no folder")?;
     let (was, now) = crate::savers::read(&file).map_err(|e| format!("{}: {e}", file.display()))?;
-    let names = crate::savers::start_plan(&now, &crate::savers::skills_found(dir));
+    let names = crate::savers::start_plan(&now, &crate::savers::start_skills(dir));
     if names.is_empty() {
         return Ok((0, None));
     }

@@ -1092,6 +1092,64 @@ pub fn skills_found(claude_dir: &Path) -> Vec<Skill> {
     out
 }
 
+/// How much of each of the newest chats is read for Claude Code's skill listing (it comes with a
+/// chat's first message), and how many of the newest chats are looked at.
+const LISTING_BYTES: u64 = 2 << 20;
+const LISTING_CHATS: usize = 5;
+
+/// The skills Claude Code listed to Claude in the person's newest chat (its `skill_listing` line:
+/// every skill it shows, its own bundled ones too, which are in no folder; 2.1.332 listed 14 of
+/// them in 7,040 characters of every request's first message, by name only 3,409 with
+/// skillOverrides, S/probes/skills_probe2.py), each with the length of its description there; a
+/// plugin's skills ("plugin:name") left out, as Claude Code applies no override to them. Only the
+/// start of the newest chats is read. None found: none.
+pub fn skills_listed(claude_dir: &Path) -> Vec<Skill> {
+    use std::io::Read;
+    let mut chats: Vec<(std::time::SystemTime, PathBuf)> = Vec::new();
+    for project in fs::read_dir(claude_dir.join("projects")).into_iter().flatten().flatten() {
+        for f in fs::read_dir(project.path()).into_iter().flatten().flatten() {
+            let p = f.path();
+            if p.extension().is_some_and(|e| e == "jsonl")
+                && let Ok(m) = f.metadata()
+                && m.is_file()
+            {
+                chats.push((m.modified().unwrap_or(std::time::UNIX_EPOCH), p));
+            }
+        }
+    }
+    chats.sort_by(|a, b| b.0.cmp(&a.0));
+    for (_, p) in chats.into_iter().take(LISTING_CHATS) {
+        let mut head = Vec::new();
+        if fs::File::open(&p).and_then(|f| f.take(LISTING_BYTES).read_to_end(&mut head)).is_err() {
+            continue;
+        }
+        let text = String::from_utf8_lossy(&head);
+        for line in text.lines().filter(|l| l.contains("\"skill_listing\"")) {
+            let Ok(j) = json::parse(line.as_bytes()) else { continue };
+            let Some(a) = j.get("attachment").filter(|a| a.get("type").and_then(Json::str) == Some("skill_listing")) else { continue };
+            let Some(Json::Arr(names)) = a.get("names") else { continue };
+            let content = a.get("content").and_then(Json::str).unwrap_or("");
+            let described = |n: &str| content.lines().find_map(|l| l.strip_prefix("- ").and_then(|r| r.strip_prefix(n)).and_then(|r| r.strip_prefix(": "))).map_or(0, str::len);
+            return names.iter().filter_map(Json::str).filter(|n| !n.is_empty() && !n.contains(':')).map(|n| Skill { name: n.to_string(), description: described(n) }).collect();
+        }
+    }
+    Vec::new()
+}
+
+/// The skills a smaller start lists by name only: those in Claude Code's folder (skills_found) and
+/// those Claude Code listed in the newest chat (skills_listed: its own bundled ones too), each once,
+/// sorted by name.
+pub fn start_skills(claude_dir: &Path) -> Vec<Skill> {
+    let mut all = skills_found(claude_dir);
+    for s in skills_listed(claude_dir) {
+        if !all.iter().any(|a| a.name == s.name) {
+            all.push(s);
+        }
+    }
+    all.sort_by(|a, b| a.name.cmp(&b.name));
+    all
+}
+
 pub const WORKFLOWS_ENV: &str = "CLAUDE_CODE_DISABLE_WORKFLOWS";
 
 /// The parts of a smaller start that versions before 1.2.0 wrote and this one takes back by
@@ -1183,6 +1241,46 @@ pub fn remove_start(settings: &mut Json, record: &str) -> Vec<String> {
 #[cfg(test)]
 mod start_tests {
     use super::*;
+
+    #[test]
+    fn the_skills_claude_code_listed_in_the_newest_chat() {
+        let d = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target").join("test-tmp").join(format!("{}-listed", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        // no chats: none
+        assert!(skills_listed(&d).is_empty());
+        let p = d.join("projects").join("-w-proj");
+        fs::create_dir_all(&p).unwrap();
+        let listing = |names: &[&str], content: &str| {
+            let names: Vec<String> = names.iter().map(|n| format!("\"{n}\"")).collect();
+            format!("{{\"type\":\"attachment\",\"attachment\":{{\"type\":\"skill_listing\",\"content\":{},\"skillCount\":{},\"isInitial\":true,\"names\":[{}]}}}}\n", json::Json::from(content), names.len(), names.join(","))
+        };
+        // an older chat's listing, then the newest one's: the newest counts; a plugin's skill left
+        // out; each with its description's length where the listing gives it
+        fs::write(p.join("old.jsonl"), listing(&["old-only"], "- old-only: gone")).unwrap();
+        let month = std::time::Duration::from_secs(40 * 86_400);
+        fs::File::options().write(true).open(p.join("old.jsonl")).unwrap().set_modified(std::time::SystemTime::now() - month).unwrap();
+        let newest = format!(
+            "{{\"type\":\"user\",\"message\":{{}}}}\n{}{{\"type\":\"assistant\"}}\n",
+            listing(&["dataviz", "code-review", "expo:native-ui", "loop"], "- dataviz: Use this skill for charts\n- code-review: Review the diff\n- expo:native-ui: a plugin's\n- loop")
+        );
+        fs::write(p.join("new.jsonl"), newest).unwrap();
+        assert_eq!(skills_listed(&d), [
+            Skill { name: "dataviz".into(), description: "Use this skill for charts".len() },
+            Skill { name: "code-review".into(), description: 15 },
+            Skill { name: "loop".into(), description: 0 },
+        ]);
+        // the smaller start's skills: the folder's and the listed ones, each once, by name
+        let put = |rel: &str, text: &str| {
+            let f = d.join(rel);
+            fs::create_dir_all(f.parent().unwrap()).unwrap();
+            fs::write(f, text).unwrap();
+        };
+        put("skills/loop/SKILL.md", "---\nname: loop\ndescription: My own loop.\n---\n");
+        put("skills/verify/SKILL.md", "---\nname: verify\ndescription: Checks.\n---\n");
+        let names: Vec<String> = start_skills(&d).into_iter().map(|s| s.name).collect();
+        assert_eq!(names, ["code-review", "dataviz", "loop", "verify"]);
+        let _ = fs::remove_dir_all(&d);
+    }
 
     #[test]
     fn a_smaller_start_added_and_taken_back() {
