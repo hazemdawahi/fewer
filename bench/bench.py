@@ -835,9 +835,19 @@ def agents_of(res, config):
                 if isinstance(b, dict) and b.get("type") == "tool_use":
                     arg = next(iter((b.get("input") or dict()).values()), "")
                     calls.append("%s %s" % (b.get("name"), str(arg)[:70]))
+        # (its first message: how long, and whether Fewer's read-ahead is in it)
+        first = ""
+        for line in text.splitlines():
+            if '"type":"user"' in line or '"type": "user"' in line:
+                try:
+                    first = json.dumps((json.loads(line).get("message") or dict()).get("content"))
+                except ValueError:
+                    first = ""
+                break
         agents.append(dict(kind="workflow agent" if parts[0] == "workflows" else "subagent", tokens=n, when=when, steps=st.get("steps", 0), most=st.get("most", 0),
                            asked=text.count("this helper's chat is now about"), handed=text.count("HANDOFF: not finished.") > text.count("this helper's chat is now about"),
-                           calls=calls[:40], steered=text.count("Fewer: in this helper, read files with")))
+                           calls=calls[:40], steered=text.count("Fewer: in this helper, read files with"),
+                           first=len(first), ahead="fewer, before you started" in first))
     # (the replies of the main chat and its agents, against what the run's modelUsage counts)
     usage = sum(int(m.get("inputTokens") or 0) + int(m.get("cacheReadInputTokens") or 0) + int(m.get("cacheCreationInputTokens") or 0)
                 for m in (res.get("modelUsage") or {}).values())
@@ -876,7 +886,8 @@ def agents_of(res, config):
                 steps=sum(a.get("steps", 0) for a in agents), most_read=max([a.get("most", 0) for a in agents] or [0]),
                 asked=sum(1 for a in agents if a.get("asked")), handed=sum(1 for a in agents if a.get("handed")),
                 uncounted=uncounted, most_at_once=most, workflows=len(workflows) + runs, found=bool(main),
-                calls=[a.get("calls") for a in agents if a.get("calls")], steered=sum(a.get("steered", 0) for a in agents))
+                calls=[a.get("calls") for a in agents if a.get("calls")], steered=sum(a.get("steered", 0) for a in agents),
+                first=[(a.get("first"), a.get("ahead")) for a in agents if "first" in a])
 
 
 def tokens(res):
