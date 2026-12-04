@@ -498,6 +498,165 @@ test('autoclear on: from 80K a reply, the next message goes to a fresh chat, wor
   expect((await $.prompt.submit({ text: LONG_ASK, ...TYPED })).drop).toBeUndefined()
 })
 
+// The history librarian: a conversation of `n` exchanges, each a call that read a long file and
+// its result, and a Write of a long text, then a few words
+const TRIM_MARK = 'fewer: the history librarian'
+function history(n: number) {
+  const out: any[] = [{ role: 'user', text: 'start the job', toolUses: [], handle: 'h0' }]
+  for (let i = 1; i <= n; i++) {
+    out.push({ role: 'assistant', text: `step ${i}`, toolUses: [{ tool_use_id: `r${i}`, tool: 'Read', input: { file_path: `/w/f${i}.py` }, text: 'x' }], handle: `a${i}` })
+    out.push({ role: 'user', text: '', toolUses: [], toolResults: [{ tool_use_id: `r${i}`, text: `line\n`.repeat(1000), isError: false }], handle: `u${i}` })
+    out.push({ role: 'assistant', text: '', toolUses: [{ tool_use_id: `w${i}`, tool: 'Write', input: { file_path: `/w/n${i}.py`, content: 'y'.repeat(3000) } }], handle: `b${i}` })
+    out.push({ role: 'user', text: '', toolUses: [], toolResults: [{ tool_use_id: `w${i}`, text: 'written', isError: false }], handle: `v${i}` })
+  }
+  return out
+}
+
+test('the history librarian (trim = on): from 60K a reply, old outputs are cut after the reply, every word kept, no summary', async ($, on) => {
+  const clock = mock.clock(on)
+  machine(on, { '/home/u/.fewer': '', '/home/u/.fewer/config': 'trim = on\n' }, { HOME: '/home/u' })
+  chat(on)
+  engine(on)
+  const msgs = history(8)
+  const asked: any[] = []
+  // (Claude Code beneath: its own summary, which the librarian's compaction never reaches)
+  on('session.compact', ($: unknown, e: any) => {
+    asked.push(e)
+    return { messages: [{ role: 'user', text: 'summary', toolUses: [] }] }
+  })
+  await start($)
+  // (under 60K: none)
+  await longChat($, 59999)
+  await clock.advance(250)
+  // (the librarian's own compaction, as the watcher calls it: Claude Code hands it the chat)
+  const r = await $.session.compact({ trigger: 'plugin', instructions: TRIM_MARK, messages: msgs })
+  expect(asked).toEqual([])
+  const got = r.messages
+  expect(got.length).toBe(msgs.length)
+  // (the newest 12 whole, with their handles; a kept result's call kept too)
+  const kept = msgs.length - 12
+  for (let i = kept; i < msgs.length; i++) expect(got[i]).toEqual(msgs[i])
+  // (older: every word kept; long outputs and long written texts cut to their start and a note)
+  for (let i = 0; i < kept; i++) expect(got[i].text).toBe(msgs[i].text)
+  const old = got[2]
+  expect(old.handle).toBeUndefined()
+  expect(old.toolResults[0].tool_use_id).toBe('r1')
+  expect(old.toolResults[0].text.startsWith('line\nline\n')).toBe(true)
+  expect(old.toolResults[0].text).toContain('[Fewer cut the rest of this output from the chat to keep it small (1001 lines, 5000 characters)')
+  expect(got[3].toolUses[0]).toEqual({ tool_use_id: 'w1', tool: 'Write', input: { file_path: '/w/n1.py', content: 'y'.repeat(400) + '\n[Fewer cut the rest of this text from the chat to keep it small (1 lines, 3000 characters): run the command or read the file again if you need it]' } })
+  // (a short result and a call with nothing long: as they were, handles and all)
+  expect(got[4]).toEqual(msgs[4])
+  expect(got[1]).toEqual(msgs[1])
+  // (too little to cut: no trim of the librarian's own; Claude Code's summary is not asked for)
+  const few = await $.session.compact({ trigger: 'plugin', instructions: TRIM_MARK, messages: msgs.slice(0, 13) })
+  expect(few.skip).toBe('Fewer: nothing long enough to cut')
+  expect(asked).toEqual([])
+})
+
+test("the history librarian: Claude Code's own compaction cut the same way while on; off, a /compact, or too little to cut: its summary", async ($, on) => {
+  mock.clock(on)
+  const files: Files = { '/home/u/.fewer': '', '/home/u/.fewer/config': 'trim = on\n' }
+  machine(on, files, { HOME: '/home/u' })
+  chat(on)
+  engine(on)
+  const asked: string[] = []
+  on('session.compact', ($: unknown, e: any) => {
+    asked.push(e.trigger)
+    return { messages: [{ role: 'user', text: 'summary', toolUses: [] }] }
+  })
+  await start($)
+  await longChat($, 90000)
+  const msgs = history(8)
+  const auto = await $.session.compact({ trigger: 'auto', messages: msgs })
+  expect(auto.messages.length).toBe(msgs.length)
+  expect(asked).toEqual([])
+  // (the person's /compact: theirs, as Claude Code makes it)
+  expect((await $.session.compact({ trigger: 'manual', messages: msgs })).messages[0].text).toBe('summary')
+  // (too little to cut)
+  expect((await $.session.compact({ trigger: 'auto', messages: msgs.slice(0, 13) })).messages[0].text).toBe('summary')
+  // (a helper's own)
+  expect((await $.session.compact({ trigger: 'auto', agentId: 'h1', messages: msgs })).messages[0].text).toBe('summary')
+  expect(asked).toEqual(['manual', 'auto', 'auto'])
+  // (off: Claude Code's)
+  files['/home/u/.fewer/config'] = 'trim = off\n'
+  await longChat($, 90000)
+  expect((await $.session.compact({ trigger: 'auto', messages: msgs })).messages[0].text).toBe('summary')
+})
+
+test('the history librarian: /compact once the reply has ended, cut by its own hook; again only 30K later; not under 60K, not while work runs in the background, not when off', async ($, on) => {
+  const clock = mock.clock(on)
+  const files: Files = { '/home/u/.fewer': '', '/home/u/.fewer/config': 'trim = on\nautoclear = on\n' }
+  machine(on, files, { HOME: '/home/u' })
+  chat(on)
+  // (Claude Code beneath: /compact raises the compaction, which the plugin's hook hears; its own
+  // summary is never reached)
+  const commands: string[] = []
+  const results: any[] = []
+  let summaries = 0
+  let release = () => {}
+  on('prompt.submit', ($: unknown, e: any) => ({ text: e.text, origin: e.origin }))
+  on('command.run', async ($: any, e: any) => {
+    commands.push(e.command)
+    if (e.command === 'compact') await new Promise<void>((r) => (release = r))
+    return { text: 'Compacted' }
+  })
+  // (the compaction /compact raises, while the command runs)
+  const compacting = async () => {
+    results.push(await $.session.compact({ trigger: 'manual', messages: history(8) }))
+    release()
+    await clock.advance(1)
+  }
+  on('session.compact', () => {
+    summaries++
+    return { messages: [{ role: 'user', text: 'summary', toolUses: [] }] }
+  })
+  await start($)
+  await longChat($, 59999)
+  await clock.advance(250)
+  expect(commands).toEqual([])
+  await longChat($, 61000)
+  await clock.advance(250)
+  expect(commands).toEqual(['compact'])
+  await compacting()
+  expect(results[0].messages.length).toBe(33)
+  expect(results[0].messages[2].toolResults[0].text).toContain('[Fewer cut the rest of this output')
+  expect(summaries).toBe(0)
+  // (the size it took away sends no message to a fresh chat)
+  expect((await $.prompt.submit({ text: LONG_ASK, ...TYPED })).drop).toBeUndefined()
+  // (the chat measured at 65K after the trim: the next one waits until 95K)
+  await longChat($, 65000)
+  await clock.advance(250)
+  await longChat($, 94999)
+  await clock.advance(250)
+  expect(commands).toEqual(['compact'])
+  await longChat($, 95000)
+  await clock.advance(250)
+  expect(commands).toEqual(['compact', 'compact'])
+  await compacting()
+  expect(results[1].messages.length).toBe(33)
+  expect(summaries).toBe(0)
+  // (the person's own /compact: Claude Code's summary)
+  expect((await $.session.compact({ trigger: 'manual', messages: history(8) })).messages[0].text).toBe('summary')
+  // (off: none)
+  files['/home/u/.fewer/config'] = 'trim = off\n'
+  await longChat($, 200000)
+  await clock.advance(250)
+  expect(commands.length).toBe(2)
+})
+
+test('the history librarian waits while work runs in the background', async ($, on) => {
+  const clock = mock.clock(on)
+  machine(on, { '/home/u/.fewer': '', '/home/u/.fewer/config': 'trim = on\n' }, { HOME: '/home/u' })
+  chat(on)
+  const { commands } = engine(on)
+  on('tool.call', () => ({ result: { stdout: '', stderr: '', interrupted: false } }))
+  await start($)
+  await $.tool.call({ tool: 'Bash', tool_use_id: 'b1', command: 'sleep 100', run_in_background: true })
+  await longChat($, 90000)
+  await clock.advance(250)
+  expect(commands).toEqual([])
+})
+
 test('autoclear keeps in the chat: a short reply, commands, pictures, @files, mid-turn, background work; off: all', async ($, on) => {
   const clock = mock.clock(on)
   const files: Files = { '/home/u/.fewer': '', '/home/u/.fewer/config': 'autoclear = on\n' }

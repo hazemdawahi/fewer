@@ -182,7 +182,11 @@ NOSUB_SETUPS = ("fewer-nosub",)
 # repository, --plugin-dir) with `autoclear = on`: no /clear typed; once the chat re-reads the
 # plugin's AUTO_AT tokens a reply, the plugin holds the next message back, clears the chat itself
 # and sends the message again in the fresh one. For the workday only (--tasks L3).
-AUTO_SETUPS = ("fewer-auto",)
+# "fewer-trim": the same, with the plugin's history librarian (`trim = on`): once the chat re-reads
+# 60K tokens a reply, the plugin runs /compact after the reply and its own hook cuts the old
+# outputs (every word kept, no summary).
+TRIM_SETUPS = ("fewer-trim",)
+AUTO_SETUPS = ("fewer-auto",) + TRIM_SETUPS
 PLUGIN_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "plugin")
 AUTO_DROPPED = "Prompt dropped by a hook: Fewer:"
 # (not in the main page's numbers) "fewer-plugin": Fewer and its plugin as an install with the
@@ -1297,7 +1301,7 @@ def run_all(work, tasks, runs, setups, model, claude, fewer, project, facts):
                         # (Fewer's plugin, and its own /clear turned on in Fewer's config)
                         args += ["--plugin-dir", PLUGIN_DIR]
                         with open(os.path.join(store, "config"), "a") as f:
-                            f.write("autoclear = on\n")
+                            f.write("autoclear = on\n" + ("trim = on\n" if s in TRIM_SETUPS else ""))
                     if s in PLUGIN_SETUPS:
                         # (Fewer's plugin with its defaults)
                         args += ["--plugin-dir", PLUGIN_DIR]

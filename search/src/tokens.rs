@@ -12,7 +12,7 @@
 //! the other side of a switch starts a message of its own. The card compares messages at the
 //! same point in a chat (message n since the chat began or was last compacted: every reply
 //! re-reads the chat so far, so a long chat costs more with or without fewer); the table shows
-//! chats, messages, replies, tokens per message and a chat's first reply. When the chats ran
+//! chats, messages, replies and a chat's first reply. When the chats ran
 //! mostly on one model before fewer and another since (their own replies' `message.model`: not
 //! their helpers', which run on models of their own), the card names each side's model and its
 //! share of those replies' tokens, so that a change of model is not read as fewer's doing.
@@ -717,13 +717,67 @@ fn models_line(before: &Totals, after: &Totals) -> Option<String> {
 /// sides ran mostly different models, each one's (models_line). A chat with fewer that re-reads
 /// HEAVY tokens a reply is named. `saving`: whether Claude Code's chats are being saved now (when
 /// not, the card says so: it does not grow).
+#[cfg(test)]
 pub fn card(scope: &str, periods: &[(String, Option<String>)], before: &Totals, after: &Totals, saving: bool) -> String {
+    card_with(scope, periods, before, after, saving, None)
+}
+
+/// What the map says of the last `days` days (analyze::Map::card_saved): the tokens Claude read
+/// and wrote, about how many Fewer saved, and what more could save (by name, tokens).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Saved {
+    pub days: u64,
+    pub used: u64,
+    pub saved: u64,
+    pub more: Vec<(String, u64)>,
+}
+
+impl Saved {
+    /// A part of what the tokens would have been without Fewer (used and saved), in whole percent.
+    pub fn pct(&self, part: u64) -> u64 {
+        let all = (self.used + self.saved).max(1);
+        (part.saturating_mul(100) + all / 2) / all
+    }
+
+    /// "the last 7 days".
+    fn days_words(&self) -> String {
+        if self.days == 1 { "the last day".to_string() } else { format!("the last {} days", self.days) }
+    }
+
+    /// What more could save, all of it.
+    fn more_total(&self) -> u64 {
+        self.more.iter().map(|m| m.1).sum()
+    }
+}
+
+/// "a, b and c".
+fn and_words(v: &[String]) -> String {
+    match v {
+        [] => String::new(),
+        [one] => one.clone(),
+        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+    }
+}
+
+/// The card, with what the map says Fewer saved (`saved`) when it saved some: then that leads, as
+/// a part of what the tokens would have been without Fewer, what more could save, and the
+/// benchmark's result (the per-message comparison is left out: a chat's length moves it more
+/// than Fewer does).
+pub fn card_with(scope: &str, periods: &[(String, Option<String>)], before: &Totals, after: &Totals, saving: bool, saved: Option<&Saved>) -> String {
     let mut out = format!("fewer: your Claude Code tokens, {scope}\n");
     match periods.first().map(|(s, _)| s.as_str()) {
         Some(when) => {
             // (since fewer's first message when it came before this period: an earlier install's)
             let day = first_day(when, after);
-            if let Some(s) = comparison(before, after) {
+            if let Some(m) = saved.filter(|m| m.saved > 0) {
+                out.push_str(&format!("  Fewer saved about {}% of your tokens in {}: about {} of {}\n", m.pct(m.saved), m.days_words(), human(m.saved), human(m.used + m.saved)));
+                let more = m.more_total();
+                if more > 0 {
+                    let names: Vec<String> = m.more.iter().map(|(n, _)| n.clone()).collect();
+                    out.push_str(&format!("  about {} more ({}% in all) with {}\n", human(more), m.pct(m.saved + more), and_words(&names)));
+                }
+                out.push_str(&format!("  {BENCH_LINE}\n"));
+            } else if let Some(s) = comparison(before, after) {
                 out.push_str(&format!("  {} tokens per message you send since {day}, at the same point in a chat: {} now, {} before\n", percent_fewer(s.b, s.a), group(s.a.round() as u64), group(s.b.round() as u64)));
                 out.push_str(&format!("  Claude answers a message in {:.1} replies now, {:.1} before\n", s.ar, s.br));
                 out.push_str(&format!("  about {} tokens saved, in {}\n", human(s.saved()), messages_word(s.m)));
@@ -787,11 +841,22 @@ fn is_on(periods: &[(String, Option<String>)]) -> bool {
 /// chats since fewer, when it compares; else a new chat's start, when the card says it, or since
 /// when fewer is on (the day it was last turned on, as fewer's status says). Empty (no line) when
 /// fewer is off, or was never on.
+#[cfg(test)]
 pub fn line(periods: &[(String, Option<String>)], before: &Totals, after: &Totals, saving: bool) -> String {
+    line_with(periods, before, after, saving, None)
+}
+
+/// The line, with what the map says Fewer saved (`saved`), as the card says it: when it saved
+/// some, that ("Fewer: saved about 23% of your tokens, last 7 days").
+pub fn line_with(periods: &[(String, Option<String>)], before: &Totals, after: &Totals, saving: bool, saved: Option<&Saved>) -> String {
     let (Some((when, _)), Some((on, None))) = (periods.first(), periods.last()) else { return String::new() };
     // (the first that fits)
     let mut tries = Vec::new();
-    if let Some(s) = comparison(before, after) {
+    if let Some(m) = saved.filter(|m| m.saved > 0) {
+        let days = if m.days == 1 { "last day".to_string() } else { format!("last {} days", m.days) };
+        tries.push(format!("Fewer: saved about {}% of your tokens, {days}", m.pct(m.saved)));
+        tries.push(format!("Fewer: saved about {}% of your tokens", m.pct(m.saved)));
+    } else if let Some(s) = comparison(before, after) {
         let pct = percent_fewer(s.b, s.a);
         match s.saved() {
             0 => tries.push(format!("Fewer: {pct} tokens per message since {}", first_day(when, after))),
@@ -890,8 +955,10 @@ pub fn refresh_line(home: &Path) -> bool {
     c.spawn().is_ok()
 }
 
-/// The table under the card: chats, messages, replies, tokens per message and a chat's first
-/// reply, before fewer and with it (`by_fewer`; else before and after the time given), or all.
+/// The table under the card: chats, messages, replies and a chat's first reply, before fewer and
+/// with it (`by_fewer`; else before and after the time given), or all. (Not tokens per message:
+/// a long chat re-reads more every reply, so that moves with how long the chats are, more than
+/// with fewer.)
 pub fn report(split: Option<&str>, by_fewer: bool, before: &Totals, after: &Totals) -> String {
     let cols: Vec<(&str, &Totals)> = match (split, by_fewer) {
         (Some(_), true) => vec![("before fewer", before), ("with fewer", after)],
@@ -899,11 +966,10 @@ pub fn report(split: Option<&str>, by_fewer: bool, before: &Totals, after: &Tota
         (None, _) => vec![("all", before)],
     };
     type Cell<'a> = Box<dyn Fn(&Totals) -> String + 'a>;
-    let rows: [(&str, Cell); 5] = [
+    let rows: [(&str, Cell); 4] = [
         ("chats", Box::new(|t: &Totals| group(t.sessions))),
         ("messages", Box::new(|t: &Totals| group(t.messages))),
         ("replies", Box::new(|t: &Totals| group(t.replies))),
-        ("tokens per message", Box::new(|t: &Totals| group((t.tokens() as f64 / t.messages.max(1) as f64).round() as u64))),
         ("a chat's first reply", Box::new(|t: &Totals| median(&t.starts).map_or_else(|| "-".into(), group))),
     ];
     let w = rows.iter().map(|(n, _)| n.len()).max().unwrap_or(0);
@@ -1357,9 +1423,11 @@ pub fn cmd_tokens(args: Vec<OsString>) -> i32 {
     }
     // (3) fewer's runs without a parent, by their time
     add_loose(&runs, &periods, root.as_deref(), &mut before, &mut after);
+    // (what the map says Fewer saved: all projects only, while Claude Code's chats are read)
+    let saved = if !here && by_mode && saving { saved_now(&home, line_only) } else { None };
     // (the line above the prompt, from the card's own numbers: all projects only)
     if !here && by_mode {
-        put_line(&home, &periods, &line(&periods, &before, &after, saving));
+        put_line(&home, &periods, &line_with(&periods, &before, &after, saving, saved.as_ref()));
     }
     if line_only {
         return 0;
@@ -1375,8 +1443,63 @@ pub fn cmd_tokens(args: Vec<OsString>) -> i32 {
         println!("fewer: your Claude Code tokens, {scope}\n  no saved Claude Code chat{}: {how}", if saving { " yet" } else { "" });
         return 0;
     }
-    print!("{}\n{}", card(&scope, &periods, &before, &after, saving), report(split.as_deref(), by_mode, &before, &after));
+    print!("{}\n{}", card_with(&scope, &periods, &before, &after, saving, saved.as_ref()), report(split.as_deref(), by_mode, &before, &after));
     0
+}
+
+/// The days of the map the card and the line say Fewer saved in.
+const SAVED_DAYS: u64 = 7;
+/// What the map said, kept in the store for the line counted in the background (SAVED_EVERY).
+const SAVED_FILE: &str = "saved.json";
+const SAVED_V: i64 = 1;
+/// The line counted in the background uses what the map said this many seconds ago at most.
+const SAVED_EVERY: i64 = 3600;
+
+/// What the map of the last SAVED_DAYS days says Fewer saved (analyze::Map::card_saved), kept in
+/// the store; for the line counted in the background (`kept_ok`) as it was kept when that is
+/// newer than SAVED_EVERY, so that the map is not made at each start.
+fn saved_now(home: &Path, kept_ok: bool) -> Option<Saved> {
+    let now = crate::times::now_ms().div_euclid(1000);
+    if kept_ok
+        && let Some((at, s)) = std::fs::read(home.join(SAVED_FILE)).ok().and_then(|b| json::parse(&b).ok()).and_then(|j| saved_of(&j))
+        && (0..SAVED_EVERY).contains(&(now - at))
+    {
+        return s;
+    }
+    let s = crate::analyze::analyze(home, &crate::sessions::Places::from_env(), SAVED_DAYS, now).card_saved();
+    let _ = store::write_atomic(&home.join(SAVED_FILE), format!("{}\n", saved_json(now, s.as_ref())).as_bytes());
+    s
+}
+
+/// saved.json: `{"v":1,"at":SECS,"saved":null}` or with `{"days","used","saved","more":[[name,tokens]]}`.
+fn saved_json(at: i64, s: Option<&Saved>) -> Json {
+    let body = match s {
+        None => Json::Null,
+        Some(s) => {
+            let more = s.more.iter().map(|(n, t)| Json::Arr(vec![n.as_str().into(), Json::from(*t)])).collect();
+            Json::o(vec![("days", Json::from(s.days)), ("used", Json::from(s.used)), ("saved", Json::from(s.saved)), ("more", Json::Arr(more))])
+        }
+    };
+    Json::o(vec![("v", Json::from(SAVED_V)), ("at", Json::from(at)), ("saved", body)])
+}
+
+/// saved.json read back: when it was kept, and what it holds; None when it is not this version's.
+fn saved_of(j: &Json) -> Option<(i64, Option<Saved>)> {
+    if j.get("v")?.int()? != SAVED_V {
+        return None;
+    }
+    let at = j.get("at")?.int()?;
+    let s = j.get("saved")?;
+    if *s == Json::Null {
+        return Some((at, None));
+    }
+    let n = |k: &str| s.get(k).and_then(Json::int).filter(|&i| i >= 0).map(|i| i as u64);
+    let mut more = Vec::new();
+    for m in s.get("more")?.arr()? {
+        let [name, t] = m.arr()? else { return None };
+        more.push((name.str()?.to_string(), t.int().filter(|&i| i >= 0)? as u64));
+    }
+    Some((at, Some(Saved { days: n("days")?, used: n("used")?, saved: n("saved")?, more })))
 }
 
 /// How much smaller `now` is than `before`, as people read it (the card, the post): "97% fewer"
@@ -1474,7 +1597,7 @@ mod tests {
         let r = report(Some("2026-11-23"), true, &b, &a);
         assert!(r.lines().next().is_some_and(|l| l.trim().starts_with("before fewer") && l.trim().ends_with("with fewer")) && !r.contains("UTC") && !r.contains("API"), "{r}");
         let row = |name: &str| r.lines().find(|l| l.starts_with(name)).map(|l| l[name.len()..].split_whitespace().map(str::to_string).collect::<Vec<_>>());
-        assert_eq!((row("replies"), row("messages"), row("tokens per message")), (Some(vec!["3".into(), "1".into()]), Some(vec!["1".into(), "1".into()]), Some(vec!["110,526".into(), "31,002".into()])), "{r}");
+        assert_eq!((row("replies"), row("messages"), row("tokens per message")), (Some(vec!["3".into(), "1".into()]), Some(vec!["1".into(), "1".into()]), None), "{r}");
         assert!(r.ends_with("\nCounted on this computer, from your own Claude Code chats.\n"), "{r}");
         assert!(report(Some("2026-11-23"), false, &b, &a).lines().next().is_some_and(|l| l.split_whitespace().collect::<Vec<_>>() == ["before", "after"]));
     }
@@ -1668,6 +1791,44 @@ mod tests {
         add_session(same.as_bytes(), &on, false, &[], &mut b, &mut a);
         assert_eq!((models_line(&b, &a), b.helper_tokens), (None, 70_000), "{b:?}");
         assert!(!card("all projects", &on, &b, &a, true).contains("model changed"));
+    }
+
+    #[test]
+    fn the_card_leads_with_what_fewer_saved() {
+        let on = vec![("2026-11-23".to_string(), None)];
+        // (a comparison that reads worse: a chat's length moves it, so it is not said)
+        let (before, after) = (chats(10, 20, 20_000, 500, 2), chats(10, 20, 40_000, 1_000, 2));
+        let m = Saved { days: 7, used: 6_500_000_000, saved: 1_900_000_000, more: vec![("a reminder to /clear a long chat (Fewer's plugin)".into(), 1_500_000_000)] };
+        let c = card_with("all projects", &on, &before, &after, true, Some(&m));
+        assert_eq!(
+            c.lines().take(4).collect::<Vec<_>>(),
+            [
+                "fewer: your Claude Code tokens, all projects",
+                "  Fewer saved about 23% of your tokens in the last 7 days: about 1.9B of 8.4B",
+                "  about 1.5B more (40% in all) with a reminder to /clear a long chat (Fewer's plugin)",
+                &format!("  {BENCH_LINE}"),
+            ],
+            "{c}"
+        );
+        assert!(!c.contains("more tokens per message") && !c.contains("replies now"), "{c}");
+        assert_eq!(line_with(&on, &before, &after, true, Some(&m)), "Fewer: saved about 23% of your tokens, last 7 days");
+        // (nothing more to save: no such line; two more: both named)
+        let none = Saved { more: Vec::new(), ..m.clone() };
+        assert!(!card_with("all projects", &on, &before, &after, true, Some(&none)).contains(" more ("));
+        let two = Saved { more: vec![("a".into(), 1), ("b".into(), 2), ("c".into(), 3)], ..m.clone() };
+        assert!(card_with("all projects", &on, &before, &after, true, Some(&two)).contains(" with a, b and c\n"));
+        // (it saved none, or the map has nothing: the card as before)
+        let zero = Saved { saved: 0, ..m.clone() };
+        assert_eq!(card_with("all projects", &on, &before, &after, true, Some(&zero)), card("all projects", &on, &before, &after, true));
+        assert_eq!(line_with(&on, &before, &after, true, Some(&zero)), line(&on, &before, &after, true));
+        // (fewer off: no line)
+        assert_eq!(line_with(&[("2026-11-23".to_string(), Some("2026-11-24".to_string()))], &before, &after, true, Some(&m)), "");
+        // (what the map said, kept for the line in the background, read back as written)
+        for s in [Some(m.clone()), Some(none), None] {
+            let j = json::parse(saved_json(1_796_000_000, s.as_ref()).to_string().as_bytes()).unwrap();
+            assert_eq!(saved_of(&j), Some((1_796_000_000, s)));
+        }
+        assert_eq!(saved_of(&json::parse(br#"{"v":2,"at":1,"saved":null}"#).unwrap()), None);
     }
 
     #[test]
