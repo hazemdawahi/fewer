@@ -724,6 +724,66 @@ test('helpers together: reports of helpers one turn started reach the main chat 
   expect((await $.agent.report(reportOf('F1', 'a7') as any)).text).toBe('F1')
 })
 
+test('read-only helpers: an Explore or Plan helper reads whole files with fewer read; exact lines, pictures and other helpers as before', async ($, on) => {
+  mock.clock(on)
+  const files: Files = { '/home/u/.fewer': '', '/home/u/.fewer/config': 'savers.on = 2026-12-04\n' }
+  machine(on, files, { HOME: '/home/u' })
+  chat(on)
+  helpers(on, $, () => ({ size: 0, text: 'x' }))
+  await start($)
+  await $.agent.spawn({ ...spawnOf('SK-JOB look around'), subagentType: 'Explore' })
+  await $.agent.spawn({ ...spawnOf('SK-JOB plan it'), subagentType: 'Plan' })
+  await $.agent.spawn(spawnOf('SK-JOB fix it'))
+  const read = (agentId: string, more = {}) => $.tool.call({ tool: 'Read', file_path: '/w/calc/n01.py', agentId, ...more } as any)
+  const steered = (r: any) => said(r).includes('Fewer: in this helper, read files with `fewer read` (Bash), not Read: `fewer read /w/calc/n01.py`')
+  expect(steered(await read('a1'))).toBe(true)
+  expect(steered(await read('a2'))).toBe(true)
+  // (exact lines, a picture, a PDF: Read as before; a general-purpose helper and the main chat too)
+  expect(steered(await read('a1', { offset: 10, limit: 20 }))).toBe(false)
+  expect(steered(await $.tool.call({ tool: 'Read', file_path: '/w/shot.PNG', agentId: 'a1' } as any))).toBe(false)
+  expect(steered(await $.tool.call({ tool: 'Read', file_path: '/w/spec.pdf', agentId: 'a1' } as any))).toBe(false)
+  expect(steered(await read('a3'))).toBe(false)
+  expect(steered(await $.tool.call({ tool: 'Read', file_path: '/w/calc/n01.py' } as any))).toBe(false)
+  // off (autoclear = off): as before
+  files['/home/u/.fewer/config'] = 'savers.on = 2026-12-04\nautoclear = off\n'
+  await $.agent.spawn({ ...spawnOf('SK-JOB look again'), subagentType: 'Explore' })
+  expect(steered(await read('a4'))).toBe(false)
+})
+
+test("a workflow's agents start with Fewer's recipe and their files read ahead, as a helper's job does", async ($, on) => {
+  mock.clock(on)
+  const files: Files = { '/home/u/.fewer': '', '/home/u/.fewer/config': 'savers.on = 2026-12-04\n' }
+  machine(on, files, { HOME: '/home/u' })
+  chat(on)
+  const started: string[] = []
+  const runs: { argv: readonly string[]; stdin?: string }[] = []
+  on('agent.spawn', ($x: unknown, e: any) => {
+    started.push(e.prompt)
+    return { model: 'claude-opus-5-5', agentId: `a${started.length}` }
+  })
+  on('process.run', ($x: unknown, e: any) => {
+    runs.push({ argv: e.argv, stdin: e.init?.stdin })
+    if (e.argv[1] === '--version') return e.argv[0] === 'fewer' ? { value: { exitCode: 0, stdout: 'fewer 1.2.19\n', stderr: '' } } : { deny: 'spawn failed: ENOENT' }
+    const job = JSON.parse(e.init.stdin).tool_input.prompt
+    return { value: { exitCode: 0, stdout: JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', updatedInput: { prompt: job + '\n\nRECIPE\n\nAHEAD' } } }), stderr: '' } }
+  })
+  await start($)
+  const wf = { ...spawnOf('Read calc/n01.py whole', false, 'workflow-subagent'), workflow: { runId: 'w1' } }
+  await $.agent.spawn(wf as any)
+  expect(started).toEqual(['Read calc/n01.py whole\n\nRECIPE\n\nAHEAD'])
+  const hook = runs.find((r) => r.argv[1] === 'hook')!
+  expect(hook.argv).toEqual(['fewer', 'hook', 'agent-job'])
+  expect(JSON.parse(hook.stdin!)).toEqual({ tool_name: 'Agent', permission_mode: 'default', tool_input: { description: 'review the ledger', prompt: 'Read calc/n01.py whole', subagent_type: 'workflow-subagent' } })
+  // (a helper the Agent tool starts: Claude Code's PreToolUse hook does it, so as it is)
+  await $.agent.spawn(spawnOf('Read calc/n02.py whole'))
+  expect(started[1]).toBe('Read calc/n02.py whole')
+  // (Fewer's program looked for once; off: as it is)
+  files['/home/u/.fewer/config'] = 'savers.on = 2026-12-04\nautoclear = off\n'
+  await $.agent.spawn(wf as any)
+  expect(started[2]).toBe('Read calc/n01.py whole')
+  expect(runs.filter((r) => r.argv[1] === '--version').length).toBeLessThanOrEqual(4)
+})
+
 test('fresh chats wait while a helper runs in the background', async ($, on) => {
   const clock = mock.clock(on)
   machine(on, { '/home/u/.fewer': '', '/home/u/.fewer/config': 'savers.on = 2026-12-04\n' }, { HOME: '/home/u' })

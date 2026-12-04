@@ -44,6 +44,12 @@
 // stopped, a fork, a teammate and a helper's own helpers are left alone; where the fresh helper
 // cannot start, the main chat gets the note with why.
 //
+// Read-only helpers read with fewer read (1.2.19; the same switch): an Explore or Plan helper
+// never edits, and reading files whole with Read puts every line of each in its chat, re-read at
+// every step (bench.py's E1: ~224K tokens a step). Its whole-file Read of a text file is refused
+// with the command to use instead, `fewer read FILE...` (nothing lost, a repeated block once,
+// many files in one call); a Read of exact lines (offset, limit) and of pictures and PDFs runs.
+//
 // Helpers together (1.2.18; the same switch): each background helper's report wakes the main
 // chat, and each wake re-reads it. The reports of the background helpers one main-chat turn
 // started are held ({ consumed }) until the last of them is done; its report carries them all,
@@ -118,6 +124,14 @@ let mainTurn = null
 const batches = new Map()
 const batchOf = new Map()
 
+// Read-only helpers: the helpers whose type never edits (Explore, Plan); the files Read still
+// takes whole there (pictures, PDFs, notebooks: what fewer read does not show)
+const READ_ONLY_TYPES = new Set(['Explore', 'Plan'])
+const readOnly = new Set()
+const READ_AS_IS = /\.(png|jpe?g|gif|webp|bmp|ico|svg|pdf|ipynb)$/i
+const READ_WITH = (file) =>
+  `Fewer: in this helper, read files with \`fewer read\` (Bash), not Read: \`fewer read ${file}\`, and several files in one call: \`fewer read --max 28000 FILE...\`. It shows each file whole (nothing lost, a repeated block once), so your chat stays small. Read still works for exact lines (offset and limit).`
+
 // The line Fewer wrote, NOT_INSTALLED, or '' (none); whether it is the text of line.json
 let line = ''
 let written = false
@@ -187,13 +201,22 @@ export function register(on) {
   // Fresh helpers: each helper the main chat starts, its job noted (a fresh one's: its first
   // helper's job, its count of restarts), and the ones in the background as running
   on('agent.spawn', async ($, e, next) => {
-    const result = await next(e)
+    // (a workflow agent's job: Fewer's recipe and the files it names, read ahead, as an Agent
+    // tool helper's get from Fewer's PreToolUse hook, which a workflow's agents never raise)
+    let input = e
+    if (e.workflow && typeof e.prompt === 'string') {
+      auto = await autoOn($)
+      const job = auto ? await workflowJob($, e) : null
+      if (job) input = { ...e, prompt: job }
+    }
+    const result = await next(input)
     const id = result?.agentId
     if (!id) return result
     if (e.background) running.add(id)
     // (the switches read here too: a first message's helpers start before any reply has ended)
     auto = await autoOn($)
     freshOn = auto && (await freshHelpersOn($))
+    if (READ_ONLY_TYPES.has(e.subagentType)) readOnly.add(id)
     // (helpers together: the main chat's background helpers, by the turn that started them)
     if (auto && e.background && !e.fork && !e.name && !e.parentAgentId && e.subagentType !== 'fork' && mainTurn) {
       const batch = batches.get(mainTurn) ?? { open: new Set(), held: [] }
@@ -219,8 +242,10 @@ export function register(on) {
     return result
   })
 
-  // Fresh helpers: a helper past HELPER_AT, its tool calls refused until it ends with its note
+  // Fresh helpers: a helper past HELPER_AT, its tool calls refused until it ends with its note.
+  // Read-only helpers: a whole-file Read refused, with the fewer read command to use
   on('tool.call', { agentId: /./ }, ($, e, next) => {
+    if (auto && e.tool === 'Read' && readOnly.has(e.agentId) && wholeFile(e)) return { deny: READ_WITH(e.file_path) }
     const job = jobs.get(e.agentId)
     const n = helperSize.get(e.agentId) ?? 0
     if (!auto || !freshOn || !job || n < HELPER_AT || job.restarts >= HELPER_RESTARTS) return next(e)
@@ -421,6 +446,55 @@ function together(e, result) {
   const all = [...batch.held, mine]
   const parts = all.map((h) => `[the helper "${h.description}"]\n${h.text}`)
   return { ...result, text: `Fewer held the reports of the ${all.length} helpers started together, so they reach you in one message. Each report, as its helper wrote it:\n\n${parts.join('\n\n')}` }
+}
+
+// A workflow agent's job as Fewer's helper hook makes it (`fewer hook agent-job`: its recipe and
+// the files the job names, read ahead); null where Fewer's program is not found or adds nothing
+async function workflowJob($, e) {
+  const bin = await fewerBin($)
+  if (!bin) return null
+  const call = { tool_name: 'Agent', permission_mode: e.permissionMode ?? 'default', tool_input: { description: e.description ?? '', prompt: e.prompt, subagent_type: e.subagentType ?? '' } }
+  try {
+    const r = await $.process.run([bin, 'hook', 'agent-job'], { stdin: JSON.stringify(call), cwd: e.cwd, timeoutMs: 20000 })
+    if (r.exitCode !== 0 || !r.stdout?.trim()) return null
+    const prompt = JSON.parse(r.stdout)?.hookSpecificOutput?.updatedInput?.prompt
+    return typeof prompt === 'string' && prompt.length > e.prompt.length ? prompt : null
+  } catch {
+    return null
+  }
+}
+
+// Fewer's program: where its install put it (its config's install.bin, FEWER_BIN_DIR, ~/.local/bin)
+// or on PATH, the first that answers `--version`; looked for once a session
+let found = null
+async function fewerBin($) {
+  if (found !== null) return found
+  const windows = system === 'windows'
+  const exe = windows ? 'fewer.exe' : 'fewer'
+  const dir = await store($).catch(() => '')
+  const cfg = dir && (await $.fs.exists(join(dir, 'config')).catch(() => false)) ? await $.fs.read(join(dir, 'config')).catch(() => '') : ''
+  const places = []
+  for (const folder of [setting(cfg, 'install.bin'), await $.env.get('FEWER_BIN_DIR').catch(() => '')]) {
+    if (folder && absolute(folder)) places.push(join(folder, exe))
+  }
+  const home = await homeFolder($).catch(() => '')
+  if (home) places.push(join(home, '.local', 'bin', exe))
+  places.push('fewer')
+  for (const prog of [...new Set(places)]) {
+    try {
+      const r = await $.process.run([prog, '--version'], { timeoutMs: 10000 })
+      if (r.exitCode === 0 && /^fewer \d/.test((r.stdout ?? '').trim())) return (found = prog)
+    } catch {
+      // (not there)
+    }
+  }
+  return (found = '')
+}
+
+// Whether a Read takes a text file whole: no offset or limit (exact lines), no pages, not a
+// picture, PDF or notebook
+function wholeFile(e) {
+  return typeof e.file_path === 'string' && e.offset === undefined && e.limit === undefined && e.pages === undefined && !READ_AS_IS.test(e.file_path)
 }
 
 // A step's size, as Claude Code counts a chat's: input, cache read and cache written together
