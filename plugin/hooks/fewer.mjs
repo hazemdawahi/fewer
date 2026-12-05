@@ -796,6 +796,18 @@ function withClearing(e, at) {
   // text either way. A2 on GitHub, 2026-12-04: the strict check left every agent as it came)
   const differs = !body || typeof body !== 'object' || Array.isArray(body) ? 'not an object' : sameMeaning(body, init.body)
   if (differs) return say('bytes', `nothing added: its body does not read back the same (${differs}; fields: ${body && typeof body === 'object' ? Object.keys(body).join(',') : '-'})`)
+  // (a request with the newest piece only: on the real API Claude Code sends a chat's whole
+  // history in its first request alone, then only the newest message, with no tools, and the API
+  // keeps the rest (run 47480480218, 2026-12-04). The API's own rule goes in, so the API counts
+  // and clears over the chat it holds: past AGENT_AT tokens, all but the newest AGENT_KEEP tool
+  // uses, their inputs too, at least AGENT_BATCH tokens at a time, so the cache is written again
+  // seldom)
+  if (newestOnly(body, headers)) {
+    const held = withApiRule(body)
+    if (!held) return say('held-none', "nothing added to its newest-piece requests: Claude Code's own clearing edit is there, or its edits are not a list")
+    say('held', `newest piece only (the API keeps the chat): the API's rule added (past ${AGENT_AT} tokens, keep ${AGENT_KEEP} tool uses, at least ${AGENT_BATCH} tokens at a time)`)
+    return { e: { ...e, init: { ...init, body: JSON.stringify(held) } }, done: () => {} }
+  }
   const last = Array.isArray(body.messages) ? body.messages[body.messages.length - 1] : undefined
   const side = !Array.isArray(last?.content) || !last.content.some((b) => b?.cache_control)
   const why = {}
@@ -805,6 +817,27 @@ function withClearing(e, at) {
     say('batch', `the API asked to clear old tool uses (keep ${edit?.keep?.value} of ${(edit?.trigger?.value ?? 0) + 1})`)
   } else if (size >= AGENT_AT) say('none', `past ${AGENT_AT} tokens, no batch yet: ${why.reason ?? 'no tool uses yet'}`)
   return plan && { e: { ...e, init: { ...init, body: JSON.stringify(plan.body) } }, done: plan.done }
+}
+
+// Whether a request holds only the newest piece of its chat, the API keeping the rest: the
+// routing hint Claude Code adds to those, or one message and no tools (a whole chat always
+// carries its tools)
+function newestOnly(body, headers) {
+  if (headers['anthropic-routing-hint'] !== undefined) return true
+  return Array.isArray(body.messages) && body.messages.length === 1 && !(Array.isArray(body.tools) && body.tools.length > 0)
+}
+
+// The body with the API's own clearing rule after Claude Code's edits (its thinking edit stays
+// first, as the API wants); undefined where Claude Code's own clearing edit is there or its edits
+// are not a list
+function withApiRule(body) {
+  const edits = body.context_management?.edits
+  if (edits !== undefined && !Array.isArray(edits)) return
+  if ((edits ?? []).some((x) => x?.type === CLEAR)) return
+  const out = JSON.parse(JSON.stringify(body))
+  const rule = { type: CLEAR, trigger: { type: 'input_tokens', value: AGENT_AT }, keep: { type: 'tool_uses', value: AGENT_KEEP }, clear_at_least: { type: 'input_tokens', value: AGENT_BATCH }, clear_tool_inputs: true }
+  out.context_management = { ...(out.context_management ?? {}), edits: [...(edits ?? []), rule] }
+  return out
 }
 
 // Why `body` written again would not read back as what `text` says ('' when it would): other

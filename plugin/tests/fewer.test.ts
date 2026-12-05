@@ -1469,6 +1469,37 @@ test('elephant memory: a request the API refuses with the edit goes again as it 
   expect(net.got.at(-1)).toBe(again.text)
 })
 
+test("elephant memory: an agent's request with the newest piece only (the API keeps the chat) gets the API's own rule, after Claude Code's edits; the main chat's, and one with Claude Code's own clearing, go as they came", async () => {
+  // (as on the real API from a chat's 2nd request: one message, the newest tool result, no tools)
+  const piece = () => {
+    const body: any = agentRequest(0)
+    body.messages = [{ role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_01Old0001', content: 'f1 '.padEnd(8000, 'x'), cache_control: { type: 'ephemeral' } }] }]
+    delete body.tools
+    return body
+  }
+  const RULE = { type: CLEAR_EDIT, trigger: { type: 'input_tokens', value: 60000 }, keep: { type: 'tool_uses', value: 3 }, clear_at_least: { type: 'input_tokens', value: 20000 }, clear_tool_inputs: true }
+  for (const headers of [{ ...AGENT_HEADERS, 'anthropic-routing-hint': '[redacted]' }, AGENT_HEADERS]) {
+    const net = network()
+    const { text } = await sendThrough(held(), net, piece(), headers)
+    const sent = JSON.parse(net.got[0])
+    expect(sent.context_management.edits.map((x: any) => x.type)).toEqual(['clear_thinking_20251015', CLEAR_EDIT])
+    expect(sent.context_management.edits[1]).toEqual(RULE)
+    sent.context_management.edits.pop()
+    expect(JSON.stringify(sent)).toBe(text)
+  }
+  const main = network()
+  const m = await sendThrough(held(), main, piece(), { ...MAIN_HEADERS, 'anthropic-routing-hint': '[redacted]' })
+  expect(main.got[0]).toBe(m.text)
+  const own = piece()
+  own.context_management.edits.push({ type: CLEAR_EDIT, trigger: { type: 'input_tokens', value: 100000 } })
+  const net = network()
+  const o = await sendThrough(held(), net, own, { ...AGENT_HEADERS, 'anthropic-routing-hint': '[redacted]' })
+  expect(net.got[0]).toBe(o.text)
+  const off = network()
+  const f = await sendThrough(held({ on: false }), off, piece(), { ...AGENT_HEADERS, 'anthropic-routing-hint': '[redacted]' })
+  expect(off.got[0]).toBe(f.text)
+})
+
 test("a request's shape: where it goes, the model, its messages and tools, its header names, never a header value or the query", () => {
   const body = JSON.stringify({
     model: 'claude-opus-5-5',
