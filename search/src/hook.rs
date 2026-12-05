@@ -619,6 +619,19 @@ fn subagent_start(b: &[u8]) -> Option<String> {
 /// whole chat, and one person's workflow agents read a median of 219K a step over 62 steps.
 const HANDOFF_AT: u64 = 100_000;
 
+/// The handoff point in use: `handoff_at` in the store's config (tokens, HANDOFF_MIN or more: a
+/// lower one would hand off before a helper does any work), else HANDOFF_AT. `store`: the store's
+/// folder.
+fn handoff_at(store: &std::path::Path) -> u64 {
+    crate::config::get(&crate::config::read(store), "handoff_at")
+        .and_then(|v| v.split('#').next()?.trim().replace(['_', ','], "").parse::<u64>().ok())
+        .filter(|&n| n >= HANDOFF_MIN)
+        .unwrap_or(HANDOFF_AT)
+}
+
+/// The lowest handoff point `handoff_at` may set (tokens).
+const HANDOFF_MIN: u64 = 30_000;
+
 /// A helper's own chat file: `<the main chat's file, without .jsonl>/subagents/agent-<id>.jsonl`
 /// (Claude Code 2.1.332); a workflow's agent lives under `subagents/workflows/<run>/` instead and
 /// has none here.
@@ -771,7 +784,7 @@ fn handoff(b: &[u8], marks: &std::path::Path) -> Option<String> {
     let id = j.get("agent_id").and_then(Json::str)?;
     let file = helper_chat(j.get("transcript_path").and_then(Json::str)?, id)?;
     let size = last_size(&file)?;
-    if size < HANDOFF_AT {
+    if size < marks.parent().map_or(HANDOFF_AT, handoff_at) {
         return None;
     }
     let mark = marks.join(id);
@@ -911,6 +924,18 @@ mod tests {
         std::fs::write(helpers.join("agent-big2.jsonl"), chat(130_000)).unwrap();
         assert!(handoff(input("big2").as_bytes(), &marks).is_some());
         assert!(!old.exists() && marks.join("big").exists() && marks.join("big2").exists());
+        // the store's config moves the point: at 60,000 a 70K helper is asked, a 50K one not; a
+        // point under HANDOFF_MIN, or not a number, is not taken
+        std::fs::write(helpers.join("agent-mid.jsonl"), chat(70_000)).unwrap();
+        assert_eq!(handoff(input("mid").as_bytes(), &marks), None);
+        std::fs::write(d.join("store").join("config"), "handoff_at = 60_000 # mine\n").unwrap();
+        assert_eq!(handoff_at(&d.join("store")), 60_000);
+        assert_eq!(handoff(input("small").as_bytes(), &marks), None);
+        assert!(handoff(input("mid").as_bytes(), &marks).unwrap().contains("about 70K tokens"));
+        for bad in ["handoff_at = 5000\n", "handoff_at = lots\n"] {
+            std::fs::write(d.join("store").join("config"), bad).unwrap();
+            assert_eq!(handoff_at(&d.join("store")), HANDOFF_AT, "{bad}");
+        }
         // the main chat's own tool calls: out before parsing
         assert_eq!(agent_size(br#"{"tool_name":"Read","transcript_path":"/x/s.jsonl"}"#), None);
         let _ = std::fs::remove_dir_all(&d);
