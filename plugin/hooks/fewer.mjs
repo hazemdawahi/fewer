@@ -185,6 +185,7 @@ const agentChats = new Map()
 const agentsSeen = new Set()
 let engineSeen = false
 const skipsNoted = new Set()
+const agentRequests = new Map()
 
 // Fresh helpers: each helper's last step's size; each tracked helper's job ({ prompt, description,
 // subagentType, restarts }, the prompt the first helper's); the jobs a fresh helper is about to
@@ -403,6 +404,17 @@ export function register(on) {
       await logNote($, `elephant memory: Claude Code's requests are seen (on: ${memoryOn}, guarded: ${managed}, refused: ${refused})`)
     }
     if (next.origin?.plugin !== 'engine') return next(e)
+    // (an agent's 1st, 10th, 20th and 40th request noted as it reaches the hook, with its size)
+    const agentId = Object.entries(e.init?.headers ?? {}).find(([k]) => k.toLowerCase() === 'x-claude-code-agent-id')?.[1]
+    if (agentId) {
+      const n = (agentRequests.get(agentId) ?? 0) + 1
+      agentRequests.set(agentId, n)
+      if ([1, 10, 20, 40].includes(n)) {
+        const body = e.init?.body
+        const size = typeof body === 'string' ? `~${Math.round(body.length / 4)} tokens` : `a body of ${body && typeof body === 'object' ? 'bytes (base64)' : typeof body}`
+        await logNote($, `elephant memory: agent ${agentId}: request ${n} reached the hook (${size})`)
+      }
+    }
     if (!memoryOn || managed || refused) {
       // (an agent's request passed by: why, noted once for each reason)
       const why = `on: ${memoryOn}, guarded: ${managed}, refused: ${refused}`
