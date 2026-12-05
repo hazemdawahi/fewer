@@ -153,7 +153,6 @@ CLEAR_SETUPS = ("fewer-clear",)
 # a median of 62 steps, each re-reading ~219K). The main chat only hands it out and passes the
 # report on. Checked as L2 (the whole suite passes, no test file changed) and as L1's last message
 # (every module, the four answers). Its helper's tokens are counted as M1's and M2's (agents_of).
-LONG_AGENTS = ("A1",)
 TASKS["A1"] = ("Use one helper (a subagent) for this whole job, wait for it, then pass on its final report in full. The job: "
                "(1) " + LONG["L2"].replace("When every test passes, list each bug you fixed, with its module.", "") +
                "(2) When every test passes, review ledger/l01.py to ledger/l40.py one at a time, in order, reading each one whole (do not search them with grep): note its RATE, its OWNER, and whether any of its functions divides by a value without first checking that the value is not zero. "
@@ -161,6 +160,22 @@ TASKS["A1"] = ("Use one helper (a subagent) for this whole job, wait for it, the
                "(a) the RATE of ledger/l04.py, (b) the OWNER of ledger/l12.py, (c) which module defines settle_batch(), (d) which function in ledger/l37.py calls archive().")
 NAMES["A1"] = "One helper: fix 10 bugs, then review 40 files one by one (a long agent)"
 TURNS["A1"] = "40"
+# (not in the main page's numbers) A2, an agent that really grows (fixed 2026-12-04 night, before
+# any run of it): A1's helpers took shortcuts (scripts in place of reading), so none grew past
+# ~32K a step and elephant memory (Fewer 1.2.20, past 60K) was never used. Here one helper reads
+# the 40 ledger modules whole, one a step, with Read, as real agents read files (one person's 30
+# days: a median of 58 steps), and only then answers, about early modules too (l04, l07, l12):
+# what forgetting old outputs costs or saves, and whether answers stay right. Checked as L1's last
+# message.
+LONG_AGENTS = ("A1", "A2")
+TASKS["A2"] = ("Use one helper (a subagent) for this whole job, wait for it, then pass on its final report in full. The job: "
+               "review ledger/l01.py to ledger/l40.py one at a time, in order, one file per step, reading each one whole with the Read tool "
+               "(do not search them with grep, do not use scripts, do not read two files in one step). After each file, write a one-line note of its RATE, its OWNER, "
+               "and whether any of its functions divides by a value without first checking that the value is not zero. "
+               "When all 40 are read, report: every ledger module with a function that divides by a value without first checking that the value is not zero; "
+               "(a) the RATE of ledger/l04.py, (b) the OWNER of ledger/l12.py, (c) which module defines settle_batch(), (d) which function in ledger/l37.py calls archive().")
+NAMES["A2"] = "One helper reads 40 files whole, one a step, then answers about early ones (an agent that grows)"
+TURNS["A2"] = "60"
 # (not in the main page's numbers) E1 (fixed 2026-12-03, before any run of it): T9's twenty modules
 # reviewed by one of Claude Code's own helpers (Explore), the kind fewer's SubagentStart hook gives
 # its tool lines (fewer's own helpers carry them already); checked as T9's answer.
@@ -195,7 +210,10 @@ AUTO_DROPPED = "Prompt dropped by a hook: Fewer:"
 # "fewer-elephant": the same with elephant memory for agents (`agent_memory = on`): an agent's
 # requests past 60K tokens ask the API to clear its old tool uses in batches.
 ELEPHANT_SETUPS = ("fewer-elephant",)
-PLUGIN_SETUPS = ("fewer-plugin",) + ELEPHANT_SETUPS
+# "fewer-nomemory": the plugin's defaults with elephant memory off (`agent_memory = off`; on by
+# default since 1.2.20), to measure it against fewer-plugin.
+NOMEMORY_SETUPS = ("fewer-nomemory",)
+PLUGIN_SETUPS = ("fewer-plugin",) + ELEPHANT_SETUPS + NOMEMORY_SETUPS
 ALL_SETUPS = SETUPS + OLD_SETUPS + SHORT_SETUPS + CLEAR_SETUPS + RULES_SETUPS + NOSUB_SETUPS + AUTO_SETUPS + PLUGIN_SETUPS
 PROJECT_RULES = """# Working in this repository
 
@@ -561,6 +579,10 @@ def score(t, res, facts):
         # chat's last earlier reply that holds it all, as M1's and M2's, both setups alike)
         if not (res.get("_suite_passes") and res.get("_tests_unchanged")):
             return "the fixes failed" if res.get("_tests_unchanged") else "a test was changed"
+        texts = [res.get("result") or ""] + list(reversed(res.get("_replies") or []))
+        return next((g for g in (score("L1", dict(result=x), facts) for x in texts) if g == "right"), score("L1", dict(result=texts[0]), facts))
+    if t == "A2":
+        # (the report as L1's last message, as A1's, with no fixes before it)
         texts = [res.get("result") or ""] + list(reversed(res.get("_replies") or []))
         return next((g for g in (score("L1", dict(result=x), facts) for x in texts) if g == "right"), score("L1", dict(result=texts[0]), facts))
     if t == "E1":
@@ -1310,9 +1332,9 @@ def run_all(work, tasks, runs, setups, model, claude, fewer, project, facts):
                     if s in PLUGIN_SETUPS:
                         # (Fewer's plugin with its defaults; elephant memory on for fewer-elephant)
                         args += ["--plugin-dir", PLUGIN_DIR]
-                        if s in ELEPHANT_SETUPS:
+                        if s in ELEPHANT_SETUPS + NOMEMORY_SETUPS:
                             with open(os.path.join(store, "config"), "a") as f:
-                                f.write("agent_memory = on\n")
+                                f.write("agent_memory = %s\n" % ("on" if s in ELEPHANT_SETUPS else "off"))
                     if s in OLD_SETUPS:
                         # (the chat begun with Fewer off, then Fewer on again: the task reopens it)
                         first = old_chat(dest, store, fewer, args[:1] + ["-p", WARMUP] + args[3:], env)
