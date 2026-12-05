@@ -216,7 +216,12 @@ NOMEMORY_SETUPS = ("fewer-nomemory",)
 # "fewer-handoff60": the plugin's defaults with a helper's handoff at 60K tokens (`handoff_at =
 # 60000`; 100K by default): a long helper writes its note and a fresh one goes on from it sooner.
 HANDOFF_SETUPS = ("fewer-handoff60",)
-PLUGIN_SETUPS = ("fewer-plugin",) + ELEPHANT_SETUPS + NOMEMORY_SETUPS + HANDOFF_SETUPS
+# "fewer-nothreads": the plugin's defaults with Claude Code's message threads off
+# (CLAUDE_CODE_TETHER_LIVE=0): every request carries the whole chat, as against a made-up API, so
+# elephant memory can clear a long agent's old tool uses (in a thread the API keeps the chat and
+# refuses any clearing).
+NOTHREADS_SETUPS = ("fewer-nothreads",)
+PLUGIN_SETUPS = ("fewer-plugin",) + ELEPHANT_SETUPS + NOMEMORY_SETUPS + HANDOFF_SETUPS + NOTHREADS_SETUPS
 ALL_SETUPS = SETUPS + OLD_SETUPS + SHORT_SETUPS + CLEAR_SETUPS + RULES_SETUPS + NOSUB_SETUPS + AUTO_SETUPS + PLUGIN_SETUPS
 PROJECT_RULES = """# Working in this repository
 
@@ -1341,6 +1346,8 @@ def run_all(work, tasks, runs, setups, model, claude, fewer, project, facts):
                         if s in HANDOFF_SETUPS:
                             with open(os.path.join(store, "config"), "a") as f:
                                 f.write("handoff_at = 60000\n")
+                        if s in NOTHREADS_SETUPS:
+                            env["CLAUDE_CODE_TETHER_LIVE"] = "0"
                     if s in OLD_SETUPS:
                         # (the chat begun with Fewer off, then Fewer on again: the task reopens it)
                         first = old_chat(dest, store, fewer, args[:1] + ["-p", WARMUP] + args[3:], env)
