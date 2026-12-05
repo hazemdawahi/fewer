@@ -181,6 +181,9 @@ let memoryOn = false
 let managed = true
 let refused = false
 const agentChats = new Map()
+// (the agents whose requests it saw, for its notes; whether any of Claude Code's requests was)
+const agentsSeen = new Set()
+let engineSeen = false
 
 // Fresh helpers: each helper's last step's size; each tracked helper's job ({ prompt, description,
 // subagentType, restarts }, the prompt the first helper's); the jobs a fresh helper is about to
@@ -230,6 +233,7 @@ export function register(on) {
     // (elephant memory: the guard looked for once at the start, then only while not found)
     managed = await guarded($, system)
     memoryOn = await memorySwitch($)
+    if (memoryOn && managed) await logNote($, "elephant memory: nothing added in this session (managed settings, or Fewer's own session)")
     // Fewer writes line.json in the background: the new text is picked up with no turn. And a
     // compaction takes the chat's size away with no measure (only taken away here: the measure
     // after each reply sets it)
@@ -393,9 +397,17 @@ export function register(on) {
   // Elephant memory: Claude Code's own model requests of an agent, the old tool uses cleared by
   // the API (passOn); every other request, and every request while off, as it came
   on('http.fetch', async ($, e, next) => {
+    if (next.origin?.plugin === 'engine' && !engineSeen) {
+      engineSeen = true
+      await logNote($, `elephant memory: Claude Code's requests are seen (on: ${memoryOn}, guarded: ${managed}, refused: ${refused})`)
+    }
     if (!memoryOn || managed || refused || next.origin?.plugin !== 'engine') return next(e)
     const info = await $.session.info().catch(() => null)
-    return passOn(e, next, { on: memoryOn, managed, refused, engine: true, info, chats: agentChats, refuse: () => (refused = true) })
+    // (what it decided, noted in plugin-log.json: an agent seen, a batch, a refusal)
+    const notes = []
+    const r = await passOn(e, next, { on: memoryOn, managed, refused, engine: true, info, chats: agentChats, refuse: () => (refused = true), notes, seen: agentsSeen })
+    for (const what of notes) await logNote($, what)
+    return r
   })
 
   // After each reply of the main conversation, the chat's size (a subagent's turn raises none)
@@ -674,7 +686,10 @@ export async function passOn(e, next, at) {
     // Refused (a model without the strategy, say): the request as Claude Code made it, once more;
     // when that one goes through, the edit was the cause, and none is added again
     const again = await next(e)
-    if (again?.value?.status !== 400) at.refuse()
+    if (again?.value?.status !== 400) {
+      at.refuse()
+      at.notes?.push(`elephant memory: the API refused the edit (400), none added again this session: ${String(r?.value?.text ?? '').slice(0, 300)}`)
+    }
     return again
   }
   if (typeof status === 'number' && status < 300) sent.done()
@@ -691,19 +706,32 @@ function withClearing(e, at) {
   const init = e.init ?? {}
   if (typeof init.body !== 'string' || String(init.method ?? 'POST').toUpperCase() !== 'POST' || !messagesUrl(e.url)) return
   const headers = Object.fromEntries(Object.entries(init.headers ?? {}).map(([k, v]) => [k.toLowerCase(), String(v)]))
-  if (!headers['x-claude-code-agent-id']) return
-  if (!(headers['anthropic-beta'] ?? '').split(',').some((b) => b.trim() === CLEAR_BETA)) return
-  if (!at.info || (Array.isArray(at.info.dataRules) && at.info.dataRules.length > 0)) return
+  const id = headers['x-claude-code-agent-id']
+  if (!id) return
+  const size = Math.round(init.body.length / 4)
+  // (noted once an agent: that it was seen, and why nothing is added when that is so)
+  const say = (kind, what) => {
+    if (!at.seen || !at.notes || at.seen.has(`${id}:${kind}`)) return
+    at.seen.add(`${id}:${kind}`)
+    at.notes.push(`elephant memory: agent ${id}: ${what}`)
+  }
+  say('seen', `seen (~${size} tokens a request)`)
+  if (!(headers['anthropic-beta'] ?? '').split(',').some((b) => b.trim() === CLEAR_BETA)) return say('beta', 'nothing added: no context-management beta in its requests')
+  if (!at.info || (Array.isArray(at.info.dataRules) && at.info.dataRules.length > 0)) return say('rules', 'nothing added: a data rule, or no session info')
   let body
   try {
     body = JSON.parse(init.body)
   } catch {
-    return
+    return say('json', 'nothing added: its body is not JSON')
   }
-  if (!body || typeof body !== 'object' || JSON.stringify(body) !== init.body) return
+  if (!body || typeof body !== 'object' || JSON.stringify(body) !== init.body) return say('bytes', 'nothing added: its body does not read back the same')
   const last = Array.isArray(body.messages) ? body.messages[body.messages.length - 1] : undefined
   const side = !Array.isArray(last?.content) || !last.content.some((b) => b?.cache_control)
-  const plan = planClearing(body, Math.round(init.body.length / 4), at.chats, side)
+  const plan = planClearing(body, size, at.chats, side)
+  if (plan) {
+    const edit = plan.body.context_management.edits.find((x) => x?.type === CLEAR)
+    say('batch', `the API asked to clear old tool uses (keep ${edit?.keep?.value} of ${(edit?.trigger?.value ?? 0) + 1})`)
+  } else if (size >= AGENT_AT) say('none', `past ${AGENT_AT} tokens, no batch yet (old tool uses under ${AGENT_BATCH} tokens, no room for a cache mark, or its own edit there)`)
   return plan && { e: { ...e, init: { ...init, body: JSON.stringify(plan.body) } }, done: plan.done }
 }
 
