@@ -184,6 +184,7 @@ const agentChats = new Map()
 // (the agents whose requests it saw, for its notes; whether any of Claude Code's requests was)
 const agentsSeen = new Set()
 let engineSeen = false
+const skipsNoted = new Set()
 
 // Fresh helpers: each helper's last step's size; each tracked helper's job ({ prompt, description,
 // subagentType, restarts }, the prompt the first helper's); the jobs a fresh helper is about to
@@ -401,7 +402,17 @@ export function register(on) {
       engineSeen = true
       await logNote($, `elephant memory: Claude Code's requests are seen (on: ${memoryOn}, guarded: ${managed}, refused: ${refused})`)
     }
-    if (!memoryOn || managed || refused || next.origin?.plugin !== 'engine') return next(e)
+    if (next.origin?.plugin !== 'engine') return next(e)
+    if (!memoryOn || managed || refused) {
+      // (an agent's request passed by: why, noted once for each reason)
+      const why = `on: ${memoryOn}, guarded: ${managed}, refused: ${refused}`
+      const agent = Object.entries(e.init?.headers ?? {}).some(([k]) => k.toLowerCase() === 'x-claude-code-agent-id')
+      if (agent && !skipsNoted.has(why)) {
+        skipsNoted.add(why)
+        await logNote($, `elephant memory: an agent's request passed by as it came (${why})`)
+      }
+      return next(e)
+    }
     const info = await $.session.info().catch(() => null)
     // (what it decided, noted in plugin-log.json: an agent seen, a batch, a refusal)
     const notes = []
@@ -618,7 +629,7 @@ function lengthOf(m) {
 // ------------------------------------------------------------------ elephant memory for agents
 
 // Whether elephant memory is on, by Fewer's config (switchOn): off with no config at all
-async function memorySwitch($) {
+async function memorySwitch($, otherwise = false) {
   try {
     const dir = await store($)
     const file = dir ? join(dir, 'config') : ''
@@ -626,7 +637,8 @@ async function memorySwitch($) {
     const cfg = await $.fs.read(file)
     return switchOn(cfg)
   } catch {
-    return false
+    // (a read that failed: `otherwise`, off at the start, as it was on a read again)
+    return otherwise
   }
 }
 
@@ -643,11 +655,13 @@ export function switchOn(cfg) {
   return state === 'on' && word('autoclear') !== 'off'
 }
 
-// The switch read again (after each reply, every 30 seconds), and the guard looked for again while
-// it was not found (managed settings that came later: once there, it holds for the session)
+// The switch read again (after each reply, every 30 seconds)
 async function memoryRead($) {
-  memoryOn = await memorySwitch($)
-  if (!managed) managed = await guarded($, system)
+  // (a read that fails keeps what it was; the guard is looked for at the start only: a look
+  // that failed later, as from a timer, counted as guarded and left it off for the session)
+  const on = await memorySwitch($, memoryOn)
+  if (on !== memoryOn) await logNote($, `elephant memory: now ${on ? 'on' : 'off'} (Fewer's config)`)
+  memoryOn = on
 }
 
 // Whether managed settings are there, from what $.settings.read({ source: 'policy' }) answered:
