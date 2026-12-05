@@ -223,16 +223,20 @@ fn reads_only(kind: &str, prompt: &str) -> bool {
         || kind == "workflow-subagent" && !prompt.to_lowercase().split(|c: char| !c.is_alphanumeric()).any(|w| CHANGE_WORDS.iter().any(|c| w == *c || w.strip_suffix('s') == Some(c) || w.strip_suffix("ed") == Some(c) || w.strip_suffix("ing") == Some(c)))
 }
 
-/// The librarian's read-ahead: the parts of every file `jobs` name with the job's terms, within
-/// HELPER_ROOM, with PARTS_HEAD; None when they name no file, the job names no term, or the
-/// parts of them all do not fit.
+/// The librarian's read-ahead: the parts of the files `jobs` name with the job's terms, within
+/// HELPER_ROOM, with PARTS_HEAD; the files whose parts do not fit named with the command that
+/// shows them (`fewer parts FILE "..."`), as long as one file's parts are shown (bench M2,
+/// 2026-12-04: when the parts of all five files did not fit, the agents got none and read every
+/// file themselves, 183K against 88K with them). None when they name no file, the job names no
+/// term, or not even the first file's parts fit.
 fn parts_ahead(jobs: &[Job], prompt: &str) -> Option<String> {
     let files: Vec<OsString> = jobs.iter().filter_map(|j| if let Job::Files(fs) = j { Some(fs) } else { None }).flatten().map(OsString::from).collect();
     if files.is_empty() || crate::parts::terms_of(prompt).is_empty() {
         return None;
     }
     let (view, all) = crate::parts::parts_view(&files, prompt, HELPER_ROOM.saturating_sub(PARTS_HEAD.len() + 1));
-    all.then(|| format!("{PARTS_HEAD}\n{view}"))
+    let left = view.lines().filter(|l| l.starts_with("== ") && l.contains(": not shown, past this view's room")).count();
+    (all || left < files.len()).then(|| format!("{PARTS_HEAD}\n{view}"))
 }
 
 /// Whether read-ahead shows every file `jobs` name whole within a helper's room (HELPER_ROOM less
@@ -1403,6 +1407,31 @@ mod tests {
         }
         assert!(!reads_only("general-purpose", "Read these files"));
         assert!(!reads_only("fewer-worker", "Read these files"));
+    }
+
+    #[test]
+    fn a_helper_gets_the_parts_that_fit_and_the_command_for_the_rest() {
+        // (five files, each with a big function that divides: the parts of all of them do not fit
+        // a helper's room, so the first ones are given and the rest named with their command;
+        // none fit: none)
+        let d = project("helper-parts-partial");
+        std::fs::create_dir_all(d.join("led")).unwrap();
+        let body = |k: usize| (0..260).map(|i| format!("    total_{i} = amount / count_{k}_{i}\n")).collect::<String>();
+        let names: Vec<String> = (1..=5).map(|k| d.join(format!("led/m{k}.py")).to_string_lossy().into_owned()).collect();
+        for (k, n) in names.iter().enumerate() {
+            std::fs::write(n, format!("RATE = {k}\n\ndef share(amount):\n{}    return total_0\n", body(k))).unwrap();
+        }
+        let job = "Report every function that divides by a value without checking it is not zero.";
+        let got = parts_ahead(&[Job::Files(names.clone())], job).expect("the parts that fit");
+        assert!(got.starts_with(PARTS_HEAD) && got.len() <= HELPER_ROOM + 200, "{}", got.len());
+        assert!(got.contains(&format!("== {}", names[0])) && got.contains("amount / count_0_7"), "{got}");
+        let left = got.lines().filter(|l| l.contains(": not shown, past this view's room (fewer parts")).count();
+        assert!(left >= 1 && left < names.len(), "{left}");
+        // (one file whose parts alone are past the room: nothing to give)
+        let huge = d.join("led/huge.py");
+        std::fs::write(&huge, format!("def share(amount):\n{}    return 0\n", (0..2000).map(|i| format!("    t_{i} = amount / c_{i}\n")).collect::<String>())).unwrap();
+        assert!(parts_ahead(&[Job::Files(vec![huge.to_string_lossy().into_owned()])], job).is_none());
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]

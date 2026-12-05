@@ -854,7 +854,8 @@ def agents_of(res, config):
         agents.append(dict(kind="workflow agent" if parts[0] == "workflows" else "subagent", tokens=n, when=when, steps=st.get("steps", 0), most=st.get("most", 0),
                            asked=text.count("this helper's chat is now about"), handed=text.count("HANDOFF: not finished.") > text.count("this helper's chat is now about"),
                            calls=calls[:40], steered=text.count("Fewer: in this helper, read files with"),
-                           first=len(first), ahead="fewer, before you started" in first, recipe="fewer's recipe for fewer steps" in first, head=first[:300]))
+                           first=len(first), ahead="fewer, before you started" in first, recipe="fewer's recipe for fewer steps" in first,
+                           head=first[max(0, first.find("fewer's recipe for fewer steps") - 500):first.find("fewer's recipe for fewer steps")] if "fewer's recipe for fewer steps" in first else first[-500:]))
     # (the replies of the main chat and its agents, against what the run's modelUsage counts)
     usage = sum(int(m.get("inputTokens") or 0) + int(m.get("cacheReadInputTokens") or 0) + int(m.get("cacheCreationInputTokens") or 0)
                 for m in (res.get("modelUsage") or {}).values())
