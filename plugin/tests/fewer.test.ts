@@ -613,10 +613,18 @@ test('the history librarian: /compact once the reply has ended, cut by its own h
     summaries++
     return { messages: [{ role: 'user', text: 'summary', toolUses: [] }] }
   })
+  // (the chat as Claude Code lists it: too little to cut at first, then enough)
+  let rows: any[] = history(8).slice(0, 13)
+  on('session.messages', () => ({ value: rows }))
   await start($)
   await longChat($, 59999)
   await clock.advance(250)
   expect(commands).toEqual([])
+  // (past 60K but nothing long enough to cut: no /compact at all, so nothing shows)
+  await longChat($, 61000)
+  await clock.advance(250)
+  expect(commands).toEqual([])
+  rows = history(8)
   await longChat($, 61000)
   await clock.advance(250)
   expect(commands).toEqual(['compact'])
@@ -645,6 +653,50 @@ test('the history librarian: /compact once the reply has ended, cut by its own h
   await longChat($, 200000)
   await clock.advance(250)
   expect(commands.length).toBe(2)
+})
+
+test('the history librarian: after a trim, with no figure from Claude Code, the reply\'s own requests give the size, and fresh chats still come at 80K', async ($, on) => {
+  const clock = mock.clock(on)
+  machine(on, { '/home/u/.fewer': '', '/home/u/.fewer/config': 'savers.on = 2026-12-04\ntrim = on\n' }, { HOME: '/home/u' })
+  const now = chat(on)
+  const commands: string[] = []
+  const entered: string[] = []
+  let release = () => {}
+  on('prompt.submit', ($: unknown, e: any) => {
+    entered.push(e.origin.kind)
+    return { text: e.text, origin: e.origin }
+  })
+  on('command.run', async ($: any, e: any) => {
+    commands.push(e.command)
+    if (e.command === 'compact') await new Promise<void>((r) => (release = r))
+    return { text: '' }
+  })
+  on('session.messages', () => ({ value: history(8) }))
+  on('turn.step', async function* ($: unknown, e: any) {
+    return { turnId: e.turnId, index: e.index, answer: '', toolUses: [], stopReason: 'end_turn', usage: { input_tokens: 1, cache_read_input_tokens: e.size ?? 0, cache_creation_input_tokens: 0, output_tokens: 1 } }
+  })
+  // A reply of the main chat whose last request read `tokens`, with no figure from Claude Code
+  const reply = async (tokens: number) => {
+    const s = $.turn.step({ turnId: 't', index: 0, model: 'claude-opus-5-5', messageCount: 5, size: tokens } as any)
+    for await (const _ of s) {
+      // (no chunks)
+    }
+    now.tokens = undefined
+    await $.turn.complete({ turnId: 't', answer: 'ok', durationMs: 5, isAborted: false })
+  }
+  await start($)
+  await reply(70000)
+  await clock.advance(250)
+  expect(commands).toEqual(['compact'])
+  await $.session.compact({ trigger: 'manual', messages: history(8) })
+  release()
+  await clock.advance(1)
+  // (the trim took the size away: the next message stays)
+  expect((await $.prompt.submit({ text: LONG_ASK, ...TYPED })).drop).toBeUndefined()
+  // (the chat grows past 80K after the trim: the next message goes to a fresh chat)
+  await reply(85000)
+  const r = await $.prompt.submit({ text: LONG_ASK, ...TYPED })
+  expect(r.drop).toBe('Fewer: this chat re-reads 85K tokens a reply, so your message goes to a fresh chat; where you were is carried over')
 })
 
 test('the history librarian waits while work runs in the background', async ($, on) => {

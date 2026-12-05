@@ -171,6 +171,9 @@ let trimDue = false
 let trimming = false
 let trimmedNow = false
 let trimFloor = 0
+// The main chat's last model request, in tokens (its input, cache read and cache write): the
+// chat's size even where Claude Code gives no figure (after a compaction, in some hosts)
+let lastStep = 0
 // Elephant memory: on (`agent_memory = on`); whether an organization's guard may apply (managed
 // settings, or Fewer's own sessions: nothing is added then); whether the API refused the edit this
 // session; each agent conversation's batches, by its first tool use's id
@@ -252,8 +255,12 @@ export function register(on) {
       trimOn = await trimHistoryOn($)
       await memoryRead($)
       if (auto || trimOn) {
-        // (where no session.measure came: the size as Claude Code says it now)
-        size = (await chatSize($)) || size
+        // (the reply's last request first: after a trim Claude Code may give no figure, and
+        // fresh chats must still come at AUTO_AT; else where no session.measure came, the size
+        // as Claude Code says it now)
+        size = lastStep || (await chatSize($)) || size
+        lastStep = 0
+        if (trimFloor === null && size > 0) trimFloor = size
         // (the history librarian: a long chat's old outputs cut once this reply has ended)
         trimDue = trimOn && size >= Math.max(TRIM_AT, (trimFloor ?? size) + TRIM_GROW) && !background && running.size === 0
         watch($)
@@ -311,6 +318,13 @@ export function register(on) {
     } else if (!e.fork && !e.name && !e.parentAgentId && e.subagentType !== 'fork') {
       jobs.set(id, { prompt: e.prompt, description: e.description, subagentType: e.subagentType, restarts: 0 })
     }
+    return result
+  })
+
+  // The main chat's last request, its size (for fresh chats and the history librarian)
+  on('turn.step', async function* ($, e, next) {
+    const result = yield* next(e)
+    if (!e.agentId && result?.usage) lastStep = tokensOf(result.usage)
     return result
   })
 
@@ -398,6 +412,7 @@ export function register(on) {
     if (e.reason === 'clear' || e.reason === 'resume') {
       size = 0
       trimFloor = 0
+      lastStep = 0
       background = false
       running.clear()
       draw($)
@@ -499,6 +514,10 @@ async function trimHistoryOn($) {
 // message is not sent to a fresh chat for a size the trim took away
 async function trimNow($) {
   trimDue = false
+  // (nothing long enough to cut: no /compact at all, so the chat shows nothing and the next
+  // message is answered as usual)
+  const rows = await $.session.messages().catch(() => null)
+  if (!Array.isArray(rows) || !trimmed(rows)) return
   trimming = true
   trimmedNow = false
   try {
