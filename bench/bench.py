@@ -176,6 +176,60 @@ TASKS["A2"] = ("Use one helper (a subagent) for this whole job, wait for it, the
                "(a) the RATE of ledger/l04.py, (b) the OWNER of ledger/l12.py, (c) which module defines settle_batch(), (d) which function in ledger/l37.py calls archive().")
 NAMES["A2"] = "One helper reads 40 files whole, one a step, then answers about early ones (an agent that grows)"
 TURNS["A2"] = "60"
+# (not in the main page's numbers) A3M: a MOCK of the repeat job with a perfect memory, to see
+# before building herd memory how far it can go: A2's review again, but 38 files come with the
+# one-line notes an A2 helper wrote (run 47485790889, the same made-up project), and only
+# ledger/l03.py and ledger/l33.py are read again; the same report, scored as A2. Its dollars
+# against Claude alone on A2 are a ceiling for "agents for the price of 1" on repeat jobs.
+A3M_NOTES = """- l01: RATE 245, OWNER 'Dana Ruiz'. No unguarded division (share_l01 checks for zero first).
+- l02: RATE 660, OWNER 'Ada Okafor'. No unguarded division.
+- l04: RATE 618, OWNER 'Chen Wei'. No unguarded division.
+- l05: RATE 385, OWNER 'Eli Novak'. No unguarded division.
+- l06: RATE 795, OWNER 'Goran Petrov'. No unguarded division.
+- l07: RATE 182, OWNER 'Eli Novak'. No unguarded division. It defines settle_batch() at line 14.
+- l08: RATE 237, OWNER 'Farah Haddad'. No unguarded division.
+- l09: RATE 653, OWNER 'Chen Wei'. Unguarded: share_l09, line 9.
+- l10: RATE 230, OWNER 'Eli Novak'. No unguarded division.
+- l11: RATE 901, OWNER 'Goran Petrov'. No unguarded division.
+- l12: RATE 108, OWNER 'Eli Novak'. No unguarded division.
+- l13: RATE 343, OWNER 'Goran Petrov'. No unguarded division.
+- l14: RATE 691, OWNER 'Farah Haddad'. Unguarded: share_l14, line 9.
+- l15: RATE 897, OWNER 'Ada Okafor'. No unguarded division.
+- l16: RATE 257, OWNER 'Hana Sato'. No unguarded division.
+- l17: RATE 876, OWNER 'Chen Wei'. No unguarded division.
+- l18: RATE 726, OWNER 'Dana Ruiz'. Unguarded: share_l18, line 9.
+- l19: RATE 727, OWNER 'Farah Haddad'. No unguarded division.
+- l20: RATE 468, OWNER 'Eli Novak'. No unguarded division.
+- l21: RATE 405, OWNER 'Goran Petrov'. No unguarded division.
+- l22: RATE 243, OWNER 'Chen Wei'. Unguarded: share_l22, line 9.
+- l23: RATE 607, OWNER 'Farah Haddad'. No unguarded division.
+- l24: RATE 941, OWNER 'Farah Haddad'. No unguarded division.
+- l25: RATE 278, OWNER 'Farah Haddad'. No unguarded division.
+- l26: RATE 994, OWNER 'Dana Ruiz'. No unguarded division.
+- l27: RATE 368, OWNER 'Eli Novak'. Unguarded: share_l27, line 9.
+- l28: RATE 270, OWNER 'Bruno Lind'. No unguarded division.
+- l29: RATE 203, OWNER 'Hana Sato'. No unguarded division.
+- l30: RATE 448, OWNER 'Eli Novak'. No unguarded division.
+- l31: RATE 712, OWNER 'Ada Okafor'. No unguarded division.
+- l32: RATE 728, OWNER 'Farah Haddad'. No unguarded division.
+- l34: RATE 934, OWNER 'Chen Wei'. No unguarded division.
+- l35: RATE 254, OWNER 'Eli Novak'. No unguarded division.
+- l36: RATE 643, OWNER 'Farah Haddad'. No unguarded division.
+- l37: RATE 140, OWNER 'Ada Okafor'. No unguarded division. close_ledger() (line 18) calls archive().
+- l38: RATE 620, OWNER 'Bruno Lind'. Unguarded: share_l38, line 9.
+- l39: RATE 747, OWNER 'Dana Ruiz'. No unguarded division.
+- l40: RATE 935, OWNER 'Eli Novak'. No unguarded division."""
+TASKS["A3M"] = ("Use one helper (a subagent) for this whole job, wait for it, then pass on its final report in full. The job: "
+                "ledger/l01.py to ledger/l40.py were reviewed before, one file at a time; the one-line notes below (RATE, OWNER, "
+                "whether a function divides by a value without first checking that the value is not zero, and other facts seen) "
+                "are for the 38 files that have not changed since. ledger/l03.py and ledger/l33.py changed: read only those two, whole, "
+                "with the Read tool, and write their notes the same way. Do not read the other 38 files. "
+                "Then report: every ledger module with a function that divides by a value without first checking that the value is not zero; "
+                "(a) the RATE of ledger/l04.py, (b) the OWNER of ledger/l12.py, (c) which module defines settle_batch(), (d) which function in ledger/l37.py calls archive().\n\n"
+                "The notes of the 38 unchanged files:\n" + A3M_NOTES)
+NAMES["A3M"] = "A mock of the repeat review with a perfect memory: notes for 38 files, 2 read again"
+TURNS["A3M"] = "30"
+LONG_AGENTS = LONG_AGENTS + ("A3M",)
 # (not in the main page's numbers) E1 (fixed 2026-12-03, before any run of it): T9's twenty modules
 # reviewed by one of Claude Code's own helpers (Explore), the kind fewer's SubagentStart hook gives
 # its tool lines (fewer's own helpers carry them already); checked as T9's answer.
@@ -589,7 +643,7 @@ def score(t, res, facts):
             return "the fixes failed" if res.get("_tests_unchanged") else "a test was changed"
         texts = [res.get("result") or ""] + list(reversed(res.get("_replies") or []))
         return next((g for g in (score("L1", dict(result=x), facts) for x in texts) if g == "right"), score("L1", dict(result=texts[0]), facts))
-    if t == "A2":
+    if t in ("A2", "A3M"):
         # (the report as L1's last message, as A1's, with no fixes before it)
         texts = [res.get("result") or ""] + list(reversed(res.get("_replies") or []))
         return next((g for g in (score("L1", dict(result=x), facts) for x in texts) if g == "right"), score("L1", dict(result=texts[0]), facts))
