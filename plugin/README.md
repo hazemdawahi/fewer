@@ -78,9 +78,9 @@ Code never shortens an agent's chat, so the plugin asks Anthropic's API to: once
 reads 60,000 tokens, its oldest tool outputs and the texts its tool calls wrote are left out of
 what Claude reads, the newest 3 kept, in batches so the prompt cache holds. Every tool call stays
 in the chat (what was run or read, and where), so the agent runs or reads again what it needs,
-and Claude Code's own copy of the chat stays whole. The main chat is never changed. On a long
-helper job of our benchmark it used about 60% fewer tokens than without it (93% fewer than
-Claude Code alone), every answer right; short helpers are left as they are.
+and Claude Code's own copy of the chat stays whole. The main chat is never changed, and short
+helpers are left as they are. Its savings on long agents are being measured: none of our
+benchmark's agents has grown past 60,000 tokens yet, so none of them has used it so far.
 
 `fewer autoclear off` turns it off with fresh chats, or `agent_memory = off` in Fewer's config
 alone. Nothing is added where an organization's settings or a data rule apply, and if the API
