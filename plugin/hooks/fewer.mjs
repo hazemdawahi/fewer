@@ -727,7 +727,8 @@ function withClearing(e, at) {
   // (what it means must read back the same, not its characters: Claude Code writes some
   // characters as \u escapes, which JSON.stringify writes as themselves; the API reads the same
   // text either way. A2 on GitHub, 2026-12-04: the strict check left every agent as it came)
-  if (!body || typeof body !== 'object' || Array.isArray(body) || !sameMeaning(body, init.body)) return say('bytes', 'nothing added: its body does not read back the same')
+  const differs = !body || typeof body !== 'object' || Array.isArray(body) ? 'not an object' : sameMeaning(body, init.body)
+  if (differs) return say('bytes', `nothing added: its body does not read back the same (${differs}; fields: ${body && typeof body === 'object' ? Object.keys(body).join(',') : '-'})`)
   const last = Array.isArray(body.messages) ? body.messages[body.messages.length - 1] : undefined
   const side = !Array.isArray(last?.content) || !last.content.some((b) => b?.cache_control)
   const plan = planClearing(body, size, at.chats, side)
@@ -738,13 +739,17 @@ function withClearing(e, at) {
   return plan && { e: { ...e, init: { ...init, body: JSON.stringify(plan.body) } }, done: plan.done }
 }
 
-// Whether `body` written again reads back as what `text` says: the same values (numbers past what
-// a double holds exactly would not)
+// Why `body` written again would not read back as what `text` says ('' when it would): other
+// values, or a number past what a double holds exactly (its digits named, nothing of a chat)
 function sameMeaning(body, text) {
   try {
-    return JSON.stringify(JSON.parse(JSON.stringify(body))) === JSON.stringify(JSON.parse(text)) && !/\d{16,}/.test(text.replace(/"(?:[^"\\]|\\.)*"/g, '""'))
-  } catch {
-    return false
+    if (JSON.stringify(JSON.parse(JSON.stringify(body))) !== JSON.stringify(JSON.parse(text))) return 'other values'
+    // (a long number that a double does not hold exactly; Claude Code's tool schemas hold
+    // 9007199254740991, which it does)
+    const long = (text.replace(/"(?:[^"\\]|\\.)*"/g, '""').match(/\d{16,}/g) ?? []).find((d) => String(Number(d)) !== d)
+    return long ? `a number of ${long.length} digits` : ''
+  } catch (err) {
+    return `cannot read it: ${String(err?.message ?? err).slice(0, 80)}`
   }
 }
 

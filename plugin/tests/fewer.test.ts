@@ -1430,6 +1430,8 @@ test('elephant memory: a body Claude Code wrote with \\u escapes (as real reques
   const net = network()
   const body: any = agentRequest(30)
   body.system[2].text = 'How to work — with care é'
+  // (Claude Code's tool schemas hold the largest exact whole number: kept as it is)
+  body.tools[0].input_schema.properties.offset = { type: 'integer', minimum: 0, maximum: 9007199254740991 }
   // (Claude Code's own text: every character past ASCII written as a \u escape)
   const text = JSON.stringify(body).replace(/[\u007f-￿]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'))
   expect(text).toContain('\\u2014')
