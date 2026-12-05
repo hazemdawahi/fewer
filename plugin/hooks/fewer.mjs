@@ -802,10 +802,13 @@ function withClearing(e, at) {
   // and clears over the chat it holds: past AGENT_AT tokens, all but the newest AGENT_KEEP tool
   // uses, their inputs too, at least AGENT_BATCH tokens at a time, so the cache is written again
   // seldom)
-  if (newestOnly(body, headers)) {
+  // (the rule from the chat's FIRST request on, the whole one too: added from the 2nd alone, the
+  // API refused it, 400, run 47483086575; a chat the API keeps carries Claude Code's
+  // anthropic-dispatch-id from its first request, as against the made-up API it does not)
+  if (headers['anthropic-dispatch-id'] !== undefined || newestOnly(body, headers)) {
     const held = withApiRule(body)
-    if (!held) return say('held-none', "nothing added to its newest-piece requests: Claude Code's own clearing edit is there, or its edits are not a list")
-    say('held', `newest piece only (the API keeps the chat): the API's rule added (past ${AGENT_AT} tokens, keep ${AGENT_KEEP} tool uses, at least ${AGENT_BATCH} tokens at a time)`)
+    if (!held) return say('held-none', "nothing added to its requests the API keeps: Claude Code's own clearing edit is there, or its edits are not a list")
+    say('held', `a chat the API keeps: the API's rule added from its first request (past ${AGENT_AT} tokens, keep ${AGENT_KEEP} tool uses, at least ${AGENT_BATCH} tokens at a time)`)
     return { e: { ...e, init: { ...init, body: JSON.stringify(held) } }, done: () => {} }
   }
   const last = Array.isArray(body.messages) ? body.messages[body.messages.length - 1] : undefined
