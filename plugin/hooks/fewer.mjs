@@ -757,11 +757,12 @@ function withClearing(e, at) {
   if (differs) return say('bytes', `nothing added: its body does not read back the same (${differs}; fields: ${body && typeof body === 'object' ? Object.keys(body).join(',') : '-'})`)
   const last = Array.isArray(body.messages) ? body.messages[body.messages.length - 1] : undefined
   const side = !Array.isArray(last?.content) || !last.content.some((b) => b?.cache_control)
-  const plan = planClearing(body, size, at.chats, side)
+  const why = {}
+  const plan = planClearing(body, size, at.chats, side, why)
   if (plan) {
     const edit = plan.body.context_management.edits.find((x) => x?.type === CLEAR)
     say('batch', `the API asked to clear old tool uses (keep ${edit?.keep?.value} of ${(edit?.trigger?.value ?? 0) + 1})`)
-  } else if (size >= AGENT_AT) say('none', `past ${AGENT_AT} tokens, no batch yet (old tool uses under ${AGENT_BATCH} tokens, no room for a cache mark, or its own edit there)`)
+  } else if (size >= AGENT_AT) say('none', `past ${AGENT_AT} tokens, no batch yet: ${why.reason ?? 'no tool uses yet'}`)
   return plan && { e: { ...e, init: { ...init, body: JSON.stringify(plan.body) } }, done: plan.done }
 }
 
@@ -797,12 +798,15 @@ function messagesUrl(url) {
 // mark sits on the last block before the first result not cleared: each request writes the chat
 // up to there to the cache, and the request that clears the next batch, its mark still there,
 // reads it. A side request (`side`) gets the batch in place alone: no new batch, no mark
-function planClearing(body, size, chats, side) {
+function planClearing(body, size, chats, side, why) {
   const msgs = body.messages
-  if (!Array.isArray(msgs) || !Array.isArray(body.tools) || body.tools.length === 0) return
+  const no = (reason) => {
+    if (why) why.reason = reason
+  }
+  if (!Array.isArray(msgs) || !Array.isArray(body.tools) || body.tools.length === 0) return no('no messages or no tools')
   const edits = body.context_management?.edits
-  if (edits !== undefined && !Array.isArray(edits)) return
-  if ((edits ?? []).some((x) => x?.type === CLEAR)) return
+  if (edits !== undefined && !Array.isArray(edits)) return no('its context_management is not a list of edits')
+  if ((edits ?? []).some((x) => x?.type === CLEAR)) return no("Claude Code's own clearing edit is there")
   // the tool uses in order (with their inputs' size), the message each is in, and the lines
   // between Claude's messages
   const uses = []
@@ -835,14 +839,20 @@ function planClearing(body, size, chats, side) {
   const upto = Math.max(...lines.filter((l) => l <= uses.length - AGENT_KEEP))
   let old = 0
   for (let i = cleared; i < upto; i++) old += (results.get(uses[i].id)?.chars ?? 0) + uses[i].chars
-  if (!side && room && size >= AGENT_AT && upto - cleared >= 2 && old / 4 >= AGENT_BATCH && markable(out.messages, uses, results, cleared)) {
+  // (a batch also where the request has no room for one more cache mark: Claude Code's real
+  // requests on GitHub (A2, 2026-12-04) had none, and none ever began; the cache is then written
+  // again from the batch line once a batch, as Claude Code's own marks find it)
+  if (!side && size >= AGENT_AT && upto - cleared >= 2 && old / 4 >= AGENT_BATCH && (!room || markable(out.messages, uses, results, cleared))) {
     // (this request's mark stays where the batch begins: the cache holds the chat up to there)
     markAt = cleared
     cleared = upto
     lastId = uses[upto - 1].id
   }
-  // no batch yet: the request as it came
-  if (cleared < 2) return
+  // no batch yet: the request as it came, and why (for the plugin's notes)
+  if (cleared < 2) {
+    if (why) why.reason = `old tool uses ~${Math.round(old / 4)} tokens, ${Math.max(0, upto - cleared)} to clear, ${marksIn(out)} cache marks, ${side ? 'a side request' : 'a request of its own'}`
+    return
+  }
   if (room && !side) {
     const at = markable(out.messages, uses, results, markAt)
     if (at && !at.cache_control) at.cache_control = { ...mark }

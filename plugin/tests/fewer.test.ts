@@ -1445,6 +1445,18 @@ test('elephant memory: a body Claude Code wrote with \\u escapes (as real reques
   expect(net.got.at(-1)).toBe(big)
 })
 
+test('elephant memory: a request already holding 4 cache marks (as real ones on GitHub) still gets the batch, with no mark added', async () => {
+  const net = network()
+  const body: any = agentRequest(30)
+  body.tools[0].cache_control = { type: 'ephemeral' }
+  const text = JSON.stringify(body)
+  expect((text.match(/"cache_control"/g) ?? []).length).toBe(4)
+  await passOn({ url: API, init: { method: 'POST', headers: AGENT_HEADERS, body: text } }, net.next, held())
+  const sent = net.got.at(-1)!
+  expect(clearsOf(sent)).toEqual([{ type: CLEAR_EDIT, trigger: { type: 'tool_uses', value: 29 }, keep: { type: 'tool_uses', value: 3 }, clear_tool_inputs: true }])
+  expect((sent.match(/"cache_control"/g) ?? []).length).toBe(4)
+})
+
 test('elephant memory: a request the API refuses with the edit goes again as it came, and none is added after', async () => {
   const net = network((body) => (body.includes(CLEAR_EDIT) ? 400 : 200))
   const at = held()
