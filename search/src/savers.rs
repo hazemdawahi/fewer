@@ -1382,7 +1382,10 @@ pub const WORKFLOW_AGENT: &str = "fewer-lean-workflow";
 pub const WORKER_AGENT: &str = "fewer-worker";
 /// How the main session's agent starts its rules, and how a worker's start.
 const MAIN_WHO: &str = "You are Claude Code, working in the user's repository.";
-const WORKER_WHO: &str = "You are a helper of Claude Code doing one job in the user's repository; answer only what the job asks.";
+/// (Between tool calls nothing, and a report of facts alone: a helper's every word out is billed at
+/// five times a word in, and its report is written twice, by it and by the main chat passing it on;
+/// A1, 12-05: 10,867 words out for 10 fixes)
+const WORKER_WHO: &str = "You are a helper of Claude Code doing one job in the user's repository; answer only what the job asks. Between tool calls write nothing; your last message is the report: only the facts the job asks for, one line each, no headings and no account of your steps.";
 /// The config line that gives subagents, workflow agents and helpers the CLAUDE.md files (GitHub
 /// issue #1): `subagents_claude_md = on` in the store's config, set by CLAUDE_MD_COMMAND (or its
 /// slash commands) or by hand. On, fewer-worker is written without omitClaudeMd (by that command
