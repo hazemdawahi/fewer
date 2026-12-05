@@ -1469,32 +1469,19 @@ test('elephant memory: a request the API refuses with the edit goes again as it 
   expect(net.got.at(-1)).toBe(again.text)
 })
 
-test("elephant memory: an agent's request with the newest piece only (the API keeps the chat) gets the API's own rule, after Claude Code's edits; the main chat's, and one with Claude Code's own clearing, go as they came", async () => {
-  // (as on the real API from a chat's 2nd request: one message, the newest tool result, no tools)
+test("elephant memory: in a chat the API keeps (the newest piece only, as on the real API from a chat's 2nd request), every request goes as it came: the API refused its own clearing rule there", async () => {
+  // (one message, the newest tool result, no tools)
   const piece = () => {
     const body: any = agentRequest(0)
     body.messages = [{ role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_01Old0001', content: 'f1 '.padEnd(8000, 'x'), cache_control: { type: 'ephemeral' } }] }]
     delete body.tools
     return body
   }
-  const RULE = { type: CLEAR_EDIT, trigger: { type: 'input_tokens', value: 60000 }, keep: { type: 'tool_uses', value: 3 }, clear_at_least: { type: 'input_tokens', value: 20000 }, clear_tool_inputs: true }
-  for (const headers of [{ ...AGENT_HEADERS, 'anthropic-routing-hint': '[redacted]' }, AGENT_HEADERS]) {
+  for (const headers of [{ ...AGENT_HEADERS, 'anthropic-routing-hint': '[redacted]', 'anthropic-dispatch-id': '[redacted]' }, AGENT_HEADERS]) {
     const net = network()
     const { text } = await sendThrough(held(), net, piece(), headers)
-    const sent = JSON.parse(net.got[0])
-    expect(sent.context_management.edits.map((x: any) => x.type)).toEqual(['clear_thinking_20251015', CLEAR_EDIT])
-    expect(sent.context_management.edits[1]).toEqual(RULE)
-    sent.context_management.edits.pop()
-    expect(JSON.stringify(sent)).toBe(text)
+    expect(net.got).toEqual([text])
   }
-  // (the agent's first, whole request in a chat the API keeps gets the rule too)
-  const first = network()
-  const whole = agentRequest(2)
-  const w = await sendThrough(held(), first, whole, { ...AGENT_HEADERS, 'anthropic-dispatch-id': '[redacted]' })
-  const sentWhole = JSON.parse(first.got[0])
-  expect(sentWhole.context_management.edits[1]).toEqual(RULE)
-  sentWhole.context_management.edits.pop()
-  expect(JSON.stringify(sentWhole)).toBe(w.text)
   const main = network()
   const m = await sendThrough(held(), main, piece(), { ...MAIN_HEADERS, 'anthropic-routing-hint': '[redacted]' })
   expect(main.got[0]).toBe(m.text)
