@@ -854,7 +854,7 @@ def agents_of(res, config):
         agents.append(dict(kind="workflow agent" if parts[0] == "workflows" else "subagent", tokens=n, when=when, steps=st.get("steps", 0), most=st.get("most", 0),
                            asked=text.count("this helper's chat is now about"), handed=text.count("HANDOFF: not finished.") > text.count("this helper's chat is now about"),
                            calls=calls[:40], steered=text.count("Fewer: in this helper, read files with"),
-                           first=len(first), ahead="fewer, before you started" in first))
+                           first=len(first), ahead="fewer, before you started" in first, recipe="fewer's recipe for fewer steps" in first, head=first[:300]))
     # (the replies of the main chat and its agents, against what the run's modelUsage counts)
     usage = sum(int(m.get("inputTokens") or 0) + int(m.get("cacheReadInputTokens") or 0) + int(m.get("cacheCreationInputTokens") or 0)
                 for m in (res.get("modelUsage") or {}).values())
@@ -894,7 +894,8 @@ def agents_of(res, config):
                 asked=sum(1 for a in agents if a.get("asked")), handed=sum(1 for a in agents if a.get("handed")),
                 uncounted=uncounted, most_at_once=most, workflows=len(workflows) + runs, found=bool(main),
                 calls=[a.get("calls") for a in agents if a.get("calls")], steered=sum(a.get("steered", 0) for a in agents),
-                first=[(a.get("first"), a.get("ahead")) for a in agents if "first" in a])
+                first=[(a.get("first"), a.get("ahead")) for a in agents if "first" in a],
+                recipe=[a.get("recipe") for a in agents if "first" in a], heads=[a.get("head") for a in agents if "first" in a])
 
 
 def tokens(res):
@@ -1389,6 +1390,12 @@ def run_all(work, tasks, runs, setups, model, claude, fewer, project, facts):
                                            thrash=any(c["thrash"] for c in comp)) if comp else None
                 hp = os.path.join(store, "helpers.jsonl")
                 res["_helpers"] = [json.loads(l) for l in open(hp) if l.strip()] if os.path.exists(hp) else []
+                # (what Fewer's plugin noted when it could not help an agent: plugin-log.json)
+                pl = os.path.join(store, "plugin-log.json")
+                try:
+                    res["_plugin_log"] = json.load(open(pl)) if os.path.exists(pl) else None
+                except ValueError:
+                    res["_plugin_log"] = "unreadable"
                 if t in MULTI + LONG_AGENTS + HELPER_KINDS:
                     # (every helper and agent of the run, both setups alike; and the main chat's
                     # replies, for an answer given before its last one: score_multi)

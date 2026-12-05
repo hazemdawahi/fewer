@@ -920,17 +920,47 @@ function together(e, result) {
 // the files the job names, read ahead); null where Fewer's program is not found or adds nothing
 async function workflowJob($, e) {
   const bin = await fewerBin($)
-  if (!bin) return null
+  if (!bin) {
+    await logNote($, 'workflow agent: no fewer program found')
+    return null
+  }
   // (named a workflow's agent, whatever agent type its script gave it: Fewer gives a workflow
   // agent whose job changes nothing the parts of its files when they do not fit whole)
   const call = { tool_name: 'Agent', permission_mode: e.permissionMode ?? 'default', tool_input: { description: e.description ?? '', prompt: e.prompt, subagent_type: 'workflow-subagent' } }
+  // (twice at most: a busy machine may fail one call; why, noted when both fail)
+  let why = ''
+  for (let k = 0; k < 2; k++) {
+    try {
+      const r = await $.process.run([bin, 'hook', 'agent-job'], { stdin: JSON.stringify(call), cwd: e.cwd, timeoutMs: 20000 })
+      if (r.exitCode !== 0 || !r.stdout?.trim()) {
+        why = `exit ${r.exitCode}, ${String(r.stderr ?? '').trim().slice(0, 200) || 'no output'}`
+        continue
+      }
+      const prompt = JSON.parse(r.stdout)?.hookSpecificOutput?.updatedInput?.prompt
+      if (typeof prompt === 'string' && prompt.length > e.prompt.length) return prompt
+      why = 'no longer job'
+    } catch (err) {
+      why = String(err?.message ?? err).slice(0, 200)
+    }
+  }
+  await logNote($, `workflow agent: no recipe (${why})`)
+  return null
+}
+
+// What the plugin could not do, the newest PLUGIN_LOG_MOST kept in Fewer's store
+// (plugin-log.json): for `fewer`'s own checks and the benchmark; nothing of a chat is in it
+const PLUGIN_LOG_MOST = 20
+const pluginLog = []
+async function logNote($, what) {
   try {
-    const r = await $.process.run([bin, 'hook', 'agent-job'], { stdin: JSON.stringify(call), cwd: e.cwd, timeoutMs: 20000 })
-    if (r.exitCode !== 0 || !r.stdout?.trim()) return null
-    const prompt = JSON.parse(r.stdout)?.hookSpecificOutput?.updatedInput?.prompt
-    return typeof prompt === 'string' && prompt.length > e.prompt.length ? prompt : null
+    const dir = await store($)
+    if (!dir) return
+    const at = await $.clock.now().catch(() => 0)
+    pluginLog.push({ at, what })
+    while (pluginLog.length > PLUGIN_LOG_MOST) pluginLog.shift()
+    await $.fs.write(join(dir, 'plugin-log.json'), JSON.stringify(pluginLog, null, 1))
   } catch {
-    return null
+    // (a note is never worth an error)
   }
 }
 
@@ -954,8 +984,26 @@ async function workflowCard($, guide) {
 // Fewer's program: where its install put it (its config's install.bin, FEWER_BIN_DIR, ~/.local/bin)
 // or on PATH, the first that answers `--version`; looked for once a session
 let found = null
+// (looked for again after a miss, FIND_TRIES times at most: a busy machine may time out one
+// `--version`; agents starting together share one look)
+const FIND_TRIES = 3
+let misses = 0
+let finding = null
 async function fewerBin($) {
-  if (found !== null) return found
+  if (found) return found
+  if (misses >= FIND_TRIES) return ''
+  if (!finding) {
+    finding = findFewer($).then((prog) => {
+      if (prog) found = prog
+      else misses += 1
+      finding = null
+      return prog
+    })
+  }
+  return finding
+}
+
+async function findFewer($) {
   const windows = system === 'windows'
   const exe = windows ? 'fewer.exe' : 'fewer'
   const dir = await store($).catch(() => '')
@@ -970,12 +1018,12 @@ async function fewerBin($) {
   for (const prog of [...new Set(places)]) {
     try {
       const r = await $.process.run([prog, '--version'], { timeoutMs: 10000 })
-      if (r.exitCode === 0 && /^fewer \d/.test((r.stdout ?? '').trim())) return (found = prog)
+      if (r.exitCode === 0 && /^fewer \d/.test((r.stdout ?? '').trim())) return prog
     } catch {
       // (not there)
     }
   }
-  return (found = '')
+  return ''
 }
 
 // Whether a Read takes a text file whole: no offset or limit (exact lines), no pages, not a

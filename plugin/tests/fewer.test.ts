@@ -998,6 +998,54 @@ test("a workflow's agents start with Fewer's recipe and their files read ahead, 
   expect(runs.filter((r) => r.argv[1] === '--version').length).toBeLessThanOrEqual(4)
 })
 
+test("a workflow's agent: a failed call to Fewer is made again, a missed look for Fewer is made again, and why it gave up is noted", async ($, on) => {
+  mock.clock(on)
+  const files: Files = { '/home/u/.fewer': '', '/home/u/.fewer/config': 'savers.on = 2026-12-04\n' }
+  machine(on, files, { HOME: '/home/u' })
+  chat(on)
+  const written: Record<string, string> = {}
+  on('fs.write', ($x: unknown, e: any) => {
+    written[e.path] = e.text
+    return { value: undefined }
+  })
+  const started: string[] = []
+  on('agent.spawn', ($x: unknown, e: any) => {
+    started.push(e.prompt)
+    return { model: 'claude-opus-5-5', agentId: `a${started.length}` }
+  })
+  // (the first look for Fewer finds nothing, as a busy machine's timeout would; then it is there.
+  // Its hook fails once, then answers)
+  let looks = 0
+  let hooks = 0
+  let failing = 1
+  on('process.run', ($x: unknown, e: any) => {
+    if (e.argv[1] === '--version') {
+      looks += 1
+      // (each look tries ~/.local/bin/fewer, then fewer on PATH: the first look's two fail)
+      return looks <= 2 || e.argv[0] !== 'fewer' ? { deny: 'spawn failed: ENOENT' } : { value: { exitCode: 0, stdout: 'fewer 1.2.21\n', stderr: '' } }
+    }
+    hooks += 1
+    if (hooks <= failing) return { value: { exitCode: 1, stdout: '', stderr: 'busy' } }
+    const job = JSON.parse(e.init.stdin).tool_input.prompt
+    return { value: { exitCode: 0, stdout: JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', updatedInput: { prompt: job + '\n\nRECIPE' } } }), stderr: '' } }
+  })
+  await start($)
+  const wf = { ...spawnOf('Read calc/n01.py whole', false, 'workflow-subagent'), workflow: { runId: 'w1' } }
+  // (no Fewer found the first time: as it is, and noted)
+  await $.agent.spawn(wf as any)
+  expect(started[0]).toBe('Read calc/n01.py whole')
+  expect(written['/home/u/.fewer/plugin-log.json']).toContain('workflow agent: no fewer program found')
+  // (found the next time; its hook fails once and answers the second time)
+  await $.agent.spawn(wf as any)
+  expect(started[1]).toBe('Read calc/n01.py whole\n\nRECIPE')
+  expect(hooks).toBe(2)
+  // (both calls fail: as it is, and why noted)
+  failing = 99
+  await $.agent.spawn(wf as any)
+  expect(started[2]).toBe('Read calc/n01.py whole')
+  expect(written['/home/u/.fewer/plugin-log.json']).toContain('workflow agent: no recipe (exit 1, busy)')
+})
+
 test("the workflow guide is given as Fewer's card, the guide saved for --all; other skills and off: as they are", async ($, on) => {
   mock.clock(on)
   const files: Files = { '/home/u/.fewer': '', '/home/u/.fewer/config': 'savers.on = 2026-12-04\n' }
