@@ -723,13 +723,24 @@ pub fn card(scope: &str, periods: &[(String, Option<String>)], before: &Totals, 
 }
 
 /// What the map says of the last `days` days (analyze::Map::card_saved): the tokens Claude read
-/// and wrote, about how many Fewer saved, and what more could save (by name, tokens).
+/// and wrote, about how many Fewer saved, and what more could save (by name, tokens); and the
+/// helpers' and workflows' part of the first two.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Saved {
     pub days: u64,
     pub used: u64,
     pub saved: u64,
     pub more: Vec<(String, u64)>,
+    pub agents_used: u64,
+    pub agents_saved: u64,
+}
+
+/// How many agents run for the price of one: what the tokens would have been without Fewer for
+/// each token used ("4.5"; a whole number from 10 on, and "1" when nothing was saved).
+pub fn per_price(used: u64, saved: u64) -> String {
+    let x = (used + saved) as f64 / used.max(1) as f64;
+    let s = if x >= 9.95 { format!("{x:.0}") } else { format!("{x:.1}") };
+    s.strip_suffix(".0").map(str::to_string).unwrap_or(s)
 }
 
 impl Saved {
@@ -771,6 +782,9 @@ pub fn card_with(scope: &str, periods: &[(String, Option<String>)], before: &Tot
             let day = first_day(when, after);
             if let Some(m) = saved.filter(|m| m.saved > 0) {
                 out.push_str(&format!("  Fewer saved about {}% of your tokens in {}: about {} of {}\n", m.pct(m.saved), m.days_words(), human(m.saved), human(m.used + m.saved)));
+                // (as agents: how many run for the price of one; the helpers' and workflows' own)
+                let agents = if m.agents_used > 0 { format!("; your helpers and workflows alone: {}", per_price(m.agents_used, m.agents_saved)) } else { String::new() };
+                out.push_str(&format!("  so you run {} agents for the price of 1{agents}\n", per_price(m.used, m.saved)));
                 let more = m.more_total();
                 if more > 0 {
                     let names: Vec<String> = m.more.iter().map(|(n, _)| n.clone()).collect();
@@ -853,9 +867,11 @@ pub fn line_with(periods: &[(String, Option<String>)], before: &Totals, after: &
     // (the first that fits)
     let mut tries = Vec::new();
     if let Some(m) = saved.filter(|m| m.saved > 0) {
-        let days = if m.days == 1 { "last day".to_string() } else { format!("last {} days", m.days) };
-        tries.push(format!("Fewer: saved about {}% of your tokens, {days}", m.pct(m.saved)));
-        tries.push(format!("Fewer: saved about {}% of your tokens", m.pct(m.saved)));
+        let (pct, x) = (m.pct(m.saved), per_price(m.used, m.saved));
+        let days = if m.days == 1 { "a day".to_string() } else { format!("{} days", m.days) };
+        tries.push(format!("Fewer: saved {pct}% in {days}, {x} agents for the price of 1"));
+        tries.push(format!("Fewer: saved {pct}%, {x} agents for the price of 1"));
+        tries.push(format!("Fewer: saved about {pct}% of your tokens"));
     } else if let Some(s) = comparison(before, after) {
         let pct = percent_fewer(s.b, s.a);
         match s.saved() {
@@ -1451,7 +1467,7 @@ pub fn cmd_tokens(args: Vec<OsString>) -> i32 {
 const SAVED_DAYS: u64 = 7;
 /// What the map said, kept in the store for the line counted in the background (SAVED_EVERY).
 const SAVED_FILE: &str = "saved.json";
-const SAVED_V: i64 = 1;
+const SAVED_V: i64 = 2;
 /// The line counted in the background uses what the map said this many seconds ago at most.
 const SAVED_EVERY: i64 = 3600;
 
@@ -1471,13 +1487,21 @@ fn saved_now(home: &Path, kept_ok: bool) -> Option<Saved> {
     s
 }
 
-/// saved.json: `{"v":1,"at":SECS,"saved":null}` or with `{"days","used","saved","more":[[name,tokens]]}`.
+/// saved.json: `{"v":2,"at":SECS,"saved":null}` or with `{"days","used","saved","more":[[name,tokens]],
+/// "agents_used","agents_saved"}` (version 1, before the helpers' part: counted again).
 fn saved_json(at: i64, s: Option<&Saved>) -> Json {
     let body = match s {
         None => Json::Null,
         Some(s) => {
             let more = s.more.iter().map(|(n, t)| Json::Arr(vec![n.as_str().into(), Json::from(*t)])).collect();
-            Json::o(vec![("days", Json::from(s.days)), ("used", Json::from(s.used)), ("saved", Json::from(s.saved)), ("more", Json::Arr(more))])
+            Json::o(vec![
+                ("days", Json::from(s.days)),
+                ("used", Json::from(s.used)),
+                ("saved", Json::from(s.saved)),
+                ("more", Json::Arr(more)),
+                ("agents_used", Json::from(s.agents_used)),
+                ("agents_saved", Json::from(s.agents_saved)),
+            ])
         }
     };
     Json::o(vec![("v", Json::from(SAVED_V)), ("at", Json::from(at)), ("saved", body)])
@@ -1499,7 +1523,7 @@ fn saved_of(j: &Json) -> Option<(i64, Option<Saved>)> {
         let [name, t] = m.arr()? else { return None };
         more.push((name.str()?.to_string(), t.int().filter(|&i| i >= 0)? as u64));
     }
-    Some((at, Some(Saved { days: n("days")?, used: n("used")?, saved: n("saved")?, more })))
+    Some((at, Some(Saved { days: n("days")?, used: n("used")?, saved: n("saved")?, more, agents_used: n("agents_used")?, agents_saved: n("agents_saved")? })))
 }
 
 /// How much smaller `now` is than `before`, as people read it (the card, the post): "97% fewer"
@@ -1798,20 +1822,32 @@ mod tests {
         let on = vec![("2026-11-23".to_string(), None)];
         // (a comparison that reads worse: a chat's length moves it, so it is not said)
         let (before, after) = (chats(10, 20, 20_000, 500, 2), chats(10, 20, 40_000, 1_000, 2));
-        let m = Saved { days: 7, used: 6_500_000_000, saved: 1_900_000_000, more: vec![("a reminder to /clear a long chat (Fewer's plugin)".into(), 1_500_000_000)] };
+        let m = Saved {
+            days: 7,
+            used: 6_500_000_000,
+            saved: 1_900_000_000,
+            more: vec![("a reminder to /clear a long chat (Fewer's plugin)".into(), 1_500_000_000)],
+            agents_used: 4_300_000_000,
+            agents_saved: 500_000_000,
+        };
         let c = card_with("all projects", &on, &before, &after, true, Some(&m));
         assert_eq!(
-            c.lines().take(4).collect::<Vec<_>>(),
+            c.lines().take(5).collect::<Vec<_>>(),
             [
                 "fewer: your Claude Code tokens, all projects",
                 "  Fewer saved about 23% of your tokens in the last 7 days: about 1.9B of 8.4B",
+                "  so you run 1.3 agents for the price of 1; your helpers and workflows alone: 1.1",
                 "  about 1.5B more (40% in all) with a reminder to /clear a long chat (Fewer's plugin)",
                 &format!("  {BENCH_LINE}"),
             ],
             "{c}"
         );
         assert!(!c.contains("more tokens per message") && !c.contains("replies now"), "{c}");
-        assert_eq!(line_with(&on, &before, &after, true, Some(&m)), "Fewer: saved about 23% of your tokens, last 7 days");
+        assert_eq!(line_with(&on, &before, &after, true, Some(&m)), "Fewer: saved 23% in 7 days, 1.3 agents for the price of 1");
+        // (agents for the price of one: a whole number from 10 on; none saved: 1; no helpers: no part of theirs)
+        assert_eq!((per_price(100, 350), per_price(100, 900), per_price(100, 0), per_price(100, 300)), ("4.5".into(), "10".into(), "1".into(), "4".into()));
+        let solo = Saved { agents_used: 0, agents_saved: 0, ..m.clone() };
+        assert!(card_with("all projects", &on, &before, &after, true, Some(&solo)).contains("  so you run 1.3 agents for the price of 1\n"));
         // (nothing more to save: no such line; two more: both named)
         let none = Saved { more: Vec::new(), ..m.clone() };
         assert!(!card_with("all projects", &on, &before, &after, true, Some(&none)).contains(" more ("));
@@ -1828,7 +1864,8 @@ mod tests {
             let j = json::parse(saved_json(1_796_000_000, s.as_ref()).to_string().as_bytes()).unwrap();
             assert_eq!(saved_of(&j), Some((1_796_000_000, s)));
         }
-        assert_eq!(saved_of(&json::parse(br#"{"v":2,"at":1,"saved":null}"#).unwrap()), None);
+        // (version 1, before the helpers' part: counted again)
+        assert_eq!(saved_of(&json::parse(br#"{"v":1,"at":1,"saved":null}"#).unwrap()), None);
     }
 
     #[test]

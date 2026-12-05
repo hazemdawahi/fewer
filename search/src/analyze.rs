@@ -2603,7 +2603,8 @@ impl Map {
             return None;
         }
         let more = self.switches.iter().filter(|s| !s.on && s.total() > 0).map(|s| (switch_name(s.id).to_string(), s.total())).collect();
-        Some(crate::tokens::Saved { days: self.days, used, saved: self.saved().iter().sum(), more })
+        let saved = self.saved();
+        Some(crate::tokens::Saved { days: self.days, used, saved: saved.iter().sum(), more, agents_used: self.t.tokens[HELP], agents_saved: saved[HELP] })
     }
 
     /// What Fewer saved by activity: what its switches that are on saved.
