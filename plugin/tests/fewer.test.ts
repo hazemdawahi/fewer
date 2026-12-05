@@ -1,7 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 // (elephant memory's own functions: the test kit's engine raises no http.fetch, so its requests
 // are passed through them here)
-import { managedBy, passOn, switchOn } from '../hooks/fewer.mjs'
+import { managedBy, passOn, requestShape, switchOn } from '../hooks/fewer.mjs'
 
 // What Claude Code passes to a ui.render hook for the band, apart from the app
 const BAND = {
@@ -1467,4 +1467,24 @@ test('elephant memory: a request the API refuses with the edit goes again as it 
   expect(at.refused).toBe(true)
   const again = await sendThrough(at, net, agentRequest(31))
   expect(net.got.at(-1)).toBe(again.text)
+})
+
+test("a request's shape: where it goes, the model, its messages and tools, its header names, never a header value or the query", () => {
+  const body = JSON.stringify({
+    model: 'claude-opus-5-5',
+    stream: true,
+    max_tokens: 32000,
+    tools: [{ name: 'Read' }],
+    messages: [{ role: 'user', content: 'hi' }, { role: 'assistant', content: [{ type: 'text', text: 'ok', cache_control: { type: 'ephemeral' } }] }],
+  })
+  const shape = requestShape({
+    url: 'https://api.anthropic.com/v1/messages?beta=true',
+    init: { method: 'POST', headers: { 'X-Api-Key': 'sk-made-up-secret', 'x-claude-code-agent-id': 'a1', 'x-claude-code-request-class': 'side' }, body },
+  })
+  expect(shape).toContain('POST api.anthropic.com/v1/messages, ')
+  expect(shape).toContain(`${body.length} characters, model claude-opus-5-5, stream true, 2 messages (last: assistant, marked), 1 tools, max_tokens 32000`)
+  expect(shape).toContain('class side, headers: x-api-key x-claude-code-agent-id x-claude-code-request-class')
+  expect(shape).not.toContain('sk-made-up-secret')
+  expect(shape).not.toContain('beta=true')
+  expect(requestShape({ url: 'not a url', init: { body: '{' } })).toContain('POST not a url, 1 characters, not JSON, class -, headers: ')
 })

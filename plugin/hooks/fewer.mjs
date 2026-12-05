@@ -186,6 +186,7 @@ const agentsSeen = new Set()
 let engineSeen = false
 const skipsNoted = new Set()
 const agentRequests = new Map()
+const shapesNoted = new Map()
 
 // Fresh helpers: each helper's last step's size; each tracked helper's job ({ prompt, description,
 // subagentType, restarts }, the prompt the first helper's); the jobs a fresh helper is about to
@@ -399,6 +400,14 @@ export function register(on) {
   // Elephant memory: Claude Code's own model requests of an agent, the old tool uses cleared by
   // the API (passOn); every other request, and every request while off, as it came
   on('http.fetch', async ($, e, next) => {
+    // (what a request is, whoever's hook sent it: the 1st, 2nd, 3rd and 10th of each sender and
+    // chat, noted before anything is passed by. A2 on GitHub, 12-04: only small agent requests,
+    // ~5K tokens that never grew, reached the engine check, while the agents' steps grew to ~117K)
+    const sentFor = Object.entries(e.init?.headers ?? {}).find(([h]) => h.toLowerCase() === 'x-claude-code-agent-id')?.[1]
+    const sender = `${next.origin?.plugin ?? '?'} / ${sentFor ? `agent ${sentFor}` : 'main'}`
+    const nth = (shapesNoted.get(sender) ?? 0) + 1
+    shapesNoted.set(sender, nth)
+    if ([1, 2, 3, 10].includes(nth)) await logNote($, `request ${nth} from ${sender}: ${requestShape(e)}`)
     if (next.origin?.plugin === 'engine' && !engineSeen) {
       engineSeen = true
       await logNote($, `elephant memory: Claude Code's requests are seen (on: ${memoryOn}, guarded: ${managed}, refused: ${refused})`)
@@ -722,6 +731,38 @@ export async function passOn(e, next, at) {
   return r
 }
 
+// What a request is, not what it says: its method, where it goes (host and path, no query), the
+// model, streamed or not, how many messages (the last one's role, and whether it holds a cache
+// mark) and tools, its size, its request class and its header NAMES (a header's value can be a
+// key: never noted)
+export function requestShape(e) {
+  const init = e?.init ?? {}
+  let where
+  try {
+    const u = new URL(String(e?.url ?? ''))
+    where = u.host + u.pathname
+  } catch {
+    where = String(e?.url ?? '?').split('?')[0].slice(0, 80)
+  }
+  const headers = Object.entries(init.headers ?? {})
+  const names = headers.map(([h]) => h.toLowerCase()).sort()
+  const cls = headers.find(([h]) => h.toLowerCase() === 'x-claude-code-request-class')?.[1]
+  const body = init.body
+  let what = typeof body === 'string' ? `${body.length} characters` : `a body of ${body == null ? 'none' : typeof body}`
+  if (typeof body === 'string') {
+    try {
+      const b = JSON.parse(body)
+      const msgs = Array.isArray(b?.messages) ? b.messages : []
+      const last = msgs[msgs.length - 1]
+      const marked = Array.isArray(last?.content) && last.content.some((c) => c?.cache_control)
+      what += `, model ${b?.model ?? '-'}, stream ${b?.stream ?? '-'}, ${msgs.length} messages (last: ${last?.role ?? '-'}${marked ? ', marked' : ''}), ${Array.isArray(b?.tools) ? b.tools.length : 0} tools, max_tokens ${b?.max_tokens ?? '-'}`
+    } catch {
+      what += ', not JSON'
+    }
+  }
+  return `${String(init.method ?? 'POST').toUpperCase()} ${where}, ${what}, class ${cls ?? '-'}, headers: ${names.join(' ')}`
+}
+
 // The request with the clearing, and what to keep once it went through; undefined to send it as
 // it came. Only an agent's model request (POST .../v1/messages naming an agent: a helper, a
 // workflow's agent; the main chat has fresh chats and the history librarian), with the beta, under
@@ -1031,7 +1072,7 @@ async function workflowJob($, e) {
 
 // What the plugin could not do, the newest PLUGIN_LOG_MOST kept in Fewer's store
 // (plugin-log.json): for `fewer`'s own checks and the benchmark; nothing of a chat is in it
-const PLUGIN_LOG_MOST = 20
+const PLUGIN_LOG_MOST = 80
 const pluginLog = []
 async function logNote($, what) {
   try {
