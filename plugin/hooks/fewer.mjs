@@ -724,7 +724,10 @@ function withClearing(e, at) {
   } catch {
     return say('json', 'nothing added: its body is not JSON')
   }
-  if (!body || typeof body !== 'object' || JSON.stringify(body) !== init.body) return say('bytes', 'nothing added: its body does not read back the same')
+  // (what it means must read back the same, not its characters: Claude Code writes some
+  // characters as \u escapes, which JSON.stringify writes as themselves; the API reads the same
+  // text either way. A2 on GitHub, 2026-12-04: the strict check left every agent as it came)
+  if (!body || typeof body !== 'object' || Array.isArray(body) || !sameMeaning(body, init.body)) return say('bytes', 'nothing added: its body does not read back the same')
   const last = Array.isArray(body.messages) ? body.messages[body.messages.length - 1] : undefined
   const side = !Array.isArray(last?.content) || !last.content.some((b) => b?.cache_control)
   const plan = planClearing(body, size, at.chats, side)
@@ -733,6 +736,16 @@ function withClearing(e, at) {
     say('batch', `the API asked to clear old tool uses (keep ${edit?.keep?.value} of ${(edit?.trigger?.value ?? 0) + 1})`)
   } else if (size >= AGENT_AT) say('none', `past ${AGENT_AT} tokens, no batch yet (old tool uses under ${AGENT_BATCH} tokens, no room for a cache mark, or its own edit there)`)
   return plan && { e: { ...e, init: { ...init, body: JSON.stringify(plan.body) } }, done: plan.done }
+}
+
+// Whether `body` written again reads back as what `text` says: the same values (numbers past what
+// a double holds exactly would not)
+function sameMeaning(body, text) {
+  try {
+    return JSON.stringify(JSON.parse(JSON.stringify(body))) === JSON.stringify(JSON.parse(text)) && !/\d{16,}/.test(text.replace(/"(?:[^"\\]|\\.)*"/g, '""'))
+  } catch {
+    return false
+  }
 }
 
 function messagesUrl(url) {
