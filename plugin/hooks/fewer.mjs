@@ -187,12 +187,6 @@ let engineSeen = false
 const skipsNoted = new Set()
 const agentRequests = new Map()
 const shapesNoted = new Map()
-// Warm start: the starts being saved (key → settled when the first one's answer began), the
-// starts saved, and the switch (on while Fewer is on; `warm_start = off` in Fewer's config)
-const warming = new Map()
-const warmed = new Set()
-let warmOn = false
-const WARM_WAIT_MS = 15000
 
 // Fresh helpers: each helper's last step's size; each tracked helper's job ({ prompt, description,
 // subagentType, restarts }, the prompt the first helper's); the jobs a fresh helper is about to
@@ -242,7 +236,6 @@ export function register(on) {
     // (elephant memory: the guard looked for once at the start, then only while not found)
     managed = await guarded($, system)
     memoryOn = await memorySwitch($)
-    warmOn = await configSwitch($, warmStartOn, false)
     if (memoryOn && managed) await logNote($, "elephant memory: nothing added in this session (managed settings, or Fewer's own session)")
     // Fewer writes line.json in the background: the new text is picked up with no turn. And a
     // compaction takes the chat's size away with no measure (only taken away here: the measure
@@ -415,27 +408,9 @@ export function register(on) {
     const nth = (shapesNoted.get(sender) ?? 0) + 1
     shapesNoted.set(sender, nth)
     if ([1, 2, 3, 10].includes(nth)) await logNote($, `request ${nth} from ${sender}: ${requestShape(e)}`)
-    // (helpers that start together: the first one's start goes alone, and the others with the
-    // same start wait until its answer begins (at most WARM_WAIT_MS), so the API has saved the
-    // start they share and they read it at a tenth of the price instead of each writing it again.
-    // M1 on GitHub, 12-05: 4 helpers at once, their starts most of the job's dollars)
-    const key = warmOn && sentFor && nth === 1 && next.origin?.plugin === 'engine' ? startKey(e) : undefined
-    if (key && warming.has(key)) {
-      const t0 = await $.clock.now().catch(() => 0)
-      await Promise.race([warming.get(key), $.clock.sleep(WARM_WAIT_MS, { signal: next.signal }).catch(() => {})])
-      const t1 = await $.clock.now().catch(() => 0)
-      await logNote($, `warm start: agent ${sentFor} waited ${Math.round((t1 - t0) / 100) / 10} s for the start another helper was saving`)
-    } else if (key && !warmed.has(key)) {
-      let done = () => {}
-      warming.set(key, new Promise((r) => (done = r)))
-      try {
-        return await sendOn($, e, next)
-      } finally {
-        warmed.add(key)
-        warming.delete(key)
-        done()
-      }
-    }
+    // (no warm start: helpers that start together already go ~1.6 s apart, and what their starts
+    // share, tools and system prompt, is ~1.5K tokens of each ~6K; the rest is each one's own job
+    // and file parts. Runs 47570731680/47570734731, 12-05: M1 $0.26-0.27 with or without it)
     return sendOn($, e, next)
   })
 
@@ -680,37 +655,6 @@ async function memoryRead($) {
   const on = await memorySwitch($, memoryOn)
   if (on !== memoryOn) await logNote($, `elephant memory: now ${on ? 'on' : 'off'} (Fewer's config)`)
   memoryOn = on
-  warmOn = await configSwitch($, warmStartOn, warmOn)
-}
-
-// A switch read from Fewer's config by `fn`; false with no config, `otherwise` when the read fails
-async function configSwitch($, fn, otherwise) {
-  try {
-    const dir = await store($)
-    const file = dir ? join(dir, 'config') : ''
-    if (!file || !(await $.fs.exists(file))) return false
-    return fn(await $.fs.read(file))
-  } catch {
-    return otherwise
-  }
-}
-
-// Whether helpers that start alike wait for the first one's start to be saved: on while Fewer is
-// on, off with `warm_start = off` (a # note after the word left out)
-export function warmStartOn(cfg) {
-  return stateOf(cfg) === 'on' && setting(cfg, 'warm_start').split('#')[0].trim().toLowerCase() !== 'off'
-}
-
-// What helpers that start alike share: the model, the system prompt and the tools of an agent's
-// first request; undefined when its body is not JSON or holds no system prompt or tools
-export function startKey(e) {
-  try {
-    const b = JSON.parse(e?.init?.body)
-    if (!b || !b.system || !Array.isArray(b.tools)) return
-    return JSON.stringify([b.model ?? '', b.system, b.tools])
-  } catch {
-    return
-  }
 }
 
 // Whether managed settings are there, from what $.settings.read({ source: 'policy' }) answered:

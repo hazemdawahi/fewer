@@ -275,11 +275,7 @@ HANDOFF_SETUPS = ("fewer-handoff60",)
 # elephant memory can clear a long agent's old tool uses (in a thread the API keeps the chat and
 # refuses any clearing).
 NOTHREADS_SETUPS = ("fewer-nothreads",)
-# "fewer-coldstart": the plugin's defaults with its warm start off (`warm_start = off`): helpers
-# that start together each send their start at once, as Claude Code does, to measure the warm
-# start (the first helper's start saved by the API before the others go) against fewer-plugin.
-COLDSTART_SETUPS = ("fewer-coldstart",)
-PLUGIN_SETUPS = ("fewer-plugin",) + ELEPHANT_SETUPS + NOMEMORY_SETUPS + HANDOFF_SETUPS + NOTHREADS_SETUPS + COLDSTART_SETUPS
+PLUGIN_SETUPS = ("fewer-plugin",) + ELEPHANT_SETUPS + NOMEMORY_SETUPS + HANDOFF_SETUPS + NOTHREADS_SETUPS
 ALL_SETUPS = SETUPS + OLD_SETUPS + SHORT_SETUPS + CLEAR_SETUPS + RULES_SETUPS + NOSUB_SETUPS + AUTO_SETUPS + PLUGIN_SETUPS
 PROJECT_RULES = """# Working in this repository
 
@@ -1406,9 +1402,6 @@ def run_all(work, tasks, runs, setups, model, claude, fewer, project, facts):
                                 f.write("handoff_at = 60000\n")
                         if s in NOTHREADS_SETUPS:
                             env["CLAUDE_CODE_TETHER_LIVE"] = "0"
-                        if s in COLDSTART_SETUPS:
-                            with open(os.path.join(store, "config"), "a") as f:
-                                f.write("warm_start = off\n")
                     if s in OLD_SETUPS:
                         # (the chat begun with Fewer off, then Fewer on again: the task reopens it)
                         first = old_chat(dest, store, fewer, args[:1] + ["-p", WARMUP] + args[3:], env)

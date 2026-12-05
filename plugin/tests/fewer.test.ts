@@ -1,7 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 // (elephant memory's own functions: the test kit's engine raises no http.fetch, so its requests
 // are passed through them here)
-import { managedBy, passOn, requestShape, startKey, switchOn, warmStartOn } from '../hooks/fewer.mjs'
+import { managedBy, passOn, requestShape, switchOn } from '../hooks/fewer.mjs'
 
 // What Claude Code passes to a ui.render hook for the band, apart from the app
 const BAND = {
@@ -1493,24 +1493,6 @@ test("elephant memory: in a chat the API keeps (the newest piece only, as on the
   const off = network()
   const f = await sendThrough(held({ on: false }), off, piece(), { ...AGENT_HEADERS, 'anthropic-routing-hint': '[redacted]' })
   expect(off.got[0]).toBe(f.text)
-})
-
-test('warm start: on while Fewer is on, off with warm_start = off or Fewer off; helpers alike share a start key, others do not', () => {
-  expect(warmStartOn('savers.on = 2026-11-29T10:00:00\n')).toBe(true)
-  expect(warmStartOn('savers.on = yes\nwarm_start = off # measuring\n')).toBe(false)
-  expect(warmStartOn('savers.on = yes\nsavers.off = 2026-12-01\n')).toBe(false)
-  expect(warmStartOn('')).toBe(false)
-  const first = (tools: any[], job: string) => {
-    const body: any = agentRequest(0)
-    body.tools = tools
-    body.messages[0].content[0].text = job
-    return { url: API, init: { method: 'POST', headers: AGENT_HEADERS, body: JSON.stringify(body) } }
-  }
-  const READ = [{ name: 'Read', description: 'Reads a file', input_schema: { type: 'object' } }]
-  expect(startKey(first(READ, 'Review f1 to f5'))).toBe(startKey(first(READ, 'Review f6 to f10')))
-  expect(startKey(first(READ, 'Review f1 to f5'))).not.toBe(startKey(first([...READ, { name: 'Bash' }], 'Review f1 to f5')))
-  expect(startKey({ url: API, init: { body: '{' } })).toBeUndefined()
-  expect(startKey({ url: API, init: { body: JSON.stringify({ model: 'm', messages: [] }) } })).toBeUndefined()
 })
 
 test("a request's shape: where it goes, the model, its messages and tools, its header names, never a header value or the query", () => {
