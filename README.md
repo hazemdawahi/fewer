@@ -13,7 +13,7 @@
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-6366F1?style=flat-square" alt="License: Apache 2.0"></a>
-  <img src="https://img.shields.io/badge/version-1.2.18-818CF8?style=flat-square" alt="Version 1.2.18">
+  <img src="https://img.shields.io/badge/version-1.2.20-818CF8?style=flat-square" alt="Version 1.2.20">
 </p>
 
 <p align="center">
@@ -135,13 +135,13 @@ Use Claude Code as usual, in any project: it uses Fewer by itself. These are for
 
 | Command | What it does |
 |---|---|
-| `fewer tokens` | Your own savings, per message you send |
+| `fewer tokens` | How much Fewer saved you, and how many agents you run for the price of one |
 | `fewer analyze` | The Fewer map: where your tokens go, what Fewer saved, what could save more |
 | `fewer memory` | What Fewer saved, its size, and delete what you want |
 | `fewer off` / `fewer on` | Turn Fewer off or on |
 | `fewer subagents claude-md on` / `off` | Subagents, workflows and helpers start with your CLAUDE.md files, or not (the default) |
 | `fewer tools` / `fewer tools all` | Which Claude Code tools Fewer leaves out of a chat's start, or every tool back |
-| `fewer autoclear off` / `on` | Long chats: your next message goes to a fresh chat by itself, where you were carried over (Fewer's plugin; on by default) |
+| `fewer autoclear off` / `on` | Long chats: your next message goes to a fresh chat by itself, where you were carried over; long helpers and workflow agents forget their old outputs, elephant memory (Fewer's plugin; on by default) |
 
 In a Claude Code chat: `/fewer-tokens`, `/fewer-analyze`, `/fewer-memory`, `/fewer-off`, `/fewer-on`, `/fewer-subagents-claude-md` (and its `-on`, `-off`).
 

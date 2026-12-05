@@ -1323,10 +1323,13 @@ function less(sent: string, at: [number, number]) {
 
 const clearsOf = (sent: string) => JSON.parse(sent).context_management.edits.filter((x: any) => x.type === CLEAR_EDIT)
 
-test('elephant memory: off unless agent_memory = on in Fewer config, and never while Fewer is off', async () => {
+test('elephant memory: on by default with Fewer on; off with agent_memory = off or autoclear = off; never while Fewer is off', async () => {
   expect(switchOn('')).toBe(false)
-  expect(switchOn('savers.on = 2026-12-04\n')).toBe(false)
-  expect(switchOn('savers.on = 2026-12-04\nagent_memory = on # mine\n')).toBe(true)
+  expect(switchOn('savers.on = 2026-12-04\n')).toBe(true)
+  expect(switchOn('savers.on = 2026-12-04\nagent_memory = off # mine\n')).toBe(false)
+  expect(switchOn('savers.on = 2026-12-04\nautoclear = off\n')).toBe(false)
+  expect(switchOn('savers.on = 2026-12-04\nautoclear = off\nagent_memory = on\n')).toBe(true)
+  expect(switchOn('agent_memory = on # mine\n')).toBe(true)
   expect(switchOn('agent_memory = off\n')).toBe(false)
   expect(switchOn('savers.on = 2026-12-04\nsavers.off = 2026-12-05\nagent_memory = on\n')).toBe(false)
   // (managed settings: any setting, or an answer that is not settings, counts as there)

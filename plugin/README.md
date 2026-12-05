@@ -1,8 +1,9 @@
 # Fewer for Claude Code
 
 This plugin shows what [Fewer](https://github.com/hazemdawahi/fewer) saved, in one line above
-the prompt, starts a fresh chat for your next message once a chat grows long, and adds one
-command, `/fewer-install`, that installs Fewer after asking you. Fewer makes Claude Code use
+the prompt, starts a fresh chat for your next message once a chat grows long, keeps long
+helpers and workflow agents small (elephant memory), and adds one command, `/fewer-install`,
+that installs Fewer after asking you. Fewer makes Claude Code use
 fewer tokens, with the same answers.
 
 ## Add it
@@ -69,6 +70,26 @@ And when Claude starts several helpers in the background at once, the plugin hol
 until the last one is done and hands them over in one message, each as its helper wrote it, so
 the main chat reads its whole chat once instead of once a helper.
 
+## Elephant memory for agents (on unless you turn it off)
+
+An elephant remembers where the water is; it does not carry it. A helper or a workflow's agent
+re-reads its whole chat at every step, and most of what it re-reads is old tool output. Claude
+Code never shortens an agent's chat, so the plugin asks Anthropic's API to: once an agent's chat
+reads 60,000 tokens, its oldest tool outputs and the texts its tool calls wrote are left out of
+what Claude reads, the newest 3 kept, in batches so the prompt cache holds. Every tool call stays
+in the chat (what was run or read, and where), so the agent runs or reads again what it needs,
+and Claude Code's own copy of the chat stays whole. The main chat is never changed. On a long
+helper job of our benchmark it used about 60% fewer tokens than without it (93% fewer than
+Claude Code alone), every answer right; short helpers are left as they are.
+
+`fewer autoclear off` turns it off with fresh chats, or `agent_memory = off` in Fewer's config
+alone. Nothing is added where an organization's settings or a data rule apply, and if the API
+refuses it once, the plugin sends requests as Claude Code made them for the rest of the session.
+
+Explore and Plan helpers, which never edit, read files with `fewer read` (one call for every
+file, nothing lost) instead of reading them whole with Read, and a helper whose job names files
+gets the parts of them its job asks about first.
+
 ## What `/fewer-install` runs
 
 It shows the command first, asks yes or no, and runs it only after your yes. On Mac and Linux:
@@ -120,6 +141,13 @@ its status line has: when a chat starts, after each reply, and every 30 seconds.
 For fresh chats it reads the `autoclear` line of Fewer's settings file (`config` in Fewer's
 folder) after each reply, runs Claude Code's own `/clear`, and sends your message again through
 Claude Code; it notes whether a chat started work in the background.
+
+For elephant memory it reads the same file's `agent_memory` line, and looks at the requests
+Claude Code itself sends to Anthropic's API for a helper or a workflow's agent: to a long one it
+adds one item, the API's own context editing (clearing old tool uses), and one cache mark. It
+reads nothing else of them, keeps nothing, and sends them nowhere but where Claude Code sends
+them; the main chat's requests, and every other request, go on as Claude Code made them. It
+looks for an organization's managed settings first, and where they are, it adds nothing.
 
 `/fewer-install` looks for Fewer first: it runs `fewer --version` from your PATH and from where
 Fewer is usually put, and reads Fewer's settings file (`config` in Fewer's folder) to see whether

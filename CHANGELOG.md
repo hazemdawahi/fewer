@@ -1,5 +1,30 @@
 # Changelog
 
+## 1.2.20 (2026-12-04)
+
+- Elephant memory for agents, on by default: an elephant remembers where the water is; it does
+  not carry it. A helper or a workflow's agent re-reads its whole chat at every step, and most of
+  that is old tool output. Once an agent's chat reads 60K tokens, Fewer's plugin asks Anthropic's
+  API to leave its oldest tool outputs and the texts its tool calls wrote out of what Claude reads
+  (the newest 3 kept, in batches so the cache holds). Every tool call stays in the chat, so the
+  agent runs or reads again what it needs; Claude Code's own copy stays whole; the main chat is
+  never changed. On a long helper job: about 60% fewer tokens than 1.2.18, 93% fewer than Claude
+  Code alone, every answer right in 12 runs. `fewer autoclear off` or `agent_memory = off` turns
+  it off.
+- `fewer tokens` leads with what Fewer saved, as a part of what your tokens would have been
+  without it, and how many agents you run for the price of one ("Fewer saved about 23% of your
+  tokens in the last 7 days", "so you run 1.3 agents for the price of 1; your helpers and
+  workflows alone: 1.4"); the line above the prompt says the same. The old per-message
+  comparison is gone: a chat's length moved it more than Fewer did.
+- Explore and Plan helpers, which never edit, read files with `fewer read` instead of whole-file
+  Read, every file in one call. A helper whose job names files gets the parts of them the job
+  asks about first (`fewer parts FILE... "JOB"`): on a workflow of 4 agents, 35% fewer tokens.
+  A workflow's agents start with Fewer's helper recipe and their files read ahead, and the Skill
+  tool's ~20K-character workflow guide is given as Fewer's one-page card.
+- The new elephant logo, in the README, the plugin's icon and the Fewer map.
+- A trim of a long chat's old outputs, off by default (`trim = on`): on our long workday it tied
+  fresh chats, so fresh chats stay the default.
+
 ## 1.2.18 (2026-12-04)
 
 - `fewer install` adds Fewer's plugin by default, with Claude Code's own commands (the plugin

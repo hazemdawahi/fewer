@@ -68,8 +68,8 @@
 // fresh chat is needed while its words alone stay small (past AUTO_AT, fresh chats as before).
 // Each trim writes the chat's cache again: the next waits until the chat has grown TRIM_GROW.
 //
-// Elephant memory for agents (1.2.20; off unless Fewer's config says `agent_memory = on`, until
-// measured): an elephant remembers where the water is; it does not carry it. A helper or a
+// Elephant memory for agents (1.2.20; on by default, the same switch as fresh chats, or
+// `agent_memory = off` alone): an elephant remembers where the water is; it does not carry it. A helper or a
 // workflow's agent re-reads its whole chat every step, and in real use 73% of what it re-reads is
 // old tool outputs and the texts its tool calls wrote. Claude Code never compacts an agent, so
 // the API does the forgetting: each of an agent's model requests (Claude Code's own, seen by the
@@ -605,8 +605,7 @@ function lengthOf(m) {
 
 // ------------------------------------------------------------------ elephant memory for agents
 
-// Whether elephant memory is on: `agent_memory = on` in Fewer's config (off unless it says so),
-// and not while Fewer is turned off
+// Whether elephant memory is on, by Fewer's config (switchOn): off with no config at all
 async function memorySwitch($) {
   try {
     const dir = await store($)
@@ -619,10 +618,17 @@ async function memorySwitch($) {
   }
 }
 
-// Whether Fewer's config turns elephant memory on (its agent_memory line says on, a # note after
-// the word left out) while Fewer is on
+// Whether elephant memory is on by Fewer's config: on by default once Fewer is set up and on (the
+// founder's yes, 2026-12-04, after 12 benchmark runs all right), as fresh chats are; off with
+// `agent_memory = off`, or with fresh chats' own switch (`autoclear = off`, `fewer autoclear
+// off`); `agent_memory = on` turns it on whatever else, but never while Fewer is off (a # note
+// after a word left out)
 export function switchOn(cfg) {
-  return stateOf(cfg) !== 'off' && setting(cfg, 'agent_memory').split('#')[0].trim().toLowerCase() === 'on'
+  const word = (key) => setting(cfg, key).split('#')[0].trim().toLowerCase()
+  const state = stateOf(cfg)
+  if (state === 'off' || word('agent_memory') === 'off') return false
+  if (word('agent_memory') === 'on') return true
+  return state === 'on' && word('autoclear') !== 'off'
 }
 
 // The switch read again (after each reply, every 30 seconds), and the guard looked for again while

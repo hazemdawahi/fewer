@@ -1,7 +1,7 @@
 {
   "name": "fewer",
   "displayName": "Fewer",
-  "version": "1.2.18",
+  "version": "1.2.20",
   "description": "Shows what Fewer saved in one line above the prompt, starts a fresh chat for your next message once a chat grows long, and /fewer-install installs Fewer after asking you. Fewer: Claude Code uses fewer tokens, with the same answers.",
   "author": { "name": "Hazem Dawahi", "url": "https://github.com/hazemdawahi" },
   "homepage": "https://github.com/hazemdawahi/fewer",
