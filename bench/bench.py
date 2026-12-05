@@ -219,8 +219,11 @@ HANDOFF_SETUPS = ("fewer-handoff60",)
 # "fewer-nothreads": the plugin's defaults with Claude Code's message threads off
 # (CLAUDE_CODE_TETHER_LIVE=0): every request carries the whole chat, as against a made-up API, so
 # elephant memory can clear a long agent's old tool uses (in a thread the API keeps the chat and
-# refuses any clearing).
-NOTHREADS_SETUPS = ("fewer-nothreads",)
+# refuses any clearing). "fewer-nothreads-nomemory": threads off with elephant memory off
+# (`agent_memory = off`), the control: what threads off alone does. "fewer-nothreads-handoff60":
+# threads off with a helper's handoff at 60K (`handoff_at = 60000`; elephant memory on, its
+# default): both together. (Each name only here, so a table lists it once.)
+NOTHREADS_SETUPS = ("fewer-nothreads", "fewer-nothreads-nomemory", "fewer-nothreads-handoff60")
 PLUGIN_SETUPS = ("fewer-plugin",) + ELEPHANT_SETUPS + NOMEMORY_SETUPS + HANDOFF_SETUPS + NOTHREADS_SETUPS
 ALL_SETUPS = SETUPS + OLD_SETUPS + SHORT_SETUPS + CLEAR_SETUPS + RULES_SETUPS + NOSUB_SETUPS + AUTO_SETUPS + PLUGIN_SETUPS
 PROJECT_RULES = """# Working in this repository
@@ -1340,10 +1343,10 @@ def run_all(work, tasks, runs, setups, model, claude, fewer, project, facts):
                     if s in PLUGIN_SETUPS:
                         # (Fewer's plugin with its defaults; elephant memory on for fewer-elephant)
                         args += ["--plugin-dir", PLUGIN_DIR]
-                        if s in ELEPHANT_SETUPS + NOMEMORY_SETUPS:
+                        if s in ELEPHANT_SETUPS + NOMEMORY_SETUPS + ("fewer-nothreads-nomemory",):
                             with open(os.path.join(store, "config"), "a") as f:
                                 f.write("agent_memory = %s\n" % ("on" if s in ELEPHANT_SETUPS else "off"))
-                        if s in HANDOFF_SETUPS:
+                        if s in HANDOFF_SETUPS + ("fewer-nothreads-handoff60",):
                             with open(os.path.join(store, "config"), "a") as f:
                                 f.write("handoff_at = 60000\n")
                         if s in NOTHREADS_SETUPS:
