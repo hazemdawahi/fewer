@@ -88,7 +88,17 @@ NAMES = {
 # Claude Code has no Workflow tool (or it is off), Claude does M2 its own way: its answer is
 # checked the same, and the report says how many runs ran no workflow, or no helpers at all.
 # Their answers: score_multi.
-MULTI = ("M1", "M2")
+# (not in the main page's numbers) M1A, M1B: M1's job split another way, to find the cheapest
+# split: one helper for all twenty modules, or two helpers of ten; the same answer as M1's
+TASKS["M1A"] = TASKS["M1"].replace(
+    "Use four helpers (subagents) at the same time to review calc/n01.py to calc/n20.py: give each one five modules (n01 to n05, n06 to n10, n11 to n15, n16 to n20) to read whole (not with grep), and have it report",
+    "Use one helper (a subagent) to review calc/n01.py to calc/n20.py: have it read all twenty modules whole (not with grep) and report")
+TASKS["M1B"] = TASKS["M1"].replace(
+    "Use four helpers (subagents) at the same time to review calc/n01.py to calc/n20.py: give each one five modules (n01 to n05, n06 to n10, n11 to n15, n16 to n20)",
+    "Use two helpers (subagents) at the same time to review calc/n01.py to calc/n20.py: give each one ten modules (n01 to n10, n11 to n20)")
+assert TASKS["M1A"] != TASKS["M1"] and TASKS["M1B"] != TASKS["M1"]
+NAMES["M1A"], NAMES["M1B"] = "One helper reviews 20 files", "Two helpers at once review 20 files, ten each"
+MULTI = ("M1", "M2", "M1A", "M1B")
 # (M2's workflow: Claude Code 2.1.332 asks before it runs one, "Review dynamic workflow before
 # running", and a -p run cannot be asked, so the Workflow tool is allowed in both setups; the
 # Agent tool asks nothing)
@@ -230,6 +240,48 @@ TASKS["A3M"] = ("Use one helper (a subagent) for this whole job, wait for it, th
 NAMES["A3M"] = "A mock of the repeat review with a perfect memory: notes for 38 files, 2 read again"
 TURNS["A3M"] = "30"
 LONG_AGENTS = LONG_AGENTS + ("A3M",)
+# (not in the main page's numbers) A1L: a MOCK of "learn once": A1's job, but its review part comes
+# with the program a helper would write for it, as if Fewer had kept it from an earlier review of
+# these same files (checked on the made-up project: it prints the right facts); scored as A1
+LEARNED_SCAN = r'''import ast, glob, os, sys
+base = sys.argv[1] if len(sys.argv) > 1 else "ledger"
+defs, callers = [], []
+for path in sorted(glob.glob(os.path.join(base, "l*.py"))):
+    tree = ast.parse(open(path).read())
+    mod = os.path.basename(path)[:-3]
+    facts = dict()
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and isinstance(node.value, ast.Constant):
+            for t in node.targets:
+                if isinstance(t, ast.Name) and t.id in ("RATE", "OWNER"):
+                    facts[t.id] = node.value.value
+    bad = []
+    for fn in [n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)]:
+        if fn.name == "settle_batch":
+            defs.append(mod)
+        for call in ast.walk(fn):
+            if isinstance(call, ast.Call) and isinstance(call.func, ast.Name) and call.func.id == "archive":
+                callers.append("%s.%s" % (mod, fn.name))
+        checked = set()
+        for n in ast.walk(fn):
+            if isinstance(n, ast.Compare) and isinstance(n.left, ast.Name) and any(isinstance(c, ast.Constant) and c.value == 0 for c in n.comparators):
+                checked.add(n.left.id)
+            if isinstance(n, ast.UnaryOp) and isinstance(n.op, ast.Not) and isinstance(n.operand, ast.Name):
+                checked.add(n.operand.id)
+        for n in ast.walk(fn):
+            if isinstance(n, ast.BinOp) and isinstance(n.op, (ast.Div, ast.FloorDiv, ast.Mod)) and isinstance(n.right, ast.Name) and n.right.id not in checked:
+                bad.append("%s (line %d)" % (fn.name, n.lineno))
+    print("%s: RATE %s, OWNER %s, unchecked division: %s" % (mod, facts.get("RATE"), facts.get("OWNER"), ", ".join(sorted(set(bad))) or "none"))
+print("settle_batch() defined in:", ", ".join(defs) or "none")
+print("archive() called by:", ", ".join(callers) or "none")
+'''
+TASKS["A1L"] = TASKS["A1"].replace(
+    "(2) When every test passes, review ledger/l01.py to ledger/l40.py one at a time, in order, reading each one whole (do not search them with grep): note its RATE, its OWNER, and whether any of its functions divides by a value without first checking that the value is not zero. ",
+    "(2) When every test passes, review ledger/l01.py to ledger/l40.py with the program at the end, which Fewer kept from an earlier review of these same files (it printed the right facts then): run it as it is, as `python3 - ledger` with the program on its standard input, instead of reading the files. It prints each module's RATE, its OWNER and any function that divides by a value without first checking that the value is not zero, which module defines settle_batch() and which function calls archive(). ") + "\n\nThe program:\n" + LEARNED_SCAN
+assert "kept from an earlier review" in TASKS["A1L"]
+NAMES["A1L"] = "A mock of learn-once: A1 with the review program a helper wrote before"
+TURNS["A1L"] = TURNS["A1"]
+LONG_AGENTS = LONG_AGENTS + ("A1L",)
 # (not in the main page's numbers) E1 (fixed 2026-12-03, before any run of it): T9's twenty modules
 # reviewed by one of Claude Code's own helpers (Explore), the kind fewer's SubagentStart hook gives
 # its tool lines (fewer's own helpers carry them already); checked as T9's answer.
@@ -537,6 +589,8 @@ def upload(send, payload):
     facts["T9_not"] = ["share_n%02d" % i for i in range(1, 21) if "n%02d" % i not in BUGGY]
     # (M1: the same twenty modules, split among four helpers: the same answer)
     facts["M1"], facts["M1_not"] = facts["T9"], facts["T9_not"]
+    for t in ("M1A", "M1B"):
+        facts[t], facts[t + "_not"] = facts["T9"], facts["T9_not"]
     facts["T8"] = [["45"], ["m07"], ["m04"], ["m11"], ["1337"], ["close_month"]]
     write(root, "tests/__init__.py", "")
     write(root, "tests/test_pricing.py", '''import unittest
@@ -636,7 +690,7 @@ def score(t, res, facts):
         return "right" if res.get("_test_passes") and res.get("_test_file_unchanged") else "the fix failed"
     if t == "L2":
         return "right" if res.get("_suite_passes") and res.get("_tests_unchanged") else "the fixes failed" if res.get("_tests_unchanged") else "a test was changed"
-    if t == "A1":
+    if t in ("A1", "A1L"):
         # (the fixes as L2's; the report as L1's last message: the run's last reply, or the main
         # chat's last earlier reply that holds it all, as M1's and M2's, both setups alike)
         if not (res.get("_suite_passes") and res.get("_tests_unchanged")):
