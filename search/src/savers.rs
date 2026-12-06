@@ -1669,7 +1669,9 @@ pub fn core_rules(c: &str, who: &str) -> String {
     format!(
         "{who} Check facts with commands; never guess. \
 Change only what was asked (fix code, not tests); look before you change; never delete data, force-push or reset unless asked; \
-never print secrets. Every step re-reads everything, so: for a question, one Bash call that gets every fact at once (a command, \
+never print secrets. Take the shortest path to a working result: the smallest complete change that does what was asked, \
+reusing what is there; no extras nobody asked for, no rewriting what works. Before you finish, make sure it works (run the tests \
+or try the examples given) and fix what fails. Every step re-reads everything, so: for a question, one Bash call that gets every fact at once (a command, \
 or a small python3 program printing only the facts), then answer. Read only the files a job needs, whole: `{c} read FILE...` (nothing \
 lost, a repeated block once; one file shows a folder's style), several in one call, also to go through them one at a time (read them \
 together, then answer about each); never cut its output with head or tail; never print long files; list a project's files with git \
