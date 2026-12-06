@@ -1,7 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 // (elephant memory's own functions: the test kit's engine raises no http.fetch, so its requests
 // are passed through them here)
-import { managedBy, passOn, requestShape, switchOn } from '../hooks/fewer.mjs'
+import { mainMemorySwitchOn, managedBy, passOn, requestShape, switchOn } from '../hooks/fewer.mjs'
 
 // What Claude Code passes to a ui.render hook for the band, apart from the app
 const BAND = {
@@ -1406,6 +1406,21 @@ test("elephant memory: an agent past 60K, a batch: its old tool uses' results an
   sent = net.got.at(-1)!
   expect(clearsOf(sent)).toEqual([{ type: CLEAR_EDIT, trigger: { type: 'tool_uses', value: 39 }, keep: { type: 'tool_uses', value: 3 }, clear_tool_inputs: true }])
   expect(less(sent, [55, 1])).toBe(text)
+})
+
+test("deep mode: with main_memory = on the main chat past 60K gets the same batch an agent does; off by default, and never with Fewer off", async () => {
+  expect(mainMemorySwitchOn('savers.on = yes\nmain_memory = on # deep mode\n')).toBe(true)
+  expect(mainMemorySwitchOn('savers.on = yes\n')).toBe(false)
+  expect(mainMemorySwitchOn('savers.on = yes\nmain_memory = off\n')).toBe(false)
+  expect(mainMemorySwitchOn('savers.on = yes\nsavers.off = 2026-12-01\nmain_memory = on\n')).toBe(false)
+  const net = network()
+  const { text } = await sendThrough(held({ main: true }), net, agentRequest(30), MAIN_HEADERS)
+  const sent = net.got.at(-1)!
+  expect(clearsOf(sent)).toEqual([{ type: CLEAR_EDIT, trigger: { type: 'tool_uses', value: 29 }, keep: { type: 'tool_uses', value: 3 }, clear_tool_inputs: true }])
+  expect(less(sent, [1, 1])).toBe(text)
+  const off = network()
+  const o = await sendThrough(held(), off, agentRequest(30), MAIN_HEADERS)
+  expect(off.got).toEqual([o.text])
 })
 
 test("elephant memory: the main chat's requests, an agent under 60K or with under 20K of old tool uses, and anything off or guarded go as they came", async () => {

@@ -326,7 +326,9 @@ HANDOFF_SETUPS = ("fewer-handoff60",)
 # (CLAUDE_CODE_TETHER_LIVE=0): every request carries the whole chat, as against a made-up API, so
 # elephant memory can clear a long agent's old tool uses (in a thread the API keeps the chat and
 # refuses any clearing).
-NOTHREADS_SETUPS = ("fewer-nothreads",)
+# "fewer-deep": deep mode, the plugin's defaults with message threads off and the main chat's old
+# tool uses cleared too (`main_memory = on`), as observation masking does
+NOTHREADS_SETUPS = ("fewer-nothreads", "fewer-deep")
 PLUGIN_SETUPS = ("fewer-plugin",) + ELEPHANT_SETUPS + NOMEMORY_SETUPS + HANDOFF_SETUPS + NOTHREADS_SETUPS
 ALL_SETUPS = SETUPS + OLD_SETUPS + SHORT_SETUPS + CLEAR_SETUPS + RULES_SETUPS + NOSUB_SETUPS + AUTO_SETUPS + PLUGIN_SETUPS
 PROJECT_RULES = """# Working in this repository
@@ -1456,6 +1458,9 @@ def run_all(work, tasks, runs, setups, model, claude, fewer, project, facts):
                                 f.write("handoff_at = 60000\n")
                         if s in NOTHREADS_SETUPS:
                             env["CLAUDE_CODE_TETHER_LIVE"] = "0"
+                        if s == "fewer-deep":
+                            with open(os.path.join(store, "config"), "a") as f:
+                                f.write("main_memory = on\n")
                     if s in OLD_SETUPS:
                         # (the chat begun with Fewer off, then Fewer on again: the task reopens it)
                         first = old_chat(dest, store, fewer, args[:1] + ["-p", WARMUP] + args[3:], env)

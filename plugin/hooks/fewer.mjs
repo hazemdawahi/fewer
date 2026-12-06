@@ -187,6 +187,8 @@ let engineSeen = false
 const skipsNoted = new Set()
 const agentRequests = new Map()
 const shapesNoted = new Map()
+// Deep mode: the main chat's old tool uses cleared too (`main_memory = on`)
+let mainMemoryOn = false
 
 // Fresh helpers: each helper's last step's size; each tracked helper's job ({ prompt, description,
 // subagentType, restarts }, the prompt the first helper's); the jobs a fresh helper is about to
@@ -236,6 +238,7 @@ export function register(on) {
     // (elephant memory: the guard looked for once at the start, then only while not found)
     managed = await guarded($, system)
     memoryOn = await memorySwitch($)
+    mainMemoryOn = await mainSwitch($, false)
     if (memoryOn && managed) await logNote($, "elephant memory: nothing added in this session (managed settings, or Fewer's own session)")
     // Fewer writes line.json in the background: the new text is picked up with no turn. And a
     // compaction takes the chat's size away with no measure (only taken away here: the measure
@@ -655,6 +658,27 @@ async function memoryRead($) {
   const on = await memorySwitch($, memoryOn)
   if (on !== memoryOn) await logNote($, `elephant memory: now ${on ? 'on' : 'off'} (Fewer's config)`)
   memoryOn = on
+  mainMemoryOn = await mainSwitch($, mainMemoryOn)
+}
+
+// Whether deep mode's main-chat memory is on by Fewer's config (`main_memory = on`, off by
+// default; with Fewer on); `otherwise` when the read fails
+async function mainSwitch($, otherwise) {
+  try {
+    const dir = await store($)
+    const file = dir ? join(dir, 'config') : ''
+    if (!file || !(await $.fs.exists(file))) return false
+    return mainMemorySwitchOn(await $.fs.read(file))
+  } catch {
+    return otherwise
+  }
+}
+
+// Deep mode for the main chat: its old tool uses cleared by the API in one long session, as an
+// agent's are; only with `main_memory = on` and Fewer on (it works only where Claude Code sends
+// the whole chat: message threads off, CLAUDE_CODE_TETHER_LIVE=0, the user's own choice)
+export function mainMemorySwitchOn(cfg) {
+  return stateOf(cfg) === 'on' && setting(cfg, 'main_memory').split('#')[0].trim().toLowerCase() === 'on'
 }
 
 // Whether managed settings are there, from what $.settings.read({ source: 'policy' }) answered:
@@ -710,7 +734,7 @@ async function sendOn($, e, next) {
   const info = await $.session.info().catch(() => null)
   // (what it decided, noted in plugin-log.json: an agent seen, a batch, a refusal)
   const notes = []
-  const r = await passOn(e, next, { on: memoryOn, managed, refused, engine: true, info, chats: agentChats, refuse: () => (refused = true), notes, seen: agentsSeen })
+  const r = await passOn(e, next, { on: memoryOn, main: mainMemoryOn, managed, refused, engine: true, info, chats: agentChats, refuse: () => (refused = true), notes, seen: agentsSeen })
   for (const what of notes) await logNote($, what)
   return r
 }
@@ -780,14 +804,17 @@ function withClearing(e, at) {
   const init = e.init ?? {}
   if (typeof init.body !== 'string' || String(init.method ?? 'POST').toUpperCase() !== 'POST' || !messagesUrl(e.url)) return
   const headers = Object.fromEntries(Object.entries(init.headers ?? {}).map(([k, v]) => [k.toLowerCase(), String(v)]))
-  const id = headers['x-claude-code-agent-id']
-  if (!id) return
+  const agentId = headers['x-claude-code-agent-id']
+  // (the main chat too in deep mode, `main_memory = on`: observation masking for one long
+  // session, as JetBrains' "The Complexity Trap" (arXiv 2508.21433) measured on SWE-bench)
+  if (!agentId && !at.main) return
+  const id = agentId ?? 'main'
   const size = Math.round(init.body.length / 4)
   // (noted once an agent: that it was seen, and why nothing is added when that is so)
   const say = (kind, what) => {
     if (!at.seen || !at.notes || at.seen.has(`${id}:${kind}`)) return
     at.seen.add(`${id}:${kind}`)
-    at.notes.push(`elephant memory: agent ${id}: ${what}`)
+    at.notes.push(`elephant memory: ${agentId ? `agent ${id}` : 'the main chat'}: ${what}`)
   }
   say('seen', `seen (~${size} tokens a request)`)
   if (!(headers['anthropic-beta'] ?? '').split(',').some((b) => b.trim() === CLEAR_BETA)) return say('beta', 'nothing added: no context-management beta in its requests')
