@@ -142,13 +142,13 @@ To show your own number: `fewer badge` makes a badge for your README from your o
 |---|---|
 | `fewer memory` | What Fewer saved, its size, and delete what you want |
 | `fewer update` | Get the new version, and update Fewer's plugin in Claude Code if you have it (`--no-plugin` leaves it) |
-| `fewer subagents claude-md on` / `off` | Subagents, workflows and helpers start with your CLAUDE.md files, or not (the default) |
+| `fewer claude-md on` / `off` | Helpers and workflow agents read your CLAUDE.md files (the default), or start without them |
 | `fewer tools` / `fewer tools all` | Which Claude Code tools Fewer leaves out of a chat's start, or every tool back |
 | `fewer autoclear off` / `on` | Long chats: your next message goes to a fresh chat by itself, where you were carried over; long helpers and workflow agents forget their old outputs, elephant memory (Fewer's plugin; on by default) |
 | `fewer threads off` / `on` | New in 1.3. Turn Claude Code's message threads off, or back on, so elephant memory can work on long helpers. Opt-in: Fewer never sets it by itself |
 | `fewer notes KEY` | New in 1.3. The notes a helper wrote on its job's files, where `short_report = on` kept them out of the main chat. KEY: as the helper's report says |
 
-In a Claude Code chat: `/fewer-tokens`, `/fewer-analyze`, `/fewer-memory`, `/fewer-off`, `/fewer-on`, `/fewer-subagents-claude-md` (and its `-on`, `-off`). With Fewer's plugin they cost no reply of Claude's.
+In a Claude Code chat: `/fewer-tokens`, `/fewer-analyze`, `/fewer-memory`, `/fewer-off`, `/fewer-on`, `/fewer-claude-md` (and its `-on`, `-off`; the old names `fewer subagents claude-md` and `/fewer-subagents-claude-md` still work). With Fewer's plugin they cost no reply of Claude's.
 
 </details>
 

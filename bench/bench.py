@@ -40,7 +40,9 @@ some 60 steps; checked as the fixes and the answers.
 
 --claude-md gives the made-up project a CLAUDE.md of rules (about 3 KB, every setup alike), and
 --setups claude,fewer,fewer-rules measures Fewer with its agents starting with it too
-(`subagents_claude_md = on`): what rules in every agent cost (not the main page's numbers).
+(`claude_md = on`, the default since 1.3): what rules in every agent cost (not the main page's
+numbers); --setups claude,fewer-plugin,fewer-norules measures the default against its control
+(`claude_md = off`: Fewer's agents start without it, as by default before 1.3).
 
 The same setup for everyone: the model is fixed (Claude Opus 5.5 unless --model), and none of
 your own Claude Code is loaded (no CLAUDE.md, settings, add-ons, skills or claude.ai
@@ -557,11 +559,13 @@ HELPER_KINDS = ("E1",)
 TASKS["E1"] = "Use one Explore agent (subagent_type Explore) for this, wait for it, then pass on its report in full. " + TASKS["T9"]
 NAMES["E1"] = "One Explore agent reviews 20 files one by one"
 TURNS["E1"] = "30"
-# (not in the main page's numbers) "fewer-rules": Fewer with `subagents_claude_md = on`, so
-# Fewer's own agents (fewer-worker, its workflow agents, `fewer helper` and `fewer workflow`)
-# start with the project's CLAUDE.md as Claude Code's own agents do. Only with --claude-md, which
-# gives the project PROJECT_RULES as its CLAUDE.md (every setup alike; without one the switch
-# loads nothing). For M1, M2: what rules in every agent cost.
+# (not in the main page's numbers) "fewer-rules": Fewer with `claude_md = on` (the default since
+# 1.3, written all the same, so the setup means what it meant with 1.2.x's
+# `subagents_claude_md = on`), so Fewer's own agents (fewer-worker, its workflow agents, `fewer
+# helper` and `fewer workflow`) start with the project's CLAUDE.md as Claude Code's own agents do.
+# Only with --claude-md, which gives the project PROJECT_RULES as its CLAUDE.md (every setup alike;
+# without one the switch loads nothing). For M1, M2: what rules in every agent cost. Its control
+# against the default is fewer-norules (NORULES_SETUPS, below).
 RULES_SETUPS = ("fewer-rules",)
 # (not in the main page's numbers) "fewer-nosub": Fewer with its SubagentStart hook taken out of the
 # run's settings, to measure that hook alone (E1: Claude Code's own helper with fewer's lines, and
@@ -693,6 +697,14 @@ PLUGIN_SETUPS, ALL_SETUPS = PLUGIN_SETUPS + BUSY_SETUPS, ALL_SETUPS + BUSY_SETUP
 # matter holds exactly the setup's line, and none for every other setup.
 HELPER_WINDOW = {"fewer-window": 100000}
 PLUGIN_SETUPS, ALL_SETUPS = PLUGIN_SETUPS + tuple(HELPER_WINDOW), ALL_SETUPS + tuple(HELPER_WINDOW)
+# "fewer-norules": the plugin's defaults with `claude_md = off` in Fewer's config (on by default
+# since 1.3), so Fewer's own agents start without the project's CLAUDE.md, as they did by default
+# before 1.3: the control the default is measured against (fewer-plugin), on M1 and M2 with
+# --claude-md, in the same hour. Made as fewer-rules is: prepare_fewer writes the line, and stops
+# unless fewer-worker's file then leaves the CLAUDE.md files out. A plugin setup as the others
+# above are.
+NORULES_SETUPS = ("fewer-norules",)
+PLUGIN_SETUPS, ALL_SETUPS = PLUGIN_SETUPS + NORULES_SETUPS, ALL_SETUPS + NORULES_SETUPS
 PROJECT_RULES = """# Working in this repository
 
 Small Python services for pricing, ledgers and reports. Python 3.11, standard library only: do not
@@ -1552,7 +1564,7 @@ def no_split_rule(dest):
     starts with the rules as they were before the rule. Stops when the sentence is not there
     exactly once (another Fewer's rules, or a sentence changed since): the setup would not measure
     what it says. Nothing writes the agents' files again during a run (only `fewer install`, `on`,
-    `update`, `tools` and `subagents claude-md` do)."""
+    `update`, `tools` and `claude-md` do)."""
     lp = os.path.join(dest, ".claude", "agents", "fewer-lean.md")
     with open(lp, "rb") as f:
         lean = f.read()
@@ -1693,12 +1705,14 @@ def fewer_env(dest, store, fewer):
     return env
 
 
-def prepare_fewer(dest, store, fewer, claude, web, window=None, allow=(), rules=False, nosub=False, helper_model=None, helper_window=None):
+def prepare_fewer(dest, store, fewer, claude, web, window=None, allow=(), rules=None, nosub=False, helper_model=None, helper_window=None):
     """Fewer installed into the run's own folder (its .claude), as `fewer install` writes it, and
     the environment and settings of the run; with `window`, Claude Code's autoCompactWindow set to
     it in both settings files (fewer-short); `allow`: the task's tools allowed in both setups
-    (ALLOW_MORE); `rules`: Fewer's agents start with the CLAUDE.md files (fewer-rules: the config
-    line `subagents_claude_md = on`, so the install writes fewer-worker without omitClaudeMd);
+    (ALLOW_MORE); `rules`: whether Fewer's agents start with the CLAUDE.md files: True for
+    fewer-rules (the config line `claude_md = on`), False for fewer-norules (`claude_md = off`,
+    so the install writes fewer-worker with omitClaudeMd), None for every other setup (no line:
+    the default, with them since 1.3, fewer-worker without omitClaudeMd);
     `nosub`: Fewer's SubagentStart hook taken out of the installed settings (fewer-nosub);
     `helper_model`: the model Fewer's helpers and workflow agents run on (HELPER_MODEL: the config
     line `helper_model = <model>`, so the install writes fewer-worker with that `model:` line; with
@@ -1707,7 +1721,7 @@ def prepare_fewer(dest, store, fewer, claude, web, window=None, allow=(), rules=
     writes fewer-worker with an `autoCompactWindow: N` line; with None no line)."""
     os.makedirs(store, exist_ok=True)
     with open(os.path.join(store, "config"), "w") as f:
-        f.write("dna = off\nsessions = off\n" + ("subagents_claude_md = on\n" if rules else "") + ("helper_model = %s\n" % helper_model if helper_model else "")
+        f.write("dna = off\nsessions = off\n" + ("" if rules is None else "claude_md = %s\n" % ("on" if rules else "off")) + ("helper_model = %s\n" % helper_model if helper_model else "")
                 + ("helper_window = %d\n" % helper_window if helper_window else ""))
     claude_dir = os.path.join(dest, ".claude")
     env = fewer_env(dest, store, fewer)
@@ -1715,8 +1729,10 @@ def prepare_fewer(dest, store, fewer, claude, web, window=None, allow=(), rules=
     if r.returncode != 0 or not os.path.exists(os.path.join(claude_dir, "agents", "fewer-lean.md")):
         die("Fewer's install into %s failed (exit %d): %s %s" % (dest, r.returncode, r.stdout[-600:], r.stderr[-600:]))
     worker = os.path.join(claude_dir, "agents", "fewer-worker.md")
-    if os.path.exists(worker) and rules == ("omitClaudeMd: true" in open(worker).read()):
-        die("Fewer's install into %s wrote fewer-worker %s the CLAUDE.md files: the setup would not measure what it says" % (dest, "without" if rules else "with"))
+    # (with the CLAUDE.md files unless the setup turns them off: fewer-norules alone)
+    with_md = rules is not False
+    if os.path.exists(worker) and with_md == ("omitClaudeMd: true" in open(worker).read()):
+        die("Fewer's install into %s wrote fewer-worker %s the CLAUDE.md files: the setup would not measure what it says" % (dest, "without" if with_md else "with"))
     # (the worker's model: its front matter's `model:` lines, the setup's one and no other, none
     # unless the setup names one)
     models = re.findall(r"(?m)^model: (.*)$", open(worker).read().split("---\n")[1]) if os.path.exists(worker) else []
@@ -2476,8 +2492,8 @@ def run(work, argv):
         die("fewer-clear is for the workday only: --tasks L3")
     if any(s in AUTO_SETUPS for s in setups) and tasks != ["L3"]:
         die("fewer-auto is for the workday only: --tasks L3")
-    if any(s in RULES_SETUPS for s in setups) and not claude_md:
-        die("fewer-rules needs a project with a CLAUDE.md for its agents to load: add --claude-md")
+    if any(s in RULES_SETUPS + NORULES_SETUPS for s in setups) and not claude_md:
+        die("%s needs a project with a CLAUDE.md for its agents to load: add --claude-md" % " and ".join(s for s in setups if s in RULES_SETUPS + NORULES_SETUPS))
     if "A3" in tasks and any(s in OLD_SETUPS for s in setups):
         die("A3 asks again in a fresh chat: not with fewer-old, which reopens an old one")
     # (M2 reads L1's files: made with the long tasks')
@@ -3108,7 +3124,7 @@ def run_all(work, tasks, runs, setups, model, claude, fewer, project, facts, sdk
                 args = [claude, "-p", msgs[0], "--output-format", "json", "--max-turns", TURNS.get(t, "30"), "--setting-sources", "project,local"] + ([] if s in OWN_MCP else ["--strict-mcp-config"]) + ["--model", model]
                 first = None
                 if s.startswith("fewer"):
-                    more, run_env = prepare_fewer(dest, store, fewer, claude, t in WEB_TOOLS, SHORT_WINDOW if s in SHORT_SETUPS else None, ALLOW_MORE.get(t, []) + (SDK_WEB if sdk and t in WEB_TOOLS else []), s in RULES_SETUPS, s in NOSUB_SETUPS, HELPER_MODEL.get(s), HELPER_WINDOW.get(s))
+                    more, run_env = prepare_fewer(dest, store, fewer, claude, t in WEB_TOOLS, SHORT_WINDOW if s in SHORT_SETUPS else None, ALLOW_MORE.get(t, []) + (SDK_WEB if sdk and t in WEB_TOOLS else []), True if s in RULES_SETUPS else (False if s in NORULES_SETUPS else None), s in NOSUB_SETUPS, HELPER_MODEL.get(s), HELPER_WINDOW.get(s))
                     args += more
                     env.update(run_env)
                     if t == "W2":
