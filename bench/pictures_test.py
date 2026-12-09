@@ -362,6 +362,116 @@ class Pictures(unittest.TestCase):
         self.assertIn("A1: <!--n:a1-plugin-->300K and 360K<!--/n--> against <!--n:a1-handoff100-->400K and 480K<!--/n-->, <!--n:a1-right-->every answer right<!--/n-->.", self.read("README.md"))
         self.assertIn("controls a1: from Opus 5.5 (two rounds, 4 runs: c1, c2;", said)
 
+    def test_control_folders_feed_only_the_controls(self):
+        # (k) folders with no claude runs: kind control, the controls' marks only, in no Group of a picture nor the website's
+        for n, k, w in (("k1", 1.0, "right"), ("k2", 1.2, "wrong")):
+            folder(self.res, n, {("A1", "fewer-plugin"): [(300000 * k, 1.0, 60, "", "right")] * 3,
+                                 ("A1", "fewer-handoff100"): [(400000 * k, 1.0, 60, "", "right")] * 2 + [(400000 * k, 1.0, 60, "", w)]}, facts=False)
+        for n, tok, usd in (("x1", 1030000, 2.62), ("x2", 1040000, 2.66)):
+            folder(self.res, n, {("A2", "fewer-plugin"): (1000000, 2.0, 60, "", "right"), ("A2", "fewer-window"): (tok, usd, 60, "", "right")}, facts=False)
+        folder(self.res, "y1", {("M1C", "fewer-plugin"): (50000, 0.2, 30, "", "right"), ("M1C", "fewer-nosplit"): (75000, 0.2, 30, "", "right")}, facts=False)
+        self.readme(README + "A1: <!--n:a1-plugin-->x<!--/n--> against <!--n:a1-handoff100-->x<!--/n-->; <!--n:a1-right-->x<!--/n-->. Window: <!--n:window-tokens-->x<!--/n-->, "
+                             "<!--n:window-dollars-->x<!--/n-->; together: <!--n:together-plugin-->x<!--/n--> against <!--n:together-nosplit-->x<!--/n-->, <!--n:together-right-->x<!--/n-->.\n")
+        code, said = run(self.res, self.work)
+        readme = self.read("README.md")
+        self.assertIn("A1: <!--n:a1-plugin-->300K and 360K<!--/n--> against <!--n:a1-handoff100-->400K and 480K<!--/n-->; <!--n:a1-right-->6 of 6 answers right against 5 of 6<!--/n-->.", readme)
+        self.assertIn("Window: <!--n:window-tokens-->3% and 4% more<!--/n-->, <!--n:window-dollars-->31% and 33% more<!--/n-->; together: "
+                      "<!--n:together-plugin-->50K<!--/n--> against <!--n:together-nosplit-->75K<!--/n-->, <!--n:together-right-->every answer right<!--/n-->.", readme)
+        self.assertIn("controls a1: from Opus 5.5 (two rounds, 12 runs: k1, k2; Fewer not named in setup.json): the medians, each round: fewer-plugin 300K and 360K, "
+                      "fewer-handoff100 400K and 480K; fewer-handoff100 against fewer-plugin, each round: 33% and 33% more in tokens, the same in dollars; "
+                      "right: fewer-plugin 6 of 6, fewer-handoff100 5 of 6", said)
+        self.assertIn("controls window: from Opus 5.5 (two rounds, 4 runs: x1, x2;", said)
+        self.assertIn("controls together: from Opus 5.5 (one round, 2 runs: y1;", said)
+        self.assertIn("headline: drawn from Opus 5.5 (2 rounds, 8 runs: a, b;", said)
+        self.assertIn("<!--n:t9-tokens-->80%<!--/n-->", readme)
+        rounds, notes = pictures.scan(self.res)
+        self.assertEqual(sorted(r.name for r in rounds if r.kind == "control"), ["k1", "k2", "x1", "x2", "y1"])
+        self.assertEqual([r.name for r in pictures.Group(pictures.OPUS, rounds, []).rounds], ["a", "b"])
+
+    def test_the_scbench_numbers_from_the_summaries_beside_the_results(self):
+        # (n) results-scb beside the results (bench/scb/count.py's summaries): README's n:scb-* numbers only
+        marks = "".join("<!--n:%s-->x<!--/n-->\n" % k for k in ("scb-5-tokens", "scb-5-dollars", "scb-8-tokens", "scb-8-dollars", "scb-tests"))
+        self.readme(README + marks)
+        code, said = run(self.res, self.work)
+        self.assertIn(marks, self.read("README.md"))
+        self.assertIn("scb: not in the results", said)
+        scb = os.path.join(self.tmp, "results-scb")
+        os.makedirs(scb)
+
+        def summary(name, alone, fewer):
+            side = lambda xs: dict(tokens=[x[0] for x in xs], usd=[x[1] for x in xs], passed=[x[2] for x in xs], total=[100] * len(xs))
+            json.dump(dict(run=name, checkpoints=len(alone), alone=side(alone), fewer=side(fewer)), open(os.path.join(scb, "scbench-%s.json" % name), "w"))
+        summary("2", [(1000, 1.0, 100)] * 5, [(640, 1.03, 100)] * 5)
+        eight = [(350, 0.78, 90)] * 2 + [(350, 0.78, 100)] * 3 + [(600, 0.78, 100)] * 2 + [(730, 0.78, 100)]
+        summary("1", [(1000, 1.0, 90)] * 8, eight)
+        code, said = run(self.res, self.work)
+        text = self.read("README.md")
+        self.assertIn("<!--n:scb-5-tokens-->36% and 65%<!--/n-->", text)
+        self.assertIn("<!--n:scb-5-dollars-->3% more and 22% less<!--/n-->", text)
+        self.assertIn("<!--n:scb-8-tokens-->54%<!--/n-->", text)
+        self.assertIn("<!--n:scb-8-dollars-->22%<!--/n-->", text)
+        self.assertIn("<!--n:scb-tests-->Fewer's program passed as many tests or more at all 13 checkpoints (more at 6 of them)<!--/n-->", text)
+        self.assertIn("scb: from bench/scb/count.py's summaries (run 2, 5 checkpoints; run 1, 8 checkpoints)", said)
+        # more dollars said as more; a checkpoint with fewer tests said as plainly
+        summary("1", [(1000, 1.0, 90)] * 8, [(350, 3.34, 80)] + eight[1:])
+        code, said = run(self.res, self.work)
+        text = self.read("README.md")
+        self.assertIn("<!--n:scb-8-dollars-->10% more<!--/n-->", text)
+        self.assertIn("<!--n:scb-tests-->Fewer's program passed more tests at 6 checkpoints, as many at 6 and fewer at 1<!--/n-->", text)
+        self.assertEqual(run(self.res, self.work, "--check")[0], 0)
+
+    def test_the_vs_code_way_table(self):
+        # (l) the sdk folders: README's n:vscode table only, each row from the folders of its name; never in a picture
+        w1 = lambda tok, usd, s: {("W1", "claude"): (2000000, 2.0, 90, "", "right"), ("W1", s): (tok, usd, 60, "", "right")}
+        folder(self.res, "w1-vscode-busy-fresh-linux-1", w1(700000, 1.9, "fewer-busy-fresh"), facts=False, sdk=True)
+        folder(self.res, "w1-vscode-busy-fresh-linux-2", w1(720000, 1.8, "fewer-busy-fresh"), facts=False, sdk=True)
+        folder(self.res, "w1-vscode-before-linux-1", w1(1160000, 1.9, "fewer-plugin"), facts=False, sdk=True)
+        folder(self.res, "web-vscode-linux-1", {("T22", "claude"): [(100000, 0.1, 9, "", "right")] * 3, ("T22", "fewer-plugin"): [(81000, 0.05, 9, "", "right")] * 3,
+                                                ("T21", "claude"): [(300000, 0.13, 9, "", "right")] * 3,
+                                                ("T21", "fewer-plugin"): [(260000, 0.09, 9, "", "right")] * 2 + [(260000, 0.09, 9, "", "wrong")]}, facts=False, sdk=True)
+        self.readme(README + "<!--n:vscode-->x<!--/n-->\n")
+        code, said = run(self.res, self.work)
+        name = pictures.bench.NAMES
+        rows = ["| " + name["W1"] + ", Fewer 1.3 before its new default | 42% | 5% | 1 (one round) | 1 of 1 alone, 1 of 1 with Fewer |",
+                "| " + name["T22"] + " | 19% | 50% | 3 (one round) | 3 of 3 alone, 3 of 3 with Fewer |",
+                "| " + name["T21"] + " | 13% | 31% | 3 (one round) | 3 of 3 alone, 2 of 3 with Fewer |"]
+        head = ("<!--n:vscode-->\n\n| Job, the VS Code way | Fewer tokens, each round | Less in dollars, each round | Runs a round | Answers right |\n|---|---|---|---|---|\n")
+        busy = "| " + name["W1"] + ", with the fresh chat while work runs (`busy = fresh`) | 65% and 64% | 5% and 10% | 1 (two rounds) | 2 of 2 alone, 2 of 2 with Fewer |"
+        self.assertIn(head + "\n".join([busy] + rows) + "\n\n<!--/n-->", self.read("README.md"))
+        self.assertIn("sdk: 4 folders, in no picture (", said)
+        self.assertIn("headline: drawn from Opus 5.5 (2 rounds, 8 runs: a, b;", said)
+        self.assertIn("vscode: the table from Opus 5.5, Claude Code 9.9.9 (W1 with fewer-busy-fresh: w1-vscode-busy-fresh-linux-1, w1-vscode-busy-fresh-linux-2;", said)
+        # the W1 folders of the final tree, once they are in: their row, and the busy = fresh row gone
+        folder(self.res, "w1-vscode-linux-1", w1(600000, 1.5, "fewer-plugin"), facts=False, sdk=True)
+        code, said = run(self.res, self.work)
+        first = "| " + name["W1"] + " | 70% | 25% | 1 (one round) | 1 of 1 alone, 1 of 1 with Fewer |"
+        self.assertIn(head + "\n".join([first] + rows) + "\n\n<!--/n-->", self.read("README.md"))
+        self.assertNotIn("busy = fresh", self.read("README.md"))
+
+    def test_a_job_from_folders_of_its_own(self):
+        # (m) M2 measured again in folders of its own, the helpers' folders holding none: each job from its own
+        # rounds, the output says which; the website's helper jobs still measured, from each job's rounds
+        pictures.PICTURES = [dict(e, tasks=("A2", "M1", "M2")) if e["file"] == "bench-agents" else e for e in pictures.PICTURES]
+        helpers = {("A2", "claude"): (900000, 3.0, 60, "", "right"), ("A2", "fewer-plugin"): (90000, 0.3, 30, "", "right"),
+                   ("M1", "claude"): (500000, 2.0, 50, "", "right"), ("M1", "fewer-plugin"): (100000, 0.5, 20, "", "right")}
+        folder(self.res, "helpers-1", helpers, facts=False)
+        folder(self.res, "helpers-2", scale(helpers, 1.1), facts=False)
+        m2 = {("M2", "claude"): (800000, 4.0, 70, "", "right"), ("M2", "fewer-plugin"): (600000, 2.0, 50, "", "right")}
+        folder(self.res, "m2-1", m2, facts=False)
+        folder(self.res, "m2-2", scale(m2, 1.2), facts=False)
+        code, said = run(self.res, self.work)
+        self.assertIn("bench-agents: drawn from Opus 5.5 (4 rounds, 12 runs: helpers-1, helpers-2, m2-1, m2-2; Fewer not named in setup.json); "
+                      "each job from its own folders: A2, M1: helpers-1, helpers-2; M2: m2-1, m2-2", said)
+        self.assertIn("each job run twice (2 rounds), alone and with Fewer's plugin.", self.read("assets/bench-agents-light.svg"))
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("site_build", os.path.join(REPO, "site", "build.py"))
+        site = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(site)
+        rounds, notes = pictures.scan(self.res)
+        k = site.kind_row(pictures.Group(pictures.OPUS, rounds, []), "helpers", "Helper jobs", "the helper jobs", ("A2", "M1", "M2"), "fewer-plugin")
+        self.assertTrue(k["measured"])
+        self.assertEqual((k["rounds"], k["runs_each"], k["runs"]), (["helpers-1", "helpers-2", "m2-1", "m2-2"], 2, 12))
+
 
 if __name__ == "__main__":
     unittest.main()

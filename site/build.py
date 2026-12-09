@@ -65,7 +65,8 @@ def kind_row(g, kid, label, about, tasks, setup):
     ta, tm = (bench.summed(g.got, tasks, s) for s in ("claude", setup))
     if not (ca and cm and ta and tm):
         return k
-    rounds = g.of_rounds(tasks, ("claude", setup))
+    # (each task's own rounds: a job may come from folders of its own, as M2 after its fixes)
+    rounds = [r for r in g.rounds if any(r.got.get((t, "claude")) and r.got.get((t, setup)) for t in tasks)]
     each = pictures.runs_each(g, tasks, "claude")
     # (the ratio to 12 places: since Python 3.12 sum() adds floats another way, and data.json must be
     # the same bytes whichever Python builds it: the Windows check runs Python 3.12)
