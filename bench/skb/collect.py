@@ -1,0 +1,197 @@
+"""One SkillsBench trial's record, one JSON line, from the job folder Harbor left (run.sh):
+    python3 collect.py JOBS KEY=VALUE...     (each KEY=VALUE goes into the record as it is)
+The task's score; the dollars from Claude Code's own total (the last `result` event of the run's
+transcript, agent/claude-code.txt: it counts helpers); the tokens by kind counted here from every
+.jsonl under the Claude Code folder's projects/ (helpers' too) and the transcript, each message
+once (by its id), beside Harbor's own count (which gives nothing when a trial leaves two project
+folders); the turns, the seconds; whether Fewer was installed; and whether the trial ran clean,
+and if not, why (`why`). Python 3.9 and the standard library only."""
+
+import datetime
+import json
+import os
+import re
+import sys
+
+KINDS = ("input", "cache_write", "cache_read", "output")
+USAGE = dict(input="input_tokens", cache_write="cache_creation_input_tokens", cache_read="cache_read_input_tokens", output="output_tokens")
+PHASES = ("environment_setup", "agent_setup", "agent_execution", "verifier")
+
+
+def read_json(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return None
+
+
+def first_line(path):
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            return f.readline().strip() or None
+    except OSError:
+        return None
+
+
+def events(path):
+    """The JSON objects of a JSON-lines file (a line that is not one is skipped)."""
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            for line in f:
+                try:
+                    j = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(j, dict):
+                    yield j
+    except OSError:
+        return
+
+
+def when(text):
+    if not isinstance(text, str):
+        return None
+    # (Python 3.9 reads a fraction of a second of 3 or 6 digits only: made 6)
+    text = re.sub(r"\.(\d{1,6})\d*", lambda m: "." + m.group(1).ljust(6, "0"), text.replace("Z", "+00:00"), count=1)
+    try:
+        return datetime.datetime.fromisoformat(text)
+    except ValueError:
+        return None
+
+
+def seconds(start, end):
+    a, b = when(start), when(end)
+    return round((b - a).total_seconds(), 1) if a and b else None
+
+
+def usage_of(event):
+    """An assistant message's id and its usage, or (None, None)."""
+    m = event.get("message")
+    if event.get("type") != "assistant" or not isinstance(m, dict) or not isinstance(m.get("usage"), dict):
+        return None, None
+    return m.get("id"), m["usage"]
+
+
+def count(agent):
+    """Tokens by kind over the transcript and every .jsonl under sessions/projects, each message
+    once (its last usage); the helpers' files; the project folders (Harbor's own count gives
+    nothing when there are two)."""
+    files, helpers, projects = [os.path.join(agent, "claude-code.txt")], 0, set()
+    root = os.path.join(agent, "sessions", "projects")
+    for folder, _, names in os.walk(root):
+        for name in sorted(names):
+            if name.endswith(".jsonl"):
+                files.append(os.path.join(folder, name))
+                if "subagents" in folder.split(os.sep):
+                    helpers += 1
+                else:
+                    projects.add(os.path.relpath(folder, root).split(os.sep)[0])
+    seen, unnamed = dict(), []
+    for path in files:
+        for e in events(path):
+            mid, usage = usage_of(e)
+            if usage is None:
+                continue
+            if mid:
+                seen[mid] = usage
+            else:
+                unnamed.append(usage)
+    tokens = dict((k, 0) for k in KINDS)
+    for usage in list(seen.values()) + unnamed:
+        for k in KINDS:
+            v = usage.get(USAGE[k])
+            tokens[k] += v if isinstance(v, int) else 0
+    return tokens, helpers, len(projects)
+
+
+def transcript(agent):
+    """Claude Code's version (its first `system` event), its last `result` event."""
+    version, last = None, None
+    for e in events(os.path.join(agent, "claude-code.txt")):
+        if e.get("type") == "system" and version is None and e.get("claude_code_version"):
+            version = e["claude_code_version"]
+        if e.get("type") == "result":
+            last = e
+    return version, last
+
+
+def trials(jobs):
+    found = []
+    for folder, _, names in os.walk(jobs):
+        r = read_json(os.path.join(folder, "result.json")) if "result.json" in names else None
+        if isinstance(r, dict) and "trial_name" in r and "task_name" in r:
+            found.append((folder, r))
+    return found
+
+
+def record(jobs, given):
+    rec = dict(given)
+    found = trials(jobs)
+    if len(found) != 1:
+        rec.update(clean=False, why="the harness left %d trial results, not one" % len(found))
+        return rec
+    folder, r = found[0]
+    agent = os.path.join(folder, "agent")
+    rewards = (r.get("verifier_result") or dict()).get("rewards") or dict()
+    score = rewards.get("reward", next(iter(rewards.values())) if len(rewards) == 1 else None)
+    exc = r.get("exception_info") or dict()
+    started = [p for p in PHASES if (r.get(p) or dict()).get("started_at")]
+    failed = (started[-1] if started else "environment_setup") if exc else None
+    timeout = bool(exc) and "Timeout" in str(exc.get("exception_type"))
+    version, last = transcript(agent)
+    tokens, helpers, projects = count(agent)
+    ar = r.get("agent_result") or dict()
+    harbor = dict(n_input=ar.get("n_input_tokens"), n_cache=ar.get("n_cache_tokens"), n_output=ar.get("n_output_tokens"), dollars=ar.get("cost_usd"), cost_source=(ar.get("metadata") or dict()).get("cost_source"))
+    own_input = tokens["input"] + tokens["cache_read"] + tokens["cache_write"]
+    fewer = os.path.isfile(os.path.join(agent, "sessions", "agents", "fewer-lean.md"))
+    version_file = os.path.join(agent, "fewer", "version.txt")
+    rec.update(
+        trial=r.get("trial_name"),
+        score=score,
+        failed=failed,
+        timeout=timeout,
+        exception=exc.get("exception_type"),
+        dollars=last.get("total_cost_usd") if last else None,
+        turns=last.get("num_turns") if last else None,
+        claude_code_seen=version,
+        tokens=tokens,
+        harbor=harbor,
+        tokens_differ=harbor["n_output"] is not None and (harbor["n_output"], harbor["n_input"]) != (tokens["output"], own_input),
+        helpers=helpers,
+        project_folders=projects,
+        steps=((read_json(os.path.join(agent, "trajectory.json")) or dict()).get("final_metrics") or dict()).get("total_steps"),
+        seconds=seconds((r.get("agent_execution") or dict()).get("started_at"), (r.get("agent_execution") or dict()).get("finished_at")),
+        total_seconds=seconds(r.get("started_at"), r.get("finished_at")),
+        fewer_installed=fewer,
+        fewer_version=first_line(version_file),
+        fewer_plugin_log=os.path.isfile(os.path.join(agent, "fewer", "plugin-log.json")),
+    )
+    side = rec.get("side")
+    if exc:
+        why = "%s %s (%s)" % (failed.replace("_", " "), "timed out" if timeout else "failed", exc.get("exception_type"))
+    elif score is None:
+        why = "no score from the task's tests"
+    elif side == "oracle":
+        why = None
+    elif rec["dollars"] is None:
+        why = "no dollar total from Claude Code"
+    elif side == "fewer" and not fewer:
+        why = "Fewer was not installed"
+    elif side == "plain" and fewer:
+        why = "Fewer was installed on the plain side"
+    else:
+        why = None
+    rec.update(clean=why is None, why=why)
+    return rec
+
+
+def main(argv):
+    if len(argv) < 1 or any("=" not in a for a in argv[1:]):
+        sys.exit("usage: python3 collect.py JOBS KEY=VALUE...")
+    given = dict(a.split("=", 1) for a in argv[1:])
+    print(json.dumps(record(argv[0], given), sort_keys=True))
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

@@ -1,0 +1,212 @@
+"""The JetBrains-style comparison of SkillsBench trials, task by task: Fewer against plain Claude
+Code on the same tasks.
+    python3 stats.py [--csv FILE] RECORDS...     (files of collect.py's JSON lines, or folders
+                                                  searched for record.json)
+The pairs: a task's run with a clean trial on both sides; a pair that did not run clean on
+either side is left out of both, named with the reason. Per measure the median on each side, the
+median change per task in percent, and a two-sided Wilcoxon signed-rank test on the differences
+(exact up to 25 nonzero differences without ties, else the normal approximation with the tie
+correction); the score: better, worse and tied, with a two-sided exact sign test. The totals only
+on a second line (one runaway trial can flip a total). The report is Markdown, on the standard
+output. Python 3.9 and the standard library only."""
+
+import csv
+import json
+import math
+import os
+import statistics
+import sys
+
+# (key, name in the report): the dollars from Claude Code's own total, the tokens by kind
+MEASURES = (
+    ("dollars", "Cost ($)"),
+    ("output", "Output tokens"),
+    ("input", "New input tokens"),
+    ("cache_write", "Cache-write tokens"),
+    ("cache_read", "Re-read (cache) tokens"),
+    ("turns", "Turns"),
+    ("seconds", "Agent time (s)"),
+)
+SIDES = ("plain", "fewer")
+
+
+def value(rec, key):
+    v = (rec.get("tokens") or dict()).get(key) if key in ("output", "input", "cache_write", "cache_read") else rec.get(key)
+    return v if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+
+
+def ranks(values):
+    """The ranks of VALUES (1 up), ties given their average rank; and the sizes of the ties."""
+    order = sorted(range(len(values)), key=lambda i: values[i])
+    r, ties, i = [0.0] * len(values), [], 0
+    while i < len(order):
+        j = i
+        while j + 1 < len(order) and values[order[j + 1]] == values[order[i]]:
+            j += 1
+        for k in range(i, j + 1):
+            r[order[k]] = (i + j) / 2 + 1
+        if j > i:
+            ties.append(j - i + 1)
+        i = j + 1
+    return r, ties
+
+
+def wilcoxon(diffs):
+    """The two-sided Wilcoxon signed-rank test (zero differences dropped): a dict with n (the
+    nonzero differences), w_plus, w_minus, w (the smaller), p and how p was found."""
+    d = [x for x in diffs if x != 0]
+    n = len(d)
+    if n == 0:
+        return dict(n=0, w_plus=0.0, w_minus=0.0, w=0.0, p=1.0, method="none")
+    r, ties = ranks([abs(x) for x in d])
+    w_plus = sum(rk for rk, x in zip(r, d) if x > 0)
+    w_minus = n * (n + 1) / 2 - w_plus
+    out = dict(n=n, w_plus=w_plus, w_minus=w_minus, w=min(w_plus, w_minus))
+    if n <= 25 and not ties:
+        # the exact distribution of W+: how many of the 2^n sign choices give each sum of ranks
+        ways = [1] + [0] * (n * (n + 1) // 2)
+        for k in range(1, n + 1):
+            for s in range(len(ways) - 1, k - 1, -1):
+                ways[s] += ways[s - k]
+        low = sum(ways[: int(min(w_plus, w_minus)) + 1])
+        out.update(p=min(1.0, 2 * low / 2 ** n), method="exact")
+    else:
+        mean = n * (n + 1) / 4
+        var = n * (n + 1) * (2 * n + 1) / 24 - sum(t ** 3 - t for t in ties) / 48
+        z = (w_plus - mean) / math.sqrt(var) if var > 0 else 0.0
+        out.update(p=math.erfc(abs(z) / math.sqrt(2)), method="normal", mean=mean, var=var, z=z)
+    return out
+
+
+def sign_test(better, worse):
+    """The two-sided exact sign test (ties left out): the binomial with p = 1/2."""
+    n = better + worse
+    if n == 0:
+        return 1.0
+    tail = sum(math.comb(n, i) for i in range(min(better, worse) + 1))
+    return min(1.0, 2 * tail / 2 ** n)
+
+
+def load(paths):
+    recs = []
+    for p in paths:
+        files = [p]
+        if os.path.isdir(p):
+            files = sorted(os.path.join(f, n) for f, _, ns in os.walk(p) for n in ns if n == "record.json")
+        for f in files:
+            with open(f, encoding="utf-8") as fh:
+                recs.extend(json.loads(line) for line in fh if line.strip())
+    return recs
+
+
+def pairs(recs):
+    """The clean pairs (task, run, plain's record, Fewer's record), and the left-out ones (task,
+    run, the reason), each in the order of task and run."""
+    by = dict()
+    for r in recs:
+        if r.get("side") in SIDES:
+            by.setdefault((r.get("task"), int(r.get("run") or 1)), dict()).setdefault(r["side"], []).append(r)
+    kept, dropped = [], []
+    for key in sorted(by):
+        sides, why = by[key], []
+        for s in SIDES:
+            got = sides.get(s, [])
+            if len(got) != 1:
+                why.append("%s: %s" % (s, "not run" if not got else "%d trials, not one" % len(got)))
+            elif not got[0].get("clean"):
+                why.append("%s: %s" % (s, got[0].get("why") or "not clean"))
+        if why:
+            dropped.append((key[0], key[1], "; ".join(why)))
+        else:
+            kept.append((key[0], key[1], sides["plain"][0], sides["fewer"][0]))
+    return kept, dropped
+
+
+def number(v, key):
+    if v is None:
+        return "-"
+    if key == "dollars":
+        return "%.3f" % v
+    return "%.1f" % v if v != int(v) else "{:,}".format(int(v))
+
+
+def p_text(p):
+    return "< 0.001" if p < 0.001 else "%.3f" % p
+
+
+def change(p, f):
+    return (f - p) / p * 100 if p else None
+
+
+def oracle(recs):
+    """The oracle step's report: which tasks built and passed with their own solution."""
+    ran = sorted((r for r in recs if r.get("side") == "oracle"), key=lambda r: str(r.get("task")))
+    passed = [r for r in ran if r.get("clean") and value(r, "score") == 1]
+    lines = ["", "The oracle (each task's own solution, no model): %d of %d tasks passed (score 1)." % (len(passed), len(ran))]
+    lines += ["- %s: %s" % (r.get("task"), "score %s" % value(r, "score") if r.get("clean") or value(r, "score") is not None else r.get("why")) for r in ran if r not in passed]
+    return lines
+
+
+def report(recs):
+    if any(r.get("side") == "oracle" for r in recs) and not any(r.get("side") in SIDES for r in recs):
+        return "\n".join(["# SkillsBench, the JetBrains-style test: the oracle step"] + oracle(recs)) + "\n"
+    kept, dropped = pairs(recs)
+    first = next((r for r in recs if r.get("side") in SIDES), dict())
+    lines = [
+        "# SkillsBench, the JetBrains-style test: Fewer against plain Claude Code",
+        "",
+        "Model %s, effort %s, Claude Code %s; %d clean pairs, %d left out." % (first.get("model", "-"), first.get("effort", "-"), first.get("claude_code", "-"), len(kept), len(dropped)),
+        "",
+        "| Measure | Plain, median | Fewer, median | Change per task, median | Wilcoxon p | Pairs |",
+        "|---|---|---|---|---|---|",
+    ]
+    for key, name in MEASURES:
+        both = [(value(a, key), value(b, key)) for _, _, a, b in kept]
+        both = [(a, b) for a, b in both if a is not None and b is not None]
+        if not both:
+            lines.append("| %s | - | - | - | - | 0 |" % name)
+            continue
+        pcts = [c for c in (change(a, b) for a, b in both) if c is not None]
+        w = wilcoxon([b - a for a, b in both])
+        lines.append("| %s | %s | %s | %s | %s | %d |" % (
+            name, number(statistics.median(a for a, _ in both), key), number(statistics.median(b for _, b in both), key),
+            "%+.1f%%" % statistics.median(pcts) if pcts else "-", p_text(w["p"]), len(both)))
+    scored = [(value(a, "score"), value(b, "score")) for _, _, a, b in kept]
+    scored = [(a, b) for a, b in scored if a is not None and b is not None]
+    better = sum(1 for a, b in scored if b > a)
+    worse = sum(1 for a, b in scored if b < a)
+    lines += ["", "Quality (the task's own score, 0 to 1): with Fewer %d better, %d worse, %d tied (sign test p = %s)." % (better, worse, len(scored) - better - worse, p_text(sign_test(better, worse)))]
+    tp = sum(value(a, "dollars") or 0 for _, _, a, _ in kept)
+    tf = sum(value(b, "dollars") or 0 for _, _, _, b in kept)
+    lines += ["", "Totals over the clean pairs (a second line only: one runaway trial can flip a total): plain $%.2f, Fewer $%.2f (%s)." % (tp, tf, "%+.1f%%" % change(tp, tf) if tp else "-")]
+    bill = [value(r, "dollars") for r in recs if r.get("side") in SIDES]
+    lines += ["", "The bill, every trial of these records with a dollar total (the left-out ones too): $%.2f over %d trials." % (sum(b for b in bill if b is not None), len(bill))]
+    lines += ["", "Left out (a pair that did not run clean on either side is left out of both):" if dropped else "Left out: none."]
+    lines += ["- %s (run %d): %s" % d for d in dropped]
+    return "\n".join(lines) + "\n"
+
+
+def write_csv(path, recs):
+    kept, _ = pairs(recs)
+    keys = ["score"] + [k for k, _ in MEASURES]
+    with open(path, "w", newline="", encoding="utf-8") as f:
+        out = csv.writer(f)
+        out.writerow(["task", "run"] + ["%s_%s" % (s, k) for k in keys for s in SIDES])
+        for task, run, a, b in kept:
+            out.writerow([task, run] + [value(r, k) for k in keys for r in (a, b)])
+
+
+def main(argv):
+    csv_path = None
+    if argv[:1] == ["--csv"] and len(argv) > 1:
+        csv_path, argv = argv[1], argv[2:]
+    if not argv:
+        sys.exit("usage: python3 stats.py [--csv FILE] RECORDS...")
+    recs = load(argv)
+    sys.stdout.write(report(recs))
+    if csv_path:
+        write_csv(csv_path, recs)
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])
