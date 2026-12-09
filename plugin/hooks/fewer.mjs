@@ -537,6 +537,8 @@ export function register(on) {
     const messages = trimmed(e.messages)
     if (messages) {
       trimmedNow = true
+      // (Claude Code's own compaction answered with the cut in place of its summary: marked)
+      if (!mine) await markCompact($, false)
       return { messages }
     }
     return mine ? { skip: 'Fewer: nothing long enough to cut' } : next(e)
@@ -766,10 +768,36 @@ async function busyCompact($) {
     busyNow = ''
   }
   if (!busyMade) return
+  await markCompact($, true)
   busyArmed = false
   busyBefore = { mode: 'compact', size: before }
   size = 0
   draw($)
+}
+
+// What Fewer saved (1.3, `fewer tokens`: search/src/saved.rs) counts a compaction as Fewer's only
+// by this mark: Claude Code's records show Fewer's /compact as one the person typed. A line in
+// Fewer's store, saved-marks.jsonl, ids and numbers only: the session (its transcript's name), when
+// (ms), and whether Fewer started it (busy = compact, the history librarian's /compact) or answered
+// Claude Code's own with its cut (started: false); the newest MARKS_MOST kept. With no mark a
+// compaction counts as Claude Code's own, which claims less
+const MARKS_FILE = 'saved-marks.jsonl'
+const MARKS_MOST = 5000
+async function markCompact($, started) {
+  try {
+    const dir = await store($)
+    const transcript = (await $.session.info().catch(() => null))?.transcriptPath
+    if (!dir || typeof transcript !== 'string' || transcript === '') return
+    const session = transcript.split(/[\\/]/).pop().replace(/\.jsonl$/, '')
+    const ms = await $.clock.now()
+    const file = join(dir, MARKS_FILE)
+    const old = await $.fs.read(file).catch(() => '')
+    const lines = String(old ?? '').split('\n').filter((l) => l.trim() !== '')
+    lines.push(JSON.stringify({ v: 1, kind: 'compact', session, ms, started }))
+    await $.fs.write(file, lines.slice(-MARKS_MOST).join('\n') + '\n')
+  } catch {
+    // (a mark is never worth an error)
+  }
 }
 
 // The lines that tell the compacted chat (busy = compact: the work Claude Code's own note there
@@ -833,6 +861,7 @@ async function trimNow($) {
     trimming = false
   }
   if (trimmedNow) {
+    await markCompact($, true)
     size = 0
     trimFloor = null
     draw($)

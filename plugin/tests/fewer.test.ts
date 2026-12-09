@@ -22,9 +22,9 @@ type Run = { argv: readonly string[]; env?: Record<string, string> }
 // A made-up machine: its files (path -> text; a folder is ''), its system, its variables. (The
 // kit hands a stub each path made absolute on the machine the test runs on, so a Windows path
 // arrives after the test's folder: it is found by its end.)
-function machine(on: any, files: Files, env: Record<string, string>, platform = 'macos', isHosted = false) {
+function machine(on: any, files: Files, env: Record<string, string>, platform = 'macos', isHosted = false, transcriptPath?: string) {
   mock.env(on, env)
-  on('session.info', () => ({ value: { platform, isHosted } }))
+  on('session.info', () => ({ value: transcriptPath === undefined ? { platform, isHosted } : { platform, isHosted, transcriptPath } }))
   const at = (p: string) => (p in files ? p : Object.keys(files).find((k) => /^[A-Za-z]:\\/.test(k) && p.endsWith('/' + k)))
   on('fs.exists', ($: unknown, e: { path: string }) => ({ value: at(e.path) !== undefined }))
   on('fs.stat', ($: unknown, e: { path: string }) => {
@@ -1530,13 +1530,15 @@ function busy(on: any, $: any, clock: any) {
     await clock.advance(1)
   }
   const log = () => JSON.parse(written['/home/u/.fewer/plugin-log.json'] ?? '[]').map((n: { what: string }) => n.what).filter((w: string) => w.startsWith('busy '))
-  return { commands, told, compacting, clearing, log }
+  // (the marks of Fewer's own compactions, for what Fewer saved: search/src/saved.rs)
+  const marks = () => (written['/home/u/.fewer/saved-marks.jsonl'] ?? '').split('\n').filter((l) => l !== '').map((l) => JSON.parse(l))
+  return { commands, told, compacting, clearing, log, marks }
 }
 
 test("the small chat while work runs (busy = compact): from 150K a reply while work runs, Claude Code's own /compact once the reply has ended, its workflows named; none under it, none with no work, none with no line; the next once the chat was under it again", async ($, on) => {
   const clock = mock.clock(on)
   const files: Files = { '/home/u/.fewer': '', '/home/u/.fewer/config': 'savers.on = 2026-12-04\n' }
-  machine(on, files, { HOME: '/home/u' })
+  machine(on, files, { HOME: '/home/u' }, 'macos', false, '/home/u/.claude/projects/-work/5d0c2a.jsonl')
   chat(on)
   work(on)
   const b = busy(on, $, clock)
@@ -1548,6 +1550,7 @@ test("the small chat while work runs (busy = compact): from 150K a reply while w
   await $.tool.call({ tool: 'Bash', command: 'make all # b1', run_in_background: true } as any)
   await $.tool.call({ tool: 'Workflow', name: 'w1' } as any)
   await $.classic.Stop(IN_FLIGHT(['b1', 'shell', 'make all'], ['w1', 'workflow', 'review the ledgers']))
+  expect(b.marks()).toEqual([])
   // (no line: nothing new, whatever the size)
   await ended(400000)
   expect(b.commands).toEqual([])
@@ -1563,6 +1566,9 @@ test("the small chat while work runs (busy = compact): from 150K a reply while w
   expect(b.told[0][0]).toBe('Carried over from the chat before this compaction: where the person was.')
   expect(b.told[0][1]).toBe('Fewer: this work, started before the compaction, still runs in the background: it reports with a task notification when it ends, and TaskStop stops it by its id.\n- workflow w1: review the ledgers')
   expect(b.told[0].length).toBe(2)
+  // (the mark that tells what Fewer saved this compaction was Fewer's: the session, when, started)
+  await clock.advance(1)
+  expect(b.marks().map((m: any) => [m.v, m.kind, m.session, typeof m.ms, m.started])).toEqual([[1, 'compact', '5d0c2a', 'number', true]])
   // (its sizes in the plugin's log at the next reply's end, numbers only; still past 150K: the next
   // waits until the chat was under it)
   await ended(160000)
