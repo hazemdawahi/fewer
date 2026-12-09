@@ -388,6 +388,37 @@ class Pictures(unittest.TestCase):
         self.assertEqual(sorted(r.name for r in rounds if r.kind == "control"), ["k1", "k2", "x1", "x2", "y1"])
         self.assertEqual([r.name for r in pictures.Group(pictures.OPUS, rounds, []).rounds], ["a", "b"])
 
+    def test_the_scbench_numbers_from_the_summaries_beside_the_results(self):
+        # (n) results-scb beside the results (bench/scb/count.py's summaries): README's n:scb-* numbers only
+        marks = "".join("<!--n:%s-->x<!--/n-->\n" % k for k in ("scb-5-tokens", "scb-8-tokens", "scb-8-dollars", "scb-tests"))
+        self.readme(README + marks)
+        code, said = run(self.res, self.work)
+        self.assertIn(marks, self.read("README.md"))
+        self.assertIn("scb: not in the results", said)
+        scb = os.path.join(self.tmp, "results-scb")
+        os.makedirs(scb)
+
+        def summary(name, alone, fewer):
+            side = lambda xs: dict(tokens=[x[0] for x in xs], usd=[x[1] for x in xs], passed=[x[2] for x in xs], total=[100] * len(xs))
+            json.dump(dict(run=name, checkpoints=len(alone), alone=side(alone), fewer=side(fewer)), open(os.path.join(scb, "scbench-%s.json" % name), "w"))
+        summary("2", [(1000, 1.0, 100)] * 5, [(640, 1.03, 100)] * 5)
+        eight = [(350, 0.78, 90)] * 2 + [(350, 0.78, 100)] * 3 + [(600, 0.78, 100)] * 2 + [(730, 0.78, 100)]
+        summary("1", [(1000, 1.0, 90)] * 8, eight)
+        code, said = run(self.res, self.work)
+        text = self.read("README.md")
+        self.assertIn("<!--n:scb-5-tokens-->36% and 65%<!--/n-->", text)
+        self.assertIn("<!--n:scb-8-tokens-->54%<!--/n-->", text)
+        self.assertIn("<!--n:scb-8-dollars-->22%<!--/n-->", text)
+        self.assertIn("<!--n:scb-tests-->Fewer's program passed as many tests or more at all 13 checkpoints (more at 6 of them)<!--/n-->", text)
+        self.assertIn("scb: from bench/scb/count.py's summaries (run 2, 5 checkpoints; run 1, 8 checkpoints)", said)
+        # more dollars said as more; a checkpoint with fewer tests said as plainly
+        summary("1", [(1000, 1.0, 90)] * 8, [(350, 3.34, 80)] + eight[1:])
+        code, said = run(self.res, self.work)
+        text = self.read("README.md")
+        self.assertIn("<!--n:scb-8-dollars-->10% more<!--/n-->", text)
+        self.assertIn("<!--n:scb-tests-->Fewer's program passed more tests at 6 checkpoints, as many at 6 and fewer at 1<!--/n-->", text)
+        self.assertEqual(run(self.res, self.work, "--check")[0], 0)
+
     def test_the_vs_code_way_table(self):
         # (l) the sdk folders: README's n:vscode table only, each row from the folders of its name; never in a picture
         w1 = lambda tok, usd, s: {("W1", "claude"): (2000000, 2.0, 90, "", "right"), ("W1", s): (tok, usd, 60, "", "right")}

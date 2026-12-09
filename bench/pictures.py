@@ -15,6 +15,8 @@ A folder of runs made as the VS Code extension makes them (setup.json: sdk) is i
 the README's VS Code table only (VSCODE, n:vscode). A folder with no claude runs is a control: it gives
 the controls' README numbers only (CONTROLS). A
 folder with a run that ended in an error is left out of every number, and the output says why.
+SlopCodeBench is not bench.py's format: bench/scb/count.py's summaries of its runs sit beside the
+results folder (results-scb/*.json) and give README's n:scb-* numbers only (scb_numbers).
 bench.py's own load() and summed() do the adding; nothing is added up twice here. Standard library only.
 
 Every saving is said as each round's own (the range of the rounds), the bars as the runs' medians.
@@ -832,7 +834,8 @@ MAIN_STYLE = ("main",)
 NUMBER_NAMES = ("t9-tokens", "t9-sessions", "tasks-count", "runs-each", "rounds-tokens", "dollars-less", "main-right", "t6-tokens", "t1-tokens",
                 "claude-code-version", "model-name", "plugin-within", "plugin-right", "models-dollars", "tools-runs") + tuple(
     "%s-%s" % (m, k) for m in ("opus", "sonnet", "haiku", "fable") for k in ("tokens", "right", "rounds")) + tuple(
-    "%s-%s" % (c["name"], k) for c in CONTROLS for k in tuple(s.replace("fewer-", "") for s in c["setups"]) + ("tokens", "dollars", "right")) + ("vscode",)
+    "%s-%s" % (c["name"], k) for c in CONTROLS for k in tuple(s.replace("fewer-", "") for s in c["setups"]) + ("tokens", "dollars", "right")) + ("vscode",) + (
+    "scb-5-tokens", "scb-8-tokens", "scb-8-dollars", "scb-tests")
 
 
 def right_words(ok, n):
@@ -948,6 +951,47 @@ def vscode_numbers(rounds, msgs):
     return dict(vscode="\n\n" + "\n".join(head + lines) + "\n\n")
 
 
+def less_words(alone, mine):
+    p = pct(alone, mine)
+    return "%d%%" % p if p >= 0 else "%d%% more" % -p
+
+
+def and_words(xs):
+    return xs[0] if len(xs) == 1 else ", ".join(xs[:-1]) + " and " + xs[-1]
+
+
+def scb_numbers(results, msgs):
+    """README's n:scb-* numbers from bench/scb/count.py's summaries beside the results folder (results-scb/*.json,
+    one a SlopCodeBench run; tokens from the chat's records), never pooled with bench.py's folders: scb-5-tokens:
+    fewer tokens over checkpoints 1 to 5, each run (the runs of fewer checkpoints first); scb-8-tokens and
+    scb-8-dollars: the runs of 8 checkpoints, all 8; scb-tests: the tests passed, checkpoint by checkpoint."""
+    out = dict((k, None) for k in NUMBER_NAMES if k.startswith("scb-"))
+    folder = os.path.join(os.path.dirname(os.path.abspath(results)), "results-scb")
+    runs = sorted((slurp(p, as_json=True) for p in glob.glob(os.path.join(folder, "*.json"))), key=lambda s: (s["checkpoints"], str(s["run"])))
+    if not runs:
+        msgs.append("scb: not in the results (no summary in %s)" % os.path.basename(folder))
+        return out
+    first = lambda s, side, field, n: sum(s[side][field][:n])
+    five = [s for s in runs if s["checkpoints"] >= 5]
+    if five:
+        out["scb-5-tokens"] = and_words([less_words(first(s, "alone", "tokens", 5), first(s, "fewer", "tokens", 5)) for s in five])
+    eight = [s for s in runs if s["checkpoints"] == 8]
+    if eight:
+        out["scb-8-tokens"] = and_words([less_words(first(s, "alone", "tokens", 8), first(s, "fewer", "tokens", 8)) for s in eight])
+        out["scb-8-dollars"] = and_words([less_words(first(s, "alone", "usd", 8), first(s, "fewer", "usd", 8)) for s in eight])
+    pairs = [(a, f) for s in runs for a, f in zip(s["alone"]["passed"], s["fewer"]["passed"])]
+    more, fewer = sum(1 for a, f in pairs if f > a), sum(1 for a, f in pairs if f < a)
+    if fewer:
+        out["scb-tests"] = "Fewer's program passed more tests at %d checkpoints, as many at %d and fewer at %d" % (more, len(pairs) - more - fewer, fewer)
+    elif more:
+        out["scb-tests"] = "Fewer's program passed as many tests or more at all %d checkpoints (more at %d of them)" % (len(pairs), more)
+    else:
+        out["scb-tests"] = "Fewer's program passed as many tests at all %d checkpoints" % len(pairs)
+    msgs.append("scb: from bench/scb/count.py's summaries (%s): %s" % ("; ".join("run %s, %d checkpoints" % (s["run"], s["checkpoints"]) for s in runs),
+                                                                       "; ".join("%s: %s" % (k, v) for k, v in sorted(out.items()) if v is not None)))
+    return out
+
+
 def each_from(g, tasks, setups):
     """Which folders each job came from: "A2, M1, E1: helpers-linux-1, helpers-linux-2; M2: m2-linux-1, m2-linux-2"."""
     by = []
@@ -1023,6 +1067,7 @@ def build(results, root):
             "; each job from its own folders: " + each_from(groups[0], tasks, e["setups"]) if e.get("each") else ""))
     ctl = control_numbers(rounds, msgs)
     ctl.update(vscode_numbers(rounds, msgs))
+    ctl.update(scb_numbers(results, msgs))
     rp = os.path.join(root, "README.md")
     if os.path.exists(rp):
         text = slurp(rp)
