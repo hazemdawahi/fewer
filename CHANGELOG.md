@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+<!-- (numbers: after the measuring) the 9 jobs, each model, the five other tools, pure coding -->
+
+- Update Fewer's plugin too: much of 1.3 is in it, and `fewer update` does not update it. In a
+  terminal: `claude plugin marketplace update fewer`, then `claude plugin update fewer@fewer`;
+  then start Claude Code again.
 - Fresh chats for chats that ran work in the background. Until now a chat that had once started
   a command, a monitor, a workflow or a helper in the background was never moved to a fresh
   chat, so a long one re-read itself whole at every reply for good. Now Fewer's plugin notes
@@ -10,6 +15,36 @@
   its result in the chat, your next message goes to a fresh chat as any other. A command you
   moved to the background yourself counts too; work whose end cannot be told keeps the chat
   where it is, as before.
+  <!-- (numbers: after the measuring) W1: Claude Code alone, Fewer, Fewer with its plugin -->
+- A long helper hands its job to a fresh one sooner: at 60,000 tokens, or 40,000 past the size
+  its chat started at where that is more (before: at 100,000 for every helper). A helper re-reads
+  its whole chat at every step; one that starts big (many tools, a long job) still gets 40,000
+  tokens of work first. The fresh helper now also gets Fewer's record of the one before it: the
+  files it changed, the files it read, its last commands and where its chat is kept (1,500
+  characters at most; it goes into the helper's job, not into the main chat). To go back:
+  `handoff_at = 100000` in Fewer's config (any number from 30,000 sets the point for every
+  helper); `handoff_at = off` stops handoffs.
+  <!-- (numbers: after the measuring) A1, A2: fewer-plugin against fewer-handoff100 -->
+- One helper unless you say how many. Fewer's rules for the main chat have one sentence more:
+  "When helpers do a job: one helper unless the user says how many or its files do not fit in one
+  (each costs a start and a report)." A number you name is kept as you asked. It is in every new
+  chat and has no switch of its own.
+  <!-- (numbers: after the measuring) M1C: fewer-plugin against fewer-nosplit -->
+- Fewer's rules have two sentences more, for the main chat and for helpers: "Take the shortest
+  path to a working result: the smallest complete change that does what was asked, reusing what
+  is there; no extras nobody asked for, no rewriting what works. Before you finish, make sure it
+  works (run the tests or try the examples given) and fix what fails."
+- Fewer's helpers write nothing between their tool calls, and their report is only the facts the
+  job asked for, one line each: no headings, no account of their steps.
+- Web answers in short where `fewer web` cannot run, with Fewer's plugin. In the VS Code
+  extension Claude uses its own WebFetch and WebSearch, and re-reads their whole answers at every
+  later reply. Now a long answer (6,000 characters or more) to the main chat's call reaches
+  Claude as the parts that match the call's question, and the whole is kept in Fewer's folder
+  with the command that reads on; a search keeps every link. It comes after Claude Code's own
+  permission check, and Fewer fetches nothing itself. Only when the short answer is at most half
+  of the whole; a refused or failed call, a short answer and a helper's call go as they came. On
+  with Fewer; `web_short = off` in Fewer's config turns it off.
+  <!-- (numbers: after the measuring) T21, T22 run the VS Code way, once a setup does that -->
 - New, opt-in: `fewer threads off`. With Claude Code's message threads on, only a chat's newest
   message is sent after its first request, and Anthropic's API then refuses to leave old tool
   outputs out of a long chat. `fewer threads off` writes `CLAUDE_CODE_TETHER_LIVE=0` into the
@@ -62,6 +97,70 @@
   a small picture made on your computer, and prints the line of Markdown that shows it; the file
   is yours to commit. No badge service is asked and nothing is sent anywhere. Where the card has
   no saving to say, it says so and makes no badge. Fewer never runs it by itself.
+- New, off unless set (`remember = on` in Fewer's config): a helper's notes are kept. A helper
+  whose job names two files or more is asked for a note on each file. Fewer keeps the notes on
+  the files it read and did not change, under your own message word for word; the same message
+  again gives the next helper the notes in place of the unchanged files, and a changed file is
+  read as before. A note is 400 characters at most (a longer one is not kept), a file a Read rule
+  refuses gets none, secrets are hidden, and `fewer memory clear` and uninstall delete them all.
+- New, off unless set (`short_report = on`): a smaller main chat. A helper's report reaches the
+  main chat without its notes on each file: Fewer keeps them, and one line in their place names
+  the command that prints them, `fewer notes KEY` (with files after it: only theirs). The main
+  chat re-reads every report at each later reply. With Fewer's plugin, a helper in the background
+  too. A note Fewer could not keep word for word stays in the report.
+- New, off unless set (`learn = on`): learn once. A python3 program that a helper wrote into its
+  own command and ran with success is kept, and the next helper with the same job is offered it
+  in one line: how it ran, what it is for, the command that runs it now. Offered, never run by
+  Fewer. The same job: the same first message in a fresh chat, or the next helper of the same
+  chat. A program with a secret in it is not kept; `fewer memory clear` and uninstall delete them.
+- New, off unless set (`pick = on`): a helper that only reads (Explore, Plan, or a job with no
+  word of change) gets, of the files its job names, the lines the job asks about, each under its
+  own number with the definition around it. The lines left out are named by range, with the
+  command that shows them. A file goes in whole, as today, where Fewer cannot tell: a job about
+  the whole file, a short file, a file most of whose lines match.
+- New, off unless set (`review_jobs = on`): a helper told not to edit ("Do not edit any file.",
+  "Make no changes.") counts as one that only reads, so it gets the parts of its files its job
+  asks about. Before, any word of change made the job one that changes files, and it got Fewer's
+  recipe alone. Where Fewer cannot tell, the job stays one that changes files.
+- New, off unless set (`compact_tools = on`), with Fewer's plugin: Claude Code's own tool
+  descriptions go in shorter. The lines Fewer knows of 6 tools (Agent, Bash, ReportFindings,
+  ScheduleWakeup, Skill, ToolSearch; Claude Code 2.1.332) are sent shorter or left out. Every
+  tool stays, with its name and its inputs; what asks for your yes and what guards your files,
+  account and secrets stays word for word; MCP tools, and any line Fewer does not know, go as
+  they came.
+- New, off unless set (`helper_model = haiku`, or another model's name): the model for Fewer's
+  helpers and workflow agents. Fewer writes it into its helper's file at your next `fewer on`,
+  install or update. The main chat stays on its own model, and Fewer names no model by itself.
+- New, off unless set (`main_memory = on`, and only after `fewer threads off`), with Fewer's
+  plugin: deep mode. In one long chat Fewer asks the API to leave the main chat's old tool
+  outputs out of what Claude reads too, as it asks for a helper's. Every tool call stays in the
+  chat, and Claude Code's own copy stays whole.
+  <!-- (numbers: after the measuring) each switch's row beside fewer-plugin, or "not measured" -->
+- Fixed: the parts of files Fewer gives a helper that only reads now follow your Read rules. In
+  1.2.20 a file that a Read rule of yours denies, or asks about, could reach such a helper's job
+  as parts. Now that file is left out and named with its rule.
+- Fixed: elephant memory did nothing on real requests in 1.2.20. It checked that a request read
+  back the same character for character, and Claude Code writes some characters as escapes, so
+  every real request went as it came. Now it checks that the request means the same. It can work
+  only where a helper's request carries its whole chat: with Claude Code's message threads on,
+  the API refuses it, hence `fewer threads off`.
+  <!-- (numbers: after the measuring) A1, A2: fewer-plugin against fewer-nothreads -->
+- Fixed: a helper whose files' parts do not all fit gets the parts that fit and, for each other
+  file, the command that shows its parts. In 1.2.20 it got none and read every file itself.
+- Fixed, in Fewer's plugin: a workflow's agents no longer start without Fewer's recipe and the
+  parts of their files when one look for Fewer's program, or one call of it, fails. The look is
+  made again (3 times at most), a failed call once.
+- The benchmark (`bench/`). The report says tokens, dollars and time in every row, each beside
+  Claude Code alone's. Five other tools run as setups of their own, each on its defaults
+  (`concise`, `rtk`, `caveman`, `headroom`, `context-mode`), and each result names its tool.
+  New tasks: W1 (one chat of 12 messages, with a command and a helper in the background), A3
+  (the same review asked again) and M1C (a job for helpers that names no number). A2's and A3's
+  score reads an answer without the notes a helper wrote for Fewer. The SCBench runner is one
+  workflow, run by hand (`gh workflow run scbench`). And setups that measure 1.3's switches
+  beside the defaults: `fewer-handoff100`, `fewer-nosplit`, `fewer-nothreads`, `fewer-deep`,
+  `fewer-remember`, `fewer-report`, `fewer-learn`, `fewer-pick`, `fewer-compact`,
+  `fewer-helpers-haiku`.
+  <!-- (numbers: after the measuring) the five other tools' rows -->
 
 ## 1.2.20 (2026-12-04)
 
