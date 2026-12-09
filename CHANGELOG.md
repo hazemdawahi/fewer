@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.3.0 (2026-12-09)
 
 <!-- (numbers: after the measuring) the 9 jobs, each model, the five other tools, pure coding -->
 
