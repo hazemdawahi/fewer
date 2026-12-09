@@ -1,0 +1,162 @@
+{
+ "duration_api_ms": 7224,
+ "stop_reason": "end_turn",
+ "session_id": "50c22fc2-1865-4a33-89d9-ced2a16f2195",
+ "total_cost_usd": 0.0872622,
+ "usage": {
+  "input_tokens": 6,
+  "cache_creation_input_tokens": 7431,
+  "cache_read_input_tokens": 67351,
+  "output_tokens": 716,
+  "output_tokens_details": {
+   "thinking_tokens": 42
+  },
+  "server_tool_use": {
+   "web_search_requests": 0,
+   "web_fetch_requests": 0
+  },
+  "service_tier": "standard",
+  "cache_creation": {
+   "ephemeral_1h_input_tokens": 7431,
+   "ephemeral_5m_input_tokens": 0
+  },
+  "inference_geo": "global",
+  "iterations": [
+   {
+    "input_tokens": 2,
+    "output_tokens": 274,
+    "cache_read_input_tokens": 24384,
+    "cache_creation_input_tokens": 2342,
+    "cache_creation": {
+     "ephemeral_5m_input_tokens": 0,
+     "ephemeral_1h_input_tokens": 2342
+    },
+    "type": "message"
+   }
+  ],
+  "speed": "standard",
+  "fallback_credit": null
+ },
+ "modelUsage": {
+  "claude-opus-5-5": {
+   "inputTokens": 6,
+   "outputTokens": 716,
+   "cacheReadInputTokens": 67351,
+   "cacheCreationInputTokens": 7431,
+   "webSearchRequests": 0,
+   "costUSD": 0.0872622,
+   "contextWindow": 1000000,
+   "maxOutputTokens": 128000,
+   "thinkingTokens": 42,
+   "cacheCreationEphemeral5mInputTokens": 0,
+   "cacheCreationEphemeral1hInputTokens": 7431,
+   "canonicalModel": "claude-opus-5-5",
+   "provider": "firstParty",
+   "costBasis": "list"
+  }
+ },
+ "permission_denials": [],
+ "terminal_reason": "completed",
+ "fast_mode_state": "off",
+ "fast_mode_disabled_reason": "sdk_opt_in_required",
+ "subagent_stats": {
+  "spawned": 0,
+  "requested": {
+   "background": 0,
+   "foreground": 0,
+   "unset": 0
+  },
+  "started_in_background": 0,
+  "max_depth": 0,
+  "spawned_by_subagents": 0,
+  "completed": 0,
+  "failed": 0,
+  "killed": {
+   "parent": 0,
+   "user": 0,
+   "system": 0
+  },
+  "refused": {
+   "depth_limit": 0,
+   "concurrency_limit": 0,
+   "budget": 0
+  },
+  "by_type": {}
+ },
+ "safety_stops": 0,
+ "is_error": false,
+ "num_turns": 5,
+ "subtype": "success",
+ "api_error_status": null,
+ "result": "I searched all 37 modules in `calc/` for each item and read `m10.py` in full.\n\n- **(a)** `DEFAULT_TIMEOUT = 45`, set in `calc/m03.py:4`.\n- **(b)** `calc/m07.py` is the only module with a `normalize()`. It raises `ValueError(\"empty name\")` at `calc/m07.py:6`.\n- **(c)** Two modules import `json`: `calc/m04.py` and `calc/m11.py`. Both use it for `json.dumps`.\n- **(d)** `LIMIT = 1337`, set in `calc/m09.py:4`.\n- **(e)** `close_month(rows)` in `calc/m10.py:7` is the only caller of `send_report()`. `send_report()` itself is defined in `calc/report.py:4`.",
+ "ttft_ms": 1306,
+ "type": "result",
+ "duration_ms": 7489,
+ "uuid": "65b3c352-06ca-443f-968c-d26c24634392",
+ "ttft_stream_ms": 919,
+ "time_to_request_ms": 168,
+ "first_content_frame_ms": 919,
+ "queued_turn_count": 0,
+ "result_index": 0,
+ "_seconds": 8.5,
+ "_cpu_seconds": null,
+ "_peak_mb": null,
+ "_compactions": {
+  "n": 0,
+  "min_gap": null,
+  "thrash": false
+ },
+ "_helpers": [],
+ "_plugin_log": null,
+ "_calls": [
+  {
+   "tool": "Glob",
+   "input": "calc/*.py",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Grep",
+   "input": "DEFAULT_TIMEOUT|def normalize|raise ValueError|import json|from json|^LIMIT|send_report",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Glob",
+   "input": "calc/*.py",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Grep",
+   "input": "DEFAULT_TIMEOUT|def normalize|raise ValueError|import json|from json|^LIMIT|send_report",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Read",
+   "input": "D:\\a\\_temp\\bench\\runs\\T8-claude-3\\calc\\m10.py",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Grep",
+   "input": "normalize|json|TIMEOUT|LIMIT|report",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Read",
+   "input": "D:\\a\\_temp\\bench\\runs\\T8-claude-3\\calc\\m10.py",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Grep",
+   "input": "normalize|json|TIMEOUT|LIMIT|report",
+   "error": false,
+   "read": false
+  }
+ ],
+ "_score": "right"
+}

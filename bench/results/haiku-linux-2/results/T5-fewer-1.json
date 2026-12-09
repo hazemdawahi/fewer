@@ -1,0 +1,113 @@
+{
+ "duration_api_ms": 2933,
+ "stop_reason": "end_turn",
+ "session_id": "009d5ae2-9cbe-4e95-b971-ce077b500155",
+ "total_cost_usd": 0.00129488,
+ "usage": {
+  "input_tokens": 2,
+  "cache_creation_input_tokens": 4675,
+  "cache_read_input_tokens": 9518,
+  "output_tokens": 529,
+  "output_tokens_details": {
+   "thinking_tokens": 306
+  },
+  "server_tool_use": {
+   "web_search_requests": 0,
+   "web_fetch_requests": 0
+  },
+  "service_tier": "standard",
+  "cache_creation": {
+   "ephemeral_1h_input_tokens": 4675,
+   "ephemeral_5m_input_tokens": 0
+  },
+  "inference_geo": "global",
+  "iterations": [
+   {
+    "input_tokens": 2,
+    "output_tokens": 529,
+    "cache_read_input_tokens": 9518,
+    "cache_creation_input_tokens": 4675,
+    "cache_creation": {
+     "ephemeral_5m_input_tokens": 0,
+     "ephemeral_1h_input_tokens": 4675
+    },
+    "type": "message"
+   }
+  ],
+  "speed": "standard",
+  "fallback_credit": null
+ },
+ "modelUsage": {
+  "claude-haiku-5-5": {
+   "inputTokens": 2,
+   "outputTokens": 529,
+   "cacheReadInputTokens": 9518,
+   "cacheCreationInputTokens": 4675,
+   "webSearchRequests": 0,
+   "costUSD": 0.00129488,
+   "contextWindow": 1000000,
+   "maxOutputTokens": 128000,
+   "thinkingTokens": 306,
+   "cacheCreationEphemeral5mInputTokens": 0,
+   "cacheCreationEphemeral1hInputTokens": 4675,
+   "canonicalModel": "claude-haiku-5-5",
+   "provider": "firstParty",
+   "costBasis": "list"
+  }
+ },
+ "permission_denials": [],
+ "terminal_reason": "completed",
+ "fast_mode_state": "off",
+ "fast_mode_disabled_reason": "sdk_opt_in_required",
+ "subagent_stats": {
+  "spawned": 0,
+  "requested": {
+   "background": 0,
+   "foreground": 0,
+   "unset": 0
+  },
+  "started_in_background": 0,
+  "max_depth": 0,
+  "spawned_by_subagents": 0,
+  "completed": 0,
+  "failed": 0,
+  "killed": {
+   "parent": 0,
+   "user": 0,
+   "system": 0
+  },
+  "refused": {
+   "depth_limit": 0,
+   "concurrency_limit": 0,
+   "budget": 0
+  },
+  "by_type": {}
+ },
+ "safety_stops": 0,
+ "is_error": false,
+ "num_turns": 1,
+ "subtype": "success",
+ "api_error_status": null,
+ "result": "**Total amount by region** (the `amount_cents` column, converted to dollars):\n\n| Region | Total |\n|---|---|\n| east | $326,980.99 |\n| north | $361,168.15 |\n| south | $336,029.54 |\n| west | $341,411.07 |\n\nThese add up to $1,365,589.75, which matches the file's overall total.\n\n**Most units sold:** anvil, with 13,385 units. Its unit total is also the highest by amount ($299,191.84).\n\nI took these figures from the `fewer table` summary of `data/sales.csv` rather than recomputing them. The unit totals by product sum to the file's 61,383 units, which is a consistency check on that summary.",
+ "ttft_ms": 2130,
+ "type": "result",
+ "duration_ms": 3121,
+ "uuid": "92b7ffd8-7594-494f-b8cc-3bc0f048b82d",
+ "ttft_stream_ms": 841,
+ "time_to_request_ms": 186,
+ "first_content_frame_ms": 841,
+ "queued_turn_count": 0,
+ "result_index": 0,
+ "_seconds": 4.0,
+ "_cpu_seconds": 1.1,
+ "_peak_mb": 240,
+ "_compactions": {
+  "n": 0,
+  "min_gap": null,
+  "thrash": false
+ },
+ "_helpers": [],
+ "_plugin_log": null,
+ "_calls": [],
+ "_score": "right"
+}

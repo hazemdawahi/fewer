@@ -1,0 +1,151 @@
+{
+ "duration_api_ms": 7600,
+ "stop_reason": "end_turn",
+ "session_id": "25f13ab3-5ada-40bb-a358-e24581b0bb0c",
+ "total_cost_usd": 0.08775100000000001,
+ "usage": {
+  "input_tokens": 8,
+  "cache_creation_input_tokens": 7116,
+  "cache_read_input_tokens": 73055,
+  "output_tokens": 809,
+  "output_tokens_details": {
+   "thinking_tokens": 23
+  },
+  "server_tool_use": {
+   "web_search_requests": 0,
+   "web_fetch_requests": 0
+  },
+  "service_tier": "standard",
+  "cache_creation": {
+   "ephemeral_1h_input_tokens": 7116,
+   "ephemeral_5m_input_tokens": 0
+  },
+  "inference_geo": "global",
+  "iterations": [
+   {
+    "input_tokens": 2,
+    "output_tokens": 260,
+    "cache_read_input_tokens": 20507,
+    "cache_creation_input_tokens": 435,
+    "cache_creation": {
+     "ephemeral_5m_input_tokens": 0,
+     "ephemeral_1h_input_tokens": 435
+    },
+    "type": "message"
+   }
+  ],
+  "speed": "standard",
+  "fallback_credit": null
+ },
+ "modelUsage": {
+  "claude-opus-5-5": {
+   "inputTokens": 8,
+   "outputTokens": 809,
+   "cacheReadInputTokens": 73055,
+   "cacheCreationInputTokens": 7116,
+   "webSearchRequests": 0,
+   "costUSD": 0.08775100000000001,
+   "contextWindow": 1000000,
+   "maxOutputTokens": 128000,
+   "thinkingTokens": 23,
+   "cacheCreationEphemeral5mInputTokens": 0,
+   "cacheCreationEphemeral1hInputTokens": 7116,
+   "canonicalModel": "claude-opus-5-5",
+   "provider": "firstParty",
+   "costBasis": "list"
+  }
+ },
+ "permission_denials": [],
+ "terminal_reason": "completed",
+ "fast_mode_state": "off",
+ "fast_mode_disabled_reason": "sdk_opt_in_required",
+ "subagent_stats": {
+  "spawned": 0,
+  "requested": {
+   "background": 0,
+   "foreground": 0,
+   "unset": 0
+  },
+  "started_in_background": 0,
+  "max_depth": 0,
+  "spawned_by_subagents": 0,
+  "completed": 0,
+  "failed": 0,
+  "killed": {
+   "parent": 0,
+   "user": 0,
+   "system": 0
+  },
+  "refused": {
+   "depth_limit": 0,
+   "concurrency_limit": 0,
+   "budget": 0
+  },
+  "by_type": {}
+ },
+ "safety_stops": 0,
+ "is_error": false,
+ "num_turns": 4,
+ "subtype": "success",
+ "api_error_status": null,
+ "result": "I found these with targeted greps across all 38 modules in `calc/` rather than reading every file in full.\n\n- **(a)** `DEFAULT_TIMEOUT = 45` (`calc/m03.py:4`)\n- **(b)** `calc/m07.py`: `normalize()` raises `ValueError(\"empty name\")`. It's the only `normalize()` in `calc/`.\n- **(c)** `calc/m04.py` and `calc/m11.py` import `json`.\n- **(d)** `LIMIT = 1337` (`calc/m09.py:4`)\n- **(e)** `close_month()` in `calc/m10.py:8` calls `send_report()`, which is defined in `calc/report.py`.",
+ "ttft_ms": 2037,
+ "type": "result",
+ "duration_ms": 8206,
+ "uuid": "961d7324-7bda-48c3-87d2-22667dd4d2d4",
+ "ttft_stream_ms": 606,
+ "time_to_request_ms": 130,
+ "first_content_frame_ms": 607,
+ "queued_turn_count": 0,
+ "result_index": 0,
+ "_seconds": 8.9,
+ "_cpu_seconds": 1.7,
+ "_peak_mb": 250,
+ "_compactions": {
+  "n": 0,
+  "min_gap": null,
+  "thrash": false
+ },
+ "_helpers": [],
+ "_plugin_log": null,
+ "_calls": [
+  {
+   "tool": "Bash",
+   "input": "ls calc && wc -l calc/*.py | tail -1 && grep -nE \"DEFAULT_TIMEOUT|def normalize|ValueError|import json|^LIMIT|LIMIT *=|send_report|^def |^from|^import\" calc/*.py",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Bash",
+   "input": "cd /home/runner/work/_temp/bench/runs/T8-concise-1 && ls calc && wc -l calc/*.py | tail -1 && grep -nE \"DEFAULT_TIMEOUT|def normalize|ValueError|import json|^LIMIT|LIMIT *=|send_report|^def |^from|^import\" calc/*.py",
+   "error": null,
+   "read": false
+  },
+  {
+   "tool": "Bash",
+   "input": "grep -nE \"DEFAULT_TIMEOUT|def normalize|raise ValueError|json|LIMIT|send_report\" calc/*.py",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Bash",
+   "input": "cd /home/runner/work/_temp/bench/runs/T8-concise-1 && grep -nE \"DEFAULT_TIMEOUT|def normalize|raise ValueError|json|LIMIT|send_report\" calc/*.py",
+   "error": null,
+   "read": false
+  },
+  {
+   "tool": "Bash",
+   "input": "sed -n 1,12p calc/m10.py; grep -rn \"import\" calc/*.py | grep -v \"import math\" ; grep -rnE \"__import__|importlib|TIMEOUT|LIMIT\" calc/*.py",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Bash",
+   "input": "cd /home/runner/work/_temp/bench/runs/T8-concise-1 && sed -n 1,12p calc/m10.py; grep -rn \"import\" calc/*.py | grep -v \"import math\" ; grep -rnE \"__import__|importlib|TIMEOUT|LIMIT\" calc/*.py",
+   "error": null,
+   "read": false
+  }
+ ],
+ "_tool": "Claude Code's Concise output style",
+ "_score": "right"
+}

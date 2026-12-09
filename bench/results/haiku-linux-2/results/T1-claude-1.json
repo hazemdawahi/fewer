@@ -1,0 +1,126 @@
+{
+ "duration_api_ms": 4374,
+ "stop_reason": "end_turn",
+ "session_id": "397d595a-9baf-4566-b1a0-dc2a1f9ece9b",
+ "total_cost_usd": 0.00310293,
+ "usage": {
+  "input_tokens": 4,
+  "cache_creation_input_tokens": 12110,
+  "cache_read_input_tokens": 30703,
+  "output_tokens": 747,
+  "output_tokens_details": {
+   "thinking_tokens": 148
+  },
+  "server_tool_use": {
+   "web_search_requests": 0,
+   "web_fetch_requests": 0
+  },
+  "service_tier": "standard",
+  "cache_creation": {
+   "ephemeral_1h_input_tokens": 12110,
+   "ephemeral_5m_input_tokens": 0
+  },
+  "inference_geo": "global",
+  "iterations": [
+   {
+    "input_tokens": 2,
+    "output_tokens": 606,
+    "cache_read_input_tokens": 18866,
+    "cache_creation_input_tokens": 5081,
+    "cache_creation": {
+     "ephemeral_5m_input_tokens": 0,
+     "ephemeral_1h_input_tokens": 5081
+    },
+    "type": "message"
+   }
+  ],
+  "speed": "standard",
+  "fallback_credit": null
+ },
+ "modelUsage": {
+  "claude-haiku-5-5": {
+   "inputTokens": 4,
+   "outputTokens": 747,
+   "cacheReadInputTokens": 30703,
+   "cacheCreationInputTokens": 12110,
+   "webSearchRequests": 0,
+   "costUSD": 0.00310293,
+   "contextWindow": 1000000,
+   "maxOutputTokens": 128000,
+   "thinkingTokens": 148,
+   "cacheCreationEphemeral5mInputTokens": 0,
+   "cacheCreationEphemeral1hInputTokens": 12110,
+   "canonicalModel": "claude-haiku-5-5",
+   "provider": "firstParty",
+   "costBasis": "list"
+  }
+ },
+ "permission_denials": [],
+ "terminal_reason": "completed",
+ "fast_mode_state": "off",
+ "fast_mode_disabled_reason": "sdk_opt_in_required",
+ "subagent_stats": {
+  "spawned": 0,
+  "requested": {
+   "background": 0,
+   "foreground": 0,
+   "unset": 0
+  },
+  "started_in_background": 0,
+  "max_depth": 0,
+  "spawned_by_subagents": 0,
+  "completed": 0,
+  "failed": 0,
+  "killed": {
+   "parent": 0,
+   "user": 0,
+   "system": 0
+  },
+  "refused": {
+   "depth_limit": 0,
+   "concurrency_limit": 0,
+   "budget": 0
+  },
+  "by_type": {}
+ },
+ "safety_stops": 0,
+ "is_error": false,
+ "num_turns": 2,
+ "subtype": "success",
+ "api_error_status": null,
+ "result": "Two of the 163 tests fail. Everything else passes.\n\n1. **`test_parse.TestParse.test_parse_amount`** (error, not a failed assertion)\n   ```\n   File \"tests/test_parse.py\", line 7, in test_parse_amount\n       self.assertEqual(parse_amount(\"1,234.50\"), 1234.5)\n   File \"calc/parse.py\", line 5, in parse_amount\n       return float(text.strip())\n   ValueError: could not convert string to float: '1,234.50'\n   ```\n   `parse_amount` doesn't strip thousands separators, so `float()` rejects the comma.\n\n2. **`test_pricing.TestPricing.test_discount_rounding`** (failure)\n   ```\n   File \"tests/test_pricing.py\", line 7, in test_discount_rounding\n       self.assertEqual(apply_discount(2.30, 50), 1.15)\n   AssertionError: 1.14 != 1.15\n   ```\n   `apply_discount(2.30, 50)` returns `1.14` where the test expects `1.15`. I haven't read `calc/pricing.py`, so I can't confirm the cause. A likely one is float representation: 2.30 \u00d7 0.5 is stored as 1.1499999\u2026, which rounds down. Using `Decimal` or rounding half-up would fix that.\n\nThe run exited with status 1. I haven't changed any code.",
+ "ttft_ms": 1245,
+ "type": "result",
+ "duration_ms": 4879,
+ "uuid": "30a9eca3-c5fd-46ef-b0fb-c986b611a93d",
+ "ttft_stream_ms": 837,
+ "time_to_request_ms": 122,
+ "first_content_frame_ms": 838,
+ "queued_turn_count": 0,
+ "result_index": 0,
+ "_seconds": 5.6,
+ "_cpu_seconds": 1.4,
+ "_peak_mb": 241,
+ "_compactions": {
+  "n": 0,
+  "min_gap": null,
+  "thrash": false
+ },
+ "_helpers": [],
+ "_plugin_log": null,
+ "_calls": [
+  {
+   "tool": "Bash",
+   "input": "python3 -m unittest discover -s tests -v 2>&1; echo \"EXIT: $?\"",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Bash",
+   "input": "cd /home/runner/work/_temp/bench/runs/T1-claude-1 && python3 -m unittest discover -s tests -v 2>&1; echo \"EXIT: $?\"",
+   "error": null,
+   "read": false
+  }
+ ],
+ "_score": "right"
+}

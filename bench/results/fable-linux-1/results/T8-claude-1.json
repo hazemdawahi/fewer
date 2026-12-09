@@ -1,0 +1,138 @@
+{
+ "duration_api_ms": 8067,
+ "stop_reason": "end_turn",
+ "session_id": "834635f2-b523-41ed-9aa1-a7d2bfb51ad1",
+ "total_cost_usd": 0.2739612,
+ "usage": {
+  "input_tokens": 6,
+  "cache_creation_input_tokens": 14591,
+  "cache_read_input_tokens": 51486,
+  "output_tokens": 754,
+  "output_tokens_details": {
+   "thinking_tokens": 87
+  },
+  "server_tool_use": {
+   "web_search_requests": 0,
+   "web_fetch_requests": 0
+  },
+  "service_tier": "standard",
+  "cache_creation": {
+   "ephemeral_1h_input_tokens": 14591,
+   "ephemeral_5m_input_tokens": 0
+  },
+  "inference_geo": "global",
+  "iterations": [
+   {
+    "input_tokens": 2,
+    "output_tokens": 273,
+    "cache_read_input_tokens": 20130,
+    "cache_creation_input_tokens": 6298,
+    "cache_creation": {
+     "ephemeral_5m_input_tokens": 0,
+     "ephemeral_1h_input_tokens": 6298
+    },
+    "type": "message"
+   }
+  ],
+  "speed": "standard",
+  "fallback_credit": null
+ },
+ "modelUsage": {
+  "claude-fable-5-2": {
+   "inputTokens": 6,
+   "outputTokens": 754,
+   "cacheReadInputTokens": 51486,
+   "cacheCreationInputTokens": 14591,
+   "webSearchRequests": 0,
+   "costUSD": 0.2739612,
+   "contextWindow": 1000000,
+   "maxOutputTokens": 128000,
+   "thinkingTokens": 87,
+   "cacheCreationEphemeral5mInputTokens": 0,
+   "cacheCreationEphemeral1hInputTokens": 14591,
+   "canonicalModel": "claude-fable-5-2",
+   "provider": "firstParty",
+   "costBasis": "list"
+  }
+ },
+ "permission_denials": [],
+ "terminal_reason": "completed",
+ "fast_mode_state": "off",
+ "fast_mode_disabled_reason": "sdk_opt_in_required",
+ "subagent_stats": {
+  "spawned": 0,
+  "requested": {
+   "background": 0,
+   "foreground": 0,
+   "unset": 0
+  },
+  "started_in_background": 0,
+  "max_depth": 0,
+  "spawned_by_subagents": 0,
+  "completed": 0,
+  "failed": 0,
+  "killed": {
+   "parent": 0,
+   "user": 0,
+   "system": 0
+  },
+  "refused": {
+   "depth_limit": 0,
+   "concurrency_limit": 0,
+   "budget": 0
+  },
+  "by_type": {}
+ },
+ "safety_stops": 0,
+ "is_error": false,
+ "num_turns": 3,
+ "subtype": "success",
+ "api_error_status": null,
+ "result": "(a) `DEFAULT_TIMEOUT` is `45`, defined at `calc/m03.py:4`.\n\n(b) `calc/m07.py` \u2014 its `normalize(name)` raises `ValueError(\"empty name\")` when the name is empty. It is the only `normalize()` in `calc/`.\n\n(c) `calc/m04.py` and `calc/m11.py` import `json`; no other module does.\n\n(d) `LIMIT` is `1337`, at `calc/m09.py:4`.\n\n(e) `close_month(rows)` in `calc/m10.py:7` calls `send_report()`, which is defined in `calc/report.py:4`. It is the only caller in `calc/`.\n\nI found these by searching all the modules for the symbols and then reading the matching ones, rather than reading all ~18,700 lines top to bottom.",
+ "ttft_ms": 2163,
+ "type": "result",
+ "duration_ms": 8609,
+ "uuid": "546ad50c-5fbc-42e9-879f-d9811a293b0b",
+ "ttft_stream_ms": 680,
+ "time_to_request_ms": 155,
+ "first_content_frame_ms": 680,
+ "queued_turn_count": 0,
+ "result_index": 0,
+ "_seconds": 9.4,
+ "_cpu_seconds": 1.5,
+ "_peak_mb": 235,
+ "_compactions": {
+  "n": 0,
+  "min_gap": null,
+  "thrash": false
+ },
+ "_helpers": [],
+ "_plugin_log": null,
+ "_calls": [
+  {
+   "tool": "Bash",
+   "input": "ls calc | head -100 && wc -l calc/*.py | tail -1 && grep -n \"DEFAULT_TIMEOUT\\|def normalize\\|ValueError\\|json\\|LIMIT\\|send_report\" -r calc --include=*.py",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Bash",
+   "input": "cd /home/runner/work/_temp/bench/runs/T8-claude-1 && ls calc | head -100 && wc -l calc/*.py | tail -1 && grep -n \"DEFAULT_TIMEOUT\\|def normalize\\|ValueError\\|json\\|LIMIT\\|send_report\" -r calc --include=*.py",
+   "error": null,
+   "read": false
+  },
+  {
+   "tool": "Bash",
+   "input": "cat calc/m10.py calc/m07.py calc/m03.py calc/m09.py; grep -rn \"send_report\\|import_module\\|__import__\\|getattr\" calc --include=*.py | grep -v \"^calc/m10.py\\|^calc/report.py:4\"",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Bash",
+   "input": "cd /home/runner/work/_temp/bench/runs/T8-claude-1 && cat calc/m10.py calc/m07.py calc/m03.py calc/m09.py; grep -rn \"send_report\\|import_module\\|__import__\\|getattr\" calc --include=*.py | grep -v \"^calc/m10.py\\|^calc/report.py:4\"",
+   "error": null,
+   "read": false
+  }
+ ],
+ "_score": "right"
+}

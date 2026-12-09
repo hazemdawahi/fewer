@@ -1,0 +1,120 @@
+{
+ "duration_api_ms": 1318,
+ "stop_reason": "end_turn",
+ "session_id": "0747ac89-ad81-49ef-9458-a641210c7c66",
+ "total_cost_usd": 0.0011413500000000002,
+ "usage": {
+  "input_tokens": 2,
+  "cache_creation_input_tokens": 4845,
+  "cache_read_input_tokens": 9615,
+  "output_tokens": 152,
+  "output_tokens_details": {
+   "thinking_tokens": 103
+  },
+  "server_tool_use": {
+   "web_search_requests": 0,
+   "web_fetch_requests": 0
+  },
+  "service_tier": "standard",
+  "cache_creation": {
+   "ephemeral_1h_input_tokens": 4845,
+   "ephemeral_5m_input_tokens": 0
+  },
+  "inference_geo": "global",
+  "iterations": [
+   {
+    "input_tokens": 2,
+    "output_tokens": 152,
+    "cache_read_input_tokens": 9615,
+    "cache_creation_input_tokens": 4845,
+    "cache_creation": {
+     "ephemeral_5m_input_tokens": 0,
+     "ephemeral_1h_input_tokens": 4845
+    },
+    "type": "message"
+   }
+  ],
+  "speed": "standard",
+  "fallback_credit": null
+ },
+ "modelUsage": {
+  "claude-haiku-5-5": {
+   "inputTokens": 2,
+   "outputTokens": 152,
+   "cacheReadInputTokens": 9615,
+   "cacheCreationInputTokens": 4845,
+   "webSearchRequests": 0,
+   "costUSD": 0.0011413500000000002,
+   "contextWindow": 1000000,
+   "maxOutputTokens": 128000,
+   "thinkingTokens": 103,
+   "cacheCreationEphemeral5mInputTokens": 0,
+   "cacheCreationEphemeral1hInputTokens": 4845,
+   "canonicalModel": "claude-haiku-5-5",
+   "provider": "firstParty",
+   "costBasis": "list"
+  }
+ },
+ "permission_denials": [],
+ "terminal_reason": "completed",
+ "fast_mode_state": "off",
+ "fast_mode_disabled_reason": "sdk_opt_in_required",
+ "subagent_stats": {
+  "spawned": 0,
+  "requested": {
+   "background": 0,
+   "foreground": 0,
+   "unset": 0
+  },
+  "started_in_background": 0,
+  "max_depth": 0,
+  "spawned_by_subagents": 0,
+  "completed": 0,
+  "failed": 0,
+  "killed": {
+   "parent": 0,
+   "user": 0,
+   "system": 0
+  },
+  "refused": {
+   "depth_limit": 0,
+   "concurrency_limit": 0,
+   "budget": 0
+  },
+  "by_type": {}
+ },
+ "safety_stops": 0,
+ "is_error": false,
+ "num_turns": 1,
+ "subtype": "success",
+ "api_error_status": null,
+ "result": "Rust 1.0 was released in **2015**, specifically in May 2015. Wikipedia's article on Rust (programming language) gives this date.",
+ "ttft_ms": 3355,
+ "type": "result",
+ "duration_ms": 3594,
+ "uuid": "9723061d-e349-43ec-aa8a-e5308ce8a21a",
+ "ttft_stream_ms": 2861,
+ "time_to_request_ms": 2275,
+ "first_content_frame_ms": 2862,
+ "queued_turn_count": 0,
+ "result_index": 0,
+ "_seconds": 4.2,
+ "_cpu_seconds": 1.3,
+ "_peak_mb": 267,
+ "_compactions": {
+  "n": 0,
+  "min_gap": null,
+  "thrash": false
+ },
+ "_helpers": [],
+ "_plugin_log": null,
+ "_calls": [
+  {
+   "tool": "read-ahead",
+   "input": "fewer web, before the first reply",
+   "error": false,
+   "read": true
+  }
+ ],
+ "_score": "right"
+}

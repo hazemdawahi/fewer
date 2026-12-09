@@ -1,0 +1,160 @@
+{
+ "duration_api_ms": 26149,
+ "stop_reason": "end_turn",
+ "session_id": "3895c693-b21d-4e6f-8369-e0cac0ea2f76",
+ "total_cost_usd": 0.1334985,
+ "usage": {
+  "input_tokens": 14,
+  "cache_creation_input_tokens": 8449,
+  "cache_read_input_tokens": 139704,
+  "output_tokens": 1142,
+  "output_tokens_details": {
+   "thinking_tokens": 217
+  },
+  "server_tool_use": {
+   "web_search_requests": 0,
+   "web_fetch_requests": 0
+  },
+  "service_tier": "standard",
+  "cache_creation": {
+   "ephemeral_1h_input_tokens": 8449,
+   "ephemeral_5m_input_tokens": 0
+  },
+  "inference_geo": "global",
+  "iterations": [
+   {
+    "input_tokens": 2,
+    "output_tokens": 314,
+    "cache_read_input_tokens": 25196,
+    "cache_creation_input_tokens": 575,
+    "cache_creation": {
+     "ephemeral_5m_input_tokens": 0,
+     "ephemeral_1h_input_tokens": 575
+    },
+    "type": "message"
+   }
+  ],
+  "speed": "standard",
+  "fallback_credit": null
+ },
+ "modelUsage": {
+  "claude-opus-5-5": {
+   "inputTokens": 14,
+   "outputTokens": 1142,
+   "cacheReadInputTokens": 139704,
+   "cacheCreationInputTokens": 8449,
+   "webSearchRequests": 0,
+   "costUSD": 0.1184288,
+   "contextWindow": 1000000,
+   "maxOutputTokens": 128000,
+   "thinkingTokens": 217,
+   "cacheCreationEphemeral5mInputTokens": 0,
+   "cacheCreationEphemeral1hInputTokens": 8449,
+   "canonicalModel": "claude-opus-5-5",
+   "provider": "firstParty",
+   "costBasis": "list"
+  },
+  "claude-haiku-5-5": {
+   "inputTokens": 138227,
+   "outputTokens": 2494,
+   "cacheReadInputTokens": 0,
+   "cacheCreationInputTokens": 0,
+   "webSearchRequests": 0,
+   "costUSD": 0.015069700000000002,
+   "contextWindow": 1000000,
+   "maxOutputTokens": 128000,
+   "thinkingTokens": 1905,
+   "cacheCreationEphemeral5mInputTokens": 0,
+   "cacheCreationEphemeral1hInputTokens": 0,
+   "canonicalModel": "claude-haiku-5-5",
+   "provider": "firstParty",
+   "costBasis": "list"
+  }
+ },
+ "permission_denials": [],
+ "terminal_reason": "completed",
+ "fast_mode_state": "off",
+ "fast_mode_disabled_reason": "sdk_opt_in_required",
+ "subagent_stats": {
+  "spawned": 0,
+  "requested": {
+   "background": 0,
+   "foreground": 0,
+   "unset": 0
+  },
+  "started_in_background": 0,
+  "max_depth": 0,
+  "spawned_by_subagents": 0,
+  "completed": 0,
+  "failed": 0,
+  "killed": {
+   "parent": 0,
+   "user": 0,
+   "system": 0
+  },
+  "refused": {
+   "depth_limit": 0,
+   "concurrency_limit": 0,
+   "budget": 0
+  },
+  "by_type": {}
+ },
+ "safety_stops": 0,
+ "is_error": false,
+ "num_turns": 6,
+ "subtype": "success",
+ "api_error_status": null,
+ "result": "- **Range Not Satisfiable is 416.** The RFC uses this code in the POST section, \"416 (Range Not Satisfiable)\", and in Section 14.2, which says a server \"SHOULD send a 416 (Range Not Satisfiable) response\" when the requested range can't be satisfied.\n- **Misdirected Request is 421.** Section 7.4 refers to \"421 (Misdirected Request)\" and says it is defined in Section 15.5.20.\n\nI found both codes in cross-references in the RFC 9110 text at rfc-editor.org. The page is long and was read in chunks, so I never saw the Section 15 entries that define them. The codes are named the same way throughout the text, so I'm confident in both.",
+ "ttft_ms": 891,
+ "type": "result",
+ "duration_ms": 26975,
+ "uuid": "377ea386-af04-429d-9763-9e7d10fd96b1",
+ "ttft_stream_ms": 694,
+ "time_to_request_ms": 171,
+ "first_content_frame_ms": 694,
+ "queued_turn_count": 0,
+ "result_index": 0,
+ "_seconds": 27.8,
+ "_cpu_seconds": null,
+ "_peak_mb": null,
+ "_compactions": {
+  "n": 0,
+  "min_gap": null,
+  "thrash": false
+ },
+ "_helpers": [],
+ "_plugin_log": null,
+ "_calls": [
+  {
+   "tool": "ToolSearch",
+   "input": "select:WebFetch",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "WebFetch",
+   "input": "https://www.rfc-editor.org/rfc/rfc9110",
+   "error": false,
+   "read": true
+  },
+  {
+   "tool": "WebFetch",
+   "input": "https://www.rfc-editor.org/rfc/rfc9110",
+   "error": false,
+   "read": true
+  },
+  {
+   "tool": "WebFetch",
+   "input": "https://www.rfc-editor.org/rfc/rfc9110",
+   "error": false,
+   "read": true
+  },
+  {
+   "tool": "WebFetch",
+   "input": "https://www.rfc-editor.org/rfc/rfc9110",
+   "error": false,
+   "read": true
+  }
+ ],
+ "_score": "right"
+}

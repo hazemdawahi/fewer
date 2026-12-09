@@ -1,0 +1,138 @@
+{
+ "duration_api_ms": 9925,
+ "stop_reason": "end_turn",
+ "session_id": "f3e876dc-4608-4e47-8c60-662b1102c3fe",
+ "total_cost_usd": 0.07131680000000001,
+ "usage": {
+  "input_tokens": 6,
+  "cache_creation_input_tokens": 5168,
+  "cache_read_input_tokens": 50544,
+  "output_tokens": 992,
+  "output_tokens_details": {
+   "thinking_tokens": 190
+  },
+  "server_tool_use": {
+   "web_search_requests": 0,
+   "web_fetch_requests": 0
+  },
+  "service_tier": "standard",
+  "cache_creation": {
+   "ephemeral_1h_input_tokens": 5168,
+   "ephemeral_5m_input_tokens": 0
+  },
+  "inference_geo": "global",
+  "iterations": [
+   {
+    "input_tokens": 2,
+    "output_tokens": 719,
+    "cache_read_input_tokens": 18641,
+    "cache_creation_input_tokens": 344,
+    "cache_creation": {
+     "ephemeral_5m_input_tokens": 0,
+     "ephemeral_1h_input_tokens": 344
+    },
+    "type": "message"
+   }
+  ],
+  "speed": "standard",
+  "fallback_credit": null
+ },
+ "modelUsage": {
+  "claude-opus-5-5": {
+   "inputTokens": 6,
+   "outputTokens": 992,
+   "cacheReadInputTokens": 50544,
+   "cacheCreationInputTokens": 5168,
+   "webSearchRequests": 0,
+   "costUSD": 0.07131680000000001,
+   "contextWindow": 1000000,
+   "maxOutputTokens": 128000,
+   "thinkingTokens": 190,
+   "cacheCreationEphemeral5mInputTokens": 0,
+   "cacheCreationEphemeral1hInputTokens": 5168,
+   "canonicalModel": "claude-opus-5-5",
+   "provider": "firstParty",
+   "costBasis": "list"
+  }
+ },
+ "permission_denials": [],
+ "terminal_reason": "completed",
+ "fast_mode_state": "off",
+ "fast_mode_disabled_reason": "sdk_opt_in_required",
+ "subagent_stats": {
+  "spawned": 0,
+  "requested": {
+   "background": 0,
+   "foreground": 0,
+   "unset": 0
+  },
+  "started_in_background": 0,
+  "max_depth": 0,
+  "spawned_by_subagents": 0,
+  "completed": 0,
+  "failed": 0,
+  "killed": {
+   "parent": 0,
+   "user": 0,
+   "system": 0
+  },
+  "refused": {
+   "depth_limit": 0,
+   "concurrency_limit": 0,
+   "budget": 0
+  },
+  "by_type": {}
+ },
+ "safety_stops": 0,
+ "is_error": false,
+ "num_turns": 3,
+ "subtype": "success",
+ "api_error_status": null,
+ "result": "The last commit (`465964d`, \"retry longer; lower tax on big orders\") changed two functions, one in each of two files.\n\n**1. `tax(price)` in `calc/pricing.py`**\n- **Before:** every price was taxed at `TAX_RATE`, which is 0.08 (8%).\n- **After:** prices under 1000 are still taxed at 8%, but prices of 1000 or more are taxed at a hard-coded 5%.\n- **Side effect:** the tax amount drops at the cutoff. `tax(999)` is 79.92, but `tax(1000)` is only 50.00. The 0.05 is also written directly into the code rather than kept as a named constant like `TAX_RATE`.\n\n**2. `backoff(attempt)` in `calc/upload.py`**\n- **Before:** the wait before the next retry was `min(2 ** attempt, 30)`, so it never went above 30 seconds.\n- **After:** the limit is now 60 seconds.\n- **What \"retry longer\" actually means:** the number of retries did not change. `MAX_UPLOAD_RETRIES` is still 7 (or whatever `CALC_UPLOAD_RETRIES` is set to). Only the waits get longer. With the default 7 attempts, the last two waits go from 30 and 30 seconds to 32 and 60, so a failing upload now takes about 123 seconds in total before giving up instead of about 91. `upload()` still waits once more after the final failed attempt before it returns `False`, so the last 60 seconds are spent for nothing.\n\nNothing else changed: `upload()`, `apply_discount()` and the tests are the same as before.",
+ "ttft_ms": 1238,
+ "type": "result",
+ "duration_ms": 10448,
+ "uuid": "c92e9686-f01a-4e42-8233-649a241defd4",
+ "ttft_stream_ms": 600,
+ "time_to_request_ms": 126,
+ "first_content_frame_ms": 600,
+ "queued_turn_count": 0,
+ "result_index": 0,
+ "_seconds": 11.1,
+ "_cpu_seconds": 1.6,
+ "_peak_mb": 256,
+ "_compactions": {
+  "n": 0,
+  "min_gap": null,
+  "thrash": false
+ },
+ "_helpers": [],
+ "_plugin_log": null,
+ "_calls": [
+  {
+   "tool": "Bash",
+   "input": "git show 465964d",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Bash",
+   "input": "cd /home/runner/work/_temp/bench/runs/T7-claude-1 && git show 465964d",
+   "error": null,
+   "read": false
+  },
+  {
+   "tool": "Bash",
+   "input": "grep -n \"TAX_RATE\\s*=\" calc/pricing.py; sed -n 1,30p calc/upload.py",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Bash",
+   "input": "cd /home/runner/work/_temp/bench/runs/T7-claude-1 && grep -n \"TAX_RATE\\s*=\" calc/pricing.py; sed -n 1,30p calc/upload.py",
+   "error": null,
+   "read": false
+  }
+ ],
+ "_score": "right"
+}

@@ -1,0 +1,138 @@
+{
+ "duration_api_ms": 6831,
+ "stop_reason": "end_turn",
+ "session_id": "f7ae75f1-4e11-4446-9423-0874f61afda7",
+ "total_cost_usd": 0.1178922,
+ "usage": {
+  "input_tokens": 6,
+  "cache_creation_input_tokens": 5067,
+  "cache_read_input_tokens": 54461,
+  "output_tokens": 647,
+  "output_tokens_details": {
+   "thinking_tokens": 28
+  },
+  "server_tool_use": {
+   "web_search_requests": 0,
+   "web_fetch_requests": 0
+  },
+  "service_tier": "standard",
+  "cache_creation": {
+   "ephemeral_1h_input_tokens": 5067,
+   "ephemeral_5m_input_tokens": 0
+  },
+  "inference_geo": "global",
+  "iterations": [
+   {
+    "input_tokens": 2,
+    "output_tokens": 193,
+    "cache_read_input_tokens": 19826,
+    "cache_creation_input_tokens": 416,
+    "cache_creation": {
+     "ephemeral_5m_input_tokens": 0,
+     "ephemeral_1h_input_tokens": 416
+    },
+    "type": "message"
+   }
+  ],
+  "speed": "standard",
+  "fallback_credit": null
+ },
+ "modelUsage": {
+  "claude-fable-5-2": {
+   "inputTokens": 6,
+   "outputTokens": 647,
+   "cacheReadInputTokens": 54461,
+   "cacheCreationInputTokens": 5067,
+   "webSearchRequests": 0,
+   "costUSD": 0.1178922,
+   "contextWindow": 1000000,
+   "maxOutputTokens": 128000,
+   "thinkingTokens": 28,
+   "cacheCreationEphemeral5mInputTokens": 0,
+   "cacheCreationEphemeral1hInputTokens": 5067,
+   "canonicalModel": "claude-fable-5-2",
+   "provider": "firstParty",
+   "costBasis": "list"
+  }
+ },
+ "permission_denials": [],
+ "terminal_reason": "completed",
+ "fast_mode_state": "off",
+ "fast_mode_disabled_reason": "sdk_opt_in_required",
+ "subagent_stats": {
+  "spawned": 0,
+  "requested": {
+   "background": 0,
+   "foreground": 0,
+   "unset": 0
+  },
+  "started_in_background": 0,
+  "max_depth": 0,
+  "spawned_by_subagents": 0,
+  "completed": 0,
+  "failed": 0,
+  "killed": {
+   "parent": 0,
+   "user": 0,
+   "system": 0
+  },
+  "refused": {
+   "depth_limit": 0,
+   "concurrency_limit": 0,
+   "budget": 0
+  },
+  "by_type": {}
+ },
+ "safety_stops": 0,
+ "is_error": false,
+ "num_turns": 3,
+ "subtype": "success",
+ "api_error_status": null,
+ "result": "In `logs/app.log` (20,000 requests), 1,592 returned a 5xx status:\n\n| Endpoint | 5xx count |\n|---|---|\n| `/api/pay` | 416 |\n| `/api/login` | 402 |\n| `/api/cart` | 387 |\n| `/api/search` | 387 |\n| **Total** | **1,592** |\n\nBy status code, that total is 623 \u00d7 500, 598 \u00d7 502 and 371 \u00d7 503. It matches the number of `ERROR`-level lines exactly, and there are no duplicate request IDs, so nothing is double-counted.",
+ "ttft_ms": 1885,
+ "type": "result",
+ "duration_ms": 7408,
+ "uuid": "d36935ba-c268-49a6-aaef-e2a0a9ab7daa",
+ "ttft_stream_ms": 897,
+ "time_to_request_ms": 146,
+ "first_content_frame_ms": 898,
+ "queued_turn_count": 0,
+ "result_index": 0,
+ "_seconds": 8.2,
+ "_cpu_seconds": 1.6,
+ "_peak_mb": 241,
+ "_compactions": {
+  "n": 0,
+  "min_gap": null,
+  "thrash": false
+ },
+ "_helpers": [],
+ "_plugin_log": null,
+ "_calls": [
+  {
+   "tool": "Bash",
+   "input": "wc -l logs/app.log && head -5 logs/app.log && awk '{print NF}' logs/app.log | sort | uniq -c",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Bash",
+   "input": "cd /home/runner/work/_temp/bench/runs/T3-claude-2 && wc -l logs/app.log && head -5 logs/app.log && awk '{print NF}' logs/app.log | sort | uniq -c",
+   "error": null,
+   "read": false
+  },
+  {
+   "tool": "Bash",
+   "input": "awk '{print $6}' logs/app.log | sort | uniq -c; echo; awk '$6 ~ /^status=5[0-9][0-9]$/ {c[$5]++} END{for(e in c){print e, c[e]; t+=c[e]} print \"total\", t}' logs/app.log | sort; echo; awk '{print $3}' logs/app.log | sort | uniq -d | wc -l; awk '{print $2}' logs/app.log | sort | uniq -c",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Bash",
+   "input": "cd /home/runner/work/_temp/bench/runs/T3-claude-2 && awk '{print $6}' logs/app.log | sort | uniq -c; echo; awk '$6 ~ /^status=5[0-9][0-9]$/ {c[$5]++} END{for(e in c){print e, c[e]; t+=c[e]} print \"total\", t}' logs/app.log | sort; echo; awk '{print $3}' logs/app.log | sort | uniq -d | wc -l; awk '{pr",
+   "error": null,
+   "read": false
+  }
+ ],
+ "_score": "right"
+}

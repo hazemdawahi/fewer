@@ -1,0 +1,127 @@
+{
+ "duration_api_ms": 6079,
+ "stop_reason": "end_turn",
+ "session_id": "6b0d0f36-8ac4-4331-8b1a-57f9c3775aa5",
+ "total_cost_usd": 0.071002,
+ "usage": {
+  "input_tokens": 4,
+  "cache_creation_input_tokens": 6358,
+  "cache_read_input_tokens": 33410,
+  "output_tokens": 672,
+  "output_tokens_details": {
+   "thinking_tokens": 37
+  },
+  "server_tool_use": {
+   "web_search_requests": 0,
+   "web_fetch_requests": 0
+  },
+  "service_tier": "standard",
+  "cache_creation": {
+   "ephemeral_1h_input_tokens": 6358,
+   "ephemeral_5m_input_tokens": 0
+  },
+  "inference_geo": "global",
+  "iterations": [
+   {
+    "input_tokens": 2,
+    "output_tokens": 540,
+    "cache_read_input_tokens": 19089,
+    "cache_creation_input_tokens": 1590,
+    "cache_creation": {
+     "ephemeral_5m_input_tokens": 0,
+     "ephemeral_1h_input_tokens": 1590
+    },
+    "type": "message"
+   }
+  ],
+  "speed": "standard",
+  "fallback_credit": null
+ },
+ "modelUsage": {
+  "claude-opus-5-5": {
+   "inputTokens": 4,
+   "outputTokens": 672,
+   "cacheReadInputTokens": 33410,
+   "cacheCreationInputTokens": 6358,
+   "webSearchRequests": 0,
+   "costUSD": 0.071002,
+   "contextWindow": 1000000,
+   "maxOutputTokens": 128000,
+   "thinkingTokens": 37,
+   "cacheCreationEphemeral5mInputTokens": 0,
+   "cacheCreationEphemeral1hInputTokens": 6358,
+   "canonicalModel": "claude-opus-5-5",
+   "provider": "firstParty",
+   "costBasis": "list"
+  }
+ },
+ "permission_denials": [],
+ "terminal_reason": "completed",
+ "fast_mode_state": "off",
+ "fast_mode_disabled_reason": "sdk_opt_in_required",
+ "subagent_stats": {
+  "spawned": 0,
+  "requested": {
+   "background": 0,
+   "foreground": 0,
+   "unset": 0
+  },
+  "started_in_background": 0,
+  "max_depth": 0,
+  "spawned_by_subagents": 0,
+  "completed": 0,
+  "failed": 0,
+  "killed": {
+   "parent": 0,
+   "user": 0,
+   "system": 0
+  },
+  "refused": {
+   "depth_limit": 0,
+   "concurrency_limit": 0,
+   "budget": 0
+  },
+  "by_type": {}
+ },
+ "safety_stops": 0,
+ "is_error": false,
+ "num_turns": 2,
+ "subtype": "success",
+ "api_error_status": null,
+ "result": "Of the 163 tests, two don't pass: one fails an assertion and one raises an error. The other 161 pass.\n\n**1. `test_discount_rounding` (`test_pricing.TestPricing`): FAIL**\n```\nFile \"tests/test_pricing.py\", line 7, in test_discount_rounding\n    self.assertEqual(apply_discount(2.30, 50), 1.15)\nAssertionError: 1.14 != 1.15\n```\n`apply_discount(2.30, 50)` returns `1.14` but the test expects `1.15`. This is probably a floating-point rounding issue: 2.30 \u00d7 0.5 comes out a little below 1.15 in binary floating point, so it rounds down. I haven't opened `apply_discount` to confirm this.\n\n**2. `test_parse_amount` (`test_parse.TestParse`): ERROR**\n```\nFile \"tests/test_parse.py\", line 7, in test_parse_amount\n    self.assertEqual(parse_amount(\"1,234.50\"), 1234.5)\nFile \"calc/parse.py\", line 5, in parse_amount\n    return float(text.strip())\nValueError: could not convert string to float: '1,234.50'\n```\n`parse_amount` passes the string straight to `float()`, which can't handle the thousands-separator comma. The function crashes before the assertion runs.\n\nFinal result: `Ran 163 tests in 0.005s \u2014 FAILED (failures=1, errors=1)`. I haven't changed anything. Let me know if you want me to fix either one.",
+ "ttft_ms": 1459,
+ "type": "result",
+ "duration_ms": 6694,
+ "uuid": "020e2151-d2b0-4f8e-aa59-c6a8b6fc1f5b",
+ "ttft_stream_ms": 668,
+ "time_to_request_ms": 129,
+ "first_content_frame_ms": 668,
+ "queued_turn_count": 0,
+ "result_index": 0,
+ "_seconds": 7.8,
+ "_cpu_seconds": 2.1,
+ "_peak_mb": 359,
+ "_compactions": {
+  "n": 0,
+  "min_gap": null,
+  "thrash": false
+ },
+ "_helpers": [],
+ "_plugin_log": null,
+ "_calls": [
+  {
+   "tool": "Bash",
+   "input": "python3 -m unittest discover -s tests -v 2>&1 | tail -60",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Bash",
+   "input": "cd /home/runner/work/_temp/bench/runs/T1-context-mode-1 && python3 -m unittest discover -s tests -v 2>&1 | tail -60",
+   "error": null,
+   "read": false
+  }
+ ],
+ "_tool": "context-mode 2.2.11",
+ "_score": "right"
+}

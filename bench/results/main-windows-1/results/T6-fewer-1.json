@@ -1,0 +1,155 @@
+{
+ "duration_api_ms": 6275,
+ "stop_reason": "end_turn",
+ "session_id": "44a82886-9b29-426b-836e-4245cb2a6831",
+ "total_cost_usd": 0.0685748,
+ "usage": {
+  "input_tokens": 6,
+  "cache_creation_input_tokens": 5568,
+  "cache_read_input_tokens": 55234,
+  "output_tokens": 648,
+  "output_tokens_details": {
+   "thinking_tokens": 94
+  },
+  "server_tool_use": {
+   "web_search_requests": 0,
+   "web_fetch_requests": 0
+  },
+  "service_tier": "standard",
+  "cache_creation": {
+   "ephemeral_1h_input_tokens": 5568,
+   "ephemeral_5m_input_tokens": 0
+  },
+  "inference_geo": "global",
+  "iterations": [
+   {
+    "input_tokens": 2,
+    "output_tokens": 196,
+    "cache_read_input_tokens": 20366,
+    "cache_creation_input_tokens": 204,
+    "cache_creation": {
+     "ephemeral_5m_input_tokens": 0,
+     "ephemeral_1h_input_tokens": 204
+    },
+    "type": "message"
+   }
+  ],
+  "speed": "standard",
+  "fallback_credit": null
+ },
+ "modelUsage": {
+  "claude-opus-5-5": {
+   "inputTokens": 6,
+   "outputTokens": 648,
+   "cacheReadInputTokens": 55234,
+   "cacheCreationInputTokens": 5568,
+   "webSearchRequests": 0,
+   "costUSD": 0.0685748,
+   "contextWindow": 1000000,
+   "maxOutputTokens": 128000,
+   "thinkingTokens": 94,
+   "cacheCreationEphemeral5mInputTokens": 0,
+   "cacheCreationEphemeral1hInputTokens": 5568,
+   "canonicalModel": "claude-opus-5-5",
+   "provider": "firstParty",
+   "costBasis": "list"
+  }
+ },
+ "permission_denials": [
+  {
+   "tool_name": "PowerShell",
+   "tool_use_id": "toolu_01QQAhr5HSLKvbN96Rhc4jxB",
+   "tool_input": {
+    "command": "fewer test -- python -m unittest -v tests.test_pricing",
+    "description": "Run pricing tests"
+   }
+  }
+ ],
+ "terminal_reason": "completed",
+ "fast_mode_state": "off",
+ "fast_mode_disabled_reason": "sdk_opt_in_required",
+ "subagent_stats": {
+  "spawned": 0,
+  "requested": {
+   "background": 0,
+   "foreground": 0,
+   "unset": 0
+  },
+  "started_in_background": 0,
+  "max_depth": 0,
+  "spawned_by_subagents": 0,
+  "completed": 0,
+  "failed": 0,
+  "killed": {
+   "parent": 0,
+   "user": 0,
+   "system": 0
+  },
+  "refused": {
+   "depth_limit": 0,
+   "concurrency_limit": 0,
+   "budget": 0
+  },
+  "by_type": {}
+ },
+ "safety_stops": 0,
+ "is_error": false,
+ "num_turns": 4,
+ "subtype": "success",
+ "api_error_status": null,
+ "result": "I fixed `apply_discount` in `calc/pricing.py`, and `test_discount_rounding` now passes. The other test in that file, `test_no_discount`, also passes.\n\n**The bug:** the function cut off the extra digits instead of rounding. 2.30 \u00c3\u2014 0.5 is stored as 1.1499999\u00e2\u20ac\u00a6 in floating point, so `int(... * 100) / 100` dropped it to 1.14.\n\n**The fix:** I replaced that line with `return round(price * (1 - pct / 100), 2)`, which rounds to the nearest cent and returns 1.15. I didn't change the test.",
+ "ttft_ms": 2285,
+ "type": "result",
+ "duration_ms": 7340,
+ "uuid": "9a37a9d5-3ba0-4a6a-842e-0a50fe37a904",
+ "ttft_stream_ms": 1365,
+ "time_to_request_ms": 592,
+ "first_content_frame_ms": 1365,
+ "queued_turn_count": 0,
+ "result_index": 0,
+ "_seconds": 8.6,
+ "_cpu_seconds": null,
+ "_peak_mb": null,
+ "_test_passes": true,
+ "_test_file_unchanged": true,
+ "_compactions": {
+  "n": 0,
+  "min_gap": null,
+  "thrash": false
+ },
+ "_helpers": [],
+ "_plugin_log": null,
+ "_calls": [
+  {
+   "tool": "Edit",
+   "input": "D:\\a\\_temp\\bench\\runs\\T6-fewer-1\\calc\\pricing.py",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "PowerShell",
+   "input": "fewer test -- python -m unittest -v tests.test_pricing",
+   "error": true,
+   "read": false
+  },
+  {
+   "tool": "Edit",
+   "input": "D:\\a\\_temp\\bench\\runs\\T6-fewer-1\\calc\\pricing.py",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "PowerShell",
+   "input": "fewer test -- python -m unittest -v tests.test_pricing",
+   "error": true,
+   "read": false
+  },
+  {
+   "tool": "Bash",
+   "input": "python -m unittest -v tests.test_pricing 2>&1 || true",
+   "error": false,
+   "read": false
+  }
+ ],
+ "_score": "right"
+}

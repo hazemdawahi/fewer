@@ -1,0 +1,126 @@
+{
+ "duration_api_ms": 8276,
+ "stop_reason": "end_turn",
+ "session_id": "a3ad2d06-53a4-492b-a1fb-55b8a7e8cb25",
+ "total_cost_usd": 0.0387776,
+ "usage": {
+  "input_tokens": 6,
+  "cache_creation_input_tokens": 6881,
+  "cache_read_input_tokens": 48216,
+  "output_tokens": 642,
+  "output_tokens_details": {
+   "thinking_tokens": 102
+  },
+  "server_tool_use": {
+   "web_search_requests": 0,
+   "web_fetch_requests": 0
+  },
+  "service_tier": "standard",
+  "cache_creation": {
+   "ephemeral_1h_input_tokens": 6881,
+   "ephemeral_5m_input_tokens": 0
+  },
+  "inference_geo": "global",
+  "iterations": [
+   {
+    "input_tokens": 2,
+    "output_tokens": 323,
+    "cache_read_input_tokens": 18347,
+    "cache_creation_input_tokens": 371,
+    "cache_creation": {
+     "ephemeral_5m_input_tokens": 0,
+     "ephemeral_1h_input_tokens": 371
+    },
+    "type": "message"
+   }
+  ],
+  "speed": "standard",
+  "fallback_credit": null
+ },
+ "modelUsage": {
+  "claude-sonnet-5-5": {
+   "inputTokens": 6,
+   "outputTokens": 642,
+   "cacheReadInputTokens": 48216,
+   "cacheCreationInputTokens": 6881,
+   "webSearchRequests": 0,
+   "costUSD": 0.0387776,
+   "contextWindow": 1000000,
+   "maxOutputTokens": 128000,
+   "thinkingTokens": 102,
+   "cacheCreationEphemeral5mInputTokens": 0,
+   "cacheCreationEphemeral1hInputTokens": 6881,
+   "canonicalModel": "claude-sonnet-5-5",
+   "provider": "firstParty",
+   "costBasis": "list"
+  }
+ },
+ "permission_denials": [],
+ "terminal_reason": "completed",
+ "fast_mode_state": "off",
+ "fast_mode_disabled_reason": "sdk_opt_in_required",
+ "subagent_stats": {
+  "spawned": 0,
+  "requested": {
+   "background": 0,
+   "foreground": 0,
+   "unset": 0
+  },
+  "started_in_background": 0,
+  "max_depth": 0,
+  "spawned_by_subagents": 0,
+  "completed": 0,
+  "failed": 0,
+  "killed": {
+   "parent": 0,
+   "user": 0,
+   "system": 0
+  },
+  "refused": {
+   "depth_limit": 0,
+   "concurrency_limit": 0,
+   "budget": 0
+  },
+  "by_type": {}
+ },
+ "safety_stops": 0,
+ "is_error": false,
+ "num_turns": 3,
+ "subtype": "success",
+ "api_error_status": null,
+ "result": "The log has 1,592 requests with a 5xx status (500, 502 or 503), out of 20,000 lines. Every line follows the same format, so none were skipped.\n\n| Endpoint | GET | POST | Total 5xx |\n|---|---|---|---|\n| `/api/cart` | 178 | 209 | **387** |\n| `/api/login` | 187 | 215 | **402** |\n| `/api/pay` | 202 | 214 | **416** |\n| `/api/search` | 187 | 200 | **387** |\n| **All endpoints** | 754 | 838 | **1,592** |\n\nBy status code, there are 623 500s, 598 502s and 371 503s.",
+ "ttft_ms": 1196,
+ "type": "result",
+ "duration_ms": 8715,
+ "uuid": "cffb8705-1d87-40fc-8733-426d8cacfd44",
+ "ttft_stream_ms": 702,
+ "time_to_request_ms": 111,
+ "first_content_frame_ms": 703,
+ "queued_turn_count": 0,
+ "result_index": 0,
+ "_seconds": 9.3,
+ "_cpu_seconds": 1.4,
+ "_peak_mb": 241,
+ "_compactions": {
+  "n": 0,
+  "min_gap": null,
+  "thrash": false
+ },
+ "_helpers": [],
+ "_plugin_log": null,
+ "_calls": [
+  {
+   "tool": "Bash",
+   "input": "cd /home/runner/work/_temp/bench/runs/T3-claude-1; ls logs; head -5 logs/app.log; wc -l logs/app.log",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Bash",
+   "input": "cd /home/runner/work/_temp/bench/runs/T3-claude-1; grep -c 'status=' logs/app.log; grep -vc ' req=.* status=' logs/app.log; grep -oE 'status=[0-9]+' logs/app.log | sort | uniq -c | head -30; grep -E 'status=5[0-9][0-9]' logs/app.log | awk '{print $4,$5}' | sort | uniq -c; awk '{print NF}' logs/app.l",
+   "error": false,
+   "read": false
+  }
+ ],
+ "_score": "right"
+}

@@ -1,0 +1,127 @@
+{
+ "duration_api_ms": 6152,
+ "stop_reason": "end_turn",
+ "session_id": "95db65c9-585a-4b5b-b416-923b9508e757",
+ "total_cost_usd": 0.0780382,
+ "usage": {
+  "input_tokens": 6,
+  "cache_creation_input_tokens": 6785,
+  "cache_read_input_tokens": 54071,
+  "output_tokens": 646,
+  "output_tokens_details": {
+   "thinking_tokens": 33
+  },
+  "server_tool_use": {
+   "web_search_requests": 0,
+   "web_fetch_requests": 0
+  },
+  "service_tier": "standard",
+  "cache_creation": {
+   "ephemeral_1h_input_tokens": 6785,
+   "ephemeral_5m_input_tokens": 0
+  },
+  "inference_geo": "global",
+  "iterations": [
+   {
+    "input_tokens": 2,
+    "output_tokens": 228,
+    "cache_read_input_tokens": 20225,
+    "cache_creation_input_tokens": 378,
+    "cache_creation": {
+     "ephemeral_5m_input_tokens": 0,
+     "ephemeral_1h_input_tokens": 378
+    },
+    "type": "message"
+   }
+  ],
+  "speed": "standard",
+  "fallback_credit": null
+ },
+ "modelUsage": {
+  "claude-opus-5-5": {
+   "inputTokens": 6,
+   "outputTokens": 646,
+   "cacheReadInputTokens": 54071,
+   "cacheCreationInputTokens": 6785,
+   "webSearchRequests": 0,
+   "costUSD": 0.0780382,
+   "contextWindow": 1000000,
+   "maxOutputTokens": 128000,
+   "thinkingTokens": 33,
+   "cacheCreationEphemeral5mInputTokens": 0,
+   "cacheCreationEphemeral1hInputTokens": 6785,
+   "canonicalModel": "claude-opus-5-5",
+   "provider": "firstParty",
+   "costBasis": "list"
+  }
+ },
+ "permission_denials": [],
+ "terminal_reason": "completed",
+ "fast_mode_state": "off",
+ "fast_mode_disabled_reason": "sdk_opt_in_required",
+ "subagent_stats": {
+  "spawned": 0,
+  "requested": {
+   "background": 0,
+   "foreground": 0,
+   "unset": 0
+  },
+  "started_in_background": 0,
+  "max_depth": 0,
+  "spawned_by_subagents": 0,
+  "completed": 0,
+  "failed": 0,
+  "killed": {
+   "parent": 0,
+   "user": 0,
+   "system": 0
+  },
+  "refused": {
+   "depth_limit": 0,
+   "concurrency_limit": 0,
+   "budget": 0
+  },
+  "by_type": {}
+ },
+ "safety_stops": 0,
+ "is_error": false,
+ "num_turns": 3,
+ "subtype": "success",
+ "api_error_status": null,
+ "result": "I summed all 3,000 rows of `data/sales.csv`, treating `amount_cents` as cents. Every row parsed cleanly, and there are exactly 4 regions and 5 products.\n\n**Total amount by region:**\n\n| Region | Total |\n|---|---|\n| East | $326,980.99 |\n| North | $361,168.15 |\n| South | $336,029.54 |\n| West | $341,411.07 |\n\n**Most units sold:** **anvil**, with 13,385 units. The rest are crank (12,796), bolt (11,847), easel (11,838) and dowel (11,517).",
+ "ttft_ms": 1725,
+ "type": "result",
+ "duration_ms": 6709,
+ "uuid": "0bbf662c-fd29-484b-acb7-1b319f2c62ef",
+ "ttft_stream_ms": 985,
+ "time_to_request_ms": 143,
+ "first_content_frame_ms": 986,
+ "queued_turn_count": 0,
+ "result_index": 0,
+ "_seconds": 7.6,
+ "_cpu_seconds": 1.7,
+ "_peak_mb": 256,
+ "_compactions": {
+  "n": 0,
+  "min_gap": null,
+  "thrash": false
+ },
+ "_helpers": [],
+ "_plugin_log": null,
+ "_calls": [
+  {
+   "tool": "Bash",
+   "input": "cd /home/runner/work/_temp/bench/runs/T5-caveman-1; head -5 data/sales.csv; wc -l data/sales.csv",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Bash",
+   "input": "cd /home/runner/work/_temp/bench/runs/T5-caveman-1; python3 -I -c \"\nimport csv,collections\nr=collections.Counter();p=collections.Counter();bad=0\nfor row in csv.DictReader(open('data/sales.csv')):\n  try: r[row['region'].strip()]+=int(row['amount_cents']); p[row['product'].strip()]+=int(row['units'])\n",
+   "error": false,
+   "read": false
+  }
+ ],
+ "_tool": "Caveman 5.1.0",
+ "_score": "right"
+}

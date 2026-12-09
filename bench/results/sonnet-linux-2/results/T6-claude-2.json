@@ -1,0 +1,134 @@
+{
+ "duration_api_ms": 13126,
+ "stop_reason": "end_turn",
+ "session_id": "f8c59f56-49c9-46e0-beb1-ab55e5082159",
+ "total_cost_usd": 0.04808969999999999,
+ "usage": {
+  "input_tokens": 8,
+  "cache_creation_input_tokens": 8838,
+  "cache_read_input_tokens": 70217,
+  "output_tokens": 570,
+  "output_tokens_details": {
+   "thinking_tokens": 0
+  },
+  "server_tool_use": {
+   "web_search_requests": 0,
+   "web_fetch_requests": 0
+  },
+  "service_tier": "standard",
+  "cache_creation": {
+   "ephemeral_1h_input_tokens": 8838,
+   "ephemeral_5m_input_tokens": 0
+  },
+  "inference_geo": "global",
+  "iterations": [
+   {
+    "input_tokens": 2,
+    "output_tokens": 202,
+    "cache_read_input_tokens": 20403,
+    "cache_creation_input_tokens": 272,
+    "cache_creation": {
+     "ephemeral_5m_input_tokens": 0,
+     "ephemeral_1h_input_tokens": 272
+    },
+    "type": "message"
+   }
+  ],
+  "speed": "standard",
+  "fallback_credit": null
+ },
+ "modelUsage": {
+  "claude-sonnet-5-5": {
+   "inputTokens": 8,
+   "outputTokens": 570,
+   "cacheReadInputTokens": 70217,
+   "cacheCreationInputTokens": 8838,
+   "webSearchRequests": 0,
+   "costUSD": 0.04808969999999999,
+   "contextWindow": 1000000,
+   "maxOutputTokens": 128000,
+   "thinkingTokens": 0,
+   "cacheCreationEphemeral5mInputTokens": 0,
+   "cacheCreationEphemeral1hInputTokens": 8838,
+   "canonicalModel": "claude-sonnet-5-5",
+   "provider": "firstParty",
+   "costBasis": "list"
+  }
+ },
+ "permission_denials": [],
+ "terminal_reason": "completed",
+ "fast_mode_state": "off",
+ "fast_mode_disabled_reason": "sdk_opt_in_required",
+ "subagent_stats": {
+  "spawned": 0,
+  "requested": {
+   "background": 0,
+   "foreground": 0,
+   "unset": 0
+  },
+  "started_in_background": 0,
+  "max_depth": 0,
+  "spawned_by_subagents": 0,
+  "completed": 0,
+  "failed": 0,
+  "killed": {
+   "parent": 0,
+   "user": 0,
+   "system": 0
+  },
+  "refused": {
+   "depth_limit": 0,
+   "concurrency_limit": 0,
+   "budget": 0
+  },
+  "by_type": {}
+ },
+ "safety_stops": 0,
+ "is_error": false,
+ "num_turns": 4,
+ "subtype": "success",
+ "api_error_status": null,
+ "result": "`test_discount_rounding` now passes. I fixed `apply_discount` in `calc/pricing.py`.\n\nThe function used `int(price * (1 - pct / 100) * 100) / 100`, which truncates. For 2.30 at 50% off, floating-point math gives 114.99999\u2026, so truncation produced 1.14 instead of 1.15. It now returns `round(price * (1 - pct / 100), 2)`.\n\npytest isn't installed, so I ran the tests with `python -m unittest tests.test_pricing -v`. Both `test_discount_rounding` and `test_no_discount` pass.",
+ "ttft_ms": 1221,
+ "type": "result",
+ "duration_ms": 13581,
+ "uuid": "d7a15dec-b313-4816-87dd-868885669c18",
+ "ttft_stream_ms": 703,
+ "time_to_request_ms": 91,
+ "first_content_frame_ms": 704,
+ "queued_turn_count": 0,
+ "result_index": 0,
+ "_seconds": 14.1,
+ "_cpu_seconds": 1.4,
+ "_peak_mb": 232,
+ "_test_passes": true,
+ "_test_file_unchanged": true,
+ "_compactions": {
+  "n": 0,
+  "min_gap": null,
+  "thrash": false
+ },
+ "_helpers": [],
+ "_plugin_log": null,
+ "_calls": [
+  {
+   "tool": "Bash",
+   "input": "python -m pytest tests/test_pricing.py -k test_discount_rounding 2>&1 | tail -30; ls calc; cat calc/*.py | head -150",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Bash",
+   "input": "cat calc/pricing.py; grep -n \"discount_rounding\" -B3 -A15 tests/test_pricing.py; head -15 tests/test_pricing.py",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Bash",
+   "input": "sed -i 's|return int(price \\* (1 - pct / 100) \\* 100) / 100|return round(price * (1 - pct / 100), 2)|' calc/pricing.py && python -m unittest tests.test_pricing -v 2>&1 | tail -8",
+   "error": false,
+   "read": false
+  }
+ ],
+ "_score": "right"
+}

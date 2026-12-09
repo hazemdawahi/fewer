@@ -1,0 +1,176 @@
+{
+ "duration_api_ms": 31017,
+ "stop_reason": "end_turn",
+ "session_id": "a4582d32-c1a6-4bc5-bb86-6ce91e7ec866",
+ "total_cost_usd": 0.9224689999999999,
+ "usage": {
+  "input_tokens": 18,
+  "cache_creation_input_tokens": 9516,
+  "cache_read_input_tokens": 142495,
+  "output_tokens": 1415,
+  "output_tokens_details": {
+   "thinking_tokens": 186
+  },
+  "server_tool_use": {
+   "web_search_requests": 0,
+   "web_fetch_requests": 0
+  },
+  "service_tier": "standard",
+  "cache_creation": {
+   "ephemeral_1h_input_tokens": 9516,
+   "ephemeral_5m_input_tokens": 0
+  },
+  "inference_geo": "global",
+  "iterations": [
+   {
+    "input_tokens": 2,
+    "output_tokens": 201,
+    "cache_read_input_tokens": 19991,
+    "cache_creation_input_tokens": 328,
+    "cache_creation": {
+     "ephemeral_5m_input_tokens": 0,
+     "ephemeral_1h_input_tokens": 328
+    },
+    "type": "message"
+   }
+  ],
+  "speed": "standard",
+  "fallback_credit": null
+ },
+ "modelUsage": {
+  "claude-opus-5-5": {
+   "inputTokens": 38,
+   "outputTokens": 2863,
+   "cacheReadInputTokens": 142495,
+   "cacheCreationInputTokens": 161602,
+   "webSearchRequests": 0,
+   "costUSD": 0.9224689999999999,
+   "contextWindow": 1000000,
+   "maxOutputTokens": 128000,
+   "thinkingTokens": 741,
+   "cacheCreationEphemeral5mInputTokens": 152086,
+   "cacheCreationEphemeral1hInputTokens": 9516,
+   "canonicalModel": "claude-opus-5-5",
+   "provider": "firstParty",
+   "costBasis": "list"
+  }
+ },
+ "permission_denials": [
+  {
+   "tool_name": "Bash",
+   "tool_use_id": "toolu_014XwQr4DHwSi2hLqqkTpW74",
+   "tool_input": {
+    "command": "curl -s https://www.rfc-editor.org/rfc/rfc9110.txt | grep -nE \"^ *15\\.5\\.[0-9]+\\. *(416|421)\"",
+    "description": "Fetch RFC 9110 text and find the 416/421 headings"
+   }
+  }
+ ],
+ "terminal_reason": "completed",
+ "fast_mode_state": "off",
+ "fast_mode_disabled_reason": "sdk_opt_in_required",
+ "subagent_stats": {
+  "spawned": 0,
+  "requested": {
+   "background": 0,
+   "foreground": 0,
+   "unset": 0
+  },
+  "started_in_background": 0,
+  "max_depth": 0,
+  "spawned_by_subagents": 0,
+  "completed": 0,
+  "failed": 0,
+  "killed": {
+   "parent": 0,
+   "user": 0,
+   "system": 0
+  },
+  "refused": {
+   "depth_limit": 0,
+   "concurrency_limit": 0,
+   "budget": 0
+  },
+  "by_type": {}
+ },
+ "safety_stops": 0,
+ "is_error": false,
+ "num_turns": 8,
+ "subtype": "success",
+ "api_error_status": null,
+ "result": "Per RFC 9110:\n\n- **416** means **Range Not Satisfiable** (Section 15.5.17)\n- **421** means **Misdirected Request** (Section 15.5.20)\n\nI confirmed both in the RFC's table of contents, which lists \"15.5.17. 416 Range Not Satisfiable\" and \"15.5.20. 421 Misdirected Request\". The web page was too long to load completely, so I didn't reach the full text of those two sections. The table of contents is part of the RFC itself, so it is enough to confirm the codes.",
+ "ttft_ms": 895,
+ "type": "result",
+ "duration_ms": 31716,
+ "uuid": "a3317127-b095-4f0e-90e1-9ff0ef7e140e",
+ "ttft_stream_ms": 702,
+ "time_to_request_ms": 73,
+ "first_content_frame_ms": 702,
+ "queued_turn_count": 0,
+ "result_index": 0,
+ "_wrap": [
+  "\u2554\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2557",
+  "\u2551            HEADROOM WRAP: CLAUDE              \u2551",
+  "\u255a\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u255d",
+  "Proxy already running \u2014 dashboard: http://127.0.0.1:8799/dashboard",
+  "Launching Claude Code (API routed through Headroom)...",
+  "ANTHROPIC_BASE_URL=http://127.0.0.1:8799",
+  "Remote Control (/rc) is disabled while routed through Headroom \u2014 run `claude` directly (no wrap) for sessions that need it.",
+  "On-demand tool loading: kept on (this session)"
+ ],
+ "_seconds": 33.7,
+ "_cpu_seconds": 3.8,
+ "_peak_mb": 471,
+ "_compactions": {
+  "n": 0,
+  "min_gap": null,
+  "thrash": false
+ },
+ "_helpers": [],
+ "_plugin_log": null,
+ "_calls": [
+  {
+   "tool": "ToolSearch",
+   "input": "select:WebFetch",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "WebFetch",
+   "input": "https://www.rfc-editor.org/rfc/rfc9110",
+   "error": false,
+   "read": true
+  },
+  {
+   "tool": "WebFetch",
+   "input": "https://www.rfc-editor.org/rfc/rfc9110",
+   "error": false,
+   "read": true
+  },
+  {
+   "tool": "WebFetch",
+   "input": "https://www.rfc-editor.org/rfc/rfc9110",
+   "error": false,
+   "read": true
+  },
+  {
+   "tool": "WebFetch",
+   "input": "https://www.rfc-editor.org/rfc/rfc9110",
+   "error": false,
+   "read": true
+  },
+  {
+   "tool": "Bash",
+   "input": "curl -s https://www.rfc-editor.org/rfc/rfc9110.txt | grep -nE \"^ *15\\.5\\.[0-9]+\\. *(416|421)\"",
+   "error": true,
+   "read": false
+  },
+  {
+   "tool": "WebFetch",
+   "input": "https://www.rfc-editor.org/rfc/rfc9110.txt",
+   "error": false,
+   "read": true
+  }
+ ],
+ "_tool": "Headroom 0.45.0",
+ "_score": "right"
+}

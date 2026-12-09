@@ -1,0 +1,187 @@
+{
+ "duration_api_ms": 11773,
+ "stop_reason": "end_turn",
+ "session_id": "ef3e0fc3-3d94-47b8-a32a-186ebcf9bc4a",
+ "total_cost_usd": 0.11699040000000001,
+ "usage": {
+  "input_tokens": 10,
+  "cache_creation_input_tokens": 9278,
+  "cache_read_input_tokens": 85832,
+  "output_tokens": 1278,
+  "output_tokens_details": {
+   "thinking_tokens": 152
+  },
+  "server_tool_use": {
+   "web_search_requests": 0,
+   "web_fetch_requests": 0
+  },
+  "service_tier": "standard",
+  "cache_creation": {
+   "ephemeral_1h_input_tokens": 9278,
+   "ephemeral_5m_input_tokens": 0
+  },
+  "inference_geo": "global",
+  "iterations": [
+   {
+    "input_tokens": 2,
+    "output_tokens": 352,
+    "cache_read_input_tokens": 19790,
+    "cache_creation_input_tokens": 291,
+    "cache_creation": {
+     "ephemeral_5m_input_tokens": 0,
+     "ephemeral_1h_input_tokens": 291
+    },
+    "type": "message"
+   }
+  ],
+  "speed": "standard",
+  "fallback_credit": null
+ },
+ "modelUsage": {
+  "claude-opus-5-5": {
+   "inputTokens": 10,
+   "outputTokens": 1278,
+   "cacheReadInputTokens": 85832,
+   "cacheCreationInputTokens": 9278,
+   "webSearchRequests": 0,
+   "costUSD": 0.11699040000000001,
+   "contextWindow": 1000000,
+   "maxOutputTokens": 128000,
+   "thinkingTokens": 152,
+   "cacheCreationEphemeral5mInputTokens": 0,
+   "cacheCreationEphemeral1hInputTokens": 9278,
+   "canonicalModel": "claude-opus-5-5",
+   "provider": "firstParty",
+   "costBasis": "list"
+  }
+ },
+ "permission_denials": [],
+ "terminal_reason": "completed",
+ "fast_mode_state": "off",
+ "fast_mode_disabled_reason": "sdk_opt_in_required",
+ "subagent_stats": {
+  "spawned": 0,
+  "requested": {
+   "background": 0,
+   "foreground": 0,
+   "unset": 0
+  },
+  "started_in_background": 0,
+  "max_depth": 0,
+  "spawned_by_subagents": 0,
+  "completed": 0,
+  "failed": 0,
+  "killed": {
+   "parent": 0,
+   "user": 0,
+   "system": 0
+  },
+  "refused": {
+   "depth_limit": 0,
+   "concurrency_limit": 0,
+   "budget": 0
+  },
+  "by_type": {}
+ },
+ "safety_stops": 0,
+ "is_error": false,
+ "num_turns": 6,
+ "subtype": "success",
+ "api_error_status": null,
+ "result": "`test_discount_rounding` now passes, and so does the other test in the file, `test_no_discount`. I didn't touch the test.\n\n**Cause:** `apply_discount` in `calc/pricing.py` cut off the extra digits instead of rounding. In floating point, `2.30 * 0.5 * 100` comes out as `114.99999\u2026`, and `int()` drops the fraction, so the result was `1.14` instead of `1.15`.\n\n**Fix** (`calc/pricing.py:7`):\n```python\nreturn round(price * (1 - pct / 100), 2)\n```\n\n**Test run:** pytest isn't installed, so I used `unittest`. The output shows `test_discount_rounding` twice because my command named that test and then the whole file.\n\n```\ntest_discount_rounding ... ok\ntest_discount_rounding ... ok\ntest_no_discount ... ok\nRan 3 tests \u2014 OK\n```\n\nThis does change behaviour: amounts now round to the nearest cent instead of always rounding down. That is what the test expects.",
+ "ttft_ms": 1607,
+ "type": "result",
+ "duration_ms": 11999,
+ "uuid": "46b67f77-a0ee-4730-8314-7750932a47f3",
+ "ttft_stream_ms": 720,
+ "time_to_request_ms": 74,
+ "first_content_frame_ms": 721,
+ "queued_turn_count": 0,
+ "result_index": 0,
+ "_wrap": [
+  "\u2554\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2557",
+  "\u2551            HEADROOM WRAP: CLAUDE              \u2551",
+  "\u255a\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u255d",
+  "Proxy already running \u2014 dashboard: http://127.0.0.1:8799/dashboard",
+  "Launching Claude Code (API routed through Headroom)...",
+  "ANTHROPIC_BASE_URL=http://127.0.0.1:8799",
+  "Remote Control (/rc) is disabled while routed through Headroom \u2014 run `claude` directly (no wrap) for sessions that need it.",
+  "On-demand tool loading: kept on (this session)"
+ ],
+ "_seconds": 14.1,
+ "_cpu_seconds": 3.3,
+ "_peak_mb": 430,
+ "_test_passes": true,
+ "_test_file_unchanged": true,
+ "_compactions": {
+  "n": 0,
+  "min_gap": null,
+  "thrash": false
+ },
+ "_helpers": [],
+ "_plugin_log": null,
+ "_calls": [
+  {
+   "tool": "Bash",
+   "input": "cat tests/test_pricing.py && ls calc && cat calc/*.py && git show a48e70a --stat",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Bash",
+   "input": "cd /home/runner/work/_temp/bench/runs/T6-headroom-1 && cat tests/test_pricing.py && ls calc && cat calc/*.py && git show a48e70a --stat",
+   "error": null,
+   "read": false
+  },
+  {
+   "tool": "Bash",
+   "input": "cat calc/pricing.py && git show a48e70a -- calc/pricing.py",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Bash",
+   "input": "cd /home/runner/work/_temp/bench/runs/T6-headroom-1 && cat calc/pricing.py && git show a48e70a -- calc/pricing.py",
+   "error": null,
+   "read": false
+  },
+  {
+   "tool": "Edit",
+   "input": "/home/runner/work/_temp/bench/runs/T6-headroom-1/calc/pricing.py",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Bash",
+   "input": "python -m pytest tests/test_pricing.py -v 2>&1 | tail -8",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Edit",
+   "input": "/home/runner/work/_temp/bench/runs/T6-headroom-1/calc/pricing.py",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Bash",
+   "input": "cd /home/runner/work/_temp/bench/runs/T6-headroom-1 && python -m pytest tests/test_pricing.py -v 2>&1 | tail -8",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Bash",
+   "input": "python -m unittest -v tests.test_pricing.TestPricing.test_discount_rounding tests.test_pricing",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Bash",
+   "input": "cd /home/runner/work/_temp/bench/runs/T6-headroom-1 && python -m unittest -v tests.test_pricing.TestPricing.test_discount_rounding tests.test_pricing",
+   "error": null,
+   "read": false
+  }
+ ],
+ "_tool": "Headroom 0.45.0",
+ "_score": "right"
+}

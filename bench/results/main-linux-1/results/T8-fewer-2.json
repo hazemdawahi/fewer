@@ -1,0 +1,113 @@
+{
+ "duration_api_ms": 2909,
+ "stop_reason": "end_turn",
+ "session_id": "bb33e0a3-9a0c-4d6b-8c43-d45e4ec5ac6b",
+ "total_cost_usd": 0.0683602,
+ "usage": {
+  "input_tokens": 2,
+  "cache_creation_input_tokens": 7507,
+  "cache_read_input_tokens": 9681,
+  "output_tokens": 318,
+  "output_tokens_details": {
+   "thinking_tokens": 39
+  },
+  "server_tool_use": {
+   "web_search_requests": 0,
+   "web_fetch_requests": 0
+  },
+  "service_tier": "standard",
+  "cache_creation": {
+   "ephemeral_1h_input_tokens": 7507,
+   "ephemeral_5m_input_tokens": 0
+  },
+  "inference_geo": "global",
+  "iterations": [
+   {
+    "input_tokens": 2,
+    "output_tokens": 318,
+    "cache_read_input_tokens": 9681,
+    "cache_creation_input_tokens": 7507,
+    "cache_creation": {
+     "ephemeral_5m_input_tokens": 0,
+     "ephemeral_1h_input_tokens": 7507
+    },
+    "type": "message"
+   }
+  ],
+  "speed": "standard",
+  "fallback_credit": null
+ },
+ "modelUsage": {
+  "claude-opus-5-5": {
+   "inputTokens": 2,
+   "outputTokens": 318,
+   "cacheReadInputTokens": 9681,
+   "cacheCreationInputTokens": 7507,
+   "webSearchRequests": 0,
+   "costUSD": 0.0683602,
+   "contextWindow": 1000000,
+   "maxOutputTokens": 128000,
+   "thinkingTokens": 39,
+   "cacheCreationEphemeral5mInputTokens": 0,
+   "cacheCreationEphemeral1hInputTokens": 7507,
+   "canonicalModel": "claude-opus-5-5",
+   "provider": "firstParty",
+   "costBasis": "list"
+  }
+ },
+ "permission_denials": [],
+ "terminal_reason": "completed",
+ "fast_mode_state": "off",
+ "fast_mode_disabled_reason": "sdk_opt_in_required",
+ "subagent_stats": {
+  "spawned": 0,
+  "requested": {
+   "background": 0,
+   "foreground": 0,
+   "unset": 0
+  },
+  "started_in_background": 0,
+  "max_depth": 0,
+  "spawned_by_subagents": 0,
+  "completed": 0,
+  "failed": 0,
+  "killed": {
+   "parent": 0,
+   "user": 0,
+   "system": 0
+  },
+  "refused": {
+   "depth_limit": 0,
+   "concurrency_limit": 0,
+   "budget": 0
+  },
+  "by_type": {}
+ },
+ "safety_stops": 0,
+ "is_error": false,
+ "num_turns": 1,
+ "subtype": "success",
+ "api_error_status": null,
+ "result": "All five answers come from the files in `calc/`:\n\n- **(a)** `DEFAULT_TIMEOUT = 45`, set in `calc/m03.py` line 4.\n- **(b)** `calc/m07.py`. Its `normalize(name)` raises `ValueError(\"empty name\")` when `name` is empty.\n- **(c)** `calc/m04.py` and `calc/m11.py` import `json`. Both use it in `dump(x)`.\n- **(d)** `LIMIT = 1337` in `calc/m09.py` line 4.\n- **(e)** `close_month(rows)` in `calc/m10.py` calls `send_report()`. It imports the function from `calc.report`.\n\nThe modules are mostly copies of one repeated helper block, which differ only in their numbers. I didn't open each copy, but they can't define any of these names.",
+ "ttft_ms": 966,
+ "type": "result",
+ "duration_ms": 3090,
+ "uuid": "03046765-5d25-4b0e-8c56-029fce54bd34",
+ "ttft_stream_ms": 623,
+ "time_to_request_ms": 180,
+ "first_content_frame_ms": 624,
+ "queued_turn_count": 0,
+ "result_index": 0,
+ "_seconds": 3.9,
+ "_cpu_seconds": 0.9,
+ "_peak_mb": 247,
+ "_compactions": {
+  "n": 0,
+  "min_gap": null,
+  "thrash": false
+ },
+ "_helpers": [],
+ "_plugin_log": null,
+ "_calls": [],
+ "_score": "right"
+}

@@ -58,43 +58,46 @@ chats when one grows long; `--no-plugin` skips it).
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/headline-dark.svg">
-    <img src="assets/headline-light.svg" alt="Fewer in numbers: up to 97% fewer tokens on a long review; on the 9 everyday jobs together 86% fewer tokens, 84% less in dollars, 70% less time; 216 of 216 answers right. Claude Opus 5.5, Claude Code 2.1.332, measured on GitHub's machines: 216 real runs." width="880">
+    <img src="assets/headline-light.svg" alt="Fewer in numbers: up to 97% fewer tokens on a long review; on the 9 everyday jobs together, each round, 89–94% fewer tokens, 83–91% less in dollars, 64–69% less time; 216 of 216 answers right. Claude Opus 5.5, Claude Code 2.1.332, measured on GitHub's machines: 216 real runs." width="880">
   </picture>
 </p>
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/benchmark-dark.svg">
-    <img src="assets/benchmark-light.svg" alt="Tokens used on the same tasks. Code tasks: Fewer 166,118 tokens (85% fewer than Claude Code alone, 1,122,500); web tasks: Fewer 42,473 (90% fewer than 407,892)." width="880">
+    <img src="assets/benchmark-light.svg" alt="Tokens used on the same tasks. Code tasks: Fewer 141,476 tokens against 1,545,108 alone (each round 88–94% fewer); web tasks: Fewer 34,259 against 378,099 (each round 89–93% fewer)." width="880">
   </picture>
 </p>
 
 <!--n:tasks-count-->9<!--/n--> tasks, run <!--n:runs-each-->12<!--/n--> times each with and without Fewer, on GitHub's clean Linux and Windows machines
-(Claude Code <!--n:claude-code-version-->2.1.332<!--/n-->, <!--n:model-name-->Opus 5.5<!--/n-->). Every answer was right both ways. Each round: <!--n:rounds-tokens-->87–93%<!--/n--> fewer
-tokens, and <!--n:dollars-less-->84%<!--/n--> less in dollars.
+(Claude Code <!--n:claude-code-version-->2.1.332<!--/n-->, <!--n:model-name-->Opus 5.5<!--/n-->). <!--n:main-right-->Every answer was right both ways<!--/n-->. Each round, on each system: <!--n:rounds-tokens-->89–94%<!--/n--> fewer
+tokens, and <!--n:dollars-less-->83–91%<!--/n--> less in dollars. Fewer with its plugin, installed as you install it, used the
+same tokens within <!--n:plugin-within-->1%<!--/n-->, with <!--n:plugin-right-->every answer right<!--/n-->.
 
 Short coding tasks save the least, and they are shown too: fixing a bug and running its test,
-<!--n:t6-tokens-->60%<!--/n--> fewer tokens; finding why the tests fail, <!--n:t1-tokens-->59%<!--/n-->.
+<!--n:t6-tokens-->39–70%<!--/n--> fewer tokens; finding why the tests fail, <!--n:t1-tokens-->62–66%<!--/n-->.
 
-**Check it:** [round 1](https://github.com/hazemdawahi/fewer/actions/runs/45949722161) · [round 2](https://github.com/hazemdawahi/fewer/actions/runs/45953716593) · [raw results](bench/results) · [rerun it yourself](bench/README.md)
+**Check it:** [round 1](https://github.com/hazemdawahi/fewer/actions/runs/48390968201) · [round 2](https://github.com/hazemdawahi/fewer/actions/runs/48390974180) · [raw results](bench/results) · [rerun it yourself](bench/README.md)
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/before-after-dark.svg">
-    <img src="assets/before-after-light.svg" alt="One job, before and after: review 20 files one by one (a long chat). Claude Code alone: 633,204 tokens, $1.90, 39.7 s, 40 tool calls; With Fewer: 18,807 tokens, $0.062, 6.4 s, 0 tool calls. Same answer under both." width="880">
+    <img src="assets/before-after-light.svg" alt="One job, before and after: review 20 files one by one (a long chat). Claude Code alone: 1,116,089 tokens, $1.97, 24.1 s, 39 tool calls; With Fewer: 15,948 tokens, $0.011, 5.0 s, 0 tool calls. Same answer under both." width="880">
   </picture>
 </p>
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/bench-models-dark.svg">
-    <img src="assets/bench-models-light.svg" alt="The same 9 tasks on every Claude model, Claude Code alone then with Fewer: Opus 5.5 1,530,392 then 208,591 (86% fewer); Sonnet 5.5 1,089,131 then 176,784 (84%); Haiku 5.5 3,184,582 then 177,022 (94%); Fable 5.2 1,012,647 then 176,768 (83%). Sonnet, Haiku and Fable on GitHub's clean Linux machine." width="880">
+    <img src="assets/bench-models-light.svg" alt="The same 9 tasks on every Claude model, Claude Code alone then with Fewer, each round's saving: Opus 5.5 1,620,196 then 148,141 (89–92% fewer); Sonnet 5.5 1,302,817 then 148,010 (88.1–88.5%); Haiku 5.5 3,442,389 then 157,191 (95–96%); Fable 5.2 990,708 then 147,888 (85%, one round). Every answer right but: Sonnet 5.5 alone, 53 of 54; Haiku 5.5 with Fewer, 53 of 54." width="880">
   </picture>
 </p>
 
-On Sonnet, Haiku and Fable: 79–95% less in dollars.
+Each model's rounds, in tokens: Sonnet 5.5 <!--n:sonnet-tokens-->88.1–88.5%<!--/n--> fewer, Haiku 5.5 <!--n:haiku-tokens-->95–96%<!--/n-->, Fable 5.2
+<!--n:fable-tokens-->85%<!--/n--> from <!--n:fable-rounds-->one round<!--/n--> (the second round stopped at our plan's weekly Fable limit, and
+is left out). In dollars: <!--n:models-dollars-->82–96%<!--/n--> less. Haiku with Fewer had <!--n:haiku-right-->53 of 54<!--/n--> answers right.
 
-**Check it:** [Sonnet 5.5](https://github.com/hazemdawahi/fewer/actions/runs/46343993110) · [Haiku 5.5](https://github.com/hazemdawahi/fewer/actions/runs/46344529398) · [Fable 5.2](https://github.com/hazemdawahi/fewer/actions/runs/46345089057)
+**Check it:** Sonnet 5.5 [round 1](https://github.com/hazemdawahi/fewer/actions/runs/48381857745) · [round 2](https://github.com/hazemdawahi/fewer/actions/runs/48381883257) · Haiku 5.5 [round 1](https://github.com/hazemdawahi/fewer/actions/runs/48381865120) · [round 2](https://github.com/hazemdawahi/fewer/actions/runs/48381889490) · Fable 5.2 [round 1](https://github.com/hazemdawahi/fewer/actions/runs/48381871064)
 
 ## How it works
 
@@ -165,9 +168,42 @@ Each one is a line you add to Fewer's config, `~/.fewer/config`.
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/bench-tasks-dark.svg">
-    <img src="assets/bench-tasks-light.svg" alt="Each task, Claude Code alone then with Fewer: review 20 files one by one (a long chat) 642,263 then 21,481 (97% fewer); find two status codes in a web page 327,105 then 19,810 (94%); fix a bug, then run its test 102,028 then 40,423 (60%); read 13 files and answer 5 questions 91,691 then 25,398 (72%); add up the totals in a CSV file 91,490 then 19,615 (79%); count the errors in a log 81,415 then 20,163 (75%); a web search: when Rust 1.0 came out 80,786 then 22,663 (72%); explain the last commit 65,666 then 19,418 (70%); find why the tests fail 47,945 then 19,618 (59%). All 9 tasks: 1,530,392 then 208,591 (86%)." width="880">
+    <img src="assets/bench-tasks-light.svg" alt="Each task, Claude Code alone then with Fewer (each round's saving): review 20 files one by one (a long chat) 1,116,262 then 18,708 (97–99% fewer); find two status codes in a web page 299,202 then 17,041 (93–95%); fix a bug, then run its test 100,094 then 34,960 (39–70%); read 13 files and answer 5 questions 79,453 then 19,950 (69–77%); a web search: when Rust 1.0 came out 78,897 then 17,218 (77–80%); count the errors in a log 75,171 then 17,415 (79–80%); explain the last commit 63,895 then 16,645 (73–75%); add up the totals in a CSV file 63,452 then 16,952 (73–84%); find why the tests fail 46,780 then 16,845 (62–66%). All 9 tasks: 1,923,207 then 175,735 (89–94%). Every answer was right both ways." width="880">
   </picture>
 </p>
+
+</details>
+
+<details>
+<summary>Fable with Fewer, against Opus alone</summary>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/bench-fable-dark.svg">
+    <img src="assets/bench-fable-light.svg" alt="The same 9 everyday jobs in dollars: Fable 5.2 alone $5.29; Opus 5.5 alone $2.68; Fable 5.2 + Fewer $0.929; Opus 5.5 + Fewer $0.445. Fable 5.2 with Fewer, one round: 64–67% less than Opus 5.5 alone ($0.929 against $2.79 and $2.55)." width="880">
+  </picture>
+</p>
+
+</details>
+
+<details>
+<summary>Long jobs with helpers</summary>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/bench-agents-dark.svg">
+    <img src="assets/bench-agents-light.svg" alt="Long jobs with helpers, Claude Code alone then with Fewer's plugin (each round's saving): one helper reads 40 files, one at a time 5,487,260 then 1,799,902 (67–68% fewer); an Explore agent reviews 20 files 651,262 then 127,566 (80–81%); four helpers at once review 20 files 437,516 then 92,176 (78.9–79.0%); a workflow of four agents reviews 20 files 336,274 then 248,836 (11–40%). All 4 jobs: 6,912,313 then 2,268,480 (66–68%). Right answers: 6 of 8 alone, 7 of 8 with Fewer's plugin." width="880">
+  </picture>
+</p>
+
+Fewer's plugin is installed as you install it; every helper's tokens are counted, both ways. The answers
+not counted right: Claude Code alone's Explore agent in both rounds, and the workflow with Fewer's plugin in round 1.
+
+The earlier handoff of 1.3 (a long helper hands its job to a fresh one at 60K tokens) against the old
+point at 100K, on the long helper job (fix 10 bugs, then review 40 files), each round's tokens:
+<!--n:a1-plugin-->390K and 122K<!--/n--> against <!--n:a1-handoff100-->315K and 282K<!--/n-->; <!--n:a1-right-->every answer right<!--/n-->.
+
+**Check it:** helpers [round 1](https://github.com/hazemdawahi/fewer/actions/runs/48399341523) · [round 2](https://github.com/hazemdawahi/fewer/actions/runs/48399354925) · the handoff [round 1](https://github.com/hazemdawahi/fewer/actions/runs/48399348005) · [round 2](https://github.com/hazemdawahi/fewer/actions/runs/48399359901)
 
 </details>
 
@@ -224,14 +260,33 @@ clean machines; your chats are your own mix of work. Your numbers are the ones t
 (`fewer tokens`) and the Fewer map (`fewer analyze`) count on your computer, from your own chats.
 
 **What about pure coding?** It saves the least there. The benchmark shows those rows too,
-[under its first picture](#benchmark).
+[under its first picture](#benchmark), measured on Fewer 1.3.0. A pure coding benchmark of 1.3 is not
+measured yet: it runs after the release.
+
+**What else is not measured yet in 1.3?** The same review asked again in a fresh chat (`remember = on`),
+a chat whose background work never ends (Fewer's plugin with `busy = compact`), and the other switches
+that are off unless you set them: they have no benchmark row yet.
 
 **Why not just `/clear`?** Do, when you switch tasks: Fewer carries over where you were, and the
 new chat costs far less than a long one. With Fewer's plugin, a long chat does it by itself: once
 it re-reads 80K tokens a reply, your next message goes to a fresh chat (`fewer autoclear off` to
 stop).
 
-<!-- A question to add after the measuring: "How is it different from Caveman or RTK?", with the picture of Fewer and the other tools. -->
+**How is it different from Caveman or RTK?** Measured on the same 9 jobs, each tool on its own
+defaults, in the same runs as Claude Code alone and Fewer:
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/bench-tools-dark.svg">
+    <img src="assets/bench-tools-light.svg" alt="Tokens against Claude Code alone on the same 9 jobs, each round on its own: Fewer: 89% fewer, 89% fewer; Claude Code's Concise output style: 0% fewer, 4% fewer; RTK 1.3.0: 2% more, 8% fewer; Caveman 5.1.0: 5% more, 111% more; Headroom 0.45.0: 41% more, 16% fewer; context-mode 2.2.11: 48% fewer, 47% fewer." width="880">
+  </picture>
+</p>
+
+At <!--n:tools-runs-->one run<!--/n--> a task a round, Concise, RTK, Caveman and Headroom swing from round to round: read
+their two dots as a spread. context-mode's web page answer was not counted in either round (no page
+read), and Headroom's long review had a wrong fact in round 1.
+
+**Check it:** [round 1](https://github.com/hazemdawahi/fewer/actions/runs/48381878024) · [round 2](https://github.com/hazemdawahi/fewer/actions/runs/48381899790)
 
 ## License
 

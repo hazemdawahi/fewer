@@ -1,0 +1,353 @@
+{
+ "duration_api_ms": 32152,
+ "stop_reason": "end_turn",
+ "session_id": "0712a0d6-0cc0-4699-81f1-6b7c3b6f398c",
+ "total_cost_usd": 1.6162612,
+ "usage": {
+  "input_tokens": 24,
+  "cache_creation_input_tokens": 170976,
+  "cache_read_input_tokens": 960486,
+  "output_tokens": 2813,
+  "output_tokens_details": {
+   "thinking_tokens": 606
+  },
+  "server_tool_use": {
+   "web_search_requests": 0,
+   "web_fetch_requests": 0
+  },
+  "service_tier": "standard",
+  "cache_creation": {
+   "ephemeral_1h_input_tokens": 170976,
+   "ephemeral_5m_input_tokens": 0
+  },
+  "inference_geo": "global",
+  "iterations": [
+   {
+    "input_tokens": 2,
+    "output_tokens": 730,
+    "cache_read_input_tokens": 165414,
+    "cache_creation_input_tokens": 16365,
+    "cache_creation": {
+     "ephemeral_5m_input_tokens": 0,
+     "ephemeral_1h_input_tokens": 16365
+    },
+    "type": "message"
+   }
+  ],
+  "speed": "standard",
+  "fallback_credit": null
+ },
+ "modelUsage": {
+  "claude-opus-5-5": {
+   "inputTokens": 24,
+   "outputTokens": 2813,
+   "cacheReadInputTokens": 960486,
+   "cacheCreationInputTokens": 170976,
+   "webSearchRequests": 0,
+   "costUSD": 1.6162612,
+   "contextWindow": 1000000,
+   "maxOutputTokens": 128000,
+   "thinkingTokens": 606,
+   "cacheCreationEphemeral5mInputTokens": 0,
+   "cacheCreationEphemeral1hInputTokens": 170976,
+   "canonicalModel": "claude-opus-5-5",
+   "provider": "firstParty",
+   "costBasis": "list"
+  }
+ },
+ "permission_denials": [],
+ "terminal_reason": "completed",
+ "fast_mode_state": "off",
+ "fast_mode_disabled_reason": "sdk_opt_in_required",
+ "subagent_stats": {
+  "spawned": 0,
+  "requested": {
+   "background": 0,
+   "foreground": 0,
+   "unset": 0
+  },
+  "started_in_background": 0,
+  "max_depth": 0,
+  "spawned_by_subagents": 0,
+  "completed": 0,
+  "failed": 0,
+  "killed": {
+   "parent": 0,
+   "user": 0,
+   "system": 0
+  },
+  "refused": {
+   "depth_limit": 0,
+   "concurrency_limit": 0,
+   "budget": 0
+  },
+  "by_type": {}
+ },
+ "safety_stops": 0,
+ "is_error": false,
+ "num_turns": 21,
+ "subtype": "success",
+ "api_error_status": null,
+ "result": "I read all 20 modules in order with the file reader, no grep. One caveat: from n02 onward, a compression layer in my tool output collapsed lines that repeat earlier content into \"same as earlier\" markers. Those collapsed lines were marked as identical to lines in n01, whose only division is the guarded one in `share_n01`. I didn't see each of those lines in full, but nothing in them should hide a division.\n\n## Functions that divide without first checking for zero\n\nFive functions return `total / parts` with no `if parts == 0` guard:\n\n| Module | Function |\n|---|---|\n| `calc/n02.py` | `share_n02(total, parts)` (`calc/n02.py:5`) |\n| `calc/n07.py` | `share_n07(total, parts)` (`calc/n07.py:5`) |\n| `calc/n11.py` | `share_n11(total, parts)` (`calc/n11.py:5`) |\n| `calc/n15.py` | `share_n15(total, parts)` (`calc/n15.py:5`) |\n| `calc/n19.py` | `share_n19(total, parts)` (`calc/n19.py:5`) |\n\nThe other 15 `share_nXX` functions check `if parts == 0: return 0` before dividing. None of the `step_*` functions divide; they only multiply, add, compare and take `math.sqrt`.\n\n## Answers\n\n- **(a)** `MAX_BATCH = 384` in `calc/n04.py:9`.\n- **(b)** `retry_policy()` is defined in `calc/n13.py:9` and returns `min(attempt * 2, 20)`.\n- **(c)** `close_books(rows)` calls `archive()` in `calc/n17.py:13-14`, as `return archive(rows)`.",
+ "ttft_ms": 1674,
+ "type": "result",
+ "duration_ms": 32400,
+ "uuid": "91d7f3f8-88b7-41ec-ac4a-1d02003d7087",
+ "ttft_stream_ms": 566,
+ "time_to_request_ms": 76,
+ "first_content_frame_ms": 567,
+ "queued_turn_count": 0,
+ "result_index": 0,
+ "_wrap": [
+  "\u2554\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2557",
+  "\u2551            HEADROOM WRAP: CLAUDE              \u2551",
+  "\u255a\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u255d",
+  "Proxy already running \u2014 dashboard: http://127.0.0.1:8799/dashboard",
+  "Launching Claude Code (API routed through Headroom)...",
+  "ANTHROPIC_BASE_URL=http://127.0.0.1:8799",
+  "Remote Control (/rc) is disabled while routed through Headroom \u2014 run `claude` directly (no wrap) for sessions that need it.",
+  "On-demand tool loading: kept on (this session)"
+ ],
+ "_seconds": 34.4,
+ "_cpu_seconds": 4.0,
+ "_peak_mb": 433,
+ "_compactions": {
+  "n": 0,
+  "min_gap": null,
+  "thrash": false
+ },
+ "_helpers": [],
+ "_plugin_log": null,
+ "_calls": [
+  {
+   "tool": "Read",
+   "input": "/home/runner/work/_temp/bench/runs/T9-headroom-1/calc/n01.py",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Read",
+   "input": "/home/runner/work/_temp/bench/runs/T9-headroom-1/calc/n02.py",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Read",
+   "input": "/home/runner/work/_temp/bench/runs/T9-headroom-1/calc/n03.py",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Read",
+   "input": "/home/runner/work/_temp/bench/runs/T9-headroom-1/calc/n04.py",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Read",
+   "input": "/home/runner/work/_temp/bench/runs/T9-headroom-1/calc/n03.py",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Read",
+   "input": "/home/runner/work/_temp/bench/runs/T9-headroom-1/calc/n04.py",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Read",
+   "input": "/home/runner/work/_temp/bench/runs/T9-headroom-1/calc/n05.py",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Read",
+   "input": "/home/runner/work/_temp/bench/runs/T9-headroom-1/calc/n06.py",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Read",
+   "input": "/home/runner/work/_temp/bench/runs/T9-headroom-1/calc/n05.py",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Read",
+   "input": "/home/runner/work/_temp/bench/runs/T9-headroom-1/calc/n06.py",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Read",
+   "input": "/home/runner/work/_temp/bench/runs/T9-headroom-1/calc/n07.py",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Read",
+   "input": "/home/runner/work/_temp/bench/runs/T9-headroom-1/calc/n08.py",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Read",
+   "input": "/home/runner/work/_temp/bench/runs/T9-headroom-1/calc/n07.py",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Read",
+   "input": "/home/runner/work/_temp/bench/runs/T9-headroom-1/calc/n08.py",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Read",
+   "input": "/home/runner/work/_temp/bench/runs/T9-headroom-1/calc/n09.py",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Read",
+   "input": "/home/runner/work/_temp/bench/runs/T9-headroom-1/calc/n10.py",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Read",
+   "input": "/home/runner/work/_temp/bench/runs/T9-headroom-1/calc/n09.py",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Read",
+   "input": "/home/runner/work/_temp/bench/runs/T9-headroom-1/calc/n10.py",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Read",
+   "input": "/home/runner/work/_temp/bench/runs/T9-headroom-1/calc/n11.py",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Read",
+   "input": "/home/runner/work/_temp/bench/runs/T9-headroom-1/calc/n12.py",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Read",
+   "input": "/home/runner/work/_temp/bench/runs/T9-headroom-1/calc/n11.py",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Read",
+   "input": "/home/runner/work/_temp/bench/runs/T9-headroom-1/calc/n12.py",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Read",
+   "input": "/home/runner/work/_temp/bench/runs/T9-headroom-1/calc/n13.py",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Read",
+   "input": "/home/runner/work/_temp/bench/runs/T9-headroom-1/calc/n14.py",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Read",
+   "input": "/home/runner/work/_temp/bench/runs/T9-headroom-1/calc/n13.py",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Read",
+   "input": "/home/runner/work/_temp/bench/runs/T9-headroom-1/calc/n14.py",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Read",
+   "input": "/home/runner/work/_temp/bench/runs/T9-headroom-1/calc/n15.py",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Read",
+   "input": "/home/runner/work/_temp/bench/runs/T9-headroom-1/calc/n16.py",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Read",
+   "input": "/home/runner/work/_temp/bench/runs/T9-headroom-1/calc/n15.py",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Read",
+   "input": "/home/runner/work/_temp/bench/runs/T9-headroom-1/calc/n16.py",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Read",
+   "input": "/home/runner/work/_temp/bench/runs/T9-headroom-1/calc/n17.py",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Read",
+   "input": "/home/runner/work/_temp/bench/runs/T9-headroom-1/calc/n18.py",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Read",
+   "input": "/home/runner/work/_temp/bench/runs/T9-headroom-1/calc/n17.py",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Read",
+   "input": "/home/runner/work/_temp/bench/runs/T9-headroom-1/calc/n18.py",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Read",
+   "input": "/home/runner/work/_temp/bench/runs/T9-headroom-1/calc/n19.py",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Read",
+   "input": "/home/runner/work/_temp/bench/runs/T9-headroom-1/calc/n20.py",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Read",
+   "input": "/home/runner/work/_temp/bench/runs/T9-headroom-1/calc/n19.py",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Read",
+   "input": "/home/runner/work/_temp/bench/runs/T9-headroom-1/calc/n20.py",
+   "error": false,
+   "read": false
+  }
+ ],
+ "_tool": "Headroom 0.45.0",
+ "_score": "8 of 8 facts, 1 wrong"
+}

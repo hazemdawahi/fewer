@@ -1,0 +1,113 @@
+{
+ "duration_api_ms": 2694,
+ "stop_reason": "end_turn",
+ "session_id": "a3b7499a-61e8-49ba-b520-32f80a4801a1",
+ "total_cost_usd": 0.00120851,
+ "usage": {
+  "input_tokens": 2,
+  "cache_creation_input_tokens": 4276,
+  "cache_read_input_tokens": 9611,
+  "output_tokens": 514,
+  "output_tokens_details": {
+   "thinking_tokens": 275
+  },
+  "server_tool_use": {
+   "web_search_requests": 0,
+   "web_fetch_requests": 0
+  },
+  "service_tier": "standard",
+  "cache_creation": {
+   "ephemeral_1h_input_tokens": 4276,
+   "ephemeral_5m_input_tokens": 0
+  },
+  "inference_geo": "global",
+  "iterations": [
+   {
+    "input_tokens": 2,
+    "output_tokens": 514,
+    "cache_read_input_tokens": 9611,
+    "cache_creation_input_tokens": 4276,
+    "cache_creation": {
+     "ephemeral_5m_input_tokens": 0,
+     "ephemeral_1h_input_tokens": 4276
+    },
+    "type": "message"
+   }
+  ],
+  "speed": "standard",
+  "fallback_credit": null
+ },
+ "modelUsage": {
+  "claude-haiku-5-5": {
+   "inputTokens": 2,
+   "outputTokens": 514,
+   "cacheReadInputTokens": 9611,
+   "cacheCreationInputTokens": 4276,
+   "webSearchRequests": 0,
+   "costUSD": 0.00120851,
+   "contextWindow": 1000000,
+   "maxOutputTokens": 128000,
+   "thinkingTokens": 275,
+   "cacheCreationEphemeral5mInputTokens": 0,
+   "cacheCreationEphemeral1hInputTokens": 4276,
+   "canonicalModel": "claude-haiku-5-5",
+   "provider": "firstParty",
+   "costBasis": "list"
+  }
+ },
+ "permission_denials": [],
+ "terminal_reason": "completed",
+ "fast_mode_state": "off",
+ "fast_mode_disabled_reason": "sdk_opt_in_required",
+ "subagent_stats": {
+  "spawned": 0,
+  "requested": {
+   "background": 0,
+   "foreground": 0,
+   "unset": 0
+  },
+  "started_in_background": 0,
+  "max_depth": 0,
+  "spawned_by_subagents": 0,
+  "completed": 0,
+  "failed": 0,
+  "killed": {
+   "parent": 0,
+   "user": 0,
+   "system": 0
+  },
+  "refused": {
+   "depth_limit": 0,
+   "concurrency_limit": 0,
+   "budget": 0
+  },
+  "by_type": {}
+ },
+ "safety_stops": 0,
+ "is_error": false,
+ "num_turns": 1,
+ "subtype": "success",
+ "api_error_status": null,
+ "result": "The last commit (f7c9e36, \"retry longer; lower tax on big orders\") changed two functions:\n\n- **`tax(price)`** in `calc/pricing.py`: it used to return `round(price * TAX_RATE, 2)` for every price. Now it uses `TAX_RATE` (0.08) for prices under 1000 and a flat 0.05 for 1000 and above, then rounds to 2 decimals. Big orders get a lower tax rate.\n- **`backoff(attempt)`** in `calc/upload.py`: the retry delay cap went from `min(2 ** attempt, 30)` to `min(2 ** attempt, 60)`. Retries can now wait up to 60 seconds instead of 30.",
+ "ttft_ms": 1946,
+ "type": "result",
+ "duration_ms": 2893,
+ "uuid": "650b5035-ff5a-4c9e-bf00-13ec1ee6d753",
+ "ttft_stream_ms": 808,
+ "time_to_request_ms": 198,
+ "first_content_frame_ms": 808,
+ "queued_turn_count": 0,
+ "result_index": 0,
+ "_seconds": 3.7,
+ "_cpu_seconds": 1.0,
+ "_peak_mb": 244,
+ "_compactions": {
+  "n": 0,
+  "min_gap": null,
+  "thrash": false
+ },
+ "_helpers": [],
+ "_plugin_log": null,
+ "_calls": [],
+ "_score": "right"
+}

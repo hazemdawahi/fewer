@@ -1,0 +1,113 @@
+{
+ "duration_api_ms": 4491,
+ "stop_reason": "end_turn",
+ "session_id": "7bdfe594-3b2a-4248-b286-7d36e8de0624",
+ "total_cost_usd": 0.00203782,
+ "usage": {
+  "input_tokens": 2,
+  "cache_creation_input_tokens": 7509,
+  "cache_read_input_tokens": 9682,
+  "output_tokens": 878,
+  "output_tokens_details": {
+   "thinking_tokens": 594
+  },
+  "server_tool_use": {
+   "web_search_requests": 0,
+   "web_fetch_requests": 0
+  },
+  "service_tier": "standard",
+  "cache_creation": {
+   "ephemeral_1h_input_tokens": 7509,
+   "ephemeral_5m_input_tokens": 0
+  },
+  "inference_geo": "global",
+  "iterations": [
+   {
+    "input_tokens": 2,
+    "output_tokens": 878,
+    "cache_read_input_tokens": 9682,
+    "cache_creation_input_tokens": 7509,
+    "cache_creation": {
+     "ephemeral_5m_input_tokens": 0,
+     "ephemeral_1h_input_tokens": 7509
+    },
+    "type": "message"
+   }
+  ],
+  "speed": "standard",
+  "fallback_credit": null
+ },
+ "modelUsage": {
+  "claude-haiku-5-5": {
+   "inputTokens": 2,
+   "outputTokens": 878,
+   "cacheReadInputTokens": 9682,
+   "cacheCreationInputTokens": 7509,
+   "webSearchRequests": 0,
+   "costUSD": 0.00203782,
+   "contextWindow": 1000000,
+   "maxOutputTokens": 128000,
+   "thinkingTokens": 594,
+   "cacheCreationEphemeral5mInputTokens": 0,
+   "cacheCreationEphemeral1hInputTokens": 7509,
+   "canonicalModel": "claude-haiku-5-5",
+   "provider": "firstParty",
+   "costBasis": "list"
+  }
+ },
+ "permission_denials": [],
+ "terminal_reason": "completed",
+ "fast_mode_state": "off",
+ "fast_mode_disabled_reason": "sdk_opt_in_required",
+ "subagent_stats": {
+  "spawned": 0,
+  "requested": {
+   "background": 0,
+   "foreground": 0,
+   "unset": 0
+  },
+  "started_in_background": 0,
+  "max_depth": 0,
+  "spawned_by_subagents": 0,
+  "completed": 0,
+  "failed": 0,
+  "killed": {
+   "parent": 0,
+   "user": 0,
+   "system": 0
+  },
+  "refused": {
+   "depth_limit": 0,
+   "concurrency_limit": 0,
+   "budget": 0
+  },
+  "by_type": {}
+ },
+ "safety_stops": 0,
+ "is_error": false,
+ "num_turns": 1,
+ "subtype": "success",
+ "api_error_status": null,
+ "result": "(a) `DEFAULT_TIMEOUT = 45`, in `calc/m03.py` (line 4).\n\n(b) `calc/m07.py`. Its `normalize(name)` raises `ValueError(\"empty name\")` when the name is empty.\n\n(c) `calc/m04.py` and `calc/m11.py`. Each has `import json` and a `dump(x)` that calls `json.dumps`.\n\n(d) `LIMIT = 1337`, in `calc/m09.py` (line 4).\n\n(e) `close_month(rows)` in `calc/m10.py` calls `send_report(rows)`. That function is defined in `calc/report.py`.\n\nThese come from the folder read in the prompt hook, not a fresh read of each file. The collapsed repeated blocks are copies of a `step_01_00` function with no imports or constants, so they don't affect the answers.",
+ "ttft_ms": 3640,
+ "type": "result",
+ "duration_ms": 4689,
+ "uuid": "3fa94592-bbc9-486b-a33e-9231b50e51e6",
+ "ttft_stream_ms": 966,
+ "time_to_request_ms": 196,
+ "first_content_frame_ms": 966,
+ "queued_turn_count": 0,
+ "result_index": 0,
+ "_seconds": 5.5,
+ "_cpu_seconds": 1.1,
+ "_peak_mb": 243,
+ "_compactions": {
+  "n": 0,
+  "min_gap": null,
+  "thrash": false
+ },
+ "_helpers": [],
+ "_plugin_log": null,
+ "_calls": [],
+ "_score": "right"
+}

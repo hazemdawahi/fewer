@@ -1,0 +1,154 @@
+{
+ "duration_api_ms": 8501,
+ "stop_reason": "end_turn",
+ "session_id": "080c2d44-77fe-450d-9ec3-e91d2bd8e5a4",
+ "total_cost_usd": 0.13434379999999999,
+ "usage": {
+  "input_tokens": 16,
+  "cache_creation_input_tokens": 12111,
+  "cache_read_input_tokens": 113059,
+  "output_tokens": 739,
+  "output_tokens_details": {
+   "thinking_tokens": 51
+  },
+  "server_tool_use": {
+   "web_search_requests": 0,
+   "web_fetch_requests": 0
+  },
+  "service_tier": "standard",
+  "cache_creation": {
+   "ephemeral_1h_input_tokens": 12111,
+   "ephemeral_5m_input_tokens": 0
+  },
+  "inference_geo": "global",
+  "iterations": [
+   {
+    "input_tokens": 2,
+    "output_tokens": 176,
+    "cache_read_input_tokens": 21121,
+    "cache_creation_input_tokens": 3329,
+    "cache_creation": {
+     "ephemeral_5m_input_tokens": 0,
+     "ephemeral_1h_input_tokens": 3329
+    },
+    "type": "message"
+   }
+  ],
+  "speed": "standard",
+  "fallback_credit": null
+ },
+ "modelUsage": {
+  "claude-opus-5-5": {
+   "inputTokens": 16,
+   "outputTokens": 739,
+   "cacheReadInputTokens": 113059,
+   "cacheCreationInputTokens": 12111,
+   "webSearchRequests": 0,
+   "costUSD": 0.13434379999999999,
+   "contextWindow": 1000000,
+   "maxOutputTokens": 128000,
+   "thinkingTokens": 51,
+   "cacheCreationEphemeral5mInputTokens": 0,
+   "cacheCreationEphemeral1hInputTokens": 12111,
+   "canonicalModel": "claude-opus-5-5",
+   "provider": "firstParty",
+   "costBasis": "list"
+  }
+ },
+ "permission_denials": [
+  {
+   "tool_name": "WebFetch",
+   "tool_use_id": "toolu_01LTbFof48NviSppLPScevZV",
+   "tool_input": {
+    "url": "https://www.rfc-editor.org/rfc/rfc9110",
+    "prompt": "Which HTTP status code is \"Range Not Satisfiable\" and which is \"Misdirected Request\"? Give section numbers too."
+   }
+  }
+ ],
+ "terminal_reason": "completed",
+ "fast_mode_state": "off",
+ "fast_mode_disabled_reason": "sdk_opt_in_required",
+ "subagent_stats": {
+  "spawned": 0,
+  "requested": {
+   "background": 0,
+   "foreground": 0,
+   "unset": 0
+  },
+  "started_in_background": 0,
+  "max_depth": 0,
+  "spawned_by_subagents": 0,
+  "completed": 0,
+  "failed": 0,
+  "killed": {
+   "parent": 0,
+   "user": 0,
+   "system": 0
+  },
+  "refused": {
+   "depth_limit": 0,
+   "concurrency_limit": 0,
+   "budget": 0
+  },
+  "by_type": {}
+ },
+ "safety_stops": 0,
+ "is_error": false,
+ "num_turns": 6,
+ "subtype": "success",
+ "api_error_status": null,
+ "result": "RFC 9110 gives these codes:\n\n- **416** is Range Not Satisfiable (Section 15.5.17). The server rejected the ranges in the request's `Range` header. Either none of them can be satisfied, or the client asked for too many small or overlapping ranges.\n- **421** is Misdirected Request (Section 15.5.20). The request went to a server that can't or won't give an authoritative response for the target URI. For example, the URI doesn't match an origin the server is configured for, or it doesn't match the connection the request arrived on.",
+ "ttft_ms": 967,
+ "type": "result",
+ "duration_ms": 9606,
+ "uuid": "49981ea5-c331-4e79-91b5-737ad1f1aac3",
+ "ttft_stream_ms": 685,
+ "time_to_request_ms": 97,
+ "first_content_frame_ms": 685,
+ "queued_turn_count": 0,
+ "result_index": 0,
+ "_seconds": 10.6,
+ "_cpu_seconds": 2.6,
+ "_peak_mb": 458,
+ "_compactions": {
+  "n": 0,
+  "min_gap": null,
+  "thrash": false
+ },
+ "_helpers": [],
+ "_plugin_log": null,
+ "_calls": [
+  {
+   "tool": "ToolSearch",
+   "input": "select:WebFetch",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "WebFetch",
+   "input": "https://www.rfc-editor.org/rfc/rfc9110",
+   "error": true,
+   "read": false
+  },
+  {
+   "tool": "ToolSearch",
+   "input": "select:mcp__plugin_context-mode_context-mode__ctx_index,mcp__plugin_context-mode_context-mode__ctx_search",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "mcp__plugin_context-mode_context-mode__ctx_index",
+   "input": "https://www.rfc-editor.org/rfc/rfc9110",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "mcp__plugin_context-mode_context-mode__ctx_search",
+   "input": "{\"queries\": [\"416 Range Not Satisfiable\", \"421 Misdirected Request\"], \"source\": \"https://www.rfc-editor.org/info/rfc9110/\"}",
+   "error": false,
+   "read": false
+  }
+ ],
+ "_tool": "context-mode 2.2.11",
+ "_score": "no page read"
+}

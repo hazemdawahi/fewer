@@ -1,0 +1,184 @@
+{
+ "duration_api_ms": 67436,
+ "stop_reason": "end_turn",
+ "session_id": "83fd565e-758d-4ea8-8f44-072ede2630fc",
+ "total_cost_usd": 0.0973051,
+ "usage": {
+  "input_tokens": 22,
+  "cache_creation_input_tokens": 8272,
+  "cache_read_input_tokens": 192966,
+  "output_tokens": 1990,
+  "output_tokens_details": {
+   "thinking_tokens": 303
+  },
+  "server_tool_use": {
+   "web_search_requests": 0,
+   "web_fetch_requests": 0
+  },
+  "service_tier": "standard",
+  "cache_creation": {
+   "ephemeral_1h_input_tokens": 8272,
+   "ephemeral_5m_input_tokens": 0
+  },
+  "inference_geo": "global",
+  "iterations": [
+   {
+    "input_tokens": 2,
+    "output_tokens": 336,
+    "cache_read_input_tokens": 21692,
+    "cache_creation_input_tokens": 321,
+    "cache_creation": {
+     "ephemeral_5m_input_tokens": 0,
+     "ephemeral_1h_input_tokens": 321
+    },
+    "type": "message"
+   }
+  ],
+  "speed": "standard",
+  "fallback_credit": null
+ },
+ "modelUsage": {
+  "claude-sonnet-5-5": {
+   "inputTokens": 22,
+   "outputTokens": 1990,
+   "cacheReadInputTokens": 192966,
+   "cacheCreationInputTokens": 8272,
+   "webSearchRequests": 0,
+   "costUSD": 0.07232859999999999,
+   "contextWindow": 1000000,
+   "maxOutputTokens": 128000,
+   "thinkingTokens": 303,
+   "cacheCreationEphemeral5mInputTokens": 0,
+   "cacheCreationEphemeral1hInputTokens": 8272,
+   "canonicalModel": "claude-sonnet-5-5",
+   "provider": "firstParty",
+   "costBasis": "list"
+  },
+  "claude-haiku-5-5": {
+   "inputTokens": 227815,
+   "outputTokens": 4390,
+   "cacheReadInputTokens": 0,
+   "cacheCreationInputTokens": 0,
+   "webSearchRequests": 0,
+   "costUSD": 0.024976500000000002,
+   "contextWindow": 1000000,
+   "maxOutputTokens": 128000,
+   "thinkingTokens": 2890,
+   "cacheCreationEphemeral5mInputTokens": 0,
+   "cacheCreationEphemeral1hInputTokens": 0,
+   "canonicalModel": "claude-haiku-5-5",
+   "provider": "firstParty",
+   "costBasis": "list"
+  }
+ },
+ "permission_denials": [],
+ "terminal_reason": "completed",
+ "fast_mode_state": "off",
+ "fast_mode_disabled_reason": "sdk_opt_in_required",
+ "subagent_stats": {
+  "spawned": 0,
+  "requested": {
+   "background": 0,
+   "foreground": 0,
+   "unset": 0
+  },
+  "started_in_background": 0,
+  "max_depth": 0,
+  "spawned_by_subagents": 0,
+  "completed": 0,
+  "failed": 0,
+  "killed": {
+   "parent": 0,
+   "user": 0,
+   "system": 0
+  },
+  "refused": {
+   "depth_limit": 0,
+   "concurrency_limit": 0,
+   "budget": 0
+  },
+  "by_type": {}
+ },
+ "safety_stops": 0,
+ "is_error": false,
+ "num_turns": 10,
+ "subtype": "success",
+ "api_error_status": null,
+ "result": "**Range Not Satisfiable is 416, and Misdirected Request is 421.**\n\nI couldn't confirm either code from the RFC text. The fetch tool never returned the 15.5.x subsections where they are defined. Several reads across the page all cut off at the introduction to Section 15.5 (Client Error 4xx).\n\n- **416:** The text I could read does confirm it. Section 14.2 says a server \"SHOULD send a 416 (Range Not Satisfiable) response\", and Section 14.4 refers to \"416 (Range Not Satisfiable)\".\n- **421:** \"Misdirected Request\" never appeared in anything I read. That code comes from my own knowledge of the RFC, not from the page.\n\nI believe the sections are 15.5.17 for 416 and 15.5.20 for 421, but I'm not certain of those numbers either.\n\nTo check it yourself, open https://www.rfc-editor.org/rfc/rfc9110#section-15.5.17 and look at 15.5.17 and 15.5.20.",
+ "ttft_ms": 5284,
+ "type": "result",
+ "duration_ms": 67905,
+ "uuid": "eaa0fc8c-b572-4e3a-8668-3aa57aa1e196",
+ "ttft_stream_ms": 4991,
+ "time_to_request_ms": 94,
+ "first_content_frame_ms": 4992,
+ "queued_turn_count": 0,
+ "result_index": 0,
+ "_seconds": 68.4,
+ "_cpu_seconds": 2.1,
+ "_peak_mb": 280,
+ "_compactions": {
+  "n": 0,
+  "min_gap": null,
+  "thrash": false
+ },
+ "_helpers": [],
+ "_plugin_log": null,
+ "_calls": [
+  {
+   "tool": "ToolSearch",
+   "input": "select:WebFetch",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "WebFetch",
+   "input": "https://www.rfc-editor.org/rfc/rfc9110",
+   "error": false,
+   "read": true
+  },
+  {
+   "tool": "WebFetch",
+   "input": "https://www.rfc-editor.org/rfc/rfc9110",
+   "error": false,
+   "read": true
+  },
+  {
+   "tool": "WebFetch",
+   "input": "https://www.rfc-editor.org/rfc/rfc9110",
+   "error": false,
+   "read": true
+  },
+  {
+   "tool": "WebFetch",
+   "input": "https://www.rfc-editor.org/rfc/rfc9110",
+   "error": false,
+   "read": true
+  },
+  {
+   "tool": "WebFetch",
+   "input": "https://www.rfc-editor.org/rfc/rfc9110",
+   "error": false,
+   "read": true
+  },
+  {
+   "tool": "WebFetch",
+   "input": "https://www.rfc-editor.org/rfc/rfc9110",
+   "error": false,
+   "read": true
+  },
+  {
+   "tool": "WebFetch",
+   "input": "https://www.rfc-editor.org/rfc/rfc9110",
+   "error": false,
+   "read": true
+  },
+  {
+   "tool": "WebFetch",
+   "input": "https://www.rfc-editor.org/rfc/rfc9110",
+   "error": false,
+   "read": true
+  }
+ ],
+ "_score": "right"
+}

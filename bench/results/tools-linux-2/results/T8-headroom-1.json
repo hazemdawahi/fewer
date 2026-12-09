@@ -1,0 +1,149 @@
+{
+ "duration_api_ms": 7490,
+ "stop_reason": "end_turn",
+ "session_id": "8ec379a2-924d-4649-8168-4e8e9430d0f6",
+ "total_cost_usd": 0.0897294,
+ "usage": {
+  "input_tokens": 6,
+  "cache_creation_input_tokens": 8292,
+  "cache_read_input_tokens": 48647,
+  "output_tokens": 682,
+  "output_tokens_details": {
+   "thinking_tokens": 49
+  },
+  "server_tool_use": {
+   "web_search_requests": 0,
+   "web_fetch_requests": 0
+  },
+  "service_tier": "standard",
+  "cache_creation": {
+   "ephemeral_1h_input_tokens": 8292,
+   "ephemeral_5m_input_tokens": 0
+  },
+  "inference_geo": "global",
+  "iterations": [
+   {
+    "input_tokens": 2,
+    "output_tokens": 291,
+    "cache_read_input_tokens": 18044,
+    "cache_creation_input_tokens": 3350,
+    "cache_creation": {
+     "ephemeral_5m_input_tokens": 0,
+     "ephemeral_1h_input_tokens": 3350
+    },
+    "type": "message"
+   }
+  ],
+  "speed": "standard",
+  "fallback_credit": null
+ },
+ "modelUsage": {
+  "claude-opus-5-5": {
+   "inputTokens": 6,
+   "outputTokens": 682,
+   "cacheReadInputTokens": 48647,
+   "cacheCreationInputTokens": 8292,
+   "webSearchRequests": 0,
+   "costUSD": 0.0897294,
+   "contextWindow": 1000000,
+   "maxOutputTokens": 128000,
+   "thinkingTokens": 49,
+   "cacheCreationEphemeral5mInputTokens": 0,
+   "cacheCreationEphemeral1hInputTokens": 8292,
+   "canonicalModel": "claude-opus-5-5",
+   "provider": "firstParty",
+   "costBasis": "list"
+  }
+ },
+ "permission_denials": [],
+ "terminal_reason": "completed",
+ "fast_mode_state": "off",
+ "fast_mode_disabled_reason": "sdk_opt_in_required",
+ "subagent_stats": {
+  "spawned": 0,
+  "requested": {
+   "background": 0,
+   "foreground": 0,
+   "unset": 0
+  },
+  "started_in_background": 0,
+  "max_depth": 0,
+  "spawned_by_subagents": 0,
+  "completed": 0,
+  "failed": 0,
+  "killed": {
+   "parent": 0,
+   "user": 0,
+   "system": 0
+  },
+  "refused": {
+   "depth_limit": 0,
+   "concurrency_limit": 0,
+   "budget": 0
+  },
+  "by_type": {}
+ },
+ "safety_stops": 0,
+ "is_error": false,
+ "num_turns": 3,
+ "subtype": "success",
+ "api_error_status": null,
+ "result": "I searched every `.py` file in `calc/` for these names and read `m07.py` and `m10.py` in full.\n\n- **(a)** `DEFAULT_TIMEOUT = 45`, set in `calc/m03.py:4`.\n- **(b)** `calc/m07.py`. Its `normalize()` raises `ValueError(\"empty name\")` when the name is empty (`calc/m07.py:6`). No other module defines `normalize()`.\n- **(c)** `calc/m04.py` and `calc/m11.py` both `import json`, and both use it for `json.dumps`.\n- **(d)** `LIMIT = 1337` (`calc/m09.py:4`).\n- **(e)** `close_month(rows)` in `calc/m10.py:7` calls `send_report(rows)`, which it imports from `calc.report`. Nothing else in `calc/` calls it.",
+ "ttft_ms": 2108,
+ "type": "result",
+ "duration_ms": 7657,
+ "uuid": "7fb238c6-9d39-428f-ac38-c390ff354d33",
+ "ttft_stream_ms": 878,
+ "time_to_request_ms": 73,
+ "first_content_frame_ms": 878,
+ "queued_turn_count": 0,
+ "result_index": 0,
+ "_wrap": [
+  "\u2554\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2557",
+  "\u2551            HEADROOM WRAP: CLAUDE              \u2551",
+  "\u255a\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u255d",
+  "Proxy already running \u2014 dashboard: http://127.0.0.1:8799/dashboard",
+  "Launching Claude Code (API routed through Headroom)...",
+  "ANTHROPIC_BASE_URL=http://127.0.0.1:8799",
+  "Remote Control (/rc) is disabled while routed through Headroom \u2014 run `claude` directly (no wrap) for sessions that need it.",
+  "On-demand tool loading: kept on (this session)"
+ ],
+ "_seconds": 10.3,
+ "_cpu_seconds": 3.9,
+ "_peak_mb": 425,
+ "_compactions": {
+  "n": 0,
+  "min_gap": null,
+  "thrash": false
+ },
+ "_helpers": [],
+ "_plugin_log": null,
+ "_calls": [
+  {
+   "tool": "Bash",
+   "input": "ls calc && grep -rn \"DEFAULT_TIMEOUT\\|def normalize\\|ValueError\\|import json\\|^LIMIT\\|send_report\" calc --include=*.py",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Bash",
+   "input": "cd /home/runner/work/_temp/bench/runs/T8-headroom-1 && ls calc && grep -rn \"DEFAULT_TIMEOUT\\|def normalize\\|ValueError\\|import json\\|^LIMIT\\|send_report\" calc --include=*.py",
+   "error": null,
+   "read": false
+  },
+  {
+   "tool": "Bash",
+   "input": "cat calc/m10.py calc/m07.py && grep -rnw \"json\\|normalize\\|TIMEOUT\\|LIMIT\" calc --include=*.py",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Bash",
+   "input": "cd /home/runner/work/_temp/bench/runs/T8-headroom-1 && cat calc/m10.py calc/m07.py && grep -rnw \"json\\|normalize\\|TIMEOUT\\|LIMIT\" calc --include=*.py",
+   "error": null,
+   "read": false
+  }
+ ],
+ "_tool": "Headroom 0.45.0",
+ "_score": "right"
+}

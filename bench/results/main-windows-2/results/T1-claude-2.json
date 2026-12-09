@@ -1,0 +1,120 @@
+{
+ "duration_api_ms": 5128,
+ "stop_reason": "end_turn",
+ "session_id": "91dd66a9-0038-4fa1-8d73-933a0be4ca5f",
+ "total_cost_usd": 0.0943638,
+ "usage": {
+  "input_tokens": 4,
+  "cache_creation_input_tokens": 9363,
+  "cache_read_input_tokens": 42919,
+  "output_tokens": 543,
+  "output_tokens_details": {
+   "thinking_tokens": 0
+  },
+  "server_tool_use": {
+   "web_search_requests": 0,
+   "web_fetch_requests": 0
+  },
+  "service_tier": "standard",
+  "cache_creation": {
+   "ephemeral_1h_input_tokens": 9363,
+   "ephemeral_5m_input_tokens": 0
+  },
+  "inference_geo": "global",
+  "iterations": [
+   {
+    "input_tokens": 2,
+    "output_tokens": 421,
+    "cache_read_input_tokens": 23624,
+    "cache_creation_input_tokens": 5034,
+    "cache_creation": {
+     "ephemeral_5m_input_tokens": 0,
+     "ephemeral_1h_input_tokens": 5034
+    },
+    "type": "message"
+   }
+  ],
+  "speed": "standard",
+  "fallback_credit": null
+ },
+ "modelUsage": {
+  "claude-opus-5-5": {
+   "inputTokens": 4,
+   "outputTokens": 543,
+   "cacheReadInputTokens": 42919,
+   "cacheCreationInputTokens": 9363,
+   "webSearchRequests": 0,
+   "costUSD": 0.0943638,
+   "contextWindow": 1000000,
+   "maxOutputTokens": 128000,
+   "thinkingTokens": 0,
+   "cacheCreationEphemeral5mInputTokens": 0,
+   "cacheCreationEphemeral1hInputTokens": 9363,
+   "canonicalModel": "claude-opus-5-5",
+   "provider": "firstParty",
+   "costBasis": "list"
+  }
+ },
+ "permission_denials": [],
+ "terminal_reason": "completed",
+ "fast_mode_state": "off",
+ "fast_mode_disabled_reason": "sdk_opt_in_required",
+ "subagent_stats": {
+  "spawned": 0,
+  "requested": {
+   "background": 0,
+   "foreground": 0,
+   "unset": 0
+  },
+  "started_in_background": 0,
+  "max_depth": 0,
+  "spawned_by_subagents": 0,
+  "completed": 0,
+  "failed": 0,
+  "killed": {
+   "parent": 0,
+   "user": 0,
+   "system": 0
+  },
+  "refused": {
+   "depth_limit": 0,
+   "concurrency_limit": 0,
+   "budget": 0
+  },
+  "by_type": {}
+ },
+ "safety_stops": 0,
+ "is_error": false,
+ "num_turns": 2,
+ "subtype": "success",
+ "api_error_status": null,
+ "result": "I ran 163 tests: 161 passed, 1 failed on an assertion and 1 crashed with an error. All 160 `test_many` cases passed, as did `test_no_discount`.\n\n**1. `test_parse_amount` (`tests/test_parse.py:7`): crashed with an error**\n```\nValueError: could not convert string to float: '1,234.50'\n```\nThe test calls `parse_amount(\"1,234.50\")` and expects `1234.5`. The function, at `calc/parse.py:5`, runs `float(text.strip())`, which can't read the comma used as a thousands separator, so the call raises an exception before the comparison happens.\n\n**2. `test_discount_rounding` (`tests/test_pricing.py:7`): failed its assertion**\n```\nAssertionError: 1.14 != 1.15\n```\nThe test expects `apply_discount(2.30, 50)` to return `1.15`, but it returned `1.14`. I haven't looked at the code for `apply_discount`. The likely cause is that it truncates or floors the result instead of rounding: 2.30 is stored in binary as slightly less than 2.30, so half of it comes out just under 1.15 and gets cut down to 1.14.\n\nOverall result: `FAILED (failures=1, errors=1)`.",
+ "ttft_ms": 1379,
+ "type": "result",
+ "duration_ms": 5476,
+ "uuid": "9a472e06-c39f-4fd5-801f-4d464550fbc4",
+ "ttft_stream_ms": 642,
+ "time_to_request_ms": 171,
+ "first_content_frame_ms": 643,
+ "queued_turn_count": 0,
+ "result_index": 0,
+ "_seconds": 6.5,
+ "_cpu_seconds": null,
+ "_peak_mb": null,
+ "_compactions": {
+  "n": 0,
+  "min_gap": null,
+  "thrash": false
+ },
+ "_helpers": [],
+ "_plugin_log": null,
+ "_calls": [
+  {
+   "tool": "Bash",
+   "input": "cd \"D:/a/_temp/bench/runs/T1-claude-2\" && python3 -m unittest discover -s tests -v 2>&1",
+   "error": true,
+   "read": false
+  }
+ ],
+ "_score": "right"
+}

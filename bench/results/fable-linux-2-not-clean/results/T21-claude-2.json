@@ -1,0 +1,225 @@
+{
+ "duration_api_ms": 51749,
+ "stop_reason": "end_turn",
+ "session_id": "a0b8d1b9-fd28-42aa-a6eb-88b98f2f3e19",
+ "total_cost_usd": 0.30417879999999997,
+ "usage": {
+  "input_tokens": 22,
+  "cache_creation_input_tokens": 8573,
+  "cache_read_input_tokens": 228479,
+  "output_tokens": 2419,
+  "output_tokens_details": {
+   "thinking_tokens": 602
+  },
+  "server_tool_use": {
+   "web_search_requests": 0,
+   "web_fetch_requests": 0
+  },
+  "service_tier": "standard",
+  "cache_creation": {
+   "ephemeral_1h_input_tokens": 8573,
+   "ephemeral_5m_input_tokens": 0
+  },
+  "inference_geo": "global",
+  "iterations": [
+   {
+    "input_tokens": 2,
+    "output_tokens": 170,
+    "cache_read_input_tokens": 23149,
+    "cache_creation_input_tokens": 599,
+    "cache_creation": {
+     "ephemeral_5m_input_tokens": 0,
+     "ephemeral_1h_input_tokens": 599
+    },
+    "type": "message"
+   }
+  ],
+  "speed": "standard",
+  "fallback_credit": null
+ },
+ "modelUsage": {
+  "claude-fable-5-2": {
+   "inputTokens": 22,
+   "outputTokens": 2419,
+   "cacheReadInputTokens": 228479,
+   "cacheCreationInputTokens": 8573,
+   "webSearchRequests": 0,
+   "costUSD": 0.2797998,
+   "contextWindow": 1000000,
+   "maxOutputTokens": 128000,
+   "thinkingTokens": 602,
+   "cacheCreationEphemeral5mInputTokens": 0,
+   "cacheCreationEphemeral1hInputTokens": 8573,
+   "canonicalModel": "claude-fable-5-2",
+   "provider": "firstParty",
+   "costBasis": "list"
+  },
+  "claude-haiku-5-5": {
+   "inputTokens": 221395,
+   "outputTokens": 4479,
+   "cacheReadInputTokens": 0,
+   "cacheCreationInputTokens": 0,
+   "webSearchRequests": 0,
+   "costUSD": 0.024378999999999998,
+   "contextWindow": 1000000,
+   "maxOutputTokens": 128000,
+   "thinkingTokens": 3343,
+   "cacheCreationEphemeral5mInputTokens": 0,
+   "cacheCreationEphemeral1hInputTokens": 0,
+   "canonicalModel": "claude-haiku-5-5",
+   "provider": "firstParty",
+   "costBasis": "list"
+  }
+ },
+ "permission_denials": [
+  {
+   "tool_name": "Bash",
+   "tool_use_id": "toolu_01McR89GjSqMwTkgVcpemgSn",
+   "tool_input": {
+    "command": "curl -sL https://www.rfc-editor.org/rfc/rfc9110.txt | grep -nE \"^15\\.5\\.(17|20)\\. |416 \\(Range Not Satisfiable\\) status code indicates|421 \\(Misdirected Request\\) status code indicates\"",
+    "description": "Search RFC 9110 text for the two status code sections"
+   }
+  },
+  {
+   "tool_name": "Bash",
+   "tool_use_id": "toolu_01VTU4EY1Mg5nHuyC2gYYT6Y",
+   "tool_input": {
+    "command": "curl -sL https://www.rfc-editor.org/rfc/rfc9110.txt -o /tmp/rfc9110.txt",
+    "description": "Download RFC 9110 plain text"
+   }
+  }
+ ],
+ "terminal_reason": "completed",
+ "fast_mode_state": "off",
+ "fast_mode_disabled_reason": "sdk_opt_in_required",
+ "subagent_stats": {
+  "spawned": 0,
+  "requested": {
+   "background": 0,
+   "foreground": 0,
+   "unset": 0
+  },
+  "started_in_background": 0,
+  "max_depth": 0,
+  "spawned_by_subagents": 0,
+  "completed": 0,
+  "failed": 0,
+  "killed": {
+   "parent": 0,
+   "user": 0,
+   "system": 0
+  },
+  "refused": {
+   "depth_limit": 0,
+   "concurrency_limit": 0,
+   "budget": 0
+  },
+  "by_type": {}
+ },
+ "safety_stops": 0,
+ "is_error": false,
+ "num_turns": 12,
+ "subtype": "success",
+ "api_error_status": null,
+ "result": "- **416** \u2014 Range Not Satisfiable (RFC 9110, Section 15.5.17)\n- **421** \u2014 Misdirected Request (RFC 9110, Section 15.5.20)\n\nI confirmed both from the status code registration table in the RFC's plain-text version (`https://www.rfc-editor.org/rfc/rfc9110.txt`), which maps each code to its section. The HTML page you linked was cut off before the 4xx subsections when fetched, so I did not read the body text of those two sections themselves.",
+ "ttft_ms": 1051,
+ "type": "result",
+ "duration_ms": 52499,
+ "uuid": "5cc0c8c8-d85d-4227-9813-ef6d74552925",
+ "ttft_stream_ms": 727,
+ "time_to_request_ms": 130,
+ "first_content_frame_ms": 727,
+ "queued_turn_count": 0,
+ "result_index": 0,
+ "_seconds": 53.2,
+ "_cpu_seconds": 2.3,
+ "_peak_mb": 276,
+ "_compactions": {
+  "n": 0,
+  "min_gap": null,
+  "thrash": false
+ },
+ "_helpers": [],
+ "_plugin_log": null,
+ "_calls": [
+  {
+   "tool": "ToolSearch",
+   "input": "select:WebFetch",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "WebFetch",
+   "input": "https://www.rfc-editor.org/rfc/rfc9110",
+   "error": false,
+   "read": true
+  },
+  {
+   "tool": "WebFetch",
+   "input": "https://www.rfc-editor.org/rfc/rfc9110",
+   "error": false,
+   "read": true
+  },
+  {
+   "tool": "WebFetch",
+   "input": "https://www.rfc-editor.org/rfc/rfc9110",
+   "error": false,
+   "read": true
+  },
+  {
+   "tool": "Bash",
+   "input": "curl -sL https://www.rfc-editor.org/rfc/rfc9110.txt | grep -nE \"^15\\.5\\.(17|20)\\. |416 \\(Range Not Satisfiable\\) status code indicates|421 \\(Misdirected Request\\) status code indicates\"",
+   "error": true,
+   "read": false
+  },
+  {
+   "tool": "WebFetch",
+   "input": "https://www.rfc-editor.org/rfc/rfc9110",
+   "error": false,
+   "read": true
+  },
+  {
+   "tool": "WebFetch",
+   "input": "https://www.rfc-editor.org/rfc/rfc9110",
+   "error": false,
+   "read": true
+  },
+  {
+   "tool": "Bash",
+   "input": "curl -sL https://www.rfc-editor.org/rfc/rfc9110.txt -o /tmp/rfc9110.txt",
+   "error": true,
+   "read": false
+  },
+  {
+   "tool": "WebFetch",
+   "input": "https://www.rfc-editor.org/rfc/rfc9110",
+   "error": false,
+   "read": true
+  },
+  {
+   "tool": "Bash",
+   "input": "curl -sL https://www.rfc-editor.org/rfc/rfc9110.txt -o /tmp/rfc9110.txt",
+   "error": true,
+   "read": false
+  },
+  {
+   "tool": "WebFetch",
+   "input": "https://www.rfc-editor.org/rfc/rfc9110",
+   "error": false,
+   "read": true
+  },
+  {
+   "tool": "WebFetch",
+   "input": "https://www.rfc-editor.org/rfc/rfc9110",
+   "error": false,
+   "read": true
+  },
+  {
+   "tool": "WebFetch",
+   "input": "https://www.rfc-editor.org/rfc/rfc9110.txt",
+   "error": false,
+   "read": true
+  }
+ ],
+ "_score": "right"
+}

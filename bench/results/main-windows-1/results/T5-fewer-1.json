@@ -1,0 +1,113 @@
+{
+ "duration_api_ms": 2229,
+ "stop_reason": "end_turn",
+ "session_id": "3cc3f2a1-3092-4297-930e-62778cc88eb5",
+ "total_cost_usd": 0.044252400000000004,
+ "usage": {
+  "input_tokens": 2,
+  "cache_creation_input_tokens": 4708,
+  "cache_read_input_tokens": 15002,
+  "output_tokens": 179,
+  "output_tokens_details": {
+   "thinking_tokens": 0
+  },
+  "server_tool_use": {
+   "web_search_requests": 0,
+   "web_fetch_requests": 0
+  },
+  "service_tier": "standard",
+  "cache_creation": {
+   "ephemeral_1h_input_tokens": 4708,
+   "ephemeral_5m_input_tokens": 0
+  },
+  "inference_geo": "global",
+  "iterations": [
+   {
+    "input_tokens": 2,
+    "output_tokens": 179,
+    "cache_read_input_tokens": 15002,
+    "cache_creation_input_tokens": 4708,
+    "cache_creation": {
+     "ephemeral_5m_input_tokens": 0,
+     "ephemeral_1h_input_tokens": 4708
+    },
+    "type": "message"
+   }
+  ],
+  "speed": "standard",
+  "fallback_credit": null
+ },
+ "modelUsage": {
+  "claude-opus-5-5": {
+   "inputTokens": 2,
+   "outputTokens": 179,
+   "cacheReadInputTokens": 15002,
+   "cacheCreationInputTokens": 4708,
+   "webSearchRequests": 0,
+   "costUSD": 0.044252400000000004,
+   "contextWindow": 1000000,
+   "maxOutputTokens": 128000,
+   "thinkingTokens": 0,
+   "cacheCreationEphemeral5mInputTokens": 0,
+   "cacheCreationEphemeral1hInputTokens": 4708,
+   "canonicalModel": "claude-opus-5-5",
+   "provider": "firstParty",
+   "costBasis": "list"
+  }
+ },
+ "permission_denials": [],
+ "terminal_reason": "completed",
+ "fast_mode_state": "off",
+ "fast_mode_disabled_reason": "sdk_opt_in_required",
+ "subagent_stats": {
+  "spawned": 0,
+  "requested": {
+   "background": 0,
+   "foreground": 0,
+   "unset": 0
+  },
+  "started_in_background": 0,
+  "max_depth": 0,
+  "spawned_by_subagents": 0,
+  "completed": 0,
+  "failed": 0,
+  "killed": {
+   "parent": 0,
+   "user": 0,
+   "system": 0
+  },
+  "refused": {
+   "depth_limit": 0,
+   "concurrency_limit": 0,
+   "budget": 0
+  },
+  "by_type": {}
+ },
+ "safety_stops": 0,
+ "is_error": false,
+ "num_turns": 1,
+ "subtype": "success",
+ "api_error_status": null,
+ "result": "In data/sales.csv (3,000 rows), the amount column is stored in cents. Converted to dollars, the totals by region are:\n\n| Region | Total amount |\n|---|---|\n| east | 326,980.99 |\n| north | 361,168.15 |\n| south | 336,029.54 |\n| west | 341,411.07 |\n\nAll four regions together come to 1,365,589.75.\n\n**anvil** sold the most units in all, with 13,385. Next were crank (12,796), bolt (11,847), easel (11,838) and dowel (11,517).",
+ "ttft_ms": 2491,
+ "type": "result",
+ "duration_ms": 2521,
+ "uuid": "947171cb-f599-4f0a-871a-806c9cdcd790",
+ "ttft_stream_ms": 764,
+ "time_to_request_ms": 308,
+ "first_content_frame_ms": 764,
+ "queued_turn_count": 0,
+ "result_index": 0,
+ "_seconds": 3.8,
+ "_cpu_seconds": null,
+ "_peak_mb": null,
+ "_compactions": {
+  "n": 0,
+  "min_gap": null,
+  "thrash": false
+ },
+ "_helpers": [],
+ "_plugin_log": null,
+ "_calls": [],
+ "_score": "right"
+}

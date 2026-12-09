@@ -1,0 +1,137 @@
+{
+ "duration_api_ms": 13256,
+ "stop_reason": "end_turn",
+ "session_id": "f3b87e26-8119-47ce-8dfa-17264073e5d2",
+ "total_cost_usd": 0.16858379999999998,
+ "usage": {
+  "input_tokens": 8,
+  "cache_creation_input_tokens": 8194,
+  "cache_read_input_tokens": 46037,
+  "output_tokens": 587,
+  "output_tokens_details": {
+   "thinking_tokens": 76
+  },
+  "server_tool_use": {
+   "web_search_requests": 0,
+   "web_fetch_requests": 0
+  },
+  "service_tier": "standard",
+  "cache_creation": {
+   "ephemeral_1h_input_tokens": 8194,
+   "ephemeral_5m_input_tokens": 0
+  },
+  "inference_geo": "global",
+  "iterations": [
+   {
+    "input_tokens": 2,
+    "output_tokens": 473,
+    "cache_read_input_tokens": 17798,
+    "cache_creation_input_tokens": 1199,
+    "cache_creation": {
+     "ephemeral_5m_input_tokens": 0,
+     "ephemeral_1h_input_tokens": 1199
+    },
+    "type": "message"
+   }
+  ],
+  "speed": "standard",
+  "fallback_credit": null
+ },
+ "modelUsage": {
+  "claude-opus-5-5": {
+   "inputTokens": 14,
+   "outputTokens": 1359,
+   "cacheReadInputTokens": 49029,
+   "cacheCreationInputTokens": 19392,
+   "webSearchRequests": 1,
+   "costUSD": 0.16858379999999998,
+   "contextWindow": 1000000,
+   "maxOutputTokens": 128000,
+   "thinkingTokens": 92,
+   "cacheCreationEphemeral5mInputTokens": 2992,
+   "cacheCreationEphemeral1hInputTokens": 8194,
+   "canonicalModel": "claude-opus-5-5",
+   "provider": "firstParty",
+   "costBasis": "list"
+  }
+ },
+ "permission_denials": [],
+ "terminal_reason": "completed",
+ "fast_mode_state": "off",
+ "fast_mode_disabled_reason": "sdk_opt_in_required",
+ "subagent_stats": {
+  "spawned": 0,
+  "requested": {
+   "background": 0,
+   "foreground": 0,
+   "unset": 0
+  },
+  "started_in_background": 0,
+  "max_depth": 0,
+  "spawned_by_subagents": 0,
+  "completed": 0,
+  "failed": 0,
+  "killed": {
+   "parent": 0,
+   "user": 0,
+   "system": 0
+  },
+  "refused": {
+   "depth_limit": 0,
+   "concurrency_limit": 0,
+   "budget": 0
+  },
+  "by_type": {}
+ },
+ "safety_stops": 0,
+ "is_error": false,
+ "num_turns": 3,
+ "subtype": "success",
+ "api_error_status": null,
+ "result": "Rust 1.0 was released in **2015**, on May 15, 2015. It was the language's first stable release, and new stable versions have come out every six weeks since then.\n\nSome search results give 2018 instead. Those are about Rust the video game by Facepunch Studios, which had its full 1.0 release on February 8, 2018. That has nothing to do with the programming language.\n\nSources:\n- [Rust Celebrates 10 Years Since Version 1.0 \u2013 i-programmer](https://www.i-programmer.info/news/98-languages/18041-rust-celebrates-10-years-since-stability.html)\n- [Rust Release History: 1.0 to the 2024 Edition \u2013 safeguard.sh](https://safeguard.sh/resources/blog/rust-release-history-from-1-0-to-the-2024-edition-six-week-trains-editions-governance-and-security-response)\n- [Rust Release and Support Timeline \u2013 hidekazu-konishi.com](https://hidekazu-konishi.com/entry/rust_release_and_support_timeline.html)\n- [Rust Release Date & History (game) \u2013 whenisforcewiperust.com](https://whenisforcewiperust.com/rust-release-date)",
+ "ttft_ms": 943,
+ "type": "result",
+ "duration_ms": 13361,
+ "uuid": "85e7b9e3-f69e-4ba1-aeac-e8602d693d12",
+ "ttft_stream_ms": 751,
+ "time_to_request_ms": 75,
+ "first_content_frame_ms": 751,
+ "queued_turn_count": 0,
+ "result_index": 0,
+ "_wrap": [
+  "\u2554\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2557",
+  "\u2551            HEADROOM WRAP: CLAUDE              \u2551",
+  "\u255a\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u255d",
+  "Proxy already running \u2014 dashboard: http://127.0.0.1:8799/dashboard",
+  "Launching Claude Code (API routed through Headroom)...",
+  "ANTHROPIC_BASE_URL=http://127.0.0.1:8799",
+  "Remote Control (/rc) is disabled while routed through Headroom \u2014 run `claude` directly (no wrap) for sessions that need it.",
+  "On-demand tool loading: kept on (this session)"
+ ],
+ "_seconds": 15.4,
+ "_cpu_seconds": 2.9,
+ "_peak_mb": 427,
+ "_compactions": {
+  "n": 0,
+  "min_gap": null,
+  "thrash": false
+ },
+ "_helpers": [],
+ "_plugin_log": null,
+ "_calls": [
+  {
+   "tool": "ToolSearch",
+   "input": "select:WebSearch",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "WebSearch",
+   "input": "Rust 1.0 release date",
+   "error": false,
+   "read": true
+  }
+ ],
+ "_tool": "Headroom 0.45.0",
+ "_score": "right"
+}

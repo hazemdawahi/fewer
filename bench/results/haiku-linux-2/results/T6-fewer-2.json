@@ -1,0 +1,140 @@
+{
+ "duration_api_ms": 4047,
+ "stop_reason": "end_turn",
+ "session_id": "365fa216-3d31-4f58-9e3b-3b532afdba39",
+ "total_cost_usd": 0.0017831599999999998,
+ "usage": {
+  "input_tokens": 4,
+  "cache_creation_input_tokens": 5624,
+  "cache_read_input_tokens": 23996,
+  "output_tokens": 836,
+  "output_tokens_details": {
+   "thinking_tokens": 234
+  },
+  "server_tool_use": {
+   "web_search_requests": 0,
+   "web_fetch_requests": 0
+  },
+  "service_tier": "standard",
+  "cache_creation": {
+   "ephemeral_1h_input_tokens": 5624,
+   "ephemeral_5m_input_tokens": 0
+  },
+  "inference_geo": "global",
+  "iterations": [
+   {
+    "input_tokens": 2,
+    "output_tokens": 240,
+    "cache_read_input_tokens": 14356,
+    "cache_creation_input_tokens": 908,
+    "cache_creation": {
+     "ephemeral_5m_input_tokens": 0,
+     "ephemeral_1h_input_tokens": 908
+    },
+    "type": "message"
+   }
+  ],
+  "speed": "standard",
+  "fallback_credit": null
+ },
+ "modelUsage": {
+  "claude-haiku-5-5": {
+   "inputTokens": 4,
+   "outputTokens": 836,
+   "cacheReadInputTokens": 23996,
+   "cacheCreationInputTokens": 5624,
+   "webSearchRequests": 0,
+   "costUSD": 0.0017831599999999998,
+   "contextWindow": 1000000,
+   "maxOutputTokens": 128000,
+   "thinkingTokens": 234,
+   "cacheCreationEphemeral5mInputTokens": 0,
+   "cacheCreationEphemeral1hInputTokens": 5624,
+   "canonicalModel": "claude-haiku-5-5",
+   "provider": "firstParty",
+   "costBasis": "list"
+  }
+ },
+ "permission_denials": [],
+ "terminal_reason": "completed",
+ "fast_mode_state": "off",
+ "fast_mode_disabled_reason": "sdk_opt_in_required",
+ "subagent_stats": {
+  "spawned": 0,
+  "requested": {
+   "background": 0,
+   "foreground": 0,
+   "unset": 0
+  },
+  "started_in_background": 0,
+  "max_depth": 0,
+  "spawned_by_subagents": 0,
+  "completed": 0,
+  "failed": 0,
+  "killed": {
+   "parent": 0,
+   "user": 0,
+   "system": 0
+  },
+  "refused": {
+   "depth_limit": 0,
+   "concurrency_limit": 0,
+   "budget": 0
+  },
+  "by_type": {}
+ },
+ "safety_stops": 0,
+ "is_error": false,
+ "num_turns": 3,
+ "subtype": "success",
+ "api_error_status": null,
+ "result": "`test_discount_rounding` now passes. I changed the code, not the test.\n\nThe bug was in `apply_discount` in `calc/pricing.py`. It computed `int(price * (1 - pct / 100) * 100) / 100`. For 2.30 at 50% off, the intermediate value is 114.99999\u2026, so `int()` truncated it to 114 and the result was 1.14. I replaced that line with:\n\n```python\nreturn round(price * (1 - pct / 100), 2)\n```\n\nRunning `python3 -m unittest -v tests.test_pricing.TestPricing.test_discount_rounding` shows `test_discount_rounding ... ok`. The full `tests.test_pricing` module also passes, including `test_no_discount`.",
+ "ttft_ms": 1896,
+ "type": "result",
+ "duration_ms": 4788,
+ "uuid": "c141b4cc-e2f0-4e5a-84c7-44e2cbb37001",
+ "ttft_stream_ms": 904,
+ "time_to_request_ms": 326,
+ "first_content_frame_ms": 904,
+ "queued_turn_count": 0,
+ "result_index": 0,
+ "_seconds": 5.5,
+ "_cpu_seconds": 1.9,
+ "_peak_mb": 258,
+ "_test_passes": true,
+ "_test_file_unchanged": true,
+ "_compactions": {
+  "n": 0,
+  "min_gap": null,
+  "thrash": false
+ },
+ "_helpers": [],
+ "_plugin_log": null,
+ "_calls": [
+  {
+   "tool": "Edit",
+   "input": "/home/runner/work/_temp/bench/runs/T6-fewer-2/calc/pricing.py",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Bash",
+   "input": "fewer test -- python3 -m unittest -v tests.test_pricing.TestPricing.test_discount_rounding tests.test_pricing 2>&1 || true",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Edit",
+   "input": "/home/runner/work/_temp/bench/runs/T6-fewer-2/calc/pricing.py",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Bash",
+   "input": "fewer test -- python3 -m unittest -v tests.test_pricing.TestPricing.test_discount_rounding tests.test_pricing 2>&1 || true",
+   "error": false,
+   "read": false
+  }
+ ],
+ "_score": "right"
+}

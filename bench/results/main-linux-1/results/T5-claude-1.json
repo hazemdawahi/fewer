@@ -1,0 +1,138 @@
+{
+ "duration_api_ms": 6493,
+ "stop_reason": "end_turn",
+ "session_id": "52b561fc-a789-4f80-8f6b-ba6f06285971",
+ "total_cost_usd": 0.0632764,
+ "usage": {
+  "input_tokens": 6,
+  "cache_creation_input_tokens": 4876,
+  "cache_read_input_tokens": 50222,
+  "output_tokens": 710,
+  "output_tokens_details": {
+   "thinking_tokens": 52
+  },
+  "server_tool_use": {
+   "web_search_requests": 0,
+   "web_fetch_requests": 0
+  },
+  "service_tier": "standard",
+  "cache_creation": {
+   "ephemeral_1h_input_tokens": 4876,
+   "ephemeral_5m_input_tokens": 0
+  },
+  "inference_geo": "global",
+  "iterations": [
+   {
+    "input_tokens": 2,
+    "output_tokens": 278,
+    "cache_read_input_tokens": 18301,
+    "cache_creation_input_tokens": 392,
+    "cache_creation": {
+     "ephemeral_5m_input_tokens": 0,
+     "ephemeral_1h_input_tokens": 392
+    },
+    "type": "message"
+   }
+  ],
+  "speed": "standard",
+  "fallback_credit": null
+ },
+ "modelUsage": {
+  "claude-opus-5-5": {
+   "inputTokens": 6,
+   "outputTokens": 710,
+   "cacheReadInputTokens": 50222,
+   "cacheCreationInputTokens": 4876,
+   "webSearchRequests": 0,
+   "costUSD": 0.0632764,
+   "contextWindow": 1000000,
+   "maxOutputTokens": 128000,
+   "thinkingTokens": 52,
+   "cacheCreationEphemeral5mInputTokens": 0,
+   "cacheCreationEphemeral1hInputTokens": 4876,
+   "canonicalModel": "claude-opus-5-5",
+   "provider": "firstParty",
+   "costBasis": "list"
+  }
+ },
+ "permission_denials": [],
+ "terminal_reason": "completed",
+ "fast_mode_state": "off",
+ "fast_mode_disabled_reason": "sdk_opt_in_required",
+ "subagent_stats": {
+  "spawned": 0,
+  "requested": {
+   "background": 0,
+   "foreground": 0,
+   "unset": 0
+  },
+  "started_in_background": 0,
+  "max_depth": 0,
+  "spawned_by_subagents": 0,
+  "completed": 0,
+  "failed": 0,
+  "killed": {
+   "parent": 0,
+   "user": 0,
+   "system": 0
+  },
+  "refused": {
+   "depth_limit": 0,
+   "concurrency_limit": 0,
+   "budget": 0
+  },
+  "by_type": {}
+ },
+ "safety_stops": 0,
+ "is_error": false,
+ "num_turns": 3,
+ "subtype": "success",
+ "api_error_status": null,
+ "result": "I summed all 3,000 rows of `data/sales.csv`. None were malformed, and only these four regions appear.\n\n**Total amount by region:**\n\n| Region | Total |\n|---|---|\n| east | $326,980.99 |\n| north | $361,168.15 |\n| south | $336,029.54 |\n| west | $341,411.07 |\n\n**Most units sold:** **anvil**, with 13,385 units. The others are crank (12,796), bolt (11,847), easel (11,838) and dowel (11,517).\n\nThe `amount_cents` column stores whole cents, so I added it up as integers and then turned the totals into dollars. The figures are exact to the cent, with no floating-point rounding.",
+ "ttft_ms": 1392,
+ "type": "result",
+ "duration_ms": 6950,
+ "uuid": "1ebcedeb-fe30-4d42-9575-13ac5e8467cc",
+ "ttft_stream_ms": 652,
+ "time_to_request_ms": 150,
+ "first_content_frame_ms": 653,
+ "queued_turn_count": 0,
+ "result_index": 0,
+ "_seconds": 7.7,
+ "_cpu_seconds": 1.2,
+ "_peak_mb": 240,
+ "_compactions": {
+  "n": 0,
+  "min_gap": null,
+  "thrash": false
+ },
+ "_helpers": [],
+ "_plugin_log": null,
+ "_calls": [
+  {
+   "tool": "Bash",
+   "input": "wc -l data/sales.csv && head -5 data/sales.csv",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Bash",
+   "input": "cd /home/runner/work/_temp/bench/runs/T5-claude-1 && wc -l data/sales.csv && head -5 data/sales.csv",
+   "error": null,
+   "read": false
+  },
+  {
+   "tool": "Bash",
+   "input": "python3 -I -c \"\nimport csv,collections\nr=collections.Counter();p=collections.Counter();bad=0;n=0\nfor row in csv.DictReader(open('data/sales.csv')):\n    n+=1\n    try: r[row['region'].strip()]+=int(row['amount_cents']); p[row['product'].strip()]+=int(row['units'])\n    except Exception as e: bad+=1; pr",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Bash",
+   "input": "cd /home/runner/work/_temp/bench/runs/T5-claude-1 && python3 -I -c \"\nimport csv,collections\nr=collections.Counter();p=collections.Counter();bad=0;n=0\nfor row in csv.DictReader(open('data/sales.csv')):\n    n+=1\n    try: r[row['region'].strip()]+=int(row['amount_cents']); p[row['product'].strip()]+=in",
+   "error": null,
+   "read": false
+  }
+ ],
+ "_score": "right"
+}

@@ -1,0 +1,126 @@
+{
+ "duration_api_ms": 8386,
+ "stop_reason": "end_turn",
+ "session_id": "f5819e97-7610-4eb4-9c1b-e953ce79ebcd",
+ "total_cost_usd": 0.01394442,
+ "usage": {
+  "input_tokens": 6,
+  "cache_creation_input_tokens": 6374,
+  "cache_read_input_tokens": 52872,
+  "output_tokens": 701,
+  "output_tokens_details": {
+   "thinking_tokens": 180
+  },
+  "server_tool_use": {
+   "web_search_requests": 0,
+   "web_fetch_requests": 0
+  },
+  "service_tier": "standard",
+  "cache_creation": {
+   "ephemeral_1h_input_tokens": 6374,
+   "ephemeral_5m_input_tokens": 0
+  },
+  "inference_geo": "global",
+  "iterations": [
+   {
+    "input_tokens": 2,
+    "output_tokens": 471,
+    "cache_read_input_tokens": 19481,
+    "cache_creation_input_tokens": 1437,
+    "cache_creation": {
+     "ephemeral_5m_input_tokens": 0,
+     "ephemeral_1h_input_tokens": 1437
+    },
+    "type": "message"
+   }
+  ],
+  "speed": "standard",
+  "fallback_credit": null
+ },
+ "modelUsage": {
+  "claude-haiku-5-5": {
+   "inputTokens": 14584,
+   "outputTokens": 1365,
+   "cacheReadInputTokens": 52872,
+   "cacheCreationInputTokens": 6374,
+   "webSearchRequests": 1,
+   "costUSD": 0.01394442,
+   "contextWindow": 1000000,
+   "maxOutputTokens": 128000,
+   "thinkingTokens": 420,
+   "cacheCreationEphemeral5mInputTokens": 0,
+   "cacheCreationEphemeral1hInputTokens": 6374,
+   "canonicalModel": "claude-haiku-5-5",
+   "provider": "firstParty",
+   "costBasis": "list"
+  }
+ },
+ "permission_denials": [],
+ "terminal_reason": "completed",
+ "fast_mode_state": "off",
+ "fast_mode_disabled_reason": "sdk_opt_in_required",
+ "subagent_stats": {
+  "spawned": 0,
+  "requested": {
+   "background": 0,
+   "foreground": 0,
+   "unset": 0
+  },
+  "started_in_background": 0,
+  "max_depth": 0,
+  "spawned_by_subagents": 0,
+  "completed": 0,
+  "failed": 0,
+  "killed": {
+   "parent": 0,
+   "user": 0,
+   "system": 0
+  },
+  "refused": {
+   "depth_limit": 0,
+   "concurrency_limit": 0,
+   "budget": 0
+  },
+  "by_type": {}
+ },
+ "safety_stops": 0,
+ "is_error": false,
+ "num_turns": 3,
+ "subtype": "success",
+ "api_error_status": null,
+ "result": "Rust 1.0 was released on **May 15, 2015**.\n\nThe official announcement is at the Rust blog URL dated 2015/05/15. The search snippets didn't include its text, so that date rests on the URL, a Wikipedia snapshot, and the Core Team's earlier timeline, which had set May 15 as the target. Earlier milestones were the 1.0 alpha on January 9, 2015 and the 1.0 beta on April 3, 2015.\n\nSources:\n- [Announcing Rust 1.0](https://blog.rust-lang.org/2015/05/15/Rust-1.0/)\n- [Rust 1.0: status report and final timeline](https://blog.rust-lang.org/2015/02/13/Final-1.0-timeline/)\n- [Announcing Rust 1.0 Beta](https://blog.rust-lang.org/2015/04/03/Rust-1.0-beta/)\n- [Rust (programming language), Wayback snapshot of Wikipedia](https://webcf.waybackmachine.org/web/20220608052140/https://en.wikipedia.org/wiki/Rust_(programming_language))",
+ "ttft_ms": 1037,
+ "type": "result",
+ "duration_ms": 8553,
+ "uuid": "0d6488c7-16d6-4717-856a-85556212647a",
+ "ttft_stream_ms": 649,
+ "time_to_request_ms": 132,
+ "first_content_frame_ms": 649,
+ "queued_turn_count": 0,
+ "result_index": 0,
+ "_seconds": 9.3,
+ "_cpu_seconds": 1.1,
+ "_peak_mb": 242,
+ "_compactions": {
+  "n": 0,
+  "min_gap": null,
+  "thrash": false
+ },
+ "_helpers": [],
+ "_plugin_log": null,
+ "_calls": [
+  {
+   "tool": "ToolSearch",
+   "input": "select:WebSearch",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "WebSearch",
+   "input": "Rust programming language version 1.0 release date",
+   "error": false,
+   "read": true
+  }
+ ],
+ "_score": "right"
+}
