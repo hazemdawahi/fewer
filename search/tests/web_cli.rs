@@ -1,0 +1,125 @@
+//! `fewer web` and Fewer's own Claude Code plugin, through the program. A plugin that a settings
+//! file turns on counts as a hook that could watch WebFetch when its hooks are a JavaScript module
+//! (what a module watches cannot be told), and `fewer web` then leaves the read to Claude Code's
+//! own WebFetch in a helper session. Fewer's own plugin is such a module, so until 1.3 every
+//! `fewer web` of a person who had installed it went that way (seen 2026-12-09 with a real Claude
+//! Code: the benchmark's page, RFC 9110, came back as WebFetch's first 100,000 characters, without
+//! the status codes asked for). Now the module this fewer was built with is known for what it
+//! does with a web call (src/web.rs, fewers_own_module), and fewer reads the page itself.
+//!
+//! Told here with no network: a project's settings turn the plugin on while the session's folder
+//! is not known, where a hook that could watch refuses the job before any address is looked at;
+//! Fewer's own plugin goes on to the address, which is this machine's and is refused for that.
+//! That fewer then reads a public page itself is checked by hand, with the network
+//! (checks/web_check.py); that a real Claude Code session with the plugin installed reads the
+//! benchmark's pages so, by the benchmark's web tasks.
+//!
+//! Everything lives in the target folder's tmp/ (CARGO_TARGET_TMPDIR), never the home folder; each
+//! command gets an environment built from nothing, with HOME a folder there.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output, Stdio};
+
+const BIN: &str = env!("CARGO_BIN_EXE_fewer");
+/// An address on this machine: never fetched, whatever the plugin.
+const QUESTION: &str = "read http://127.0.0.1:9/secret";
+
+/// A text as a JSON string's inside.
+fn q(s: &str) -> String {
+    s.replace('\\', "\\\\").replace('"', "\\\"").replace('\n', "\\n")
+}
+
+/// A made-up Claude Code folder whose list of installed plugins names two: Fewer's own, its
+/// hooks folder as the repository has it, and the same with one line more in its module; and a
+/// project for each, whose settings turn that one on.
+struct Case {
+    base: PathBuf,
+}
+
+impl Case {
+    fn new(name: &str) -> Case {
+        let base = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("web-{}-{name}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        for sub in ["store", "fakehome", "managed", "claude/plugins", "bin"] {
+            fs::create_dir_all(base.join(sub)).unwrap();
+        }
+        let c = Case { base: fs::canonicalize(&base).unwrap() };
+        let own = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("plugin").join("hooks");
+        let (hooks, module) = (fs::read(own.join("hooks.json")).unwrap(), fs::read(own.join("fewer.mjs")).unwrap());
+        let mut list = Vec::new();
+        for (kind, id, module) in [("own", "fewer@fewer", module.clone()), ("longer", "fewer@longer", [module.as_slice(), b"\n// one line more\n"].concat())] {
+            let p = c.base.join("plugins").join(kind);
+            fs::create_dir_all(p.join("hooks")).unwrap();
+            fs::create_dir_all(p.join(".claude-plugin")).unwrap();
+            fs::write(p.join("hooks").join("hooks.json"), &hooks).unwrap();
+            fs::write(p.join("hooks").join("fewer.mjs"), module).unwrap();
+            fs::write(p.join(".claude-plugin").join("plugin.json"), r#"{"name":"fewer","version":"1.0.0"}"#).unwrap();
+            list.push(format!("\"{id}\":[{{\"scope\":\"project\",\"installPath\":\"{}\"}}]", q(&p.to_string_lossy())));
+            fs::create_dir_all(c.proj(kind).join(".claude")).unwrap();
+            fs::write(c.proj(kind).join(".claude").join("settings.json"), format!("{{\"enabledPlugins\":{{\"{id}\":true}}}}")).unwrap();
+        }
+        fs::write(c.base.join("claude").join("plugins").join("installed_plugins.json"), format!("{{\"version\":2,\"plugins\":{{{}}}}}", list.join(","))).unwrap();
+        // (a stand-in for the claude above: fewer holds to the command line of the first claude
+        // above it, and this test may itself run under a Claude Code session, whose own would be
+        // found; a script of that name that runs its words is the nearest one)
+        fs::write(c.base.join("bin").join("claude"), "\"$@\"\n").unwrap();
+        c
+    }
+
+    fn proj(&self, kind: &str) -> PathBuf {
+        self.base.join(format!("proj-{kind}"))
+    }
+
+    /// `fewer web QUESTION` in the project whose settings turn `kind`'s plugin on.
+    fn web(&self, kind: &str) -> Output {
+        let keep: Vec<(&str, std::ffi::OsString)> = if cfg!(windows) { ["SystemRoot", "TEMP", "TMP"].iter().filter_map(|k| std::env::var_os(k).map(|v| (*k, v))).collect() } else { Vec::new() };
+        let path: std::ffi::OsString = if cfg!(windows) { std::env::var_os("PATH").unwrap_or_default() } else { "/usr/bin:/bin".into() };
+        // (on Windows fewer cannot read a command line above it: run as it is)
+        let mut cmd = if cfg!(windows) {
+            Command::new(BIN)
+        } else {
+            let mut sh = Command::new("/bin/sh");
+            sh.arg(self.base.join("bin").join("claude")).arg(BIN);
+            sh
+        };
+        cmd.args(["web", QUESTION])
+            .env_clear()
+            .envs(keep)
+            .env("FEWER_DEV", "1")
+            .env("PATH", path)
+            .env("HOME", self.base.join("fakehome"))
+            .env("FEWER_HOME", self.base.join("store"))
+            .env("FEWER_CLAUDE_DIR", self.base.join("claude"))
+            .env("FEWER_MANAGED_DIR", self.base.join("managed"))
+            .env("FEWER_PROJECT", self.proj(kind))
+            .current_dir(self.proj(kind))
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .output()
+            .unwrap()
+    }
+}
+
+#[test]
+fn fewers_own_plugin_turned_on_does_not_stop_fewer_from_reading_the_web_itself() {
+    let c = Case::new("own-plugin");
+    const WATCHED: &str = "a hook in this project's settings could watch WebFetch or WebSearch";
+    // a module that is not the one this fewer was built with: a hook that could watch, and the
+    // session's folder is not known, so nothing is read (said before any address is looked at)
+    let longer = c.web("longer");
+    let said = String::from_utf8_lossy(&longer.stderr).into_owned();
+    assert!(longer.status.code() == Some(1) && longer.stdout.is_empty() && said.starts_with("fewer web: ") && said.contains(WATCHED), "{longer:?}");
+    // Fewer's own, byte for byte: no such hook; the job goes on to its address, which is this
+    // machine's (refused for that, as without any plugin)
+    let own = c.web("own");
+    let said = String::from_utf8_lossy(&own.stderr).into_owned();
+    assert!(own.status.code() == Some(1) && own.stdout.is_empty() && said.contains("local or private") && !said.contains(WATCHED), "{own:?}");
+    // the check run by hand, with the network, reads a public page with the same two plugins
+    // turned on: by fewer with its own, by the helper with the other
+    let check = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("search/checks/web_check.py")).unwrap();
+    for words in ["os.path.join(HERE, \"..\", \"..\", \"plugin\", \"hooks\")", "its module the one this fewer was built with: read by fewer", "beside Fewer's own: the helper", "(\"http://127.0.0.1:9/secret\", \"local or private\")"] {
+        assert!(check.contains(words), "checks/web_check.py: {words}");
+    }
+}

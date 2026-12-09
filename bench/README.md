@@ -68,6 +68,16 @@ To measure one person's way of working (W1: one chat of 12 messages: a command a
 in the background, then 11 short questions, three of them while that work runs and one on the web;
 its row also says the fresh chats Fewer started), add `--tasks W1 --setups claude,fewer-plugin` in a new folder.
 
+`fewer-plugin` is Fewer with its Claude Code plugin, and so is every setup named beside it below.
+Their runs load the plugin as you install it: `claude plugin marketplace add` of this checkout's
+folder, then `claude plugin install fewer@fewer`, in a Claude Code folder of those runs' own
+(`claude-config-plugin` in the run's folder), whose settings they read with the project's. Not with
+`--plugin-dir`: in a session started with a plugin folder Fewer reads nothing from the web, and your
+sessions are not started so. `run` stops when the plugin found there is not this checkout's (its
+version, its hooks files byte for byte): after a change to `plugin/`, use a new folder. These setups
+run only with a login token (`CLAUDE_CODE_OAUTH_TOKEN`, as above, or an `ANTHROPIC_API_KEY`), so
+that nothing is installed into your own Claude Code.
+
 To measure many helpers working at once (M1: four helpers at the same time; M2: one workflow of four
 agents; each reviews 20 files, every helper's tokens counted), add `--tasks M1,M2` in a new folder.
 The report also says what the runs took of the computer: time, CPU seconds and the most memory
