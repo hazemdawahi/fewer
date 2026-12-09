@@ -1030,9 +1030,9 @@ impl Rules {
         self
     }
 
-    /// Rules given directly (tests).
+    /// Rules given directly (tests, here and read-ahead's).
     #[cfg(test)]
-    fn of(deny: &[&str], ask: &[&str], root: &Path) -> Rules {
+    pub(crate) fn of(deny: &[&str], ask: &[&str], root: &Path) -> Rules {
         let f = root.join(".claude").join("settings.json");
         Rules {
             deny: deny.iter().filter_map(|t| parse_rule(t, &f, root)).collect(),
