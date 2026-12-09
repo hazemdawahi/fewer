@@ -69,6 +69,14 @@ agents; each reviews 20 files, every helper's tokens counted), add `--tasks M1,M
 The report also says what the runs took of the computer: time, CPU seconds and the most memory
 (memory on Linux only, CPU not on Windows).
 
+To measure how a job is split among helpers (the same 20-file review: M1A asks for one helper, M1B
+for two, and M1C says only "use helpers" and leaves the number to Claude), add
+`--tasks M1,M1A,M1B,M1C` in a new folder. Fewer's rules tell Claude to give a job one helper unless
+you say how many or its files do not fit in one. `fewer-nosplit` is Fewer's plugin with that one
+sentence taken out of its rules, to measure the rule on M1C:
+`--setups claude,fewer-plugin,fewer-nosplit`. The report's Agents column says how many helpers
+each setup started.
+
 To measure a long agent (A1: one helper fixes the 10 failing tests, then reviews the 40 ledger files
 one at a time and answers questions on them, its own chat growing for some 60 steps), add
 `--tasks A1` in a new folder. It is checked like the bug fixes (the whole suite passes, no test
