@@ -1,0 +1,38 @@
+#!/bin/sh
+# Claude Code with Fewer, for SlopCodeBench: Fewer turned on in the Claude Code folder the harness
+# mounts (it keeps the harness's own settings and adds Fewer's), its output kept in a log, then
+# Claude Code with the harness's own arguments. The setup is the one the image was built for
+# (/opt/fewer-setup, written by run.sh; without it nothing is started):
+#   default  Fewer as `fewer on` leaves it
+#   deep     deep mode: Fewer's plugin too, the main chat's old tool uses cleared past 60K
+#            (`main_memory = on`), message threads off so Claude Code sends the whole chat
+setup=
+[ -r /opt/fewer-setup ] && read -r setup </opt/fewer-setup
+case "$setup" in
+default | deep) ;;
+*)
+  echo "claude-fewer: /opt/fewer-setup must say default or deep (it says: $setup)" >&2
+  exit 2
+  ;;
+esac
+mkdir -p "$HOME/.fewer"
+fewer on >>"$HOME/.fewer/scb-on.log" 2>&1 || true
+if [ "$setup" = deep ]; then
+  printf 'main_memory = on\n' >>"$HOME/.fewer/config"
+  export CLAUDE_CODE_TETHER_LIVE=0
+  set -- --plugin-dir /opt/fewer-plugin "$@"
+fi
+claude "$@"
+status=$?
+# What Fewer's plugin noted in this run of Claude Code (plugin-log.json in Fewer's store; the next
+# run's plugin starts a new one) would be lost with the container: it is moved to the one folder
+# the harness copies out after each checkpoint, Claude Code's own folder for /workspace, under the
+# next free number. Nothing there reads it: Claude Code and Fewer take that folder's .jsonl files.
+log="$HOME/.fewer/plugin-log.json"
+if [ -f "$log" ]; then
+  out="$HOME/.claude/projects/-workspace/fewer-plugin-log"
+  n=1
+  while [ -e "$out/plugin-log-$n.json" ]; do n=$((n + 1)); done
+  mkdir -p "$out" && mv "$log" "$out/plugin-log-$n.json"
+fi
+exit "$status"

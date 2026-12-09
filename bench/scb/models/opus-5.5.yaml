@@ -1,0 +1,19 @@
+internal_name: claude-opus-5-5
+provider: anthropic
+# Claude API list prices per million tokens (Claude Opus 5.5: $4 input, $20 output; cache reads
+# 0.1x and 5-minute cache writes 1.25x of input, as for every Claude model)
+pricing:
+  input: 4
+  output: 20
+  cache_read: 0.4
+  cache_write: 5
+# Claude 5 family: adaptive thinking, steered by effort level.
+thinking_style: effort
+aliases:
+  - claude-opus-5-5
+  - claude-opus-5.5
+  - opus-5.5
+
+agent_specific:
+  claude_code:
+    endpoint: anthropic
