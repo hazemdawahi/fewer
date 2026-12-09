@@ -1,0 +1,249 @@
+//! The start of a chat is written once: a chat's tools and system prompt come back from the
+//! API's prompt cache only while their bytes are the same in every chat, so what fewer puts
+//! there is the same whenever and wherever it is written, and what is a chat's own (the start
+//! card) goes into the messages. checks/start_check.py checks that on a real Claude Code's
+//! requests, by hand, against a made-up API. Here, without Claude Code, the program is held to
+//! what that check names:
+//! - the agents' files (the system prompts of the main chat, of a workflow and of a helper) are
+//!   the same bytes from two installs a day and a minute apart, in two homes with two stores;
+//! - every line `fewer hook start` gives a new chat begins with words the check names as a
+//!   chat's own (its OWN), whatever the store holds: nothing, a run that fails, one that passes
+//!   again;
+//! - the words the check looks for in a request are the ones fewer writes: the lean agent's
+//!   mark, the card's heading, read-ahead for a message and for a helper's job, the recipe, the
+//!   tool lines of a helper of Claude Code's own kind.
+//!
+//! claude is the stub (tests/data/claude-stub); everything is made in the target folder's tmp/
+//! (CARGO_TARGET_TMPDIR), and each command gets an environment built from nothing, with HOME a
+//! folder there, checked to stay empty.
+//!
+//! (Mac and Linux: the stub and the commands run here are shell scripts.)
+#![cfg(unix)]
+
+use std::fs;
+use std::io::Write;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output, Stdio};
+
+const BIN: &str = env!("CARGO_BIN_EXE_fewer");
+const STUB: &str = include_str!("data/claude-stub");
+const SYSTEM_PATH: &str = "/usr/bin:/bin";
+/// The check, by its path from the repository's root.
+const CHECK: &str = "search/checks/start_check.py";
+/// A made-up time (FEWER_NOW, Unix milliseconds: a morning in November 2026), a day and a minute.
+const NOW: i64 = 1_794_996_902_000;
+const DAY: i64 = 86_400_000;
+const MINUTE: i64 = 60_000;
+/// fewer's words in a request, as the check names them: `NAME = "words"` there.
+const LEAN: &str = "<!-- fewer's lean mode: written by fewer install; uninstall removes it -->";
+const CARD: &str = "fewer's start card (this project's memory; history, search, outline and the other fewer tools give more):";
+const AHEAD: &str = "fewer, before your first reply: what your message names, read and run just now in this folder";
+const AHEAD_JOB: &str = "fewer, before you started: what your job names, read and run just now in this folder";
+const RECIPE: &str = "fewer's recipe for fewer steps";
+const JOB_KEY: &str = "fewer's name for this job: ";
+const AGENT_LINES: &str = "fewer is on here. With Bash: read with one `";
+/// The lines of a chat's own, each by the words it begins with, as the check names them (its
+/// OWN, in its order; the first is CARD there).
+const OWN: [&str; 11] = [CARD, "history of ", "failing now", "passing again:", "last runs: ", "last session: ", "  ", "more: history with ", "all shown", "… (more: fewer history)", "this folder"];
+
+/// A text as a JSON string's inside.
+fn q(s: &str) -> String {
+    s.replace('\\', "\\\\").replace('"', "\\\"").replace('\n', "\\n")
+}
+
+/// The JSON string after `"key":"` in `json`, as it reads.
+fn str_of(json: &str, key: &str) -> String {
+    let lead = format!("\"{key}\":\"");
+    let rest = &json[json.find(&lead).unwrap_or_else(|| panic!("no {key} in {json}")) + lead.len()..];
+    let mut out = String::new();
+    let mut chars = rest.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '"' => return out,
+            '\\' => match chars.next() {
+                Some('n') => out.push('\n'),
+                Some('t') => out.push('\t'),
+                Some('r') => out.push('\r'),
+                Some('u') => {
+                    let hex: String = chars.by_ref().take(4).collect();
+                    out.push(u32::from_str_radix(&hex, 16).ok().and_then(char::from_u32).unwrap_or_else(|| panic!("\\u{hex} in {json}")));
+                }
+                Some(other) => out.push(other),
+                None => break,
+            },
+            c => out.push(c),
+        }
+    }
+    panic!("an open string in {json}")
+}
+
+fn check_text() -> String {
+    fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join(CHECK)).unwrap()
+}
+
+/// A made-up home, store, Claude Code folder and project (rate.py), and the stub as claude.
+struct Case {
+    base: PathBuf,
+}
+
+impl Case {
+    fn new(name: &str) -> Case {
+        // the real claude must not be on the PATH the program gets
+        for d in SYSTEM_PATH.split(':') {
+            assert!(!Path::new(d).join("claude").exists(), "{d}/claude exists: these tests would find it");
+        }
+        let base = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("start-{}-{name}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        for sub in ["store", "proj", "fakehome", "stub"] {
+            fs::create_dir_all(base.join(sub)).unwrap();
+        }
+        let c = Case { base: fs::canonicalize(&base).unwrap() };
+        fs::write(c.proj().join("rate.py"), "RATE = 7\n").unwrap();
+        fs::write(c.base.join("stub").join("claude"), STUB).unwrap();
+        fs::set_permissions(c.base.join("stub").join("claude"), fs::Permissions::from_mode(0o755)).unwrap();
+        c
+    }
+
+    fn proj(&self) -> PathBuf {
+        self.base.join("proj")
+    }
+
+    /// Claude Code's folder.
+    fn claude(&self) -> PathBuf {
+        self.base.join("claude")
+    }
+
+    /// `fewer ARGS` in the project at the made-up time `now`, with a clean environment.
+    fn cmd(&self, args: &[&str], now: i64) -> Command {
+        let mut c = Command::new(BIN);
+        c.args(args)
+            .env_clear()
+            .env("FEWER_DEV", "1")
+            .env("PATH", SYSTEM_PATH)
+            .env("HOME", self.base.join("fakehome"))
+            .env("FEWER_HOME", self.base.join("store"))
+            .env("FEWER_CLAUDE_DIR", self.claude())
+            .env("FEWER_CLAUDE_BIN", self.base.join("stub").join("claude"))
+            .env("FEWER_NOW", now.to_string())
+            .current_dir(self.proj())
+            .stdin(Stdio::null());
+        c
+    }
+
+    /// What `fewer hook WHICH` prints for an input with these fields (after the chat's own).
+    fn hook(&self, which: &str, fields: &str) -> String {
+        let path = |p: &Path| q(&p.to_string_lossy());
+        let input = format!("{{\"session_id\":\"start-cli\",\"transcript_path\":\"{}\",\"cwd\":\"{}\",{fields}}}", path(&self.base.join("chat.jsonl")), path(&self.proj()));
+        let mut child = self.cmd(&["hook", which], NOW).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+        child.stdin.take().unwrap().write_all(input.as_bytes()).unwrap();
+        let out = child.wait_with_output().unwrap();
+        assert!(out.status.success(), "hook {which}: {out:?}");
+        String::from_utf8(out.stdout).unwrap()
+    }
+
+    /// The context `fewer hook start` gives a new chat of the project.
+    fn start(&self) -> String {
+        str_of(&self.hook("start", "\"hook_event_name\":\"SessionStart\",\"source\":\"startup\""), "additionalContext")
+    }
+
+    fn done(self) {
+        // the program never wrote into HOME
+        assert_eq!(fs::read_dir(self.base.join("fakehome")).unwrap().count(), 0);
+        fs::remove_dir_all(&self.base).unwrap();
+    }
+}
+
+fn text(o: &Output) -> String {
+    format!("{:?}\n{}\n{}", o.status, String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr))
+}
+
+#[test]
+fn the_agents_files_are_the_same_bytes_a_day_later_and_in_another_home() {
+    let files = ["fewer-lean.md", "fewer-lean-workflow.md", "fewer-worker.md"];
+    let written: Vec<Vec<String>> = [("first", NOW), ("a-day-on", NOW + DAY + MINUTE)]
+        .iter()
+        .map(|(name, now)| {
+            let c = Case::new(name);
+            let out = c.cmd(&["install", "claude", "--yes", "--no-plugin"], *now).output().unwrap();
+            assert!(out.status.success(), "{}", text(&out));
+            let texts: Vec<String> = files.iter().map(|f| fs::read_to_string(c.claude().join("agents").join(f)).unwrap_or_else(|e| panic!("{f}: {e}\n{}", text(&out)))).collect();
+            c.done();
+            texts
+        })
+        .collect();
+    // no time, no home and no store in them: the main chat's system prompt, a workflow's and a
+    // helper's are the same bytes in every install of this fewer
+    for (f, (a, b)) in files.iter().zip(written[0].iter().zip(&written[1])) {
+        assert!(a == b, "{f} differs between two installs:\n{a}\n----\n{b}");
+        // (its rules begin with fewer's mark, which the check looks for at the start of the
+        // system prompt's last block)
+        assert!(a.contains(&format!("\n---\n{LEAN}\n")), "{f}: {a}");
+    }
+    assert!(check_text().contains(&format!("\nLEAN = \"{LEAN}\"\n")), "{CHECK} does not look for the mark fewer writes");
+}
+
+#[test]
+fn every_line_the_start_hook_gives_a_new_chat_is_one_the_check_names() {
+    // the check's list of a chat's own lines is this test's, in its order
+    let check = check_text();
+    let block = check.split("\nOWN = [\n").nth(1).and_then(|rest| rest.split("\n]\n").next()).unwrap_or_else(|| panic!("{CHECK} has no OWN list"));
+    let listed: Vec<&str> = block.lines().collect();
+    assert_eq!(listed.len(), OWN.len(), "{CHECK} names {} lines, this test {}: {listed:?}", listed.len(), OWN.len());
+    assert!(check.contains(&format!("\nCARD = \"{CARD}\"\n")), "{CHECK} does not name the card's heading as fewer writes it");
+    for (line, start) in listed.iter().zip(OWN) {
+        let named = if start == CARD { ", CARD),".to_string() } else { format!(", \"{start}\"),") };
+        assert!(line.starts_with("    (\"") && line.ends_with(&named), "{CHECK} names {line:?} where this test has {start:?}");
+    }
+    let c = Case::new("card");
+    let named = |context: &str| {
+        for line in context.lines() {
+            assert!(OWN.iter().any(|start| line.starts_with(start)), "a line of the start's context that {CHECK} does not name: {line:?} in\n{context}");
+        }
+    };
+    // a project fewer holds nothing of: the folder at a glance alone
+    let context = c.start();
+    assert!(context.starts_with("this folder (1 entries): rate.py 9 B") && context.lines().count() == 1, "{context}");
+    named(&context);
+    // with runs: one that fails, one that failed and passes again
+    let run = |command: &str| c.cmd(&["run", "--short", "--", "sh", "-c", command], NOW).stdout(Stdio::null()).stderr(Stdio::null()).status().unwrap();
+    run("exit 3");
+    run("test -f flag");
+    fs::write(c.proj().join("flag"), "").unwrap();
+    run("test -f flag");
+    let context = c.start();
+    let lines: Vec<&str> = context.lines().collect();
+    assert_eq!(lines[0], CARD, "{context}");
+    for start in ["history of ", "failing now (1):", "  sh -c exit 3: ", "passing again:", "  sh -c test -f flag: ok at ", "last runs: ", "more: history with ", "all shown", "this folder (2 entries): "] {
+        assert!(lines.iter().any(|l| l.starts_with(start)), "no line begins with {start:?} in\n{context}");
+    }
+    named(&context);
+    c.done();
+}
+
+#[test]
+fn the_words_the_check_looks_for_are_the_ones_the_hooks_write() {
+    let c = Case::new("words");
+    let check = check_text();
+    // read-ahead for the person's message
+    let ahead = str_of(&c.hook("ahead", "\"hook_event_name\":\"UserPromptSubmit\",\"prompt\":\"what is RATE in rate.py?\""), "additionalContext");
+    assert!(ahead.starts_with(AHEAD) && ahead.contains("\n1 RATE = 7\n"), "{ahead}");
+    // a helper's job: the job, the recipe, then what the job names read ahead
+    let job = str_of(&c.hook("agent-job", "\"hook_event_name\":\"PreToolUse\",\"tool_name\":\"Agent\",\"permission_mode\":\"default\",\"tool_input\":{\"description\":\"a look\",\"prompt\":\"read rate.py and say what RATE is.\",\"subagent_type\":\"general-purpose\"}"), "prompt");
+    let (at_recipe, at_ahead) = (job.find(RECIPE), job.find(AHEAD_JOB));
+    assert!(job.starts_with("read rate.py and say what RATE is.\n\n") && at_recipe.is_some() && at_recipe < at_ahead && job.contains("\n1 RATE = 7\n") && !job.contains(JOB_KEY), "{job}");
+    // a helper of Claude Code's own kind: fewer's tool lines
+    let lines = str_of(&c.hook("subagent-start", "\"hook_event_name\":\"SubagentStart\",\"agent_type\":\"general-purpose\""), "additionalContext");
+    assert!(lines.starts_with(AGENT_LINES), "{lines}");
+    // with short_report on, a job about two files is asked for the helper's notes, with the job's
+    // key (from the person's message, in the chat's file): in the job too, after the recipe
+    fs::write(c.proj().join("tax.py"), "TAX = 3\n").unwrap();
+    fs::write(c.base.join("chat.jsonl"), "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"have a helper say what RATE and TAX are in rate.py and tax.py\"}}\n").unwrap();
+    fs::write(c.base.join("store").join("config"), "short_report = on\n").unwrap();
+    let job = str_of(&c.hook("agent-job", "\"hook_event_name\":\"PreToolUse\",\"tool_name\":\"Agent\",\"permission_mode\":\"default\",\"tool_input\":{\"description\":\"a look\",\"prompt\":\"read rate.py and tax.py and say what RATE and TAX are.\",\"subagent_type\":\"general-purpose\"}"), "prompt");
+    assert!(job.find(RECIPE) < job.find(JOB_KEY) && job.find(JOB_KEY) < job.find(AHEAD_JOB), "{job}");
+    for (name, words) in [("AHEAD", AHEAD), ("AHEAD_JOB", AHEAD_JOB), ("RECIPE", RECIPE), ("JOB_KEY", JOB_KEY), ("AGENT_LINES", AGENT_LINES)] {
+        assert!(check.contains(&format!("\n{name} = \"{words}\"\n")), "{CHECK} does not look for {name} as fewer writes it: {words}");
+    }
+    c.done();
+}
