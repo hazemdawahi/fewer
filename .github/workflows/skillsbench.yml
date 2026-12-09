@@ -44,20 +44,10 @@ on:
           - key
           - token
         default: key
-  # (TEMPORARY, taken out again in the next commit: the free wiring check started by a push of
-  # rel13-j's marker file, since a run by hand needs the file on the default branch first; a run
-  # started so is the wiring check and nothing else: the plan and the trials, the only job a login
-  # can reach, run by hand only)
-  push:
-    branches:
-      - rel13-j
-    paths:
-      - bench/skb/wiring.trigger
 permissions:
   contents: read
 jobs:
   plan:
-    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
@@ -87,39 +77,8 @@ jobs:
         with:
           name: fewer-bin
           path: ${{ runner.temp }}/fewer-bin
-  wiring-by-push:
-    # (TEMPORARY, with the push above: bench/skb/wiring.py, one task's Fewer side against a
-    # made-up API on the runner; no login named anywhere in the job)
-    if: github.event_name == 'push'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 120
-    steps:
-      - uses: actions/checkout@v4
-      - name: Build Fewer (Linux, static, as the release builds it)
-        run: |
-          sudo apt-get update && sudo apt-get install -y musl-tools
-          rustup target add x86_64-unknown-linux-musl
-          cargo build --release --locked --target x86_64-unknown-linux-musl
-          (cd search && cargo build --release --locked --target x86_64-unknown-linux-musl)
-          mkdir -p "$RUNNER_TEMP/fewer-bin"
-          cp target/x86_64-unknown-linux-musl/release/fewer-pack search/target/x86_64-unknown-linux-musl/release/fewer "$RUNNER_TEMP/fewer-bin/"
-          "$RUNNER_TEMP/fewer-bin/fewer" --version
-      - name: uv
-        run: |
-          curl -LsSf https://astral.sh/uv/install.sh | sh
-          echo "$HOME/.local/bin" >>"$GITHUB_PATH"
-      - name: The wiring check
-        env:
-          FEWER_BIN: ${{ runner.temp }}/fewer-bin
-        run: python3 bench/skb/wiring.py
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: skb-wiring
-          path: ${{ runner.temp }}/skb/out
   trial:
     needs: plan
-    if: github.event_name == 'workflow_dispatch'
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}

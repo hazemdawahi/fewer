@@ -376,7 +376,10 @@ are fetched at pinned commits and never kept here.
   limit; `token`: CLAUDE_CODE_OAUTH_TOKEN). The login reaches only the step that runs the trial and
   the step that cuts it out of every result file before the upload. One trial a job.
   By hand on a machine with Docker: `bash bench/skb/run.sh SIDE TASK [RUN]`, then
-  `python3 bench/skb/stats.py RECORDS`.
+  `python3 bench/skb/stats.py RECORDS`. The free wiring check, before any paid step on a new build:
+  `FEWER_BIN=DIR python3 bench/skb/wiring.py [TASK]` (one task's Fewer side through run.sh against
+  a made-up API: Fewer's start in the first request, the plugin's hooks in the container, the
+  record stats.py reads, a helper's tokens and dollars counted; no login, no model).
 - **What it costs** (JetBrains' own bills, at today's Sonnet 5 prices): `oracle` nothing, `ten` about
   $9, `ten3` about $26, `pass` about $76 at low effort (about $169 at medium, $208 at high). No trial
   has a cap of its own (JetBrains had none): the key's spend limit is the hard stop.
