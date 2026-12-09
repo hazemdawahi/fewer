@@ -24,11 +24,13 @@ REPO_URL = "https://github.com/hazemdawahi/fewer"
 KINDS = [
     ("long", "Long reviews", "review 20 files one by one, in one long chat", ("T9",), "fewer"),
     ("everyday", "Everyday jobs", "the 9 everyday jobs of the benchmark, together", tuple(bench.MAIN), "fewer"),
-    ("helpers", "Helper jobs", "long jobs with helpers (subagents and workflows), with Fewer's plugin", ("A1", "A2", "A3", "M1", "M2", "W1"), "fewer-plugin"),
-    ("coding", "Pure coding", "the two short coding jobs: fix a bug and run its test, find why the tests fail", ("T1", "T6"), "fewer"),
+    # (the helper jobs measured for 1.3.0 with Claude Code alone beside them: A2, M1, M2, E1)
+    ("helpers", "Helper jobs", "jobs done by helpers: one helper for a whole job, four at once, a workflow of four, an Explore helper; with Fewer's plugin", ("A2", "M1", "M2", "E1"), "fewer-plugin"),
+    # (named for what it is: the benchmark's two short coding jobs, its weakest rows; not a coding benchmark)
+    ("coding", "Short coding jobs", "the two short coding jobs: fix a bug and run its test, find why the tests fail", ("T1", "T6"), "fewer"),
 ]
-# What a visitor can pick instead of typing: list prices (inputs, not measurements).
-PLANS = [("pro", "Pro", 20), ("max5", "Max 5x", 100), ("max20", "Max 20x", 200)]
+# No list of plans to pick from: a plan's price is not ours to state, so the visitor types their own number.
+PLANS = []
 DEFAULTS = dict(spend=100, mix=dict(long=25, everyday=25, helpers=25, coding=25))
 # Copied from assets/ into site/assets/ when they are there (by file name: a new logo changes the site with no edit here).
 COPY = ["logo-light.svg", "logo-dark.svg", "logo-mark-light.svg", "logo-mark-dark.svg", "logo-small-light.svg", "logo-small-dark.svg",

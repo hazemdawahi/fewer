@@ -35,8 +35,6 @@
   <div class="inputs">
     <label for="spend">You spend on Claude Code a month, in dollars</label>
     <div class="spend"><span aria-hidden="true">$</span><input id="spend" type="number" min="0" step="1" inputmode="decimal"></div>
-    <label for="plan">or pick a plan</label>
-    <select id="plan"><option value="">your own number</option></select>
   </div>
   <h3>Your mix of work</h3>
   <p class="small">The four sliders always add up to a whole.</p>
@@ -84,7 +82,7 @@
   </div>
 
   <div id="answer" class="answer" aria-live="polite"></div>
-  <p class="small">Every number comes from the benchmark's measured jobs, below, and only from those: a kind of work with no measured row says "not measured yet" and is left out of the sum. Your own saving depends on your own work: <code>fewer tokens</code> says yours. Dollars are Claude Code's own list prices; plan prices are list prices to start from, so type your own if they differ.</p>
+  <p class="small">Every number comes from the benchmark's measured jobs, below, and only from those: a kind of work with no measured row says "not measured yet" and is left out of the sum. Your own saving depends on your own work: <code>fewer tokens</code> says yours. Dollars are at Claude Code's own list prices.</p>
 </section>
 
 <section id="benchmark" class="card wide">
@@ -182,7 +180,7 @@
    "usd_less": 84
   },
   {
-   "about": "long jobs with helpers (subagents and workflows), with Fewer's plugin",
+   "about": "jobs done by helpers: one helper for a whole job, four at once, a workflow of four, an Explore helper; with Fewer's plugin",
    "id": "helpers",
    "label": "Helper jobs",
    "measured": false
@@ -191,7 +189,7 @@
    "about": "the two short coding jobs: fix a bug and run its test, find why the tests fail",
    "id": "coding",
    "jobs": 2,
-   "label": "Pure coding",
+   "label": "Short coding jobs",
    "measured": true,
    "ratio": 0.5078002805038547,
    "rounds": [
@@ -212,23 +210,7 @@
   "before-after": "One job, before and after: review 20 files one by one (a long chat). Claude Code alone: 633,204 tokens, $1.90, 39.7 s, 40 tool calls; With Fewer: 18,807 tokens, $0.062, 6.4 s, 0 tool calls. Same answer under both.",
   "headline": "Fewer in numbers: up to 97% fewer tokens on a long review; on the 9 everyday jobs together 86% fewer tokens, 84% less in dollars, 70% less time; 216 of 216 answers right. Claude Opus 5.5, Claude Code 2.1.332, measured on GitHub's machines: 216 real runs."
  },
- "plans": [
-  {
-   "id": "pro",
-   "label": "Pro",
-   "usd": 20
-  },
-  {
-   "id": "max5",
-   "label": "Max 5x",
-   "usd": 100
-  },
-  {
-   "id": "max20",
-   "label": "Max 20x",
-   "usd": 200
-  }
- ],
+ "plans": [],
  "rows": [
   {
    "name": "Review 20 files one by one (a long chat)",
