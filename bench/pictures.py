@@ -11,8 +11,12 @@ was right) and groups the runs by what the files say: setup.json's model and Cla
 a folder's name. The Fewer commits a group's folders name are said in the output, never split on (the
 pictures' small line names Fewer's version where every folder names the same one). A folder that holds
 another tool's setup (bench.OTHERS) is the tools' batch: its runs are drawn in the tools' picture only.
-A folder of runs made as the VS Code extension makes them (setup.json: sdk) is in no picture yet. A
+A folder of runs made as the VS Code extension makes them (setup.json: sdk) is in no picture: it gives
+the README's VS Code table only (VSCODE, n:vscode). A folder with no claude runs is a control: it gives
+the controls' README numbers only (CONTROLS). A
 folder with a run that ended in an error is left out of every number, and the output says why.
+SlopCodeBench is not bench.py's format: bench/scb/count.py's summaries of its runs sit beside the
+results folder (results-scb/*.json) and give README's n:scb-* numbers only (scb_numbers).
 bench.py's own load() and summed() do the adding; nothing is added up twice here. Standard library only.
 
 Every saving is said as each round's own (the range of the rounds), the bars as the runs' medians.
@@ -58,9 +62,25 @@ PICTURES = [
     # (the long review of the main page's rounds: need, the tasks a round must have run)
     dict(file="before-after", title="One job, before and after", draw="before_after", models=(OPUS,), tasks=("T9",), need=EVERYDAY, setups=("claude", "fewer")),
 ]
-# The controls: no picture, one README line each: each round's tokens of each setup (README: n:NAME-SETUP,
-# where SETUP is said without "fewer-": a1-plugin, a1-handoff100) and n:NAME-right
-CONTROLS = [dict(name="a1", model=OPUS, tasks=("A1",), setups=("fewer-plugin", "fewer-handoff100"))]
+# The controls (the folders with no claude runs: Round.kind "control"): no picture, one README line
+# each: each round's tokens of each setup (README: n:NAME-SETUP, where SETUP is said without "fewer-":
+# a1-plugin, a1-handoff100), the second setup against the first, each round, in tokens and in dollars
+# (n:NAME-tokens, n:NAME-dollars: "3% and 4% more") and the right answers (n:NAME-right)
+CONTROLS = [dict(name="a1", model=OPUS, tasks=("A1",), setups=("fewer-plugin", "fewer-handoff100")),
+            # (one helper unless the person says how many: the plugin against the same without that sentence)
+            dict(name="together", model=OPUS, tasks=("M1C",), setups=("fewer-plugin", "fewer-nosplit")),
+            # (helper_window = 100000 against the plugin's defaults)
+            dict(name="window", model=OPUS, tasks=("A2",), setups=("fewer-plugin", "fewer-window"))]
+# The VS Code way (the sdk folders): one row each of README's n:vscode table, from the folders whose name
+# starts with prefix and that ran task with claude and setup; of a list, the first whose folders are
+# there; a row whose folders are not there is left out. label: said after the job's name.
+VSCODE = [
+    [dict(prefix="w1-vscode-linux-", task="W1", setup="fewer-plugin", label=""),
+     dict(prefix="w1-vscode-busy-fresh-linux-", task="W1", setup="fewer-busy-fresh", label="with the fresh chat while work runs (`busy = fresh`)")],
+    [dict(prefix="w1-vscode-before-linux-", task="W1", setup="fewer-plugin", label="Fewer 1.3 before its new default")],
+    [dict(prefix="web-vscode-linux-", task="T22", setup="fewer-plugin", label="")],
+    [dict(prefix="web-vscode-linux-", task="T21", setup="fewer-plugin", label="")],
+]
 
 LIGHT = dict(ink="#1F2937", mute="#6B7280", bar="#D1D5DB", teal="#0D9488", rule="#E5E7EB", deep="#9CA3AF", mint="#5EEAD4", card="#F3F4F6")
 DARK = dict(ink="#E6EDF3", mute="#9CA3AF", bar="#484F58", teal="#2DD4BF", rule="#30363D", deep="#6E7681", mint="#115E59", card="#161B22")
@@ -100,7 +120,8 @@ class Round:
     """One work folder: its setup.json, its runs (bench.load where it has facts.json, else each run's own
     _score), the runs that ended in an error (a round with one is not clean) and its kind: "sdk"
     (setup.json: sdk), "rules" (setup.json: claude_md, the runs made with the project's CLAUDE.md
-    loaded), "tools" (it holds another tool's setup: the tools' batch) or "plain"."""
+    loaded), "tools" (it holds another tool's setup: the tools' batch), "control" (no claude runs:
+    CONTROLS) or "plain"."""
 
     def __init__(self, path):
         self.path = path
@@ -121,8 +142,9 @@ class Round:
             if res.get("error") or res.get("is_error"):
                 self.errors.append((fn[:-5], " ".join(str(res.get("error") or res.get("result") or "no message").split())))
         self.clean = not self.errors
+        setups = set(s for _, s in self.raw)
         self.kind = ("sdk" if self.setup.get("sdk") else "rules" if self.setup.get("claude_md")
-                     else "tools" if set(s for _, s in self.raw) & set(bench.OTHERS) else "plain")
+                     else "tools" if setups & set(bench.OTHERS) else "control" if "claude" not in setups else "plain")
 
     def right(self, task, res):
         """Whether one run was right: checked again against facts.json where the folder has one, else its own _score."""
@@ -159,7 +181,8 @@ class Round:
 
 
 def scan(results):
-    """Every work folder under RESULTS (one with results/): (rounds, notes)."""
+    """Every work folder under RESULTS (one with results/): (rounds, notes). The clean sdk and control
+    rounds are in rounds too, of their own kind: a Group of a picture never takes them."""
     rounds, notes, sdk, rules = [], [], [], []
     for d in sorted(glob.glob(os.path.join(results, "*"))):
         if not os.path.isdir(os.path.join(d, "results")):
@@ -167,9 +190,10 @@ def scan(results):
         r = Round(d)
         if not r.model or not r.version:
             notes.append("%s: no model or Claude Code version in its setup.json: left out" % r.name)
-        elif r.kind == "sdk":
+            continue
+        if r.kind == "sdk":
             sdk.append(r.name)
-        elif r.kind == "rules":
+        if r.kind == "rules":
             # (bench.py --claude-md: "not the main page's numbers", so never pooled with them)
             rules.append(r.name)
         elif not r.clean:
@@ -186,7 +210,7 @@ def scan(results):
 
 
 class Group:
-    """The clean rounds of one model and one kind ("plain", or "tools": the tools' batch), of one Claude
+    """The clean rounds of one model and one kind ("plain", "tools": the tools' batch, "control", "sdk"), of one Claude
     Code version (the one with most runs), whatever Fewer commit made them: their runs together."""
 
     def __init__(self, model, rounds, notes, kind="plain"):
@@ -279,7 +303,7 @@ def rng(vals, suffix="%"):
 
 
 def slurp(path, as_json=False):
-    with open(path) as fh:
+    with open(path, encoding="utf-8") as fh:
         return json.load(fh) if as_json else fh.read()
 
 
@@ -810,7 +834,8 @@ MAIN_STYLE = ("main",)
 NUMBER_NAMES = ("t9-tokens", "t9-sessions", "tasks-count", "runs-each", "rounds-tokens", "dollars-less", "main-right", "t6-tokens", "t1-tokens",
                 "claude-code-version", "model-name", "plugin-within", "plugin-right", "models-dollars", "tools-runs") + tuple(
     "%s-%s" % (m, k) for m in ("opus", "sonnet", "haiku", "fable") for k in ("tokens", "right", "rounds")) + tuple(
-    "%s-%s" % (c["name"], k) for c in CONTROLS for k in tuple(s.replace("fewer-", "") for s in c["setups"]) + ("right",))
+    "%s-%s" % (c["name"], k) for c in CONTROLS for k in tuple(s.replace("fewer-", "") for s in c["setups"]) + ("tokens", "dollars", "right")) + ("vscode",) + (
+    "scb-5-tokens", "scb-5-dollars", "scb-8-tokens", "scb-8-dollars", "scb-tests")
 
 
 def right_words(ok, n):
@@ -863,16 +888,125 @@ def control_numbers(rounds, msgs):
     """The controls' numbers (CONTROLS): each round's tokens of each setup, in the folders' order, and the right answers."""
     out = dict()
     for c in CONTROLS:
-        g = Group(c["model"], rounds, [], "plain").only(c["tasks"], c["setups"])
+        g = Group(c["model"], rounds, [], "control").only(c["tasks"], c["setups"])
         if not g.rounds:
             msgs.append("controls %s: not in the results (%s against %s on %s)" % (c["name"], c["setups"][0], c["setups"][1], ", ".join(c["tasks"])))
             continue
+        first, second = c["setups"]
+        meds = []
         for s in c["setups"]:
             out["%s-%s" % (c["name"], s.replace("fewer-", ""))] = " and ".join(kilo(bench.summed(r.got, c["tasks"], s)) for r in g.rounds)
-        out["%s-right" % c["name"]] = right_words(*g.right(c["tasks"], c["setups"]))
-        msgs.append("controls %s: from %s (%s, %d runs: %s; %s)" % (c["name"], short_name(g.model), rounds_word(len(g.rounds)), g.runs(c["tasks"], c["setups"]),
-                                                               ", ".join(r.name for r in g.rounds), g.made_say()))
+            meds.append("%s %s" % (s, out["%s-%s" % (c["name"], s.replace("fewer-", ""))]))
+        for k, field, less in (("tokens", bench.TOKENS, "fewer"), ("dollars", bench.DOLLARS, "less")):
+            out["%s-%s" % (c["name"], k)] = more_words([100 * (bench.summed(r.got, c["tasks"], second, field) / bench.summed(r.got, c["tasks"], first, field) - 1)
+                                                        for r in g.rounds], less)
+        rights = [g.right(c["tasks"], (s,)) for s in c["setups"]]
+        out["%s-right" % c["name"]] = (right_words(*g.right(c["tasks"], c["setups"])) if all(ok == n for ok, n in rights)
+                                       else "%d of %d answers right against %d of %d" % (rights[0] + rights[1]))
+        msgs.append("controls %s: from %s (%s, %d runs: %s; %s): the medians, each round: %s; %s against %s, each round: %s in tokens, %s in dollars; right: %s" % (
+            c["name"], short_name(g.model), rounds_word(len(g.rounds)), g.runs(c["tasks"], c["setups"]), ", ".join(r.name for r in g.rounds), g.made_say(),
+            ", ".join(meds), second, first, out["%s-tokens" % c["name"]], out["%s-dollars" % c["name"]],
+            ", ".join("%s %d of %d" % ((s,) + x) for s, x in zip(c["setups"], rights))))
     return out
+
+
+def more_words(vals, less):
+    """Each round's percent of one setup over another: 3.1, 4.0 -> "3% and 4% more"; LESS: the word of a
+    decrease ("fewer", "less"), said for each round where the rounds differ in it; under half a percent: "the same"."""
+    ps = [round(v) for v in vals]
+    ws = ["the same" if p == 0 else "more" if p > 0 else less for p in ps]
+    if len(set(ws)) == 1:
+        return ws[0] if ps[0] == 0 else "%s %s" % (" and ".join("%d%%" % abs(p) for p in ps), ws[0])
+    return " and ".join(w if p == 0 else "%d%% %s" % (abs(p), w) for p, w in zip(ps, ws))
+
+
+def each_round(vals):
+    """Each round's saving in percent: 42.4, 41.6 -> "42% and 42%"; a round that spent more: "5% more"."""
+    return " and ".join("%d%%" % round(v) if round(v) >= 0 else "%d%% more" % -round(v) for v in vals)
+
+
+def vscode_numbers(rounds, msgs):
+    """README's n:vscode table (VSCODE): one row a job, from the sdk folders of its name."""
+    g = Group(OPUS, rounds, [], "sdk")
+    lines, said = [], []
+    for alts in VSCODE:
+        for v in alts:
+            t, s = v["task"], v["setup"]
+            sub = copy.copy(g)
+            sub.rounds = [r for r in g.rounds if r.name.startswith(v["prefix"]) and all(r.got.get((t, x)) for x in ("claude", s))]
+            if not sub.rounds:
+                continue
+            sub._pool()
+            ns = sorted(set(len(r.got[(t, x)]) for r in sub.rounds for x in ("claude", s)))
+            lines.append("| %s | %s | %s | %s (%s) | %d of %d alone, %d of %d with Fewer |" % (
+                (bench.NAMES.get(t, t) + (", " + v["label"] if v["label"] else ""), each_round(per_round(sub, (t,), s)), each_round(per_round(sub, (t,), s, bench.DOLLARS)),
+                 " to ".join(str(n) for n in ns), rounds_word(len(sub.rounds))) + sub.right((t,), ("claude",)) + sub.right((t,), (s,))))
+            said.append("%s with %s: %s" % (t, s, ", ".join(r.name for r in sub.rounds)))
+            break
+    if not lines:
+        msgs.append("vscode: not in the results")
+        return dict(vscode=None)
+    msgs.append("vscode: the table from %s, Claude Code %s (%s; %s)" % (short_name(g.model), g.version, "; ".join(said), g.made_say()))
+    head = ["| Job, the VS Code way | Fewer tokens, each round | Less in dollars, each round | Runs a round | Answers right |", "|---|---|---|---|---|"]
+    return dict(vscode="\n\n" + "\n".join(head + lines) + "\n\n")
+
+
+def less_words(alone, mine):
+    p = pct(alone, mine)
+    return "%d%%" % p if p >= 0 else "%d%% more" % -p
+
+
+def and_words(xs):
+    return xs[0] if len(xs) == 1 else ", ".join(xs[:-1]) + " and " + xs[-1]
+
+
+def scb_numbers(results, msgs):
+    """README's n:scb-* numbers from bench/scb/count.py's summaries beside the results folder (results-scb/*.json,
+    one a SlopCodeBench run; tokens from the chat's records), never pooled with bench.py's folders: scb-5-tokens:
+    fewer tokens over checkpoints 1 to 5, each run (the runs of fewer checkpoints first), and scb-5-dollars, each
+    said as less or more; scb-8-tokens and scb-8-dollars: the runs of 8 checkpoints, all 8; scb-tests: the tests
+    passed, checkpoint by checkpoint."""
+    out = dict((k, None) for k in NUMBER_NAMES if k.startswith("scb-"))
+    folder = os.path.join(os.path.dirname(os.path.abspath(results)), "results-scb")
+    runs = sorted((slurp(p, as_json=True) for p in glob.glob(os.path.join(folder, "*.json"))), key=lambda s: (s["checkpoints"], str(s["run"])))
+    if not runs:
+        msgs.append("scb: not in the results (no summary in %s)" % os.path.basename(folder))
+        return out
+    first = lambda s, side, field, n: sum(s[side][field][:n])
+    five = [s for s in runs if s["checkpoints"] >= 5]
+    if five:
+        out["scb-5-tokens"] = and_words([less_words(first(s, "alone", "tokens", 5), first(s, "fewer", "tokens", 5)) for s in five])
+        less_more = lambda w: w if w.endswith("more") else w + " less"
+        out["scb-5-dollars"] = and_words([less_more(less_words(first(s, "alone", "usd", 5), first(s, "fewer", "usd", 5))) for s in five])
+    eight = [s for s in runs if s["checkpoints"] == 8]
+    if eight:
+        out["scb-8-tokens"] = and_words([less_words(first(s, "alone", "tokens", 8), first(s, "fewer", "tokens", 8)) for s in eight])
+        out["scb-8-dollars"] = and_words([less_words(first(s, "alone", "usd", 8), first(s, "fewer", "usd", 8)) for s in eight])
+    pairs = [(a, f) for s in runs for a, f in zip(s["alone"]["passed"], s["fewer"]["passed"])]
+    more, fewer = sum(1 for a, f in pairs if f > a), sum(1 for a, f in pairs if f < a)
+    if fewer:
+        out["scb-tests"] = "Fewer's program passed more tests at %d checkpoints, as many at %d and fewer at %d" % (more, len(pairs) - more - fewer, fewer)
+    elif more:
+        out["scb-tests"] = "Fewer's program passed as many tests or more at all %d checkpoints (more at %d of them)" % (len(pairs), more)
+    else:
+        out["scb-tests"] = "Fewer's program passed as many tests at all %d checkpoints" % len(pairs)
+    msgs.append("scb: from bench/scb/count.py's summaries (%s): %s" % ("; ".join("run %s, %d checkpoints" % (s["run"], s["checkpoints"]) for s in runs),
+                                                                       "; ".join("%s: %s" % (k, v) for k, v in sorted(out.items()) if v is not None)))
+    return out
+
+
+def each_from(g, tasks, setups):
+    """Which folders each job came from: "A2, M1, E1: helpers-linux-1, helpers-linux-2; M2: m2-linux-1, m2-linux-2"."""
+    by = []
+    for t in tasks:
+        names = ", ".join(r.name for r in g.of_rounds((t,), setups))
+        for b in by:
+            if b[0] == names:
+                b[1].append(t)
+                break
+        else:
+            by.append((names, [t]))
+    return "; ".join("%s: %s" % (", ".join(ts), names) for names, ts in by)
 
 
 MARK = re.compile(r"<!--n:([a-z0-9-]+)-->(.*?)<!--/n-->", re.S)
@@ -931,9 +1065,12 @@ def build(results, root):
         for g in groups:
             if len(g.rounds) == 1 and e["draw"] in ("models", "tools", "fable", "tasks"):
                 msgs.append("%s: %s has one round only" % (e["file"], short_name(g.model)))
-        msgs.append("%s: drawn from %s" % (e["file"], "; ".join("%s (%d round%s, %d runs: %s; %s)" % (
-            short_name(g.model), len(g.rounds), "" if len(g.rounds) == 1 else "s", g.runs(tasks, e["setups"]), ", ".join(r.name for r in g.rounds), g.made_say()) for g in groups)))
+        msgs.append("%s: drawn from %s%s" % (e["file"], "; ".join("%s (%d round%s, %d runs: %s; %s)" % (
+            short_name(g.model), len(g.rounds), "" if len(g.rounds) == 1 else "s", g.runs(tasks, e["setups"]), ", ".join(r.name for r in g.rounds), g.made_say()) for g in groups),
+            "; each job from its own folders: " + each_from(groups[0], tasks, e["setups"]) if e.get("each") else ""))
     ctl = control_numbers(rounds, msgs)
+    ctl.update(vscode_numbers(rounds, msgs))
+    ctl.update(scb_numbers(results, msgs))
     rp = os.path.join(root, "README.md")
     if os.path.exists(rp):
         text = slurp(rp)
@@ -958,11 +1095,11 @@ def main(argv):
         if old != text:
             differs.append(path)
             if not check:
-                with open(path, "w") as fh:
+                with open(path, "w", encoding="utf-8", newline="\n") as fh:
                     fh.write(text)
     for m in msgs:
         print(m)
-    rel = lambda p: os.path.relpath(p, root)
+    rel = lambda p: os.path.relpath(p, root).replace(os.sep, "/")
     site = os.path.join(root, "site", "build.py")
     site_args = [sys.executable, site, "--results", results, "--root", root]
     if check:

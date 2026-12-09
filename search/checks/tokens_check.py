@@ -36,6 +36,9 @@ new scratch folder.
 """
 import importlib.util, json, os, re, subprocess, sys
 
+# (1.3) the card's first line for all projects when no chat of the last 7 days is there to count
+NONE7 = "  fewer has no chat of yours to count in the last 7 days yet: use Claude Code as usual, then look again"
+
 if len(sys.argv) != 4:
     raise SystemExit(__doc__)
 SEARCH, PACK, WORK = (os.path.abspath(a) for a in sys.argv[1:4])
@@ -416,6 +419,12 @@ for args, split, label in ((["tokens", "--here"], "2026-11-23T18:00:00", "split 
     since = "%s, %s%s" % ("1 chat" if a["sessions"] == 1 else g(a["sessions"]) + " chats", "1 message" if a["messages"] == 1 else g(a["messages"]) + " messages",
                           "; a new chat starts at %s tokens" % g(starts[len(starts) // 2]) if starts else "")
     lines = r.stdout.split("\n")
+    # (1.3: for all projects the card's first line is what Fewer saved in the last 7 days, counted
+    # (saved.rs; its own check: saved_check.py): these chats are older, so it has none to count;
+    # then the card as before)
+    o = 1 if label == "everything" else 0
+    ok(o == 0 or lines[1] == NONE7, "%s: what Fewer saved, first: %r" % (label, lines[1]))
+    lines = lines[:1] + lines[1 + o:]
     ok(r.stdout.startswith("fewer: your Claude Code tokens, ") and lines[1].startswith("  too few chats before ") and lines[1].endswith(" to compare yet (%d; it needs 10)" % b["sessions"])
        and lines[2].startswith("  since ") and lines[2].endswith(since) and lines[3] == "  same tasks with and without fewer, on clean machines: 86% fewer (github.com/hazemdawahi/fewer#benchmark)"
        and " tokens per message you send since " not in r.stdout and "UTC" not in r.stdout and "API" not in r.stdout
@@ -911,6 +920,13 @@ cardC = card_of(envC)
 print(cardC[1])
 rows_are(cardC[1], wantC, "(C) an unfair comparison")
 linesC = cardC[1].split("\n")
+ok(linesC[1] == NONE7, "(C) what Fewer saved, first: %r" % linesC[1])
+linesC = linesC[:1] + linesC[2:]
+# (1.3) --json: every number of the card: none to count in the last 7 days, each side's chats and
+# tokens as Python counts them, and no comparison, as it is not fair
+jC = json.loads(subprocess.run([SEARCH, "tokens", "--json"], cwd=PROJ, env=envC, capture_output=True, text=True).stdout or "{}")
+ok((jC.get("saved") or {}).get("chats") == 0 and (jC.get("after") or {}).get("chats") == wantC[1]["sessions"] and (jC.get("after") or {}).get("tokens") == wantC[1]["tokens"] and jC.get("compared") is None,
+   "(C) --json: the card's numbers: %r" % jC)
 whyC = "  no before-and-after percent: one chat holds %d%% of the messages compared with fewer, so the percent would be that chat's, not fewer's" % (12 * 100 // 22)
 whereC = ["  your chats themselves: %d%% of them, about %s re-read every reply" % (share_c, short_tokens(main_tok // main_n)),
           "  their helpers and workflow agents: %d%%, about %s every reply" % (100 - share_c, short_tokens(help_tok // len(helpC))),
@@ -962,6 +978,8 @@ cardD = card_of(envD)
 print(cardD[1])
 rows_are(cardD[1], wantD, "(D) a difference that is no saving")
 linesD = cardD[1].split("\n")
+ok(linesD[1] == NONE7, "(D) what Fewer saved, first: %r" % linesD[1])
+linesD = linesD[:1] + linesD[2:]
 ok(cardD[0] == 0 and re.fullmatch(r"  50% more tokens per message you send since .+, at the same point in a chat: 30,000 now, 20,000 before", linesD[1]) is not None
    and linesD[2:5] == ["  Claude answers a message in 1.0 replies now, 1.0 before", "  no saving shows in this comparison, of 40 messages", ""],
    "(D) more tokens a message with fewer: said, and that no saving shows:\n%s" % "\n".join(linesD[:6]))
@@ -973,6 +991,7 @@ ok(r.returncode == 1 and r.stdout == "" and r.stderr.startswith("fewer badge: no
 afterD = chats_d(800, "25T09", 10000)
 lessD = card_of(envD)
 linesD = lessD[1].split("\n")
+linesD = linesD[:1] + linesD[2:]
 ok(lessD[0] == 0 and re.fullmatch(r"  50% fewer tokens per message you send since .+, at the same point in a chat: 10,000 now, 20,000 before", linesD[1]) is not None
    and linesD[2:5] == ["  Claude answers a message in 1.0 replies now, 1.0 before", "  about %s tokens saved, in 40 messages" % short_tokens(40 * 10000), ""],
    "(D) fewer tokens a message with fewer: its percent and the tokens saved:\n%s" % "\n".join(linesD[:6]))

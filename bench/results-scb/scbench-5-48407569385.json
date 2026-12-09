@@ -1,0 +1,165 @@
+{
+ "alone": {
+  "checkpoint": [
+   1,
+   2,
+   3,
+   4,
+   5
+  ],
+  "folder": "claude_code-2.1.332_just-solve_none_20261209T2121",
+  "harness_output": [
+   9370,
+   5190,
+   17242,
+   7144,
+   11867
+  ],
+  "harness_tokens": [
+   167092,
+   203561,
+   316678,
+   365493,
+   365439
+  ],
+  "model": "opus-5.5",
+  "output": [
+   9370,
+   5190,
+   17242,
+   7144,
+   11867
+  ],
+  "passed": [
+   36,
+   99,
+   205,
+   430,
+   457
+  ],
+  "problem": "circuit_eval",
+  "replies": [
+   4,
+   5,
+   6,
+   8,
+   7
+  ],
+  "tokens": [
+   167092,
+   203561,
+   316678,
+   365493,
+   365439
+  ],
+  "total": [
+   36,
+   99,
+   205,
+   430,
+   457
+  ],
+  "totals": {
+   "harness_tokens": 1418263,
+   "output": 50813,
+   "passed_last": 457,
+   "replies": 30,
+   "tokens": 1418263,
+   "total_last": 457,
+   "usd": 2.261531
+  },
+  "usd": [
+   0.337407,
+   0.27687860000000003,
+   0.6551861999999999,
+   0.38884979999999997,
+   0.6032094
+  ]
+ },
+ "benchmark": "SlopCodeBench",
+ "checkpoints": 5,
+ "counted": "tokens: every assistant message id once in the chat's records (input + cache write + cache read), output apart; dollars and tests: checkpoint_results.jsonl",
+ "fewer": {
+  "checkpoint": [
+   1,
+   2,
+   3,
+   4,
+   5
+  ],
+  "folder": "claude_code-2.1.332_just-solve_none_20261209T2121",
+  "harness_output": [
+   8882,
+   4978,
+   17432,
+   6976,
+   11511
+  ],
+  "harness_tokens": [
+   47237,
+   121999,
+   367611,
+   137544,
+   235614
+  ],
+  "model": "opus-5.5",
+  "output": [
+   8882,
+   4978,
+   17432,
+   6976,
+   11511
+  ],
+  "passed": [
+   36,
+   99,
+   205,
+   430,
+   457
+  ],
+  "problem": "circuit_eval",
+  "replies": [
+   2,
+   5,
+   10,
+   4,
+   7
+  ],
+  "tokens": [
+   47237,
+   121999,
+   367611,
+   137544,
+   235614
+  ],
+  "total": [
+   36,
+   99,
+   205,
+   430,
+   457
+  ],
+  "totals": {
+   "harness_tokens": 910005,
+   "output": 49779,
+   "passed_last": 457,
+   "replies": 28,
+   "tokens": 910005,
+   "total_last": 457,
+   "usd": 2.322877
+  },
+  "usd": [
+   0.42053000000000007,
+   0.2623704,
+   0.7063125999999998,
+   0.409616,
+   0.5240478000000001
+  ]
+ },
+ "model": "opus-5.5",
+ "notes": [],
+ "problem": "circuit_eval",
+ "run": "48407569385",
+ "tokens_less": 35.8,
+ "usd_less": -2.7
+}
