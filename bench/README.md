@@ -86,6 +86,34 @@ If it hits your usage limit, it stops. Run the same command later and it picks u
 
 Claude answers a little differently every time, so expect numbers close to ours, not the same.
 
+## Other tools
+
+The same tasks can be run with five other tools, each on its defaults, in its latest release of
+2026-12-09 (not the main page's numbers). None is tuned for or against. Fetch them first, then
+name their setups, in a new folder:
+
+```sh
+python3 bench/bench.py tools ~/fewer-bench-tools
+python3 bench/bench.py run ~/fewer-bench-tools --setups claude,fewer,concise,rtk,caveman,headroom,context-mode
+```
+
+`tools WORK [SETUPS]` puts them in the folder's `tools`: all of them, or only those the setups
+you name need (`tools ~/fewer-bench-tools rtk,headroom`). They run only with a login token
+(`CLAUDE_CODE_OAUTH_TOKEN`, as above, or an `ANTHROPIC_API_KEY`): none of your own Claude Code is
+loaded then, so nothing of yours is touched. Each of their runs' results names its tool
+(`_tool`, such as `RTK 1.3.0`).
+
+| Setup | Tool | How the benchmark loads it |
+|---|---|---|
+| `concise` | Concise | Claude Code's own output style: `--settings {"outputStyle":"Concise"}`. |
+| `rtk` | RTK 1.3.0 | Its README's default edition, downloaded for your machine (checksum checked). `rtk init -g` is run in a made-up home; its PreToolUse Bash hook is loaded with `--settings`, its RTK.md given with `--append-system-prompt`, and `Bash(rtk:*)` is allowed. |
+| `caveman` | Caveman 5.1.0 | The Claude Code plugin of its README: the clone at tag v5.1.0, loaded with `--plugin-dir`. Needs Node.js 22.13 or later. |
+| `headroom` | Headroom 0.45.0 | `headroom-ai[all]` in a venv; its proxy is started on port 8799 (its usage reporting off) and Claude Code is pointed at it with `ANTHROPIC_BASE_URL`. Not yet through its README's `headroom wrap claude`: that comes in the next commit. |
+| `context-mode` | context-mode 2.2.11 | The npm package (checksum checked), loaded with `--plugin-dir`, its MCP server allowed; run without `--strict-mcp-config`, which would drop that server. Needs Node.js 24.15 or later. |
+
+On GitHub, the benchmark workflow fetches them itself. They were checked on a Mac only so far, so
+run them on Linux alone: `-f systems=linux -f setups=claude,fewer,concise,rtk,caveman,headroom,context-mode`.
+
 ## The tasks
 
 | | Task |

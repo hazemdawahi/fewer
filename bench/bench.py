@@ -126,10 +126,19 @@ OTHERS = {
 }
 OTHER_SETUPS = tuple(OTHERS)
 RTK_VERSION, CAVEMAN_TAG, HEADROOM_VERSION, CONTEXT_MODE_VERSION = "1.3.0", "v5.1.0", "0.45.0", "2.2.11"
+# (a run's result names its tool as OTHERS does, in "_tool": so the version said there is the one fetched)
+assert all(OTHERS[k].endswith(" " + v.lstrip("v")) for k, v in (("rtk", RTK_VERSION), ("caveman", CAVEMAN_TAG), ("headroom", HEADROOM_VERSION), ("context-mode", CONTEXT_MODE_VERSION)))
 # (RTK's download as its README's install takes it; "rtk-oss" is its Apache-2.0-only edition:
 # the same hook and filters. Headroom with the packages its README names for coding agents)
 RTK_EDITION, HEADROOM_EXTRAS = "rtk", "all"
 HEADROOM_PORT = 8799
+# (context-mode's tool comes from an MCP server its plugin starts, and --strict-mcp-config, which
+# every other run has, drops that server: the request then holds 12 tools, as Claude alone;
+# without the flag 13, the added one mcp__plugin_context-mode_context-mode__ctx_execute. So
+# these setups run without the flag. Nothing else comes in with it gone: the other tools run
+# only with a login token, where none of your own Claude Code is loaded, the made-up project
+# names no MCP server, and the claude.ai connectors are off in every run)
+OWN_MCP = ("context-mode",)
 # (not in the main page's numbers) "fewer-old": a chat begun with Fewer off (one short first
 # message, WARMUP), then reopened with Fewer on for the task. Claude Code keeps the setup a chat
 # began with, so such a chat gets Fewer's hooks but not its rules (checks/oldchat_check.py)
@@ -1648,7 +1657,9 @@ def run_all(work, tasks, runs, setups, model, claude, fewer, project, facts):
                 env["ENABLE_CLAUDEAI_MCP_SERVERS"] = "false"
                 # (a task's messages: one, or a long chat's many, each sent into the same chat)
                 msgs = LONG[t] if isinstance(LONG.get(t), list) else [TASKS.get(t) or LONG[t]]
-                args = [claude, "-p", msgs[0], "--output-format", "json", "--max-turns", TURNS.get(t, "30"), "--setting-sources", "project,local", "--strict-mcp-config", "--model", model]
+                # (--strict-mcp-config: no MCP server at all, a plugin's own neither, so the setups of
+                # OWN_MCP run without it; every other setup's arguments are as they were)
+                args = [claude, "-p", msgs[0], "--output-format", "json", "--max-turns", TURNS.get(t, "30"), "--setting-sources", "project,local"] + ([] if s in OWN_MCP else ["--strict-mcp-config"]) + ["--model", model]
                 first = None
                 if s.startswith("fewer"):
                     more, run_env = prepare_fewer(dest, store, fewer, claude, t in WEB, SHORT_WINDOW if s in SHORT_SETUPS else None, ALLOW_MORE.get(t, []), s in RULES_SETUPS, s in NOSUB_SETUPS)
@@ -1778,6 +1789,9 @@ def run_all(work, tasks, runs, setups, model, claude, fewer, project, facts):
                 # read from your own Claude Code's)
                 calls = [c for c in (calls_of(dict(session_id=x), own) for x in sids) if c is not None] if own else []
                 res["_calls"] = [c for cs in calls for c in cs] if calls else None
+                # (the other tool this run was made with, and its version: as OTHERS names it)
+                if s in OTHERS:
+                    res["_tool"] = OTHERS[s]
                 res["_score"] = score(t, res, facts) if not res.get("error") else "error: %s" % res["error"]
                 os.makedirs(os.path.dirname(out), exist_ok=True)
                 with open(out, "w") as f:
