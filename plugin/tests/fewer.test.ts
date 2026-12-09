@@ -2118,17 +2118,48 @@ test("the start: a request's tools keep their names, schemas and order, the same
   const continued = withCompactTools(request({ ...first, messages: [{ role: 'user', content: 'more' }], thread: { type: 'continue', previous_message_id: 'msg_1' } }))
   expect(toolsOf(later)).toBe(toolsOf(sent))
   expect(toolsOf(continued)).toBe(toolsOf(sent))
-  // (as it came, the very object: no line the table knows, no tool list, not JSON, a number a
-  // double does not hold, a GET, another address, a body of bytes, no body)
+  // (as it came, the very object: no line the table knows, no tool list, not JSON, a list, more
+  // after the object's end, a GET, another address, a body of bytes, no body)
   for (const same of [
     request({ ...first, tools: tools.slice(1) }),
     request({ ...first, tools: undefined }),
     request({ ...first, tools: 'Bash' }),
     request('{"tools": ['),
-    request(JSON.stringify(first).replace('{', '{"n":12345678901234567890,')),
+    request([first]),
+    request(`${JSON.stringify(first)} {}`),
     request(first, { method: 'GET' }),
     { ...e, url: 'https://api.anthropic.com/v1/messages/count_tokens' },
     { ...e, init: { ...e.init, body: { base64: 'e30=' } } },
     { url: e.url },
   ]) expect(withCompactTools(same as any)).toBe(same)
+})
+
+test("the start: only a description's own text is written anew, so nothing a chat holds decides how its tools are sent: a long fraction, a number JavaScript cannot hold, the body's own spacing and escapes", async () => {
+  const tools = [{ name: 'Bash', description: BASH_TEXT, input_schema: { type: 'object', properties: { timeout: { type: 'number', maximum: 9007199254740991 } } } }]
+  const sent = (body: string) => withCompactTools({ url: 'https://api.anthropic.com/v1/messages', init: { method: 'POST', body } } as any).init.body as string
+  const was = JSON.stringify(BASH_TEXT)
+  const now = JSON.stringify(compactDescription('Bash', BASH_TEXT))
+  expect(now.length < was.length).toBe(true)
+  const first = JSON.stringify({ model: 'claude-opus-5-5', messages: [{ role: 'user', content: 'go' }], tools })
+  expect(sent(first)).toBe(first.replace(was, now))
+  // (a later request of the chat holds a call whose number has 16 digits after its point, as a
+  // sum of fractions has: while the whole request was written anew, this one went as it came,
+  // its tools whole where the chat's requests before had them compact; seen with a real Claude
+  // Code, plugin_check.py)
+  const call = { type: 'tool_use', id: 'toolu_1', name: 'ToolSearch', input: { query: 'select:Read', max_results: 2.0000000000000004 } }
+  const later = JSON.stringify({ model: 'claude-opus-5-5', messages: [{ role: 'user', content: 'go' }, { role: 'assistant', content: [call] }], tools })
+  expect(later).toContain('"max_results":2.0000000000000004')
+  expect(sent(later)).toBe(later.replace(was, now))
+  // (a whole number past what JavaScript holds: its digits go on as they came)
+  const long = later.replace('"max_results":2.0000000000000004', '"max_results":12345678901234567890')
+  expect(sent(long)).toBe(long.replace(was, now))
+  // (a body with spacing and escapes of its own: a key written twice, of which JSON.parse reads
+  // the last; a description inside the schema; a quote, a backslash before a closing quote and
+  // brackets inside a text)
+  const escaped = was.replace('—', '\\u2014')
+  const own = `{ "messages" : [ { "role" : "user", "content" : "a \\"tools\\": [ } text \\\\" } ] ,\n "tools" : [ ],\n "tools" : [ { "name" : "Bash" , "input_schema" : { "description" : ${was} } , "description" : "old", "description" : ${escaped} } ] }`
+  expect(escaped).not.toBe(was)
+  expect(JSON.parse(own).tools[0].description).toBe(BASH_TEXT)
+  expect(JSON.parse(own).messages[0].content).toBe('a "tools": [ } text \\')
+  expect(sent(own)).toBe(own.replace(`"description" : ${escaped}`, `"description" : ${now}`))
 })
