@@ -108,7 +108,18 @@ TASKS["M1B"] = TASKS["M1"].replace(
     "Use two helpers (subagents) at the same time to review calc/n01.py to calc/n20.py: give each one ten modules (n01 to n10, n11 to n20)")
 assert TASKS["M1A"] != TASKS["M1"] and TASKS["M1B"] != TASKS["M1"]
 NAMES["M1A"], NAMES["M1B"] = "One helper reviews 20 files", "Two helpers at once review 20 files, ten each"
-MULTI = ("M1", "M2", "M1A", "M1B")
+# (not in the main page's numbers) M1C (fixed 2026-12-09, before any run of it): M1's job with the
+# split left to Claude: "Use helpers", no number and no modules handed out, as people ask. The
+# task Fewer's split rule is measured on (SPLIT_RULE below: fewer-plugin, whose rules hold it,
+# against fewer-nosplit, the same without it, in the same hour; the report's Agents column says
+# how many helpers each started). M1, M1A and M1B name their number, which the rule leaves as
+# asked: beside M1C's rows they say what each split costs. The same answer as M1's
+TASKS["M1C"] = TASKS["M1"].replace(
+    "Use four helpers (subagents) at the same time to review calc/n01.py to calc/n20.py: give each one five modules (n01 to n05, n06 to n10, n11 to n15, n16 to n20) to read whole (not with grep), and have it report",
+    "Use helpers (subagents) to review calc/n01.py to calc/n20.py: have them read all twenty modules whole (not with grep) and report")
+assert TASKS["M1C"] not in (TASKS["M1"], TASKS["M1A"], TASKS["M1B"])
+NAMES["M1C"] = "Helpers review 20 files, the split left to Claude"
+MULTI = ("M1", "M2", "M1A", "M1B", "M1C")
 # (M2's workflow: Claude Code 2.1.332 asks before it runs one, "Review dynamic workflow before
 # running", and a -p run cannot be asked, so the Workflow tool is allowed in both setups; the
 # Agent tool asks nothing)
@@ -494,6 +505,33 @@ ALL_SETUPS = SETUPS + OLD_SETUPS + SHORT_SETUPS + CLEAR_SETUPS + RULES_SETUPS + 
 # For A3, against fewer-plugin in the same hour. A plugin setup as the others above are.
 REMEMBER_SETUPS = ("fewer-remember",)
 PLUGIN_SETUPS, ALL_SETUPS = PLUGIN_SETUPS + REMEMBER_SETUPS, ALL_SETUPS + REMEMBER_SETUPS
+# "fewer-nosplit": the plugin's defaults with the split rule's sentence taken out of the lean
+# agent's file after the install (SPLIT_RULE, in the main chat's rules since 1.3: a job gets one
+# helper unless the person says how many or its files do not fit in one), so the main chat has
+# the rules as they were before it: the control the rule is measured against (fewer-plugin), on
+# M1C in the same hour. The sentence is byte for byte the one Fewer writes (SPLIT_RULE in
+# search/src/savers.rs, whose test reads the line below). A plugin setup as the others above are.
+SPLIT_RULE = " When helpers do a job: one helper unless the user says how many or its files do not fit in one (each costs a start and a report)."
+NOSPLIT_SETUPS = ("fewer-nosplit",)
+PLUGIN_SETUPS, ALL_SETUPS = PLUGIN_SETUPS + NOSPLIT_SETUPS, ALL_SETUPS + NOSPLIT_SETUPS
+# "fewer-report": the plugin's defaults with the smaller main chat (`short_report = on`; off unless
+# set): a helper is asked for its notes on the files it read and, above them, for its findings
+# only, in a short form; the notes are kept in Fewer's store and the main chat gets the helper's
+# report without them, with the command that prints them (`fewer notes KEY`). For M1, whose main
+# chat is most of the job's tokens (each helper's report is read again at each of its later
+# replies), against fewer-plugin in the same hour. A plugin setup as the others above are.
+REPORT_SETUPS = ("fewer-report",)
+PLUGIN_SETUPS, ALL_SETUPS = PLUGIN_SETUPS + REPORT_SETUPS, ALL_SETUPS + REPORT_SETUPS
+# "fewer-learn": the plugin's defaults with learn once (`learn = on`; off unless set): the python3
+# program a helper ran with success (a heredoc alone in its command) is kept in Fewer's store under
+# the person's own message, and the next helper started by that same message, in a fresh chat of
+# the same store too, is offered it in one line (where it is, how it ran), never run for it. One
+# pass of a task offers a program only to a later helper of the same chat (after a handoff), so
+# on A1 against fewer-plugin in the same hour it shows what the switch costs; what an offered
+# program saves is A1L's mock until a task asks A1 twice in one store. A plugin setup as the
+# others above are.
+LEARN_SETUPS = ("fewer-learn",)
+PLUGIN_SETUPS, ALL_SETUPS = PLUGIN_SETUPS + LEARN_SETUPS, ALL_SETUPS + LEARN_SETUPS
 PROJECT_RULES = """# Working in this repository
 
 Small Python services for pricing, ledgers and reports. Python 3.11, standard library only: do not
@@ -769,7 +807,7 @@ def upload(send, payload):
     facts["T9_not"] = ["share_n%02d" % i for i in range(1, 21) if "n%02d" % i not in BUGGY]
     # (M1: the same twenty modules, split among four helpers: the same answer)
     facts["M1"], facts["M1_not"] = facts["T9"], facts["T9_not"]
-    for t in ("M1A", "M1B"):
+    for t in ("M1A", "M1B", "M1C"):
         facts[t], facts[t + "_not"] = facts["T9"], facts["T9_not"]
     facts["T8"] = [["45"], ["m07"], ["m04"], ["m11"], ["1337"], ["close_month"]]
     write(root, "tests/__init__.py", "")
@@ -1284,6 +1322,23 @@ def stub(folder):
         f.write("#!/bin/sh\n# bench.py: `claude mcp ...` during Fewer's install into a run's folder\nexit 0\n")
     os.chmod(p, 0o755)
     return p
+
+
+def no_split_rule(dest):
+    """fewer-nosplit: the split rule's sentence (SPLIT_RULE) taken out of the lean agent's file
+    that Fewer's install wrote into the run's folder, every other byte of it kept: the main chat
+    starts with the rules as they were before the rule. Stops when the sentence is not there
+    exactly once (another Fewer's rules, or a sentence changed since): the setup would not measure
+    what it says. Nothing writes the agents' files again during a run (only `fewer install`, `on`,
+    `update`, `tools` and `subagents claude-md` do)."""
+    lp = os.path.join(dest, ".claude", "agents", "fewer-lean.md")
+    with open(lp, "rb") as f:
+        lean = f.read()
+    rule = SPLIT_RULE.encode()
+    if lean.count(rule) != 1:
+        die("Fewer's split rule is not in %s as bench.py has it (SPLIT_RULE; in this Fewer's rules %d times): fewer-nosplit would not measure what it says" % (lp, lean.count(rule)))
+    with open(lp, "wb") as f:
+        f.write(lean.replace(rule, b""))
 
 
 def fewer_env(dest, store, fewer):
@@ -2424,6 +2479,15 @@ def run_all(work, tasks, runs, setups, model, claude, fewer, project, facts):
                         if s in REMEMBER_SETUPS:
                             with open(os.path.join(store, "config"), "a") as f:
                                 f.write("remember = on\n")
+                        if s in REPORT_SETUPS:
+                            with open(os.path.join(store, "config"), "a") as f:
+                                f.write("short_report = on\n")
+                        if s in LEARN_SETUPS:
+                            with open(os.path.join(store, "config"), "a") as f:
+                                f.write("learn = on\n")
+                        if s in NOSPLIT_SETUPS:
+                            # (the installed rules without the split rule's sentence: the control)
+                            no_split_rule(dest)
                     if s in OLD_SETUPS:
                         # (the chat begun with Fewer off, then Fewer on again: the task reopens it)
                         first = old_chat(dest, store, fewer, args[:1] + ["-p", WARMUP] + args[3:], env)

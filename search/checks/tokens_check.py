@@ -13,8 +13,10 @@ per message), in plain words: no UTC, no API prices. The counts kept in the stor
 again (its models' line too), not written again when nothing is new; counted
 anew after new lines, other periods or a broken file; a chat Claude Code deleted, from its kept
 counts, and with none kept, from fewer's saved copy; a chat whose saved copy was forgotten, still
-counted from Claude Code's own file; 1.2.6's file deleted. Then `memory --total` in plain words,
-and `memory clear`. Every process gets a made-up HOME and agents' folders (safe_env.py); WORK is a
+counted from Claude Code's own file; 1.2.6's file deleted. One chat with most of the tokens with
+fewer (1.3): its share as Python counts it, and why it never moved to a fresh chat only when its
+own counts say so and Fewer's fresh chats are on; counts kept before 1.3 still load. Then
+`memory --total` in plain words, and `memory clear`. Every process gets a made-up HOME and agents' folders (safe_env.py); WORK is a
 new scratch folder.
 """
 import importlib.util, json, os, re, subprocess, sys
@@ -489,6 +491,135 @@ ok(r.returncode == 0, "memory forget --session: %r" % (r.stdout[-300:] + r.stder
 ok(card_now() == held, "its saved copy forgotten: still counted, from Claude Code's own file")
 os.remove(CHATS)
 ok(card_now() == held, "counted again from Claude Code's own files: the same")
+
+# one chat with half or more of the tokens with fewer (1.3): the card says its share, as Python's
+# own count has it, and why that chat never moved to a fresh one when its own counts say it for
+# sure (its main thread ran a command in the background, then went on for 100 replies or more of
+# 200K tokens or more each) and Fewer's fresh chats are on (fewer on, its plugin in Claude Code,
+# `autoclear` not off); else its share alone, then the card's advice. Numbers only: the kept
+# counts hold two a side beside the others ("bh", "ah": the replies after that call, and their
+# tokens). Counts kept before 1.3 (neither) still load: only a chat that can have been held back
+# that long is counted again, while Claude Code has its files; with --split, a time of the
+# person's own, there is no such line, nor in the line above the prompt
+SID3, SID4 = "7a0e5c11-0000-4000-8000-0000000070c6", "7a0e5c11-0000-4000-8000-0000000070c7"
+ON = "dna = off\nsessions = on\nsavers.on = 2026-11-23T18:00:00\n"
+WHY = ": it never moved to a fresh chat because it had started work in the background; from Fewer 1.3 such a chat moves once that work has ended"
+LONGEST = "  your longest chats re-read about 400K tokens every reply: a new chat for each new task saves the most"
+
+
+def long_chat(sid, tag, n, each, call_at=0):
+    """A made-up chat with fewer: a message, then `n` main-thread replies of `each` tokens; reply
+    number `call_at` runs a command in the background."""
+    out = [user("2026-11-25T08:00:00Z", "run them all", sid=sid)]
+    for k in range(1, n + 1):
+        o = reply("%s%d" % (tag, k), "2026-11-25T08:%02d:%02dZ" % (k // 60, k % 60), False, 0, 0, each, 1, sid=sid)
+        if k == call_at:
+            o["message"]["content"].append({"type": "tool_use", "id": "bg" + tag, "name": "Bash", "input": {"command": "cargo test --workspace", "run_in_background": True}})
+        out.append(o)
+    return out
+
+
+def tokens_of(o):
+    u = o["message"]["usage"]
+    return u["input_tokens"] + u["cache_creation_input_tokens"] + u["cache_read_input_tokens"]
+
+
+def held_of(sess):
+    """Python's own count of what a chat's main thread re-read after it first started work in the
+    background (a Bash call with run_in_background true, or a Monitor): its replies after that
+    one, each once by its message id, and their tokens."""
+    began, seen, n, tok = False, set(), 0, 0
+    for o in sess:
+        if o["type"] != "assistant" or o["isSidechain"]:
+            continue
+        m = o["message"]
+        if m["id"] not in seen:
+            seen.add(m["id"])
+            if began:
+                n, tok = n + 1, tok + tokens_of(o)
+        began = began or any(p.get("type") == "tool_use" and (p.get("name") == "Monitor" or (p.get("name") == "Bash" and p.get("input", {}).get("run_in_background") is True)) for p in m["content"])
+    return [n, tok]
+
+
+def one_chat(out):
+    """The card's line about one chat, and the line under it."""
+    ls = out.split("\n")
+    at = next((i for i, l in enumerate(ls) if l.startswith("  one chat is ")), None)
+    return (None, None) if at is None else (ls[at], ls[at + 1])
+
+
+def kept_chats():
+    return dict((json.loads(l)["k"], json.loads(l)) for l in open(CHATS).read().splitlines()[1:])
+
+
+def before_1_3():
+    """The kept counts as a fewer from before 1.3 wrote them: no "bh" and "ah"."""
+    ls = open(CHATS).read().splitlines()
+    with open(CHATS, "w") as f:
+        for l in ls:
+            o = json.loads(l)
+            o.pop("bh", None)
+            o.pop("ah", None)
+            f.write(json.dumps(o, separators=(",", ":")) + "\n")
+
+
+# (a long chat of 52M tokens, 120 replies of 400K after its command in the background, and one of
+# 2M; fewer on again)
+big, other = long_chat(SID3, "b", 130, 400000, call_at=10), long_chat(SID4, "c", 5, 400000)
+for sid, ls in ((SID3, big), (SID4, other)):
+    with open(os.path.join(folder, sid + ".jsonl"), "w") as f:
+        f.write("".join(jl(o) for o in ls))
+with open(HOME + "/config", "w") as f:
+    f.write(ON)
+now = [every + [reply("m5", "2026-11-24T10:00:00Z", False, 2, 1000, 47000, 100, model=SONNET)], HELPER, old, big, other]
+
+
+def share(here=False):
+    """The long chat's share of the tokens with fewer, in whole percent, rounded down."""
+    return sum(tokens_of(o) for o in big if o["type"] == "assistant") * 100 // count(now, periods=[("2026-11-23T18:00:00", None)], here=here, by_mode=True)[1]["tokens"]
+
+
+plugins = os.path.join(claude, "plugins", "installed_plugins.json")
+said = "  one chat is %d%% of your tokens with fewer" % share()
+alone = card_now()
+ok(not os.path.exists(plugins) and alone[0] == 0 and one_chat(alone[1]) == (said, LONGEST) and WHY not in alone[1] and 50 <= share() < 100,
+   "one chat with most of the tokens, without Fewer's plugin: its share alone (%s), then the card's advice: %r" % (said, alone[1][:900]))
+os.makedirs(os.path.dirname(plugins), exist_ok=True)
+with open(plugins, "w") as f:
+    json.dump({"version": 2, "plugins": {"fewer@fewer": [{"scope": "user"}]}}, f)
+why = card_now()
+print(why[1])
+ok(why[0] == 0 and one_chat(why[1]) == (said + WHY, LONGEST) and why[1].replace(WHY, "") == alone[1], "with Fewer's fresh chats on: why it never moved: %r" % (why[1][:900],))
+ok(card_now() == why and from_nothing() == why, "the same chats give the same card, from the kept counts and from nothing")
+kept = kept_chats()
+ok(kept[SID3].get("ah") == held_of(big) == [120, 120 * 400000] and kept[SID3].get("bh") == [0, 0] and kept[SID4].get("ah") == [0, 0],
+   "what the long chat re-read after its command in the background is kept, each side's: %r" % ((kept[SID3].get("bh"), kept[SID3].get("ah")),))
+ok(all(w not in open(p).read() for p in (CHATS, HOME + "/line.json") for w in ("cargo test", "run them all")) and "one chat" not in open(HOME + "/line.json").read(),
+   "numbers only in the kept counts, and nothing of it in the line above the prompt")
+# counts kept before 1.3: they load as they are, and only the long chat is counted again
+before_1_3()
+ok(card_now() == why, "counts kept before 1.3: the same card")
+again = kept_chats()
+ok(sorted(again) == sorted(kept) and again[SID3] == kept[SID3] and all("bh" not in o and "ah" not in o and dict(kept[k], bh=0, ah=0) == dict(o, bh=0, ah=0) for k, o in again.items() if k != SID3),
+   "counts kept before 1.3: only the chat that can have been held back is counted again: %r" % sorted((k, sorted(o)) for k, o in again.items()))
+# (Claude Code's files gone: the counts kept before 1.3 hold, with no why; back: counted again)
+before_1_3()
+os.rename(folder, away)
+ok(card_now() == alone, "counts kept before 1.3 of a chat Claude Code deleted: they hold, its share alone")
+os.rename(away, folder)
+ok(card_now() == why, "its files back: counted again, why it never moved")
+# fresh chats turned off: no chat moves, so no why; on again
+with open(HOME + "/config", "a") as f:
+    f.write("autoclear = off  # for now\n")
+ok(card_now() == alone, "autoclear = off: the share alone")
+with open(HOME + "/config", "w") as f:
+    f.write(ON)
+ok(card_now() == why, "autoclear on again: why again")
+# this project alone; a time of the person's own to split at
+here = card_now(("tokens", "--here"))
+ok(here[0] == 0 and one_chat(here[1]) == ("  one chat is %d%% of your tokens with fewer" % share(True) + WHY, LONGEST), "--here: the share of this project's tokens: %r" % (here[1][:900],))
+split = card_now(("tokens", "--split", "2026-11-23T18:00"))
+ok(split[0] == 0 and "one chat" not in split[1] and LONGEST in split[1], "--split: no line about one chat: %r" % (split[1][:900],))
 
 # the totals alone (/fewer-memory): no project's lines
 r = subprocess.run([SEARCH, "memory", "--total"], cwd=PROJ, env=env, capture_output=True, text=True)

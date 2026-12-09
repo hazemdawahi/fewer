@@ -138,6 +138,7 @@ mod pick; // PICK: of a file a helper still has to read, the lines that matter f
 mod hook; // Claude Code hooks: long Bash output shortened, the start card (2026-11-23)
 mod handoff; // the chat before a compaction or a /clear carried over in the start card (1.2.8)
 mod remember; // herd memory: a helper's notes on files, kept by each file's bytes and the job, for the same job again (1.3)
+mod learn; // learn once: the python3 program a helper ran with success, kept and offered to the next helper of the same kind of job (1.3, `learn = on`)
 mod ahead; // read-ahead: what a message names, read and run before Claude's first reply (2026-11-26)
 mod savers; // the token savers in Claude Code's settings.json, added and removed (2026-11-23)
 mod tokens; // how many tokens Claude Code spent, from the saved sessions (2026-11-23)
@@ -234,6 +235,9 @@ More commands:
                                   page in the store opened in your browser (--no-open: not;
                                   --json: its numbers only)
   fewer test -- COMMAND           a test command of your own, run and shown as fewer test runs one
+  fewer notes KEY [FILE...]       the notes helpers wrote on a job's files (all, or FILE...'s),
+                                  kept by fewer when `short_report = on` in its config gives the
+                                  main chat a helper's report without them; KEY: as that report says
   fewer mcp                       fewer's MCP server (Claude Code starts it; stdin/stdout)
   fewer add [--hide-secrets] [--force] PATH...
                                   save files and folders into the memory store ($FEWER_HOME); a
@@ -499,6 +503,8 @@ fn main() {
         // fewer's own tools from a command: fewer's agents have Bash, not MCP tools
         "tool" => cmd_tool(rest),
         "changes" => changes::cmd_changes(rest),
+        // the notes helpers wrote on a job's files, kept when a short report left them out
+        "notes" => remember::cmd_notes(rest),
         "read" => read::cmd_read(rest),
         "parts" => parts::cmd_parts(rest),
         "table" => table::cmd_table(rest),

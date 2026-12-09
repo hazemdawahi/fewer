@@ -21,6 +21,28 @@
   `/fewer-analyze`, `/fewer-memory`, `/fewer-on`, `/fewer-off` and `/fewer-subagents-claude-md`
   are answered by Fewer's own program and shown to you alone. Before, each one ended in a reply
   that re-read the whole chat. Without the plugin they work as before.
+- The token card says when one chat holds most of your tokens, and why. When one chat of two or
+  more is half or more of your tokens with Fewer, `fewer tokens` adds a line with its exact
+  share: "one chat is 95% of your tokens with fewer". Where that chat's own counts show why it
+  never moved to a fresh chat, the line says it: the chat ran a command in the background or a
+  monitor (Fewer's plugin then never moved it, until 1.3), went on for 100 replies or more that
+  re-read 200K tokens or more each, and fresh chats are on: "it never moved to a fresh chat
+  because it had started work in the background; from Fewer 1.3 such a chat moves once that
+  work has ended". Otherwise its share alone, above the card's advice. Numbers only, as before:
+  two more counts a chat are kept, never its words. The card's other numbers and the line above
+  the prompt are as they were; counts kept by an earlier version still load, and only a chat
+  long enough for that line is counted again.
+- The Fewer map shows before and after. Around each circle `fewer analyze` draws a thin ring at
+  the size the circle would have had without Fewer, and beside its tokens how much smaller it is
+  now: "−33%" where all of that is command output Fewer shortened and kept whole, so its full
+  size is in Fewer's own records, and "−34% est." where any of it is estimated from your chats
+  (whole files in one read, read-ahead, short web answers, lean helpers, the carry-over after
+  `/clear`). A circle Fewer saved nothing on has no ring. The center says what Fewer saved of
+  all your tokens, "saved 28%", from the token card's own two numbers and rounding, so the map
+  and `fewer tokens` say the same for the same days. In a preview a changed circle shows the
+  preview's own change instead. `--json` gives each activity its tokens without Fewer (`before`)
+  and whether they are exact (`exact`); a map made from data without them draws as it did, and
+  the token card and the line above the prompt say what they said.
 
 ## 1.2.20 (2026-12-04)
 

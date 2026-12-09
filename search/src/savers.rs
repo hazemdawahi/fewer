@@ -556,6 +556,19 @@ mod tests {
         let worker = worker_agent_text("fewer", false, None);
         assert!(worker.contains("\ntools: Bash, Read, Edit, Write\nomitClaudeMd: true\n---\n"), "{worker}");
         assert!(workflow_agent_text("fewer").contains("\ntools: Bash, Read, Edit, Write, Workflow, Skill\n---\n"));
+        // (the split rule, 1.3: one sentence between the agents' types and the handoff, once, the
+        // same bytes in every chat: it names no path. It says how many helpers, and leaves a
+        // number the person names as asked. A worker and the workflow agent, whose rules are for
+        // one job and one script, do not have it. Taken out, the rules are as they were before
+        // it: what bench.py's control setup fewer-nosplit does to the installed file, with these
+        // bytes as its SPLIT_RULE)
+        assert_eq!(SPLIT_RULE, " When helpers do a job: one helper unless the user says how many or its files do not fit in one (each costs a start and a report).");
+        assert!(main.contains(&format!("agent() with no schema).{SPLIT_RULE} A helper's result that starts with HANDOFF: is not the answer:")) && main.matches(SPLIT_RULE).count() == 1, "{main}");
+        assert!(main.replacen(SPLIT_RULE, "", 1).contains("agent() with no schema). A helper's result that starts with HANDOFF: is not the answer:") && SPLIT_RULE.len() == 130, "{main}");
+        assert_eq!(lean_agent_text("/opt/my tools/fewer", &[]).matches(SPLIT_RULE).count(), 1);
+        assert!(!worker.contains("When helpers do a job") && !workflow_agent_text("fewer").contains("When helpers do a job"), "{worker}");
+        let bench = fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../bench/bench.py")).unwrap();
+        assert!(bench.contains(&format!("\nSPLIT_RULE = \"{SPLIT_RULE}\"\n")), "bench.py's SPLIT_RULE is not the rules' sentence: fewer-nosplit would not find it");
         // (fewer's own MCP server, the one add-on fewer keeps off: its registered name)
         assert_eq!(OWN_SERVER, crate::install::NAME);
     }
@@ -1811,6 +1824,20 @@ numbers, paths, errors."
     )
 }
 
+/// The split rule (1.3), one sentence of the main session's rules, after the agents' types: how
+/// many helpers a job gets when the person does not say. One, unless its files do not fit in one:
+/// every helper more is one more start (its own rules and tools) and one more report, which the
+/// main chat pays for again. The mock (bench.py M1A and M1B, 510b1fb; fewer-plugin, measured
+/// twice): the same 20-file review with four helpers $0.251 and $0.252, with two $0.206 and
+/// $0.202, with one $0.177 and $0.176 (30% less than with four: the one helper read all twenty
+/// with one program in one step, and the main chat took 32.8K tokens, not 54.4K). A number the
+/// person names stays as asked (M1's four helpers stay four), and the sentence says how many, not
+/// whether: helpers still only when the person asks or a job needs them (feature_rules). 130
+/// characters, ~30 tokens a step, the same bytes in every chat. Measured on bench.py's M1C (the
+/// same review, "Use helpers", no number) against its setup fewer-nosplit, which takes this
+/// sentence out of the installed file: bench.py's SPLIT_RULE is these bytes (the test reads it).
+const SPLIT_RULE: &str = " When helpers do a job: one helper unless the user says how many or its files do not fit in one (each costs a start and a report).";
+
 /// Every feature as the developer has it, fewer's cheaper way first where there is one (the main
 /// session's agent). Each agent's job carries the CLAUDE.md rules it must keep, said of every
 /// agent, the Agent tool's and a Workflow script's alike (GitHub issue #1; 47 characters, ~12
@@ -1826,7 +1853,7 @@ PDF: `{c} look FILE... \"question\"`; a skill: `{c} skill NAME \"the job\"` (the
 Subagents and workflows only when the user asks or a job needs several agents at once, then every agent lean, its job with \
 the CLAUDE.md rules it must keep: the Agent \
 tool's subagent_type 'fewer-worker', and in a Workflow script agentType: 'fewer-worker' for every agent() call (each \
-agent's job as the facts to find; agent() with no schema). A helper's result that starts with HANDOFF: is not the answer: \
+agent's job as the facts to find; agent() with no schema).{SPLIT_RULE} A helper's result that starts with HANDOFF: is not the answer: \
 start a new helper of its kind with the Agent tool, giving it the original job and that note. A tool the user turned off is off: use it no other way. An \
 add-on (MCP server) or a claude.ai connector: its tools, as usual (ToolSearch loads them)."
     )

@@ -55,6 +55,15 @@
 //! Claude Code's folder has skills not listed by name only: their descriptions' tokens, once every
 //! reply.
 //!
+//! Before and after (the map's rings, 2026-12-09): each activity's tokens as they would have been
+//! without Fewer (`before`: its tokens and what the switches on saved in it), and whether that is
+//! by Fewer's own records alone (`exact`): all of it from outputs Fewer shortened, each kept whole
+//! in its store with its full size. Not exact (the page says "est.") where any of it is from a
+//! feature that keeps no record, whose tokens are estimated from the chats. The page draws a thin
+//! ring at that size around the circle, with how much smaller the circle is now, and says in its
+//! center what Fewer saved of all the tokens, in whole percent as the token card says it
+//! (tokens::Saved::pct of the same two numbers: card_saved's used and saved).
+//!
 //! Who did the work (the map's agents, 2026-12-01): the same tokens split by agent kind. The chats
 //! themselves (main); a workflow's agents (`<session>/subagents/workflows/<run>/`, or a .meta.json
 //! saying `inWorkflowRun` or agentType workflow-subagent); a helper of the Agent or Task tool by its
@@ -2545,6 +2554,12 @@ impl Switch {
     fn total(&self) -> u64 {
         self.effect.iter().sum()
     }
+
+    /// Whether its tokens are by Fewer's own records (the outputs it shortened, each kept whole
+    /// in its store with its full size), not estimated from the chats.
+    fn recorded(&self) -> bool {
+        self.id == "short-output"
+    }
 }
 
 /// Each switch as the summary names it.
@@ -2618,11 +2633,36 @@ impl Map {
         s
     }
 
+    /// By activity, whether its tokens without Fewer are known by Fewer's own records alone: no
+    /// switch on that only estimates saved any of them (so also where nothing was saved).
+    pub fn exact(&self) -> [bool; 8] {
+        let mut e = [true; 8];
+        for sw in self.switches.iter().filter(|s| s.on && !s.recorded()) {
+            for k in 0..8 {
+                e[k] &= sw.effect[k] == 0;
+            }
+        }
+        e
+    }
+
     /// The map's data, as the contract says it: the model estimate's block last, only when there is
     /// one (the contract's version 1 all the same: a page that does not know it passes it over).
+    /// Each activity with its tokens without Fewer (`before`: its tokens and what was saved in it)
+    /// and whether they are exact (`exact`), for the page's rings: a page of before passes them over.
     pub fn json(&self) -> Json {
-        let saved = self.saved();
-        let acts = (0..8).map(|k| Json::o(vec![("id", IDS[k].into()), ("tokens", Json::from(self.t.tokens[k])), ("count", Json::from(self.t.count[k])), ("saved", Json::from(saved[k]))])).collect();
+        let (saved, exact) = (self.saved(), self.exact());
+        let acts = (0..8)
+            .map(|k| {
+                Json::o(vec![
+                    ("id", IDS[k].into()),
+                    ("tokens", Json::from(self.t.tokens[k])),
+                    ("count", Json::from(self.t.count[k])),
+                    ("saved", Json::from(saved[k])),
+                    ("before", Json::from(self.t.tokens[k] + saved[k])),
+                    ("exact", Json::Bool(exact[k])),
+                ])
+            })
+            .collect();
         let switches = self
             .switches
             .iter()
@@ -3388,6 +3428,54 @@ mod tests {
         assert_eq!(j.get("estimate"), Some(&Json::Bool(true)));
         let none = Map { switches: Vec::new(), fewer_since: None, ..sample() };
         assert_eq!((none.json().get("estimate"), none.json().get("fewerSince")), (Some(&Json::Bool(false)), Some(&Json::Null)));
+        // each activity's keys, in the order the page's sample has them
+        for a in acts {
+            assert_eq!(a.obj().unwrap().iter().map(|(k, _)| k.as_str()).collect::<Vec<_>>(), ["id", "tokens", "count", "saved", "before", "exact"]);
+        }
+        // the tokens without Fewer: with what the shortened outputs kept out, by Fewer's own records
+        assert_eq!((acts[0].get("before").and_then(Json::int), acts[0].get("exact")), (Some(57_300_000), Some(&Json::Bool(true))));
+        assert_eq!((acts[1].get("before").and_then(Json::int), acts[1].get("exact")), (Some(30_200_000), Some(&Json::Bool(true))));
+    }
+
+    #[test]
+    fn before_and_after_by_activity() {
+        // the tokens without Fewer: each activity's tokens and what the switches on saved in it;
+        // exact where all of that is by Fewer's own records (the outputs it shortened, each kept
+        // whole), an estimate where any of it is from a feature that keeps no record
+        let mut m = sample();
+        let sw = |id: &'static str, on: bool, effect: [u64; 8]| Switch { id, on, by: "fewer", effect, detail: String::new() };
+        m.switches.push(sw("whole-files", true, [0, 3_400_000, 10_200_000, 0, 0, 0, 0, 0]));
+        m.switches.push(sw("read-ahead", true, [0, 0, 0, 0, 0, 100_000, 0, 0]));
+        m.switches.push(sw("smaller-start", false, [0, 0, 0, 500_000, 200_000, 0, 0, 0]));
+        let j = m.json();
+        let acts = j.get("activities").and_then(Json::arr).unwrap();
+        let n = |k: usize, key: &str| acts[k].get(key).and_then(Json::int).unwrap();
+        let (tokens, saved, before): (Vec<i64>, Vec<i64>, Vec<i64>) = ((0..8).map(|k| n(k, "tokens")).collect(), (0..8).map(|k| n(k, "saved")).collect(), (0..8).map(|k| n(k, "before")).collect());
+        assert_eq!(saved, [18_900_000, 3_400_000, 10_200_000, 0, 0, 5_300_000, 0, 0]);
+        assert_eq!(before, [57_300_000, 33_600_000, 37_700_000, 22_100_000, 11_600_000, 16_300_000, 7_600_000, 5_200_000]);
+        assert!((0..8).all(|k| before[k] == tokens[k] + saved[k]));
+        // (test: the shortened outputs alone, and a switch that is off saved nothing; fix and read:
+        // an estimate; chat and search: nothing saved, only what a switch that is off would;
+        // build: shortened outputs and an estimate, so an estimate)
+        let exact: Vec<bool> = acts.iter().map(|a| a.get("exact") == Some(&Json::Bool(true))).collect();
+        assert_eq!(exact, [true, false, false, true, true, false, true, true]);
+        assert_eq!(m.exact().to_vec(), exact);
+        // nothing on, or Fewer's own records alone: exact everywhere
+        assert_eq!(Map { switches: Vec::new(), ..sample() }.exact(), [true; 8]);
+        assert_eq!(sample().exact(), [true; 8]);
+        // the page's center says what the token card says: the same two numbers (the tokens used,
+        // the tokens saved), so the same part of what the tokens would have been without Fewer
+        let c = m.card_saved().unwrap();
+        assert_eq!((tokens.iter().sum::<i64>() as u64, saved.iter().sum::<i64>() as u64, before.iter().sum::<i64>() as u64), (c.used, c.saved, c.used + c.saved));
+        assert_eq!((c.used, c.saved, c.pct(c.saved)), (153_600_000, 37_800_000, 20));
+        // its whole percent, a half going up: the same cases as the page's own tests
+        // (checks/map_page/run.js: "the whole percent is the token card's")
+        let cases: [(u64, u64, u64); 13] =
+            [(153_600_000, 58_400_000, 28), (199, 1, 1), (201, 1, 0), (1, 199, 100), (3, 1, 25), (2, 1, 33), (1, 2, 67), (7, 1, 13), (39, 1, 3), (0, 5, 100), (38_400_000, 18_900_000, 33), (27_500_000, 14_100_000, 34), (7_600_000, 3_200_000, 30)];
+        for (used, saved, want) in cases {
+            let s = crate::tokens::Saved { days: 30, used, saved, more: Vec::new(), agents_used: 0, agents_saved: 0 };
+            assert_eq!(s.pct(saved), want, "{saved} of {}", used + saved);
+        }
     }
 
     #[test]

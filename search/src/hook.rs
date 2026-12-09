@@ -38,7 +38,14 @@
 //!   helper is asked to end its job with a handoff note that tells the main chat to start a fresh
 //!   helper with it. Only a helper the main chat started; outside one it ends at once.
 //! - `fewer hook agent-done` (PostToolUse, the Agent tool): a helper's result that is a handoff
-//!   (its first line) gets fewer's own note to the main chat: start the fresh helper.
+//!   (its first line) gets fewer's own note to the main chat: start the fresh helper. Any other
+//!   result, only with `short_report = on` in fewer's config (1.3, off unless set): the helper's
+//!   notes on files are kept in fewer's store and the main chat gets the result without them,
+//!   with the command that prints them (`updatedToolOutput`: the tool's own result with its text
+//!   replaced, its other fields as they were; remember.rs short_reply). Only with `learn = on`
+//!   (1.3, off unless set): the python3 programs the helper ran with success are kept in fewer's
+//!   store, whatever its result, and nothing is said; `fewer hook agent-job` offers them, a line
+//!   each, to the next helper of the same kind of job (learn.rs).
 //! - `fewer hook web-short` (run by Fewer's Claude Code plugin, no hook of the settings): a long
 //!   WebFetch or WebSearch answer in short, the whole kept in the store (web::web_short).
 
@@ -761,9 +768,27 @@ fn agent_size(b: &[u8]) -> Option<String> {
 }
 
 /// `fewer hook agent-done` (PostToolUse, the Agent tool): a helper's result that is a handoff
-/// gets fewer's note to the main chat (handed_off); any other result: nothing, before parsing.
+/// gets fewer's note to the main chat (handed_off); any other result: nothing, before parsing,
+/// unless fewer's config says `short_report = on` (short_done) or `remember = on` (its notes kept).
+/// With `learn = on` the helper's programs are kept first, whatever its result (learn.rs).
 fn agent_done(b: &[u8]) -> Option<String> {
+    // (LEARN ONCE, only with `learn = on` in fewer's config: the python3 programs the helper ran
+    // with success kept for the same job asked again, learn.rs keep_from, those of a helper
+    // that handed off too; nothing is said)
+    if let Ok(home) = crate::store::home()
+        && crate::learn::on(&home)
+        && let Ok(j) = json::parse(b)
+    {
+        crate::learn::keep_from(&j, &home, crate::times::now_ms());
+    }
     if !b.windows(HANDOFF_LINE.len()).any(|w| w == HANDOFF_LINE.as_bytes()) {
+        // (REPORT SMALL, only with `short_report = on` in fewer's config: the notes of a helper's
+        // reply kept, and the main chat given the reply without them, short_done)
+        if let Ok(home) = crate::store::home()
+            && crate::remember::short_on(&home)
+        {
+            return short_done(&json::parse(b).ok()?, &home, crate::times::now_ms());
+        }
         // (REMEMBER, only with `remember = on` in fewer's config: the notes of a helper's reply
         // kept for the same message asked again, remember.rs keep_reply; nothing is said)
         if let Ok(home) = crate::store::home()
@@ -775,6 +800,51 @@ fn agent_done(b: &[u8]) -> Option<String> {
         return None;
     }
     handed_off(b)
+}
+
+/// agent_done's answer with `short_report = on` (`j`: its input, `home` the store): the Agent
+/// tool's own result (`updatedToolOutput`, which Claude Code takes only in the tool's own shape:
+/// with_texts) with each text of the helper's reply as remember.rs short_reply gives it to the
+/// main chat, its notes kept in the store. None: a reply that is left as it is.
+fn short_done(j: &Json, home: &std::path::Path, now: i64) -> Option<String> {
+    let out = with_texts(j.get("tool_response")?, |text| crate::remember::short_reply(j, text, home, now))?;
+    Some(Json::o(vec![("hookSpecificOutput", Json::o(vec![("hookEventName", "PostToolUse".into()), ("updatedToolOutput", out)]))]).to_string())
+}
+
+/// A helper's result `resp` with each of its texts as `short` gives it (None: as it is): the
+/// text parts of its content, each by itself (Claude Code 2.1.332 puts its own note of the tools
+/// the helper used in a part before the helper's reply, and frames only the reply as a helper's
+/// words: no text moves from one part to another), or the content or the result itself where
+/// that is a text. Every other field and part as it was. None: no text changed.
+fn with_texts(resp: &Json, mut short: impl FnMut(&str) -> Option<String>) -> Option<Json> {
+    let mut out = resp.clone();
+    let mut changed = false;
+    let mut put = |v: &mut Json| {
+        if let Json::Str(s) = v
+            && let Some(new) = short(s)
+        {
+            *s = new;
+            changed = true;
+        }
+    };
+    if let Json::Obj(fields) = &mut out {
+        match fields.iter_mut().find(|(k, _)| k == "content").map(|(_, v)| v) {
+            Some(Json::Arr(parts)) => {
+                for p in parts.iter_mut() {
+                    if let Json::Obj(part) = p
+                        && let Some((_, text)) = part.iter_mut().find(|(k, _)| k == "text")
+                    {
+                        put(text);
+                    }
+                }
+            }
+            Some(text) => put(text),
+            None => {}
+        }
+    } else {
+        put(&mut out);
+    }
+    changed.then_some(out)
 }
 
 /// The first words of a helper's handoff note (handoff_note).
@@ -808,13 +878,16 @@ fn agent_job(b: &[u8]) -> Option<String> {
 fn job_for(j: &Json, store: Option<&std::path::Path>, ahead: impl FnOnce(&str, &str, &str) -> Option<String>) -> Option<String> {
     with_recipe(j, |job, mode, kind| {
         let earlier = store.and_then(|s| earlier_helper(j, job, s));
+        // (LEARN ONCE, only with `learn = on` in fewer's config: the programs an earlier helper
+        // ran with success for this same kind of job, offered in a line each, never run)
+        let learned = store.and_then(|s| crate::learn::for_helper(j, s));
         // (REMEMBER, only with `remember = on` in fewer's config: an earlier helper's notes on the
         // job's files in place of the files, before read-ahead's view, which leaves those files out)
         let (notes, view) = match store.and_then(|s| crate::remember::for_helper(j, job, s)) {
             Some((text, noted)) => (Some(text), crate::remember::with_noted(noted, || ahead(job, mode, kind))),
             None => (None, ahead(job, mode, kind)),
         };
-        let parts: Vec<String> = [earlier, notes, view].into_iter().flatten().collect();
+        let parts: Vec<String> = [earlier, learned, notes, view].into_iter().flatten().collect();
         (!parts.is_empty()).then(|| parts.join("\n\n"))
     })
 }
@@ -1307,6 +1380,132 @@ mod tests {
         let (recipe, ask, view) = (out.find(RECIPE_MARK).unwrap(), out.find(crate::remember::ASK).unwrap(), out.find("VIEW").unwrap());
         assert!(recipe < ask && ask < view, "{out}");
         assert_eq!(made(Some("VIEW")).unwrap(), out);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn learn_is_off_unless_set_and_then_offers_a_helpers_kept_program_to_the_next_one() {
+        let d = std::env::temp_dir().join(format!("fewer-hook-learn-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        for sub in ["proj/.git", "store", "main/subagents"] {
+            std::fs::create_dir_all(d.join(sub)).unwrap();
+        }
+        let d = std::fs::canonicalize(&d).unwrap();
+        for f in ["a.py", "b.py"] {
+            std::fs::write(d.join("proj").join(f), "RATE = 1\n").unwrap();
+        }
+        let line = |kind: &str, content: Json| Json::o(vec![("type", kind.into()), ("message", Json::o(vec![("role", kind.into()), ("content", content)]))]).to_string();
+        std::fs::write(d.join("main.jsonl"), line("user", "Have a helper count the lines of a.py and b.py with a program.".into()) + "\n").unwrap();
+        // the helper's own chat: its job, a python3 heredoc of 8 lines, and that call's result
+        let program: String = (0..8).map(|n| format!("print({n})\n")).collect();
+        let call = Json::o(vec![("command", format!("python3 - a.py b.py <<'EOF'\n{program}EOF").into()), ("description", "Count the lines".into())]);
+        let ran = line("assistant", Json::Arr(vec![Json::o(vec![("type", "tool_use".into()), ("id", "t1".into()), ("name", "Bash".into()), ("input", call)])]));
+        let result = line("user", Json::Arr(vec![Json::o(vec![("type", "tool_result".into()), ("tool_use_id", "t1".into()), ("content", "0".into())])]));
+        std::fs::write(d.join("main/subagents/agent-h1.jsonl"), format!("{}\n{ran}\n{result}\n", line("user", "Count the lines.".into()))).unwrap();
+        let path = |p: &str| -> Json { d.join(p).to_string_lossy().as_ref().into() };
+        let job = vec![("prompt", "Count the lines of a.py and b.py.".into()), ("subagent_type", "Explore".into())];
+        let j = Json::o(vec![("tool_name", "Agent".into()), ("transcript_path", path("main.jsonl")), ("cwd", path("proj")), ("tool_input", Json::o(job))]);
+        let mut done = j.clone();
+        done.set("tool_response", Json::o(vec![("status", "completed".into()), ("agentId", "h1".into()), ("content", "2 lines.".into())]));
+        let store = d.join("store");
+        let made = |view: Option<&str>| job_for(&j, Some(&store), |_, _, _| view.map(str::to_string));
+        let plain = |view: Option<&str>| with_recipe(&j, |_, _, _| view.map(str::to_string));
+        // off unless set: nothing kept as a helper ends, and a helper's job byte for byte as without it
+        for off in ["", "learn = off\n"] {
+            std::fs::write(store.join("config"), off).unwrap();
+            assert_eq!(crate::learn::keep_from(&done, &store, 1), 0, "{off:?}");
+            for view in [None, Some("fewer, before you started: ...")] {
+                assert_eq!(made(view), plain(view), "{off:?}");
+            }
+        }
+        assert!(!store.join(crate::learn::DIR).exists());
+        // on, and no program kept yet: the job still as without it
+        std::fs::write(store.join("config"), "learn = on\n").unwrap();
+        assert_eq!(made(Some("VIEW")), plain(Some("VIEW")));
+        // kept as the helper ends; the next helper under the same message is offered it after the
+        // recipe and before read-ahead's view; the same store, the same bytes
+        assert_eq!(crate::learn::keep_from(&done, &store, 1), 1);
+        let out = made(Some("VIEW")).unwrap();
+        let (recipe, offer, view) = (out.find(RECIPE_MARK).unwrap(), out.find(crate::learn::MARK).unwrap(), out.find("VIEW").unwrap());
+        assert!(recipe < offer && offer < view && out.contains(" a.py b.py`"), "{out}");
+        assert_eq!(made(Some("VIEW")).unwrap(), out);
+        // with REMEMBER on too: before its ask
+        std::fs::write(store.join("config"), "learn = on\nremember = on\n").unwrap();
+        let both = made(Some("VIEW")).unwrap();
+        assert!(both.find(crate::learn::MARK).unwrap() < both.find(crate::remember::ASK).unwrap(), "{both}");
+        // off again, the program still in the store: the job as without it
+        std::fs::write(store.join("config"), "learn = off\n").unwrap();
+        assert_eq!(made(Some("VIEW")), plain(Some("VIEW")));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn short_report_is_off_unless_set_and_then_the_main_chat_gets_a_reply_without_its_kept_notes() {
+        let d = std::env::temp_dir().join(format!("fewer-hook-short-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        for sub in ["proj/.git", "store", "main/subagents"] {
+            std::fs::create_dir_all(d.join(sub)).unwrap();
+        }
+        for f in ["a.py", "b.py"] {
+            std::fs::write(d.join("proj").join(f), "RATE = 1\n").unwrap();
+        }
+        let said = Json::o(vec![("type", "user".into()), ("message", Json::o(vec![("role", "user".into()), ("content", "Have a helper review a.py and b.py.".into())]))]);
+        std::fs::write(d.join("main.jsonl"), said.to_string() + "\n").unwrap();
+        let path = |p: &str| -> Json { d.join(p).to_string_lossy().as_ref().into() };
+        let call = vec![("prompt", "Review a.py and b.py.".into()), ("subagent_type", "Explore".into())];
+        let j = Json::o(vec![("tool_name", "Agent".into()), ("transcript_path", path("main.jsonl")), ("cwd", path("proj")), ("tool_input", Json::o(call.clone()))]);
+        let store = d.join("store");
+        let made = |view: Option<&str>| job_for(&j, Some(&store), |_, _, _| view.map(str::to_string));
+        // off unless set: a helper's job byte for byte as without REPORT SMALL
+        for off in ["", "short_report = off\n"] {
+            std::fs::write(store.join("config"), off).unwrap();
+            for view in [None, Some("fewer, before you started: ...")] {
+                assert_eq!(made(view), with_recipe(&j, |_, _, _| view.map(str::to_string)), "{off:?}");
+            }
+        }
+        // on: the ask for notes, then for a short report, after the recipe and before read-ahead's view
+        std::fs::write(store.join("config"), "short_report = on\n").unwrap();
+        let out = made(Some("VIEW")).unwrap();
+        let (recipe, ask, short, view) = (out.find(RECIPE_MARK).unwrap(), out.find(crate::remember::ASK).unwrap(), out.find(crate::remember::SHORT_ASK).unwrap(), out.find("VIEW").unwrap());
+        assert!(recipe < ask && ask < short && short < view, "{out}");
+        assert_eq!(made(Some("VIEW")).unwrap(), out);
+        // the helper's own chat: its job as it got it, then the two files read
+        let job = json::parse(out.as_bytes()).unwrap().get("hookSpecificOutput").and_then(|h| h.get("updatedInput")).and_then(|i| i.get("prompt")).and_then(Json::str).unwrap().to_string();
+        let first = Json::o(vec![("type", "user".into()), ("message", Json::o(vec![("role", "user".into()), ("content", job.as_str().into())]))]).to_string();
+        let reads: Vec<String> = ["a.py", "b.py"].iter().map(|f| call_line("Read", "file_path", &d.join("proj").join(f).to_string_lossy())).collect();
+        std::fs::write(d.join("main/subagents/agent-a1.jsonl"), format!("{first}\n{}\n", reads.join("\n"))).unwrap();
+        // its reply passing, as Claude Code 2.1.332 gives it (its own note of the tools used in a
+        // part before the reply): the Agent tool's own result with the reply's part short, the
+        // other part and every other field as they were
+        let part = |kind: &str, text: Option<&str>| Json::o([Some(("type", kind.into())), text.map(|t| ("text", t.into()))].into_iter().flatten().collect());
+        let used = "<tools-used-before-summary>Read</tools-used-before-summary>\n";
+        let reply = "RATE is 1 in both.\n\nNotes per file:\n- a.py: RATE 1, line 1.\n- b.py: RATE 1, line 1.";
+        let resp = vec![("status", "completed".into()), ("agentId", "a1".into()), ("content", Json::Arr(vec![part("text", Some(used)), part("text", Some(reply))])), ("totalTokens", 1234.into())];
+        let done = Json::o(vec![("tool_name", "Agent".into()), ("transcript_path", path("main.jsonl")), ("cwd", path("proj")), ("tool_input", Json::o(call)), ("tool_response", Json::o(resp))]);
+        let answer = json::parse(short_done(&done, &store, 1_000).unwrap().as_bytes()).unwrap();
+        let h = answer.get("hookSpecificOutput").unwrap();
+        let new = h.get("updatedToolOutput").unwrap();
+        assert_eq!(h.get("hookEventName").and_then(Json::str), Some("PostToolUse"));
+        let Some(Json::Arr(parts)) = new.get("content") else { panic!("{new}") };
+        let got = parts[1].get("text").and_then(Json::str).unwrap();
+        assert!(parts.len() == 2 && parts[0].to_string() == part("text", Some(used)).to_string(), "{new}");
+        assert!(got.starts_with("RATE is 1 in both.\n\nNotes per file:\nfewer: this helper's notes on 2 files are in fewer's store, not shown here: `fewer notes ") && !got.contains("- a.py") && !got.contains("- b.py"), "{got}");
+        assert_eq!((new.get("status").and_then(Json::str), new.get("agentId").and_then(Json::str), new.get("totalTokens").and_then(Json::int)), (Some("completed"), Some("a1"), Some(1234)));
+        // the short result passing again, and any reply with the switch off: left as it is
+        let again = Json::o(vec![("tool_name", "Agent".into()), ("transcript_path", path("main.jsonl")), ("cwd", path("proj")), ("tool_response", new.clone())]);
+        assert_eq!(short_done(&again, &store, 2_000), None);
+        std::fs::write(store.join("config"), "").unwrap();
+        assert_eq!(short_done(&done, &store, 2_000), None);
+        // each text by itself, the parts that are no text and every other field kept; a content
+        // or a result that is one text; no text changed: none
+        let cut = |t: &str| t.strip_suffix(" long").map(str::to_string);
+        let two = Json::o(vec![("content", Json::Arr(vec![part("text", Some("one")), part("image", None), part("text", Some("two long"))])), ("agentId", "a1".into())]);
+        assert_eq!(with_texts(&two, cut).unwrap().to_string(), r#"{"content":[{"type":"text","text":"one"},{"type":"image"},{"type":"text","text":"two"}],"agentId":"a1"}"#);
+        assert_eq!(with_texts(&Json::o(vec![("content", "all long".into())]), cut).unwrap().to_string(), r#"{"content":"all"}"#);
+        assert_eq!(with_texts(&Json::Str("all long".into()), cut).unwrap().to_string(), r#""all""#);
+        for same in [Json::o(vec![("status", "completed".into())]), Json::o(vec![("content", Json::Arr(vec![part("text", Some("one")), part("image", None)]))]), Json::Str("one".into()), Json::Null] {
+            assert!(with_texts(&same, cut).is_none(), "{same}");
+        }
         let _ = std::fs::remove_dir_all(&d);
     }
 

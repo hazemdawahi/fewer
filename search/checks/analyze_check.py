@@ -24,7 +24,11 @@ showing each (read-ahead's text as Claude Code keeps it, a `fewer read` of a lon
 `fewer web` answer read again until a compaction, a helper run as fewer-worker, a /clear with Fewer's
 handoff card; not what read-ahead did not give whole, a `fewer web --help`, a `fewer web` in the
 background, a `fewer read` Claude Code showed in part), each switch on with Python's own estimate
-(capped), the summary's "about" and "estimated"; read-ahead turned off, Fewer off: not theirs. Then
+(capped), the summary's "about" and "estimated"; before and after (the page's rings): each activity's
+tokens without Fewer, exact where only the shortened output saved there and an estimate where an
+estimate's switch did, and the percent the token card says Fewer saved, of the same two numbers as
+the map of its days, which the page's tests then draw: its center says that percent; read-ahead
+turned off, Fewer off: not theirs. Then
 the page's own tests (map_page/run.js) with node or bun when one is found (passed over, and said,
 when neither is). Then the helpers on another model (the model estimate), in a store and a Claude
 Code folder of their own: helpers and a workflow's agent on Opus 5.5, Sonnet 5.5, Haiku 5.5 (a
@@ -336,8 +340,11 @@ def expected(chats, days=30):
     saved = [switches[0]["effect"].get(i, 0) if switches and switches[0]["on"] else 0 for i in IDS]
     by_kind = whole_parts(ag_short, sum(saved))
     agents = {"peak": at_once(spans), "kinds": [{"id": KINDS[k], "tokens": ag_tokens[k], "count": ag_count[k], "saved": by_kind[k]} for k in range(7)]}
+    # (before and after: each activity's tokens without Fewer, exact here: all that was saved is of
+    # the output Fewer shortened and kept whole, its own record)
     return {"v": 1, "days": days, "tokens": sum(tokens), "chats": n_chats, "messages": messages, "replies": replies, "fewerSince": ON + "Z",
-            "activities": [{"id": IDS[k], "tokens": tokens[k], "count": count[k], "saved": saved[k]} for k in range(8)], "switches": switches, "estimate": bool(switches), "agents": agents}
+            "activities": [{"id": IDS[k], "tokens": tokens[k], "count": count[k], "saved": saved[k], "before": tokens[k] + saved[k], "exact": True} for k in range(8)],
+            "switches": switches, "estimate": bool(switches), "agents": agents}
 
 
 more = []
@@ -628,6 +635,29 @@ for part in ("whole files in one read (about ", "estimated from 1 fewer read of 
              "short web answers (about ", "estimated from 1 fewer web answer)", "lean helpers (about 1,550 tokens, estimated from 1 helper run as fewer-worker)",
              "the carry-over after /clear (about 2,000 tokens, estimated from 1 /clear with Fewer's handoff)"):
     ok("\n  Fewer saved about " in out and part in out.split("\n  Fewer saved about ", 1)[-1].split("\n", 1)[0], "summary: %s:\n%s" % (part, out))
+# 8b. before and after (the page's rings): each activity's tokens without Fewer are its tokens and
+# what the switches on saved in it, exact where no estimate's switch has tokens in it (the shortened
+# output is Fewer's own record) and an estimate where one has, even beside the shortened output's.
+# And the token card: the map of the card's own days (7) and the percent `fewer tokens` says Fewer
+# saved, which is of the map's two numbers (the tokens used, the tokens saved); the page's tests
+# below get both, and draw that map: its center says the card's percent
+acts = got.get("activities", [])
+est_ids = set(i for s in on if s["id"] in EST for i in s["effect"])
+short_ids = set(i for s in on if s["id"] == "short-output" for i in s["effect"])
+ok(acts and all(x.get("before") == x["tokens"] + x["saved"] and x.get("exact") is (x["id"] not in est_ids) for x in acts), "before and after: %r" % acts)
+ok(est_ids == {"test", "read", "web", "help"} and short_ids == {"test"}, "the estimates' activities %r, the shortened output's %r" % (sorted(est_ids), sorted(short_ids)))
+code, out, err = run("--days", "7", "--json")
+week = json.loads(out) if code == 0 else {}
+used, saved7 = week.get("tokens", 0), sum(x["saved"] for x in week.get("activities", []))
+r = subprocess.run([SEARCH, "tokens"], cwd=PROJ, env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL)
+m = re.search(r"\n  Fewer saved about (\d+)% of your tokens in the last 7 days: ", r.stdout)
+ok(m is not None and saved7 > 0, "the token card says what Fewer saved:\n%s%s" % (r.stdout, r.stderr[-300:]))
+CARD_PCT = int(m.group(1)) if m else -1
+ok(CARD_PCT == (saved7 * 100 + (used + saved7) // 2) // max(used + saved7, 1), "the card's percent is of the map's two numbers: %d%%, %d saved, %d used" % (CARD_PCT, saved7, used))
+WEEK = WORK + "/week.json"
+with open(WEEK, "w") as f:
+    json.dump(week, f)
+print("before and after: %s; the token card: %d%% of %d" % (json.dumps([(x["id"], x["tokens"], x["before"], x["exact"]) for x in acts if x["saved"]]), CARD_PCT, used + saved7))
 # read-ahead turned off: not its switch; Fewer off: none of them
 with open(HOME + "/config", "a") as f:
     f.write("ahead = off\n")
@@ -639,13 +669,15 @@ code, out, err = run("--json")
 ok(code == 0 and not [s for s in json.loads(out)["switches"] if s["id"] in EST], "Fewer off: no estimate: %s" % out[-400:])
 
 # 9. the page's own tests (map_page/run.js: the page this fewer writes, run in a fake DOM), with node
-# or bun when one is found on the caller's PATH
+# or bun when one is found on the caller's PATH; with them 8b's map of the card's days, drawn by the
+# page: its center says the percent the token card said
 runner = shutil.which("node", path=safe.caller.get("PATH", "")) or shutil.which("bun", path=safe.caller.get("PATH", ""))
 if runner:
-    r = subprocess.run([runner, os.path.join(HERE, "map_page", "run.js")], env=safe.env(FEWER_HOME=HOME), capture_output=True, text=True, timeout=300)
+    r = subprocess.run([runner, os.path.join(HERE, "map_page", "run.js")], env=safe.env(FEWER_HOME=HOME, FEWER_MAP_DATA=WEEK, FEWER_MAP_SAVED=str(CARD_PCT)), capture_output=True, text=True, timeout=300)
     last = (r.stdout.strip().splitlines() or ["no output"])[-1]
     print("the page's tests, with %s: %s" % (os.path.basename(runner), last))
     ok(r.returncode == 0 and re.fullmatch(r"\d+ passed, 0 failed", last) is not None, "the page's tests (%s): exit %d\n%s%s" % (runner, r.returncode, r.stdout[-4000:], r.stderr[-2000:]))
+    ok("\nok   this fewer's own map: its center says what its token card says Fewer saved" in "\n" + r.stdout, "the page drew this fewer's own map and said the card's %d%%:\n%s" % (CARD_PCT, r.stdout[-1500:]))
 else:
     print("the page's tests: passed over, as neither node nor bun is on PATH (map_page/run.js runs with either)")
 
