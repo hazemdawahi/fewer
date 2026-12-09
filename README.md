@@ -64,6 +64,10 @@ chats when one grows long; `--no-plugin` skips it).
 </p>
 
 <p align="center">
+  <img src="assets/race.gif" alt="The same job in two terminals, replayed from two measured benchmark runs: Claude Code alone is still counting tokens long after Claude Code with Fewer has finished, and both give the same answer." width="800">
+</p>
+
+<p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/benchmark-dark.svg">
     <img src="assets/benchmark-light.svg" alt="Tokens used on the same tasks. Code tasks: Fewer 141,476 tokens against 1,545,108 alone (each round 88–94% fewer); web tasks: Fewer 34,259 against 378,099 (each round 89–93% fewer)." width="880">
