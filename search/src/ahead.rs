@@ -760,13 +760,7 @@ const COUNTED_HEADS: [&str; 2] = [" background agent", " background task"];
 /// the end of a block that opens inside it and ends past it. An opening tag never closed is left:
 /// words about the tag.
 pub(crate) fn own_words(prompt: &str) -> String {
-    let mut lead = prompt.trim_start();
-    while let Some(end) = REMINDERS.iter().find(|t| opens(lead, t, 0)).and_then(|t| block_end(lead, t, 0, false)) {
-        lead = lead[end..].trim_start();
-    }
-    let after_count = lead.trim_start_matches(|c: char| c.is_ascii_digit());
-    let counted = after_count.len() < lead.len() && COUNTED_HEADS.iter().any(|h| after_count.starts_with(h));
-    if counted || polled(lead) || listed_at(lead, 0).is_some() || NOTICE_HEADS.iter().any(|h| lead.starts_with(h)) {
+    if is_notice(prompt) {
         return String::new();
     }
     let mut out = String::new();
@@ -799,6 +793,19 @@ pub(crate) fn own_words(prompt: &str) -> String {
     }
     out.push_str(&prompt[kept..]);
     out
+}
+
+/// Whether a message is one of Claude Code's notices: past the reminders it begins with, each to
+/// its own closing tag, it begins with one (own_words gives it no words of the person's own). The
+/// token card tells the replies that answer one from those that answer a message the person sent.
+pub(crate) fn is_notice(prompt: &str) -> bool {
+    let mut lead = prompt.trim_start();
+    while let Some(end) = REMINDERS.iter().find(|t| opens(lead, t, 0)).and_then(|t| block_end(lead, t, 0, false)) {
+        lead = lead[end..].trim_start();
+    }
+    let after_count = lead.trim_start_matches(|c: char| c.is_ascii_digit());
+    let counted = after_count.len() < lead.len() && COUNTED_HEADS.iter().any(|h| after_count.starts_with(h));
+    counted || polled(lead) || listed_at(lead, 0).is_some() || NOTICE_HEADS.iter().any(|h| lead.starts_with(h))
 }
 
 /// Whether a message is a poll event a host declared, as Claude Code 2.1.332 gives it to the hook

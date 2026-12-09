@@ -33,8 +33,18 @@
 //! the map's switches are the ones on now (an off switch's tokens are what it would save, and
 //! those Fewer cannot know).
 //!
-//! What Fewer's features that keep no record saved (estimates, 2026-12-01: "let it guess"), each
-//! a switch on only where the chats show the feature was used, from the chats (a pass of their own
+//! What the map says Fewer saved is that and nothing else (2026-12-09, the founder: never a
+//! number that was not counted or measured): each activity's `saved` and `before`, the page's
+//! rings and its percent, the token card's percent and the badge's hold only what the shortened
+//! outputs kept out, by Fewer's own records. Up to then the map also counted, as saved, estimates
+//! of the features that keep no record, among them half of the tokens of every agent run as
+//! fewer-worker (a rate nothing had measured: 99.96% of what the founder's own map of a week said
+//! Fewer saved). That one is gone, with its rate; the others are still worked out, and said apart:
+//! one line of the summary, "Estimated, not counted (in no total)", and no part of the data.
+//!
+//! What Fewer's features that keep no record may have saved (estimates, 2026-12-01: "let it
+//! guess"; since 2026-12-09 in no total: Map::estimated), each only where the chats show the
+//! feature was used, from the chats (a pass of their own
 //! over them) and Fewer's measured ratios alone, each capped: read-ahead (its hook's text, which
 //! Claude Code keeps in the transcript as a `hook_additional_context` attachment): the files and
 //! commands it gave whole (3 at most; not a run it stopped, nor the outline of many files) each a
@@ -43,9 +53,8 @@
 //! taken, less one (READ_MOST at most), each of the chat's size at the next reply, and what its
 //! folds left out (bytes/4, once, CC_KEEPS at most); short web answers (`fewer web` with a
 //! question, not in the background): the answer's tokens times the benchmark's web ratio less one,
-//! at most what Claude Code keeps of an output, read again as a short output is; lean helpers
-//! (agents Claude Code ran as fewer-worker, as its file beside each one's transcript says):
-//! LEAN_HELPER_RATE of their tokens; the carry-over after /clear (Fewer's handoff card): the
+//! at most what Claude Code keeps of an output, read again as a short output is; the carry-over
+//! after /clear (Fewer's handoff card): the
 //! earlier reads, in the chat the /clear ended, of the files the card names, CARRY_MOST a /clear
 //! at most.
 //!
@@ -58,8 +67,9 @@
 //! Before and after (the map's rings, 2026-12-09): each activity's tokens as they would have been
 //! without Fewer (`before`: its tokens and what the switches on saved in it), and whether that is
 //! by Fewer's own records alone (`exact`): all of it from outputs Fewer shortened, each kept whole
-//! in its store with its full size. Not exact (the page says "est.") where any of it is from a
-//! feature that keeps no record, whose tokens are estimated from the chats. The page draws a thin
+//! in its store with its full size. The switches on hold nothing else now, so every activity is
+//! exact; the data keeps the key, and the page its "est." for data that says otherwise (an earlier
+//! map's, whose switches on held estimates). The page draws a thin
 //! ring at that size around the circle, with how much smaller the circle is now, and says in its
 //! center what Fewer saved of all the tokens, in whole percent as the token card says it
 //! (tokens::Saved::pct of the same two numbers: card_saved's used and saved).
@@ -592,9 +602,13 @@ struct FileRead {
     order: Vec<String>,
     replies: HashMap<String, Reply>,
     tools: HashMap<String, usize>,
-    /// what the outputs Fewer shortened in this part of the thread (since it began or was
-    /// compacted) kept out, by activity: each later reply of the thread would have read it again
-    waiting: [f64; 8],
+    /// what the outputs Fewer shortened in this part of a thread (since it began or was
+    /// compacted) kept out, by activity: each later reply of that thread would have read it
+    /// again. By thread (FileRead::thread): the file's own (""), and in a chat's own file each
+    /// helper whose lines it holds, by its agentId (fewer's saved copy of a chat holds them all,
+    /// mixed with the chat's own): what one thread's output kept out waits for that thread's
+    /// replies only, never for the next reply of another's
+    waiting: HashMap<String, [f64; 8]>,
     short: [f64; 8],
     shortened: u64,
     /// a message the person sent in the window that no reply answered yet, and those answered
@@ -625,7 +639,7 @@ impl FileRead {
             order: Vec::new(),
             replies: HashMap::new(),
             tools: HashMap::new(),
-            waiting: [0.0; 8],
+            waiting: HashMap::new(),
             short: [0.0; 8],
             shortened: 0,
             asked: false,
@@ -687,9 +701,9 @@ impl FileRead {
                     let fresh = side == self.helper && std::mem::take(&mut self.fresh);
                     self.replies.insert(id.to_string(), Reply { side, ts: ts.to_string(), tok, kinds: Vec::new(), turn, agent, model, hour, fresh });
                     self.order.push(id.to_string());
-                    // (a reply of this file's own thread reads again all that came before it)
-                    if inside && side == self.helper {
-                        self.read_again(tok[0] + tok[1] + tok[2]);
+                    // (a reply reads again all that came before it in its own thread)
+                    if inside {
+                        self.read_again(&self.thread(&o), tok[0] + tok[1] + tok[2]);
                         if !side && self.asked {
                             self.messages += 1;
                             self.asked = false;
@@ -715,9 +729,10 @@ impl FileRead {
             }
             Some("user") => {
                 if o.get("isCompactSummary").and_then(Json::bool) == Some(true) {
-                    // (a compaction: what came before it is not read again)
-                    self.close();
-                    self.fresh = true;
+                    // (a compaction: what came before it in its thread is not read again)
+                    let thread = self.thread(&o);
+                    self.waiting.remove(&thread);
+                    self.fresh |= thread.is_empty();
                     return;
                 }
                 // (an Agent or Task call's result names the helper it started: its agentId)
@@ -744,7 +759,7 @@ impl FileRead {
                             let kept = runs.bytes(pid.as_deref(), id, lines, cwd).map_or(0, |full| full.min(CC_KEEPS).saturating_sub(shown));
                             if kept > 0 {
                                 self.shortened += 1;
-                                self.waiting[kind] += kept as f64 / 4.0;
+                                self.waiting.entry(self.thread(&o)).or_insert([0.0; 8])[kind] += kept as f64 / 4.0;
                             }
                         }
                     }
@@ -774,10 +789,21 @@ impl FileRead {
         }
     }
 
-    /// A reply of the file's own thread that read `context` tokens: it would have read again what
-    /// the outputs Fewer shortened before it kept out, as far as its context window had room.
-    fn read_again(&mut self, context: u64) {
-        let waiting: f64 = self.waiting.iter().sum();
+    /// The thread a line of this file is of: the file's own (""), or, in a chat's own file, the
+    /// helper's whose line it is (isSidechain), by its agentId ("?" when it names none).
+    fn thread(&self, o: &Json) -> String {
+        if self.helper || o.get("isSidechain").and_then(Json::bool) != Some(true) {
+            return String::new();
+        }
+        o.get("agentId").and_then(Json::str).filter(|a| !a.is_empty()).unwrap_or("?").to_string()
+    }
+
+    /// A reply of the thread `thread` that read `context` tokens: it would have read again what
+    /// the outputs Fewer shortened before it in that thread kept out, as far as its context window
+    /// had room.
+    fn read_again(&mut self, thread: &str, context: u64) {
+        let Some(kept) = self.waiting.get(thread) else { return };
+        let waiting: f64 = kept.iter().sum();
         if waiting <= 0.0 {
             return;
         }
@@ -785,14 +811,13 @@ impl FileRead {
         let room = window.saturating_sub(context) as f64;
         let part = if waiting > room { room / waiting } else { 1.0 };
         for k in 0..8 {
-            self.short[k] += self.waiting[k] * part;
+            self.short[k] += kept[k] * part;
         }
     }
 
-    /// The end of a part of the thread (a compaction, the file's end): what came before it is not
-    /// read again.
+    /// The file's end: nothing of it is read again.
     fn close(&mut self) {
-        self.waiting = [0.0; 8];
+        self.waiting.clear();
     }
 }
 
@@ -878,7 +903,7 @@ fn agent_kind(ty: &str, built_in: Option<bool>) -> usize {
 
 /// A UTC time as transcripts and helpers.jsonl write it ("2026-11-25T10:00:05.123Z",
 /// "2026-11-25T10:00:05") in seconds since 1970; None for anything else.
-fn seconds(ts: &str) -> Option<i64> {
+pub(crate) fn seconds(ts: &str) -> Option<i64> {
     let b = ts.as_bytes();
     if b.len() < 19 || b[4] != b'-' || b[7] != b'-' || b[10] != b'T' || b[13] != b':' || b[16] != b':' {
         return None;
@@ -1902,10 +1927,6 @@ fn writes(p: &str, rest: &[String]) -> bool {
 const READ_LINES: u64 = 2_000;
 /// The benchmark's web tasks (README): Claude Code alone read 407,892 tokens, Fewer 42,473 (9.6x).
 const WEB_RATIO: f64 = 407_892.0 / 42_473.0;
-/// What a lean helper (fewer-worker) keeps out per token it used: a placeholder for the
-/// multi-agent benchmark's number, cautious until it is measured (a lean helper uses at most half
-/// of what a Claude Code helper would).
-const LEAN_HELPER_RATE: f64 = 0.5;
 /// The replies read-ahead spares a message at most (the files and commands it gave), and the
 /// tokens the carry-over saves a /clear at most.
 const AHEAD_MOST: usize = 3;
@@ -1960,7 +1981,7 @@ enum FewerCall {
 }
 
 /// One file of a chat as its estimates read it, apart from the map's counts (its own pass over the
-/// file, as lean_helpers and carry_over make theirs): its thread (a helper's own file: `helper`),
+/// file, as carry_over makes one of its own): its thread (a helper's own file: `helper`),
 /// the replies seen (by message id), its folder; the calls awaited (by their ids, with their
 /// activity); what read-ahead gave, waiting for the reply that answers it; the most Read calls a
 /// `fewer read` view spared, with its activity, waiting for the thread's next reply (its size
@@ -2371,11 +2392,6 @@ fn web_kept(chars: u64) -> f64 {
     ((chars as f64 * WEB_RATIO).min(CC_KEEPS as f64) - chars as f64).max(0.0) / 4.0
 }
 
-/// lean-helpers: what the agents run as fewer-worker kept out, of their `tokens`.
-fn lean_saved(tokens: u64) -> u64 {
-    (tokens as f64 * LEAN_HELPER_RATE).round() as u64
-}
-
 /// carry-over: what a /clear's handoff card saved: the earlier reads of the files it names (their
 /// `bytes`), which Claude would have read again, in tokens (bytes/4), CARRY_MOST at most.
 fn carry_saved(bytes: &[u64]) -> u64 {
@@ -2401,38 +2417,6 @@ fn each_line_of(path: &Path, f: &mut dyn FnMut(&[u8])) -> bool {
 /// Whether a file changed since `cutoff`.
 fn changed_since(p: &Path, cutoff: SystemTime) -> bool {
     std::fs::metadata(p).and_then(|m| m.modified()).is_ok_and(|t| t >= cutoff)
-}
-
-/// The helpers and workflows' agents Claude Code ran as fewer-worker (the file it keeps beside an
-/// agent's transcript, agent-x.meta.json, names its agentType), changed in the window: their
-/// tokens in the window (each reply once, as the map counts them), and how many.
-fn lean_helpers(chats: &[(String, Vec<PathBuf>)], since: &str, cutoff: SystemTime) -> (u64, u64) {
-    let (mut tokens, mut n) = (0, 0);
-    for f in chats.iter().flat_map(|(_, files)| files.iter().skip(1)) {
-        let worker = changed_since(f, cutoff)
-            && std::fs::read(f.with_extension("meta.json")).ok().and_then(|b| json::parse(&b).ok()).is_some_and(|m| {
-                m.get("agentType").and_then(Json::str).is_some_and(|t| t == crate::savers::WORKER_AGENT || t.ends_with(&format!(":{}", crate::savers::WORKER_AGENT)))
-            });
-        if !worker {
-            continue;
-        }
-        let (mut seen, mut used) = (HashSet::new(), 0);
-        each_line_of(f, &mut |l| {
-            let Some(o) = std::str::from_utf8(l).ok().filter(|s| s.contains("\"usage\"")).and_then(|_| json::parse(l.trim_ascii()).ok()) else { return };
-            let Some(m) = o.get("message").filter(|_| o.get("type").and_then(Json::str) == Some("assistant")) else { return };
-            let ts = o.get("timestamp").and_then(Json::str).unwrap_or("");
-            if ts.is_empty() || ts < since || !m.get("id").and_then(Json::str).is_some_and(|id| seen.insert(id.to_string())) {
-                return;
-            }
-            let u = m.get("usage");
-            used += ["input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens"].iter().map(|k| u.and_then(|u| u.get(k)).and_then(Json::int).unwrap_or(0).max(0) as u64).sum::<u64>();
-        });
-        if used > 0 {
-            tokens += used;
-            n += 1;
-        }
-    }
-    (tokens, n)
 }
 
 /// What the handoff cards after a /clear carried over (each card's chat found among Claude Code's
@@ -3079,7 +3063,6 @@ fn switch_name(id: &str) -> &'static str {
         "whole-files" => "whole files in one read",
         "read-ahead" => "read-ahead",
         "web-short" => "short web answers",
-        "lean-helpers" => "lean helpers",
         "carry-over" => "the carry-over after /clear",
         "clear-reminder" => "a reminder to /clear a long chat (Fewer's plugin)",
         "smaller-start" => "a smaller start",
@@ -3094,7 +3077,15 @@ pub struct Map {
     pub days: u64,
     pub t: Totals,
     pub fewer_since: Option<String>,
+    /// the switches: those on hold only what Fewer's own records count (the outputs it shortened,
+    /// each kept whole in its store with its full size: Switch::recorded); those off, what they
+    /// could save
     pub switches: Vec<Switch>,
+    /// what Fewer's features that keep no record may have saved, estimated from the chats
+    /// (estimates): not counted, so in none of the map's totals (not in what Fewer saved, in no
+    /// activity's `before`, in no ring and no percent of the page, in no part of the data); the
+    /// summary says them in a line of their own
+    pub estimated: Vec<Switch>,
     /// why the chats were not read (Fewer reads them only while it saves them)
     pub not_read: bool,
     /// Fewer is off now, after it was on: what it saved in the window while it was on (the
@@ -3248,6 +3239,11 @@ impl Map {
             Some(n) => out.push_str(&format!("  Fewer is off now. While it was on, it saved about {} tokens (shorter command output). fewer on turns it on again.\n", human(n))),
             None => {}
         }
+        // (what was not counted: apart, and in no total)
+        let guessed: Vec<String> = self.estimated.iter().filter(|s| s.total() > 0).map(|s| format!("{} ({})", switch_name(s.id), s.detail)).collect();
+        if !guessed.is_empty() {
+            out.push_str(&format!("  Estimated, not counted (in no total): {}\n", and_list(&guessed)));
+        }
         let more: Vec<&Switch> = self.switches.iter().filter(|s| !s.on && s.total() > 0).collect();
         if !more.is_empty() {
             out.push_str("  Could save more:\n");
@@ -3327,12 +3323,15 @@ fn start_left(places: &Places) -> Option<(Vec<String>, u64)> {
     (!names.is_empty() && tokens > 0).then_some((names, tokens))
 }
 
-/// The switches of Fewer's features that keep no record, on, each with its estimate where the
-/// chats show it was used (`ahead`: read-ahead is not turned off), in the map's order; the summary
-/// says "about" and "estimated" for each.
+/// What Fewer's features that keep no record may have saved, each with its estimate where the
+/// chats show it was used (`ahead`: read-ahead is not turned off), in the map's order: estimated,
+/// not counted, so in no total of the map (Map::estimated); the summary says them apart, each with
+/// "about" and "estimated". (Up to 1.2.20's map, and 1.3's before 2026-12-09, they were switches
+/// on, in what Fewer saved, with a fifth: half of the tokens of the agents run as fewer-worker,
+/// which nothing had measured, and which was 99.96% of what the founder's own map said Fewer
+/// saved. That one is gone: of lean helpers the map says no number.)
 fn estimates(chats: &[(String, Vec<PathBuf>)], since: &str, cutoff: SystemTime, ahead: bool) -> Vec<Switch> {
     let e = est_chats(chats, since, cutoff);
-    let (lean, helpers) = lean_helpers(chats, since, cutoff);
     let (carried, clears) = carry_over(&e.cards, chats, cutoff);
     let one = |k: usize, n: u64| {
         let mut v = [0u64; 8];
@@ -3343,7 +3342,6 @@ fn estimates(chats: &[(String, Vec<PathBuf>)], since: &str, cutoff: SystemTime, 
         ("whole-files", rounded(&e.whole), format!("{} of long or repeating files", words(e.whole_n, "fewer read"))),
         ("read-ahead", if ahead { rounded(&e.ahead) } else { [0; 8] }, format!("{} answered with what it read ahead", words(e.ahead_n, "message"))),
         ("web-short", rounded(&e.web), words(e.web_n, "fewer web answer")),
-        ("lean-helpers", one(HELP, lean_saved(lean)), format!("{} run as fewer-worker", words(helpers, "helper"))),
         ("carry-over", one(READ, carried), format!("{} with Fewer's handoff", words(clears, "/clear"))),
     ]
     .into_iter()
@@ -3385,11 +3383,10 @@ pub fn analyze(home: &Path, places: &Places, days: u64, now_secs: i64) -> Map {
     if on && short.iter().any(|&x| x > 0) {
         switches.push(Switch { id: "short-output", on: true, by: "fewer", effect: short, detail: words(t.shortened, "output") });
     }
-    // (what Fewer's features that keep no record saved, estimated: while Fewer is on, each where
-    // the chats show it was used; read-ahead while `ahead = off` does not turn it off)
-    if on {
-        switches.extend(estimates(&chats, &since, cutoff, config::get(&cfg, "ahead") != Some("off")));
-    }
+    // (what Fewer's features that keep no record may have saved, estimated: while Fewer is on,
+    // each where the chats show it was used; read-ahead while `ahead = off` does not turn it off.
+    // Not counted, so no switch of the map's and in none of its totals: said apart)
+    let estimated = if on { estimates(&chats, &since, cutoff, config::get(&cfg, "ahead") != Some("off")) } else { Vec::new() };
     let long = rounded(&t.long);
     if !crate::tokens::plugin_installed(places.claude.as_ref().ok().map(PathBuf::as_path)) && long.iter().any(|&x| x > 0) {
         let detail = format!("{} re-read over {} tokens a reply", words(t.long_chats, "chat"), human(LONG));
@@ -3410,7 +3407,7 @@ pub fn analyze(home: &Path, places: &Places, days: u64, now_secs: i64) -> Map {
     let off_saved = (!on && !periods.is_empty()).then(|| short.iter().sum());
     let claude_dir = claude_dir(&places.claude, crate::defaults::home_var().map(PathBuf::from).filter(|h| h.is_absolute()));
     let (set_model, set_force, set_model_from, set_force_from) = subagent_set(places.claude.as_ref().ok().map(PathBuf::as_path), &|k| std::env::var(k).ok());
-    Map { made: format!("{}Z", utc(now_secs)), days, t, fewer_since: periods.first().map(|(s, _)| with_z(s)), switches, not_read: !reading, off_saved, os: std::env::consts::OS, claude_dir, set_model, set_force, set_model_from, set_force_from }
+    Map { made: format!("{}Z", utc(now_secs)), days, t, fewer_since: periods.first().map(|(s, _)| with_z(s)), switches, estimated, not_read: !reading, off_saved, os: std::env::consts::OS, claude_dir, set_model, set_force, set_model_from, set_force_from }
 }
 
 // ---------------------------------------------------------------------------- the page
@@ -3853,6 +3850,24 @@ mod tests {
         assert_eq!(t.shortened, 1);
         // (kept out of the chat's own replies: the main agent's)
         assert!((t.agent_short[MAIN] - (kept * 2.0 + 5_000.0)).abs() < 1e-6 && t.agent_short[1..].iter().all(|&x| x == 0.0), "{:?}", t.agent_short);
+        // a helper's lines in the chat's own file (as fewer's saved copy of a chat holds them,
+        // mixed with the chat's own): what its shortened output kept out waits for that helper's
+        // own next replies, never for the chat's next reply, nor for another helper's
+        let of = |text: String, agent: &str| text.replace(r#""isSidechain":true"#, &format!(r#""isSidechain":true,"agentId":"{agent}""#));
+        let mixed = [
+            said("2026-11-25T10:00:00Z", "fix the test"),
+            reply("m1", "2026-11-25T10:00:05Z", false, [1, 10, 0, 1], vec![]),
+            of(reply("x1", "2026-11-25T10:00:06Z", true, [1, 10, 0, 1], vec![bash("t1", "fewer run --short -- cargo test")]), "e1"),
+            of(result("2026-11-25T10:00:30Z", "t1", view).replace(r#"{"type":"user","#, r#"{"type":"user","isSidechain":true,"#), "e1"),
+            reply("m2", "2026-11-25T10:01:00Z", false, [1, 10, 0, 1], vec![]),
+            of(reply("y1", "2026-11-25T10:01:30Z", true, [1, 10, 0, 1], vec![]), "e2"),
+            reply("m3", "2026-11-25T10:02:00Z", false, [1, 10, 0, 1], vec![]),
+            of(reply("x2", "2026-11-25T10:02:30Z", true, [1, 10, 0, 1], vec![]), "e1"),
+        ]
+        .concat();
+        let t = count("short-mixed", &[mixed], since, &runs);
+        // (once: the helper's one later reply; the fault this was: the chat's two later replies)
+        assert!((t.short.iter().sum::<f64>() - kept).abs() < 1e-6 && (t.short[HELP] - kept).abs() < 1e-6 && t.shortened == 1, "{:?}", t.short);
         // (a chat past 200K: a window of 1M)
         let big = [
             reply("b1", "2026-11-25T10:00:05Z", false, [1, 10, 300_000, 1], vec![bash("t1", "fewer run --short -- cargo test")]),
@@ -3926,7 +3941,7 @@ mod tests {
             Switch { id: "short-output", on: true, by: "fewer", effect: [18_900_000, 0, 0, 0, 0, 5_200_000, 0, 0], detail: "41 outputs".into() },
             Switch { id: "clear-reminder", on: false, by: "fewer", effect: [9_600_000, 8_100_000, 0, 0, 0, 0, 0, 0], detail: "3 chats re-read over 150K tokens a reply".into() },
         ];
-        Map { made: "2026-12-01T19:50:00Z".into(), days: 30, t, fewer_since: Some("2026-11-28T15:09:00Z".into()), switches, not_read: false, off_saved: None, os: "macos", claude_dir: "usual", set_model: "", set_force: false, set_model_from: "", set_force_from: "" }
+        Map { made: "2026-12-01T19:50:00Z".into(), days: 30, t, fewer_since: Some("2026-11-28T15:09:00Z".into()), switches, estimated: Vec::new(), not_read: false, off_saved: None, os: "macos", claude_dir: "usual", set_model: "", set_force: false, set_model_from: "", set_force_from: "" }
     }
 
     #[test]
@@ -3961,7 +3976,9 @@ mod tests {
     fn before_and_after_by_activity() {
         // the tokens without Fewer: each activity's tokens and what the switches on saved in it;
         // exact where all of that is by Fewer's own records (the outputs it shortened, each kept
-        // whole), an estimate where any of it is from a feature that keeps no record
+        // whole), an estimate where any of it is from a feature that keeps no record. (The data's
+        // rule, for a map whose switches on hold an estimate's: an earlier fewer's. The map made
+        // now holds none there: what_was_estimated_is_in_no_total.)
         let mut m = sample();
         let sw = |id: &'static str, on: bool, effect: [u64; 8]| Switch { id, on, by: "fewer", effect, detail: String::new() };
         m.switches.push(sw("whole-files", true, [0, 3_400_000, 10_200_000, 0, 0, 0, 0, 0]));
@@ -4336,9 +4353,37 @@ mod tests {
     }
 
     #[test]
-    fn lean_helpers_at_a_cautious_rate() {
-        assert_eq!(LEAN_HELPER_RATE, 0.5);
-        assert_eq!((lean_saved(3_100), lean_saved(0), lean_saved(3)), (1_550, 0, 2));
+    fn what_was_estimated_is_in_no_total() {
+        // a map whose chats show Fewer's features that keep no record: their estimates are kept
+        // apart from the switches, and change no number of the map: not what Fewer saved, by
+        // activity or in all, no activity's tokens without Fewer, nor whether they are exact; not
+        // the token card's percent, nor what it could save more; no agent kind's part; no key and
+        // no number of the data, which the page draws its rings and its percent from
+        let guess = |id: &'static str, effect: [u64; 8], detail: &str| Switch { id, on: true, by: "fewer", effect, detail: detail.into() };
+        let m = Map {
+            estimated: vec![
+                guess("whole-files", [0, 3_400_000, 10_200_000, 0, 0, 0, 0, 0], "about 13.6M tokens, estimated from 3 fewer reads of long or repeating files"),
+                guess("read-ahead", [0, 0, 0, 0, 0, 100_000, 0, 0], "about 100K tokens, estimated from 9 messages answered with what it read ahead"),
+                guess("web-short", [0; 8], "about 0 tokens, estimated from 0 fewer web answers"),
+            ],
+            ..sample()
+        };
+        assert_eq!((m.saved(), m.exact(), m.card_saved()), (sample().saved(), [true; 8], sample().card_saved()));
+        assert_eq!(m.saved().iter().sum::<u64>(), 24_100_000);
+        let j = m.json();
+        assert_eq!(j, sample().json());
+        let text = j.to_string();
+        assert!(!text.contains("whole-files") && !text.contains("read-ahead") && !text.contains("estimated") && !text.contains("13600000"), "{text}");
+        let acts = j.get("activities").and_then(Json::arr).unwrap();
+        assert!(acts.iter().all(|a| a.get("exact") == Some(&Json::Bool(true)) && a.get("before").and_then(Json::int) == Some(a.get("tokens").and_then(Json::int).unwrap() + a.get("saved").and_then(Json::int).unwrap())));
+        // the summary says them in a line of their own, after what Fewer saved, which is as it
+        // was: each with "about" and "estimated", those of no tokens left out
+        let (s, plain) = (m.summary(), sample().summary());
+        let line = "  Estimated, not counted (in no total): whole files in one read (about 13.6M tokens, estimated from 3 fewer reads of long or repeating files) and read-ahead (about 100K tokens, estimated from 9 messages answered with what it read ahead)\n";
+        assert_eq!(s.replace(line, ""), plain);
+        assert!(s.contains(&format!("\n  Fewer saved about 24.1M tokens: shorter command output (41 outputs)\n{line}  Could save more:\n")), "{s}");
+        // (no switch of the map's names a lean helper's saving: the rate it had was not measured)
+        assert_eq!(switch_name("lean-helpers"), "another switch");
     }
 
     #[test]
@@ -4452,22 +4497,30 @@ mod tests {
         .concat();
         std::fs::write(folder.join(format!("{new}.jsonl")), after).unwrap();
         let m = analyze(&home, &places, 30, now);
-        assert_eq!(ids(&m), ["read-ahead", "lean-helpers", "carry-over", "smaller-start"]);
-        assert_eq!((m.switches[0].effect, m.switches[1].effect, m.switches[2].effect), ([0, 0, 1_101, 0, 0, 0, 0, 0], [0, 0, 0, 0, 0, 0, 1_550, 0], [0, 0, 2_000, 0, 0, 0, 0, 0]));
-        assert!(m.switches[..3].iter().all(|s| s.on && s.by == "fewer"));
-        // (what was saved: the switches on, added up; the page says "about")
-        assert_eq!(m.saved(), [0, 0, 3_101, 0, 0, 0, 1_550, 0]);
-        assert_eq!(m.json().get("estimate"), Some(&Json::Bool(true)));
+        // (estimated, not counted: no switch of the map's, and apart from them. The helper run as
+        // fewer-worker gives no number at all: half of its 3,100 tokens was the map's guess once)
+        let guessed = |m: &Map| m.estimated.iter().map(|s| s.id).collect::<Vec<_>>();
+        assert_eq!((ids(&m), guessed(&m)), (vec!["smaller-start"], vec!["read-ahead", "carry-over"]));
+        assert_eq!((m.estimated[0].effect, m.estimated[1].effect), ([0, 0, 1_101, 0, 0, 0, 0, 0], [0, 0, 2_000, 0, 0, 0, 0, 0]));
+        // (what was saved: what Fewer's own records count, and these chats have no output it
+        // shortened; no activity's tokens without Fewer are more than its tokens, all exact)
+        assert_eq!((m.saved(), m.exact()), ([0; 8], [true; 8]));
+        let j = m.json();
+        let acts = j.get("activities").and_then(Json::arr).unwrap();
+        assert!(acts.iter().all(|a| a.get("saved").and_then(Json::int) == Some(0) && a.get("before") == a.get("tokens") && a.get("exact") == Some(&Json::Bool(true))), "{j}");
+        assert!(!j.to_string().contains("read-ahead") && !j.to_string().contains("carry-over") && !j.to_string().contains("lean"), "{j}");
         let s = m.summary();
         assert!(
-            s.contains("\n  Fewer saved about 4,651 tokens: read-ahead (about 1,101 tokens, estimated from 1 message answered with what it read ahead), lean helpers (about 1,550 tokens, estimated from 1 helper run as fewer-worker) and the carry-over after /clear (about 2,000 tokens, estimated from 1 /clear with Fewer's handoff)\n"),
+            !s.contains("Fewer saved") && !s.contains("lean") && !s.contains("fewer-worker") && s.contains("\n  Estimated, not counted (in no total): read-ahead (about 1,101 tokens, estimated from 1 message answered with what it read ahead) and the carry-over after /clear (about 2,000 tokens, estimated from 1 /clear with Fewer's handoff)\n"),
             "{s}"
         );
-        // read-ahead turned off: not its switch; Fewer off: none of them
+        // read-ahead turned off: not its estimate; Fewer off: none of them
         std::fs::write(home.join("config"), "sessions = on\nsavers.on = 2026-11-20T10:00:00\nahead = off\n").unwrap();
-        assert_eq!(ids(&analyze(&home, &places, 30, now)), ["lean-helpers", "carry-over", "smaller-start"]);
+        let m = analyze(&home, &places, 30, now);
+        assert_eq!((ids(&m), guessed(&m)), (vec!["smaller-start"], vec!["carry-over"]));
         std::fs::write(home.join("config"), "sessions = on\nsavers.on = 2026-11-20T10:00:00\nsavers.off = 2026-11-30T10:00:00\n").unwrap();
-        assert!(ids(&analyze(&home, &places, 30, now)).is_empty());
+        let m = analyze(&home, &places, 30, now);
+        assert!(ids(&m).is_empty() && m.estimated.is_empty());
         std::fs::remove_dir_all(&d).unwrap();
     }
 

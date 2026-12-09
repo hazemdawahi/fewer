@@ -163,6 +163,25 @@ code, out, err, helper = web("what is on https://example.com/", settings={"enabl
 ok(code == 0 and helper == 1, "a plugin's hooks as a list: the helper: %r" % (out + err)[:160])
 code, out, err, helper = web("what is on https://example.com/", settings={"enabledPlugins": {"plain@m": True}})
 ok(code == 0 and helper == 0 and "Example Domain" in out, "a plugin with keywords and commands but no hooks: read by fewer: %r" % (out + err)[:160])
+# Fewer's own plugin, turned on as `claude plugin install` leaves it: its hooks are one JavaScript
+# module, and SEARCH knows the one it was built with (it watches no page fewer reads): read by
+# fewer. The same module with a line more, or with another beside it: what it watches cannot be
+# told, the helper (so the hooks run)
+own_hooks = os.path.normpath(os.path.join(HERE, "..", "..", "plugin", "hooks"))
+own_module = open(own_hooks + "/fewer.mjs", "rb").read()
+for name, hooks_json, module in [("own", open(own_hooks + "/hooks.json").read(), own_module), ("longer", open(own_hooks + "/hooks.json").read(), own_module + b"\n// one line more\n"),
+                                 ("two", json.dumps({"modules": ["./fewer.mjs", "./other.mjs"]}), own_module)]:
+    put(inst + "/" + name + "/.claude-plugin/plugin.json", json.dumps({"name": "fewer", "version": "1.0.0"}))
+    put(inst + "/" + name + "/hooks/hooks.json", hooks_json)
+    with open(inst + "/" + name + "/hooks/fewer.mjs", "wb") as f:
+        f.write(module)
+put(claude_dir + "/plugins/installed_plugins.json", json.dumps({"version": 2, "plugins": {"fewer@fewer": [{"scope": "user", "installPath": inst + "/own"}], "fewer@longer": [{"scope": "user", "installPath": inst + "/longer"}],
+                                                                                         "fewer@two": [{"scope": "user", "installPath": inst + "/two"}]}}))
+code, out, err, helper = web("what is on https://example.com/", settings={"enabledPlugins": {"fewer@fewer": True}})
+ok(code == 0 and helper == 0 and "Example Domain" in out, "Fewer's own plugin turned on, its module the one this fewer was built with: read by fewer: %r" % (out + err)[:160])
+for other in ["fewer@longer", "fewer@two"]:
+    code, out, err, helper = web("what is on https://example.com/", settings={"enabledPlugins": {"fewer@fewer": True, other: True}})
+    ok(code == 0 and helper == 1, "a plugin whose module is not Fewer's own as built (%s), beside Fewer's own: the helper: %r" % (other, (out + err)[:160]))
 # a rule fewer cannot read: Claude Code's WebFetch decides
 code, out, err, helper = web("what is on https://example.com/", settings=deny("WebFetch(https://example.com/*)"))
 ok(code == 0 and helper == 1, "a rule of another form: the helper: %r" % (out + err)[:160])

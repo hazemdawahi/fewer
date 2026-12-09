@@ -5,7 +5,7 @@
   </picture>
 </p>
 
-<h3 align="center">Fewer, an elephant's memory for Claude Code: up to 97% fewer tokens, up to 30 Claude Code sessions for the price of 1 (in API dollars). Same answers, nothing forgotten.</h3>
+<h3 align="center">Fewer, an elephant's memory for Claude Code: up to <!--n:t9-tokens-->97%<!--/n--> fewer tokens, up to <!--n:t9-sessions-->30<!--/n--> Claude Code sessions for the price of 1 (in API dollars). Same answers, nothing forgotten.</h3>
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-6366F1?style=flat-square" alt="License: Apache 2.0"></a>
@@ -57,21 +57,33 @@ chats when one grows long; `--no-plugin` skips it).
 
 <p align="center">
   <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/headline-dark.svg">
+    <img src="assets/headline-light.svg" alt="Fewer in numbers: up to 97% fewer tokens on a long review; on the 9 everyday jobs together 86% fewer tokens, 84% less in dollars, 70% less time; 216 of 216 answers right. Claude Opus 5.5, Claude Code 2.1.332, measured on GitHub's machines: 216 real runs." width="880">
+  </picture>
+</p>
+
+<p align="center">
+  <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/benchmark-dark.svg">
     <img src="assets/benchmark-light.svg" alt="Tokens used on the same tasks. Code tasks: Fewer 166,118 tokens (85% fewer than Claude Code alone, 1,122,500); web tasks: Fewer 42,473 (90% fewer than 407,892)." width="880">
   </picture>
 </p>
 
-9 tasks, run 12 times each with and without Fewer, on GitHub's clean Linux and Windows machines
-(Claude Code 2.1.332, Opus 5.5). Every answer was right both ways. Each round: 87–93% fewer
-tokens, and 84% less in dollars.
+<!--n:tasks-count-->9<!--/n--> tasks, run <!--n:runs-each-->12<!--/n--> times each with and without Fewer, on GitHub's clean Linux and Windows machines
+(Claude Code <!--n:claude-code-version-->2.1.332<!--/n-->, <!--n:model-name-->Opus 5.5<!--/n-->). Every answer was right both ways. Each round: <!--n:rounds-tokens-->87–93%<!--/n--> fewer
+tokens, and <!--n:dollars-less-->84%<!--/n--> less in dollars.
 
 Short coding tasks save the least, and they are shown too: fixing a bug and running its test,
-60% fewer tokens; finding why the tests fail, 59%.
+<!--n:t6-tokens-->60%<!--/n--> fewer tokens; finding why the tests fail, <!--n:t1-tokens-->59%<!--/n-->.
 
 **Check it:** [round 1](https://github.com/hazemdawahi/fewer/actions/runs/45949722161) · [round 2](https://github.com/hazemdawahi/fewer/actions/runs/45953716593) · [raw results](bench/results) · [rerun it yourself](bench/README.md)
 
-<!-- The before/after picture of one job goes here once it exists: assets/before-after-light.svg and assets/before-after-dark.svg, light and dark as the pictures here, width 880. -->
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/before-after-dark.svg">
+    <img src="assets/before-after-light.svg" alt="One job, before and after: review 20 files one by one (a long chat). Claude Code alone: 633,204 tokens, $1.90, 39.7 s, 40 tool calls; With Fewer: 18,807 tokens, $0.062, 6.4 s, 0 tool calls. Same answer under both." width="880">
+  </picture>
+</p>
 
 <p align="center">
   <picture>
