@@ -274,6 +274,15 @@ class Pictures(unittest.TestCase):
         self.assertIn("<!--n:t9-tokens-->80%<!--/n-->", self.read("README.md"))
         self.assertIn("headline: drawn from Opus 5.5 (2 rounds, 8 runs: a, b;", said)
 
+    def test_folders_run_with_the_projects_rules_are_in_no_picture(self):
+        # setup.json claude_md: true (bench.py's runs with the project's CLAUDE.md loaded): counted,
+        # said, never pooled into the main page's numbers (the release review's finding)
+        folder(self.res, "r", scale(ROUNDS["a"], 0.1), claude_md=True)
+        code, said = run(self.res, self.work)
+        self.assertIn("rules: 1 folder, in no picture (r:", said)
+        self.assertIn("<!--n:t9-tokens-->80%<!--/n-->", self.read("README.md"))
+        self.assertIn("headline: drawn from Opus 5.5 (2 rounds, 8 runs: a, b;", said)
+
     def test_the_main_page_takes_the_folders_with_all_its_tasks(self):
         # (e) a folder that ran T9 alone is not in the main page's numbers, nor in its long review
         folder(self.res, "c", dict(((k, v) for k, v in ROUNDS["a"].items() if k[0] == "T9")))

@@ -99,7 +99,8 @@ def load_scored(work):
 class Round:
     """One work folder: its setup.json, its runs (bench.load where it has facts.json, else each run's own
     _score), the runs that ended in an error (a round with one is not clean) and its kind: "sdk"
-    (setup.json: sdk), "tools" (it holds another tool's setup: the tools' batch) or "plain"."""
+    (setup.json: sdk), "rules" (setup.json: claude_md, the runs made with the project's CLAUDE.md
+    loaded), "tools" (it holds another tool's setup: the tools' batch) or "plain"."""
 
     def __init__(self, path):
         self.path = path
@@ -120,7 +121,8 @@ class Round:
             if res.get("error") or res.get("is_error"):
                 self.errors.append((fn[:-5], " ".join(str(res.get("error") or res.get("result") or "no message").split())))
         self.clean = not self.errors
-        self.kind = "sdk" if self.setup.get("sdk") else "tools" if set(s for _, s in self.raw) & set(bench.OTHERS) else "plain"
+        self.kind = ("sdk" if self.setup.get("sdk") else "rules" if self.setup.get("claude_md")
+                     else "tools" if set(s for _, s in self.raw) & set(bench.OTHERS) else "plain")
 
     def right(self, task, res):
         """Whether one run was right: checked again against facts.json where the folder has one, else its own _score."""
@@ -158,7 +160,7 @@ class Round:
 
 def scan(results):
     """Every work folder under RESULTS (one with results/): (rounds, notes)."""
-    rounds, notes, sdk = [], [], []
+    rounds, notes, sdk, rules = [], [], [], []
     for d in sorted(glob.glob(os.path.join(results, "*"))):
         if not os.path.isdir(os.path.join(d, "results")):
             continue
@@ -167,6 +169,9 @@ def scan(results):
             notes.append("%s: no model or Claude Code version in its setup.json: left out" % r.name)
         elif r.kind == "sdk":
             sdk.append(r.name)
+        elif r.kind == "rules":
+            # (bench.py --claude-md: "not the main page's numbers", so never pooled with them)
+            rules.append(r.name)
         elif not r.clean:
             name, said = r.errors[0]
             notes.append("%s: left out, never drawn (%s, Claude Code %s): its run %s ended in an error: %s%s" % (
@@ -175,6 +180,8 @@ def scan(results):
             rounds.append(r)
     if sdk:
         notes.append("sdk: %d folder%s, in no picture (%s: Claude Code started as the VS Code extension starts it)" % (len(sdk), "" if len(sdk) == 1 else "s", ", ".join(sdk)))
+    if rules:
+        notes.append("rules: %d folder%s, in no picture (%s: run with the project's CLAUDE.md loaded)" % (len(rules), "" if len(rules) == 1 else "s", ", ".join(rules)))
     return rounds, notes
 
 
