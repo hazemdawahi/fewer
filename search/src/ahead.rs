@@ -226,6 +226,13 @@ fn helper_ahead_in(prompt: &str, mode: &str, kind: &str, named: Vec<Job>, cwd: &
 
 /// helper_ahead for what the job names (`named`), in `cwd` under `rules`, with the switches `on`.
 fn helper_ahead_with(prompt: &str, mode: &str, kind: &str, named: Vec<Job>, cwd: &Path, rules: &crate::perms::Rules, on: Switches) -> Option<String> {
+    helper_ahead_at(prompt, mode, kind, named, cwd, rules, on, true)
+}
+
+/// helper_ahead_with; `at_once` false: without whole_line's commands at the end of a job that
+/// asks for its files whole (what every helper got before 1.3: the tests' measure of it).
+#[allow(clippy::too_many_arguments)]
+fn helper_ahead_at(prompt: &str, mode: &str, kind: &str, named: Vec<Job>, cwd: &Path, rules: &crate::perms::Rules, on: Switches, at_once: bool) -> Option<String> {
     // (review jobs, for a workflow's agent unless `review_jobs = off`, for every helper with
     // `review_jobs = on` (review_of): a job whose every word of change is denied,
     // is about its report or is part of a name asks for no change (change_asked), where without
@@ -258,9 +265,20 @@ fn helper_ahead_with(prompt: &str, mode: &str, kind: &str, named: Vec<Job>, cwd:
     // job's terms, the librarian, when they all fit)
     if !whole
         && (reads_only(kind, prompt) || reviews && kind == "workflow-subagent")
-        && let Some(parts) = parts_ahead(&named, prompt, cwd, rules)
+        && let Some(parts) = parts_ahead_at(&named, prompt, cwd, rules, at_once)
     {
         return Some(parts);
+    }
+    // (a job that asks for its files whole, past one output (whole_line): none of them read
+    // ahead, the job's other reads and runs as before, and at the end the commands that read
+    // them all whole in one step; a file the Read rules refuse named with its rule, as in give_in)
+    if !whole && at_once {
+        let (notes, files) = readable_files(&named, cwd, rules);
+        if let Some(line) = whole_line(prompt, &files) {
+            let others = helper_jobs(named.into_iter().filter(|j| !matches!(j, Job::Files(_))).collect(), cwd);
+            let text = if others.is_empty() { String::new() } else { with_end(give_in(prompt, &others, cwd, rules, mode, None, ROOM.saturating_sub(notes.len() + line.len()))) };
+            return Some(if text.is_empty() && notes.is_empty() { line } else { format!("{HELPER_HEAD}\n{text}{notes}{line}") });
+        }
     }
     let jobs = if whole { named.into_iter().filter(|j| !matches!(j, Job::Web)).collect() } else { helper_jobs(named, cwd) };
     if jobs.is_empty() {
@@ -499,11 +517,33 @@ fn of_report(words: &[JobWord], i: usize) -> bool {
 /// shows them (`fewer parts FILE "..."`), as long as one file's parts are shown (bench M2,
 /// 2026-12-04: when the parts of all five files did not fit, the agents got none and read every
 /// file themselves, 183K against 88K with them). None when they name no file, the job names no
-/// term, or not even the first file's parts fit.
+/// term, or not even the first file's parts fit. Without whole_line's commands (parts_ahead_at).
+#[cfg(test)]
 fn parts_ahead(jobs: &[Job], prompt: &str, cwd: &Path, rules: &crate::perms::Rules) -> Option<String> {
+    parts_ahead_at(jobs, prompt, cwd, rules, false)
+}
+
+/// parts_ahead; `at_once`: for a job that asks for its files whole, past one output, the
+/// commands that read them all whole in one step at the end (whole_line), their room kept
+/// within HELPER_ROOM.
+fn parts_ahead_at(jobs: &[Job], prompt: &str, cwd: &Path, rules: &crate::perms::Rules, at_once: bool) -> Option<String> {
     // (a file the Read rules deny or ask about is not read, as in give_in: it is named with its
     // rule, and Claude reads it with Claude Code's Read tool, which asks as usual. Before 1.3 the
     // parts were read past the rules)
+    let (notes, files) = readable_files(jobs, cwd, rules);
+    if files.is_empty() || crate::parts::terms_of(prompt).is_empty() {
+        return None;
+    }
+    let whole = if at_once { whole_line(prompt, &files).unwrap_or_default() } else { String::new() };
+    let (view, all) = crate::parts::parts_view(&files, prompt, HELPER_ROOM.saturating_sub(PARTS_HEAD.len() + 1 + notes.len() + whole.len()));
+    let left = view.lines().filter(|l| l.starts_with("== ") && l.contains(": not shown, past this view's room")).count();
+    let view = if whole.is_empty() { view } else { with_end(view) + &whole };
+    (all || left < files.len()).then(|| format!("{PARTS_HEAD}\n{notes}{view}"))
+}
+
+/// The files `jobs` name that the Read rules let read-ahead read, in the job's order, and a line
+/// for each of the others ("== FILE: not read: your permission rule ..."), refused_read's.
+fn readable_files(jobs: &[Job], cwd: &Path, rules: &crate::perms::Rules) -> (String, Vec<OsString>) {
     let mut notes = String::new();
     let mut files: Vec<OsString> = Vec::new();
     for f in jobs.iter().filter_map(|j| if let Job::Files(fs) = j { Some(fs) } else { None }).flatten() {
@@ -512,12 +552,69 @@ fn parts_ahead(jobs: &[Job], prompt: &str, cwd: &Path, rules: &crate::perms::Rul
             None => files.push(OsString::from(f)),
         }
     }
-    if files.is_empty() || crate::parts::terms_of(prompt).is_empty() {
+    (notes, files)
+}
+
+/// The words before the commands that read a helper's files whole in one step (whole_line): what
+/// they are for, not an order to run them (a helper given the parts of its files may need no
+/// more of them).
+pub const WHOLE_HEAD: &str = "fewer, before you started: the files your job names are more than the 28,000 characters one output shows; to read them all whole in one step,";
+
+/// For a helper's job that asks for its files whole (whole_asked) when they are past one output:
+/// WHOLE_HEAD and the commands that read them all whole, one output each, to send together in
+/// one message (read::whole_reads), as the last line of its read-ahead (1.3). Bench M2,
+/// 2026-12-08, 8 runs: a workflow's agent told to read its five files whole read about two with
+/// one `fewer read --max 28000`, then the rest in a step of its own that read its whole chat
+/// again (13-14 steps for the four agents against the 8 of Claude Code's own). None for any
+/// other job, or when the files fit in one output or cannot be read that way.
+fn whole_line(prompt: &str, files: &[OsString]) -> Option<String> {
+    if files.is_empty() || !whole_asked(prompt) {
         return None;
     }
-    let (view, all) = crate::parts::parts_view(&files, prompt, HELPER_ROOM.saturating_sub(PARTS_HEAD.len() + 1 + notes.len()));
-    let left = view.lines().filter(|l| l.starts_with("== ") && l.contains(": not shown, past this view's room")).count();
-    (all || left < files.len()).then(|| format!("{PARTS_HEAD}\n{notes}{view}"))
+    crate::read::whole_reads(files, &crate::savers::me()).map(|l| format!("{WHOLE_HEAD} {l}.\n"))
+}
+
+/// What "whole" or "entire" names when it is no file: "a whole number", "the whole test suite",
+/// "this whole job" (whole_asked).
+const NOT_FILES: [&str; 19] = ["number", "numbers", "test", "tests", "suite", "project", "repo", "repository", "codebase", "job", "task", "team", "thing", "process", "chat", "conversation", "run", "workflow", "output"];
+
+/// What may come after "in full" in its clause when it asks for files whole: "read them in full
+/// and report", "in full, not with grep" ("answer in full sentences" does not).
+const IN_FULL_AFTER: [&str; 10] = ["and", "then", "before", "first", "or", "not", "with", "using", "to", "so"];
+
+/// What asks for a job's files one after another, not all at once: "one at a time", "one file
+/// per step" (bench A1, A2, E1).
+const ONE_BY_ONE: [&str; 4] = ["one at a time", "one by one", "per step", "one a step"];
+
+/// What "full" names when it asks for a file whole: "the full file", "their full text".
+const FULL_OF: [&str; 7] = ["file", "files", "text", "texts", "content", "contents", "source"];
+
+/// Whether a job asks for its files whole, all of them at once: "whole" or "entire" ("read them
+/// whole", "the entire module"), "entirely", "in full" (IN_FULL_AFTER), "full" with one of
+/// FULL_OF; not when it asks for them one after another (ONE_BY_ONE). Such a word does not count
+/// when it names something else (NOT_FILES: "the whole test suite"; REPORT_WORDS: "the whole
+/// list", "report in full"), stands in "on the whole" or "as a whole", or comes after a DENIERS
+/// word or a short "not" in its clause ("do not read them whole").
+fn whole_asked(prompt: &str) -> bool {
+    let lower = prompt.to_lowercase();
+    if ONE_BY_ONE.iter().any(|p| lower.contains(p)) {
+        return false;
+    }
+    let words = job_words(prompt);
+    let said = |k: usize, set: &[&str]| words.get(k).is_some_and(|w| w.broke == 0 && set.contains(&w.text.as_str()));
+    (0..words.len()).any(|i| {
+        let asks = match words[i].text.as_str() {
+            "whole" | "entire" => !said(i + 1, &NOT_FILES) && !said(i + 1, &REPORT_WORDS) && !(i >= 2 && words[i].broke == 0 && said(i - 1, &["the", "a"]) && matches!(words[i - 2].text.as_str(), "on" | "as")),
+            "entirely" => true,
+            "full" => {
+                let in_full = i > 0 && words[i].broke == 0 && words[i - 1].text == "in" && !(i >= 2 && words[i - 1].broke == 0 && REPORT_WORDS.contains(&words[i - 2].text.as_str()));
+                (in_full && words.get(i + 1).is_none_or(|n| n.broke > 0 || IN_FULL_AFTER.contains(&n.text.as_str()))) || said(i + 1, &FULL_OF)
+            }
+            _ => false,
+        };
+        // (denied in its clause: "do not read them whole", "don't read them in full")
+        asks && !(0..i).rev().take_while(|&k| words[k + 1].broke == 0).any(|k| DENIERS.contains(&words[k].text.as_str()) || short_not(&words, k))
+    })
 }
 
 /// The largest file PICK is run on (bytes): a file past it is named with the command that shows
@@ -2329,6 +2426,177 @@ mod tests {
         let parts = given(de, "workflow-subagent", None, false).expect("the parts");
         assert!(parts.starts_with(PARTS_HEAD) && facts(&parts), "{parts}");
         assert_eq!(given(de, "workflow-subagent", Some("off"), false), Some(parts), "{de}");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// whole_line's tests: `n` modules in `d/wl` of `lines` lines in no repeating order (as
+    /// review_ledger's), each with its RATE on line 1 and close_K(), which calls archive().
+    fn whole_ledger(d: &Path, n: u64, lines: usize) -> Vec<String> {
+        std::fs::create_dir_all(d.join("wl")).unwrap();
+        (1..=n)
+            .map(|k| {
+                let mut x = k;
+                let body: String = (0..lines)
+                    .map(|_| {
+                        x = x.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+                        let (a, b) = ((x >> 33) % 9973, (x >> 20) % 97);
+                        match (x >> 50) % 6 {
+                            0 => format!("    net_{a} = base + {b}\n"),
+                            1 => format!("    if seen_{b} > {a}:\n        seen_{b} -= 1\n"),
+                            2 => format!("    label_{a} = \"tier {b}\"\n"),
+                            3 => format!("    total = total * {b} - {a}\n"),
+                            4 => format!("    rows.append((\"{a}\", {b}))\n"),
+                            _ => format!("    while step_{b} < {a}:\n        step_{b} += 2\n"),
+                        }
+                    })
+                    .collect();
+                let name = d.join(format!("wl/m{k:02}.py")).to_string_lossy().into_owned();
+                std::fs::write(&name, format!("RATE = 0.{k}7\n\n\ndef close_{k}(rows):\n    return archive(rows)\n\n\ndef fill_{k}(base, rows, total):\n{body}    return total\n")).unwrap();
+                name
+            })
+            .collect()
+    }
+
+    /// The commands of whole_line's line, `got`'s last: the files each reads, in order. Each is
+    /// `fewer read`, with --max 28000 when it reads several.
+    fn whole_commands(got: &str) -> Vec<Vec<String>> {
+        let me = crate::savers::me();
+        let last = got.lines().last().unwrap_or_default();
+        assert!(got.ends_with(".\n") && last.starts_with(WHOLE_HEAD) && last.contains(" commands, sent together in one message, each its own Bash call"), "{got}");
+        last.split('`')
+            .skip(1)
+            .step_by(2)
+            .map(|c| {
+                let rest = c.strip_prefix(&format!("{me} read ")).unwrap_or_else(|| panic!("{c}"));
+                let several = rest.starts_with("--max 28000 ");
+                let files: Vec<String> = rest.trim_start_matches("--max 28000 ").split(' ').map(str::to_string).collect();
+                assert_eq!(files.len() > 1, several, "{c}");
+                files
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_job_that_asks_for_its_files_whole_gets_the_commands_that_read_them_in_one_step() {
+        // (1.3. Bench M2, 2026-12-08: a workflow's agent told to read its five files whole read
+        // about two with one `fewer read --max 28000`, then the rest in a step of its own that
+        // read its whole chat again. Now its read-ahead ends with the commands that read them all
+        // whole, one output each, sent together: every file once, in the job's order, each
+        // output whole within 28,000 characters. After the parts when it gets them (what it got
+        // before, then the line), alone when it got nothing)
+        let d = project("whole-at-once");
+        let names = whole_ledger(&d, 5, 300);
+        let jobs = vec![Job::Files(names.clone())];
+        let rules = crate::perms::Rules::default();
+        let me = crate::savers::me();
+        assert!(!files_fit_whole(&jobs));
+        let facts = |got: &str| (1..=5).all(|k| got.contains(&format!("RATE = 0.{k}7")) && got.contains(&format!("def close_{k}(rows):")));
+        let review = "Read the modules whole (not with grep) and report (a) the RATE of each, (b) which function calls archive(). Change no files.";
+        let fix = "Read the modules whole, then fix the RATE of each so that the function that calls archive() uses it.";
+        let at = |kind: &str| Switches { pick: false, review: review_of(None, kind) };
+        for (job, kind, parts) in [
+            (PICK_JOB, "workflow-subagent", true),
+            (review, "workflow-subagent", true),
+            (PICK_JOB, "Explore", true),
+            (PICK_JOB, "general-purpose", false),
+            (review, "fewer-worker", false),
+            (fix, "workflow-subagent", false),
+            (fix, "general-purpose", false),
+        ] {
+            let got = helper_ahead_with(job, "default", kind, jobs.clone(), &d, &rules, at(kind)).expect("the commands");
+            let cmds = whole_commands(&got);
+            assert!(cmds.len() >= 2 && cmds.len() <= 5, "{got}");
+            assert_eq!(cmds.concat(), names, "{kind}: {job}");
+            for files in &cmds {
+                let group: Vec<OsString> = files.iter().map(OsString::from).collect();
+                let (view, all) = crate::read::ahead_view(&group, 28_000, &me);
+                let (same, _, stopped) = crate::read::read_files(&group, None, 0, 28_000, &me);
+                assert!(all && !stopped && view == same && view.len() <= 28_000, "{files:?}: {}", view.len());
+            }
+            let line = format!("{}\n", got.lines().last().unwrap());
+            let before = helper_ahead_at(job, "default", kind, jobs.clone(), &d, &rules, at(kind), false);
+            if parts {
+                let before = before.expect("the parts");
+                assert!(before.starts_with(PARTS_HEAD) && facts(&before) && got.len() <= HELPER_ROOM, "{kind}: {got}");
+                assert_eq!(got, format!("{}{line}", with_end(before)), "{kind}: {job}");
+            } else {
+                assert_eq!(before, None, "{kind}: {job}");
+                assert_eq!(got, line, "{kind}: {job}");
+            }
+        }
+        // (a file the Read rules deny: named with its rule, left out of the commands; the others
+        // in their order)
+        let deny = crate::perms::Rules::of(&["Read(./wl/m02.py)"], &[], &d);
+        for (job, kind) in [(PICK_JOB, "workflow-subagent"), (fix, "general-purpose")] {
+            let got = helper_ahead_with(job, "default", kind, jobs.clone(), &d, &deny, at(kind)).expect("the commands");
+            let cmds = whole_commands(&got);
+            let left: Vec<String> = names.iter().filter(|n| !n.ends_with("m02.py")).cloned().collect();
+            assert_eq!(cmds.concat(), left, "{kind}: {got}");
+            assert!(got.contains(&format!("== {}: not read: your permission rule Read(./wl/m02.py)", names[1])), "{kind}: {got}");
+        }
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_job_that_does_not_ask_for_its_files_whole_or_whose_files_fit_gets_what_it_got() {
+        // (whole_line adds its commands only to a job that asks for its files whole when they
+        // are past one output and each command's output shows its files whole: any other job
+        // gets byte for byte what it got, whatever the helper's kind and the switches)
+        let d = project("whole-same");
+        let rules = crate::perms::Rules::default();
+        let big = vec![Job::Files(whole_ledger(&d, 5, 300))];
+        let fit = vec![Job::Files(pick_ledger(&d))];
+        // (each file past one output alone; more files than five commands read)
+        let past = vec![Job::Files(review_ledger(&d))];
+        let many = vec![Job::Files(whole_ledger(&d, 12, 300))];
+        assert!(files_fit_whole(&fit) && !files_fit_whole(&big) && !files_fit_whole(&past) && !files_fit_whole(&many));
+        let not_whole = [
+            "Report (a) the RATE of each module, (b) which function calls archive().",
+            "Report (a) the RATE of each module, (b) which function calls archive(). Change no files.",
+            "Fix the RATE of each module so that the function that calls archive() uses it.",
+            "Read the modules one at a time, whole, and report the RATE of each and which function calls archive().",
+            "Do not read the modules whole: report the RATE of each and which function calls archive().",
+            "Run the whole test suite, then report the RATE of each module and which function calls archive().",
+            "On the whole, report the RATE of each module and which function calls archive().",
+            "Report the RATE of each module and which function calls archive(), in full sentences.",
+            "Report the whole list of functions that call archive(), with each module's RATE.",
+            "Report the RATE of each module and which function calls archive(); pass on your report in full.",
+        ];
+        for job in not_whole {
+            assert!(!whole_asked(job), "{job}");
+        }
+        for job in [
+            PICK_JOB,
+            "Read ledger/l01.py, ledger/l02.py whole (use `fewer read --max 28000 FILE...`, not grep).",
+            "Read the entire module and report its RATE.",
+            "Read each file in full, then report.",
+            "Read them in full.",
+            "Read their full text and report.",
+            "Review l01.py to l05.py entirely.",
+            "Read them whole. Do not change any files.",
+            "Read them whole, not with grep.",
+        ] {
+            assert!(whole_asked(job), "{job}");
+        }
+        for kind in ["general-purpose", "workflow-subagent", "fewer-worker", "Explore", "Plan"] {
+            for (pick, set) in [(false, None), (false, Some("on")), (false, Some("off")), (true, None)] {
+                let on = Switches { pick, review: review_of(set, kind) };
+                let same = |job: &str, jobs: &Vec<Job>| {
+                    let got = helper_ahead_with(job, "default", kind, jobs.clone(), &d, &rules, on);
+                    assert_eq!(got, helper_ahead_at(job, "default", kind, jobs.clone(), &d, &rules, on, false), "{kind}, pick {pick}, {set:?}: {job}");
+                    assert!(!got.as_deref().unwrap_or_default().contains(WHOLE_HEAD), "{kind}: {job}");
+                };
+                // (each kind of job not asking for whole files, on files past one output: no
+                // word of change, a denied one, a change, one at a time; and a job asking for them
+                // whole on files that fit, files each past one output, more than five commands)
+                for (job, jobs) in [(not_whole[0], &big), (not_whole[1], &big), (not_whole[2], &big), (not_whole[3], &big), (not_whole[4], &past), (PICK_JOB, &fit), (PICK_JOB, &past), (PICK_JOB, &many)] {
+                    same(job, jobs);
+                }
+            }
+            // (files that fit whole: the files whole, as before 1.3)
+            let whole = format!("{HELPER_HEAD}\n{}", give_in(PICK_JOB, &fit, &d, &rules, "default", None, HELPER_ROOM));
+            assert_eq!(helper_ahead_with(PICK_JOB, "default", kind, fit.clone(), &d, &rules, Switches { pick: false, review: review_of(None, kind) }).as_deref(), Some(whole.as_str()), "{kind}");
+        }
         let _ = std::fs::remove_dir_all(&d);
     }
 

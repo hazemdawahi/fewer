@@ -152,6 +152,7 @@ Each one is a line you add to Fewer's config, `~/.fewer/config`.
 | `pick = on` | A helper that only reads gets, of its job's files, the lines the job asks about; the rest are named, with the command that shows them | Off |
 | `review_jobs = on` | A helper told "do not edit any file" or "change no files" counts as one that only reads, so it gets the parts of its files its job asks about | Off, but for a workflow's agents |
 | `review_jobs = off` | A workflow's agent told "do not edit any file" or "change no files" counts as one that may change files, so nothing of its files is read ahead for it (as before 1.3) | On for a workflow's agents |
+| `ahead = off` | Nothing is read ahead, for your messages or your helpers; with read-ahead on, a helper or workflow agent whose job asks for its files whole, when together they are past one output, also gets the `fewer read` commands that read them all in one step | On |
 | `compact_tools = on` | Claude Code's own tool descriptions go in shorter at a chat's start: the same tools (Fewer's plugin) | Off |
 | `helper_model = haiku` | Fewer's helpers and workflow agents run on the model you name (an alias, or a model's id), from your next `fewer on` | Off |
 | `handoff_at = off` | A long helper hands its job to a fresh one at 60K tokens, or 40K past its own start where that is more. `off` stops that; a number (30000 or more) sets the point for every helper | On, at that point |
