@@ -42,7 +42,10 @@
 //!   result, only with `short_report = on` in fewer's config (1.3, off unless set): the helper's
 //!   notes on files are kept in fewer's store and the main chat gets the result without them,
 //!   with the command that prints them (`updatedToolOutput`: the tool's own result with its text
-//!   replaced, its other fields as they were; remember.rs short_reply).
+//!   replaced, its other fields as they were; remember.rs short_reply). Only with `learn = on`
+//!   (1.3, off unless set): the python3 programs the helper ran with success are kept in fewer's
+//!   store, whatever its result, and nothing is said; `fewer hook agent-job` offers them, a line
+//!   each, to the next helper of the same kind of job (learn.rs).
 
 use std::ffi::OsString;
 use std::io::Read;
@@ -764,7 +767,17 @@ fn agent_size(b: &[u8]) -> Option<String> {
 /// `fewer hook agent-done` (PostToolUse, the Agent tool): a helper's result that is a handoff
 /// gets fewer's note to the main chat (handed_off); any other result: nothing, before parsing,
 /// unless fewer's config says `short_report = on` (short_done) or `remember = on` (its notes kept).
+/// With `learn = on` the helper's programs are kept first, whatever its result (learn.rs).
 fn agent_done(b: &[u8]) -> Option<String> {
+    // (LEARN ONCE, only with `learn = on` in fewer's config: the python3 programs the helper ran
+    // with success kept for the same job asked again, learn.rs keep_from, those of a helper
+    // that handed off too; nothing is said)
+    if let Ok(home) = crate::store::home()
+        && crate::learn::on(&home)
+        && let Ok(j) = json::parse(b)
+    {
+        crate::learn::keep_from(&j, &home, crate::times::now_ms());
+    }
     if !b.windows(HANDOFF_LINE.len()).any(|w| w == HANDOFF_LINE.as_bytes()) {
         // (REPORT SMALL, only with `short_report = on` in fewer's config: the notes of a helper's
         // reply kept, and the main chat given the reply without them, short_done)
@@ -862,13 +875,16 @@ fn agent_job(b: &[u8]) -> Option<String> {
 fn job_for(j: &Json, store: Option<&std::path::Path>, ahead: impl FnOnce(&str, &str, &str) -> Option<String>) -> Option<String> {
     with_recipe(j, |job, mode, kind| {
         let earlier = store.and_then(|s| earlier_helper(j, job, s));
+        // (LEARN ONCE, only with `learn = on` in fewer's config: the programs an earlier helper
+        // ran with success for this same kind of job, offered in a line each, never run)
+        let learned = store.and_then(|s| crate::learn::for_helper(j, s));
         // (REMEMBER, only with `remember = on` in fewer's config: an earlier helper's notes on the
         // job's files in place of the files, before read-ahead's view, which leaves those files out)
         let (notes, view) = match store.and_then(|s| crate::remember::for_helper(j, job, s)) {
             Some((text, noted)) => (Some(text), crate::remember::with_noted(noted, || ahead(job, mode, kind))),
             None => (None, ahead(job, mode, kind)),
         };
-        let parts: Vec<String> = [earlier, notes, view].into_iter().flatten().collect();
+        let parts: Vec<String> = [earlier, learned, notes, view].into_iter().flatten().collect();
         (!parts.is_empty()).then(|| parts.join("\n\n"))
     })
 }
@@ -1361,6 +1377,62 @@ mod tests {
         let (recipe, ask, view) = (out.find(RECIPE_MARK).unwrap(), out.find(crate::remember::ASK).unwrap(), out.find("VIEW").unwrap());
         assert!(recipe < ask && ask < view, "{out}");
         assert_eq!(made(Some("VIEW")).unwrap(), out);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn learn_is_off_unless_set_and_then_offers_a_helpers_kept_program_to_the_next_one() {
+        let d = std::env::temp_dir().join(format!("fewer-hook-learn-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        for sub in ["proj/.git", "store", "main/subagents"] {
+            std::fs::create_dir_all(d.join(sub)).unwrap();
+        }
+        let d = std::fs::canonicalize(&d).unwrap();
+        for f in ["a.py", "b.py"] {
+            std::fs::write(d.join("proj").join(f), "RATE = 1\n").unwrap();
+        }
+        let line = |kind: &str, content: Json| Json::o(vec![("type", kind.into()), ("message", Json::o(vec![("role", kind.into()), ("content", content)]))]).to_string();
+        std::fs::write(d.join("main.jsonl"), line("user", "Have a helper count the lines of a.py and b.py with a program.".into()) + "\n").unwrap();
+        // the helper's own chat: its job, a python3 heredoc of 8 lines, and that call's result
+        let program: String = (0..8).map(|n| format!("print({n})\n")).collect();
+        let call = Json::o(vec![("command", format!("python3 - a.py b.py <<'EOF'\n{program}EOF").into()), ("description", "Count the lines".into())]);
+        let ran = line("assistant", Json::Arr(vec![Json::o(vec![("type", "tool_use".into()), ("id", "t1".into()), ("name", "Bash".into()), ("input", call)])]));
+        let result = line("user", Json::Arr(vec![Json::o(vec![("type", "tool_result".into()), ("tool_use_id", "t1".into()), ("content", "0".into())])]));
+        std::fs::write(d.join("main/subagents/agent-h1.jsonl"), format!("{}\n{ran}\n{result}\n", line("user", "Count the lines.".into()))).unwrap();
+        let path = |p: &str| -> Json { d.join(p).to_string_lossy().as_ref().into() };
+        let job = vec![("prompt", "Count the lines of a.py and b.py.".into()), ("subagent_type", "Explore".into())];
+        let j = Json::o(vec![("tool_name", "Agent".into()), ("transcript_path", path("main.jsonl")), ("cwd", path("proj")), ("tool_input", Json::o(job))]);
+        let mut done = j.clone();
+        done.set("tool_response", Json::o(vec![("status", "completed".into()), ("agentId", "h1".into()), ("content", "2 lines.".into())]));
+        let store = d.join("store");
+        let made = |view: Option<&str>| job_for(&j, Some(&store), |_, _, _| view.map(str::to_string));
+        let plain = |view: Option<&str>| with_recipe(&j, |_, _, _| view.map(str::to_string));
+        // off unless set: nothing kept as a helper ends, and a helper's job byte for byte as without it
+        for off in ["", "learn = off\n"] {
+            std::fs::write(store.join("config"), off).unwrap();
+            assert_eq!(crate::learn::keep_from(&done, &store, 1), 0, "{off:?}");
+            for view in [None, Some("fewer, before you started: ...")] {
+                assert_eq!(made(view), plain(view), "{off:?}");
+            }
+        }
+        assert!(!store.join(crate::learn::DIR).exists());
+        // on, and no program kept yet: the job still as without it
+        std::fs::write(store.join("config"), "learn = on\n").unwrap();
+        assert_eq!(made(Some("VIEW")), plain(Some("VIEW")));
+        // kept as the helper ends; the next helper under the same message is offered it after the
+        // recipe and before read-ahead's view; the same store, the same bytes
+        assert_eq!(crate::learn::keep_from(&done, &store, 1), 1);
+        let out = made(Some("VIEW")).unwrap();
+        let (recipe, offer, view) = (out.find(RECIPE_MARK).unwrap(), out.find(crate::learn::MARK).unwrap(), out.find("VIEW").unwrap());
+        assert!(recipe < offer && offer < view && out.contains(" a.py b.py`"), "{out}");
+        assert_eq!(made(Some("VIEW")).unwrap(), out);
+        // with REMEMBER on too: before its ask
+        std::fs::write(store.join("config"), "learn = on\nremember = on\n").unwrap();
+        let both = made(Some("VIEW")).unwrap();
+        assert!(both.find(crate::learn::MARK).unwrap() < both.find(crate::remember::ASK).unwrap(), "{both}");
+        // off again, the program still in the store: the job as without it
+        std::fs::write(store.join("config"), "learn = off\n").unwrap();
+        assert_eq!(made(Some("VIEW")), plain(Some("VIEW")));
         let _ = std::fs::remove_dir_all(&d);
     }
 

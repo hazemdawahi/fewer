@@ -929,12 +929,13 @@ fn forget(home: &Path, args: &[&str]) -> i32 {
 }
 
 /// What `memory clear` deletes besides the runs: (its name in the store, what it holds).
-const CLEAR_ALSO: [(&str, &str); 13] = [
+const CLEAR_ALSO: [(&str, &str); 14] = [
     // (written again by the next `fewer analyze`)
     (crate::analyze::PAGE_DIR, "the Fewer map's page (fewer analyze)"),
     ("addons", "web pages and long answers (each kept 7 days)"),
     ("helpers.jsonl", "helpers' and workflows' records: when, tokens, folder"),
     (crate::remember::DIR, "helpers' notes on files, kept by each file's bytes and the job they answer"),
+    (crate::learn::DIR, "the python3 programs helpers ran, kept for the same job asked again (learn = on)"),
     ("sessions-where", "the folder each Claude Code session started in"),
     ("sessions-line", "the permission rules on each Claude Code session's command line"),
     ("windows-policy", "the Windows host's Claude Code policy as reg.exe last gave it (WSL)"),
