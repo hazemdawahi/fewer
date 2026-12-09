@@ -781,12 +781,103 @@ const RECIPE: &str = "fewer's recipe for fewer steps (each step re-reads your wh
 
 /// `fewer hook agent-job` (PreToolUse, the Agent tool, 1.2.16): a helper's job, before it starts,
 /// with fewer's RECIPE added, and read-ahead's view of what the job names (ahead::helper_ahead: a
-/// test run, a commit, a table, a few small files). Claude Code gives the helper the job so changed
+/// test run, a commit, a table, a few small files); 1.3: and for a fresh helper whose job holds a
+/// stopped helper's handoff note, fewer's own record of that helper (job_for, earlier_helper), so
+/// it does not do again what was done. Claude Code gives the helper the job so changed
 /// (updatedInput) while the main chat keeps its own words, so the main chat never pays for what is
 /// added (2.1.332, S/probes/preread_probe2.py). No permission decision: the person's permission
 /// rules decide as they do without it. Every other field of the call is kept as it is.
 fn agent_job(b: &[u8]) -> Option<String> {
-    with_recipe(&input(b)?, crate::ahead::helper_ahead)
+    job_for(&input(b)?, crate::store::home().ok().as_deref(), crate::ahead::helper_ahead)
+}
+
+/// agent_job's answer for its input `j`, fewer's store being the folder `store`: with_recipe's,
+/// and for a job that holds a stopped helper's handoff note, fewer's own record of that helper
+/// (earlier_helper) after the recipe, before read-ahead's view.
+fn job_for(j: &Json, store: Option<&std::path::Path>, ahead: impl FnOnce(&str, &str, &str) -> Option<String>) -> Option<String> {
+    with_recipe(j, |job, mode, kind| {
+        let earlier = store.and_then(|s| earlier_helper(j, job, s));
+        match (earlier, ahead(job, mode, kind)) {
+            (Some(e), Some(a)) => Some(format!("{e}\n\n{a}")),
+            (e, a) => e.or(a),
+        }
+    })
+}
+
+/// The helpers of a chat looked at for a fresh helper's job: the newest that were asked for a
+/// handoff (their marks in the store's handoffs/ folder).
+const EARLIER_HELPERS: usize = 8;
+/// A line of a helper's handoff note counts for the link from this many characters on, and a job
+/// holds the note when it holds half of those lines' characters, NOTE_HELD at least (a job that
+/// only shares a command or a path with an old note holds no note).
+const NOTE_LINE: usize = 24;
+const NOTE_HELD: usize = 80;
+
+/// For the job of a fresh helper (agent_job's input `j`, its words `job`): fewer's record of the
+/// helper it goes on from, when the job holds that helper's handoff note. The helper is told by
+/// the note itself: among this chat's helpers asked for a handoff (handoffs/ in `store`, written
+/// for background helpers as for the others), the one whose last reply is a handoff note that the
+/// job holds (note_held), and holds more of than of any other's. No such helper, two that tie,
+/// or `handoff_at = off`: none, never another helper's record.
+fn earlier_helper(j: &Json, job: &str, store: &std::path::Path) -> Option<String> {
+    if job.contains(crate::handoff::RECORD_MARK) {
+        return None;
+    }
+    // (no helper asked for a handoff yet, as in most chats: out before anything else is read)
+    let marks = std::fs::read_dir(store.join("handoffs")).ok()?;
+    if handoff_at(store) == HandoffAt::Off {
+        return None;
+    }
+    let main = j.get("transcript_path").and_then(Json::str)?;
+    let mut asked: Vec<_> = marks
+        .flatten()
+        .filter_map(|e| {
+            let id = e.file_name().to_str()?.to_string();
+            let chat = helper_chat(main, &id)?;
+            Some((e.metadata().ok()?.modified().ok()?, id, chat))
+        })
+        .collect();
+    asked.sort_by(|a, b| b.0.cmp(&a.0));
+    asked.truncate(EARLIER_HELPERS);
+    let job = job.split_whitespace().collect::<Vec<_>>().join(" ");
+    let (mut best, mut most, mut tie) = (None, 0, false);
+    for (_, id, chat) in asked {
+        let Some(t) = crate::handoff::helper_tail(&chat) else { continue };
+        let held = note_held(&t.reply, &job);
+        if held > most {
+            (best, most, tie) = (Some((id, chat, t)), held, false);
+        } else if held == most {
+            tie = true;
+        }
+    }
+    let (id, chat, t) = best.filter(|_| !tie)?;
+    Some(crate::handoff::helper_record(&id, &chat, &t, std::path::Path::new(j.get("cwd").and_then(Json::str).unwrap_or(""))))
+}
+
+/// How much of a helper's handoff note `note` (its last reply) the job `job` (its white space
+/// made single spaces) holds, in bytes of the note's lines of NOTE_LINE characters or more, the
+/// note's fixed first sentence left out (every helper's is the same); 0 for a reply that is no
+/// handoff note, and for a job that does not hold the note (NOTE_HELD).
+fn note_held(note: &str, job: &str) -> usize {
+    if !note.lines().any(|l| l.trim_start().starts_with(HANDOFF_LINE)) {
+        return 0;
+    }
+    let (mut all, mut held) = (0, 0);
+    for l in note.lines() {
+        let l = l.split_whitespace().collect::<Vec<_>>().join(" ");
+        let own = match l.strip_prefix(HANDOFF_LINE) {
+            Some(rest) => rest.split_once("this note.").map_or("", |(_, more)| more).trim(),
+            None => l.as_str(),
+        };
+        if own.chars().count() < NOTE_LINE {
+            continue;
+        }
+        all += own.len();
+        if job.contains(own) {
+            held += own.len();
+        }
+    }
+    if held >= NOTE_HELD && held * 2 >= all { held } else { 0 }
 }
 
 /// agent_job's answer for its input `j`, read-ahead done by `ahead` (the job, the permission mode,
@@ -1150,6 +1241,115 @@ mod tests {
         assert_eq!(agent_done(result("Agent", "Changed hook.rs: the note's first line is \\\"HANDOFF: not finished.\\\" as before").as_bytes()), None);
         // (agent-size leaves the main chat alone, a handoff in its result or not)
         assert_eq!(agent_size(result("Agent", "HANDOFF: not finished. Start a fresh fewer-worker helper").as_bytes()), None);
+    }
+
+    /// A line of a helper's own chat: a reply whose one part is `part`.
+    fn helper_line(part: Json) -> String {
+        Json::o(vec![("type", "assistant".into()), ("isSidechain", true.into()), ("message", Json::o(vec![("content", Json::Arr(vec![part]))]))]).to_string()
+    }
+
+    /// A helper's words, and its call of the tool `name` (its input's `key` being `value`).
+    fn said_line(text: &str) -> String {
+        helper_line(Json::o(vec![("type", "text".into()), ("text", text.into())]))
+    }
+
+    fn call_line(name: &str, key: &str, value: &str) -> String {
+        helper_line(Json::o(vec![("type", "tool_use".into()), ("id", "t1".into()), ("name", name.into()), ("input", Json::o(vec![(key, value.into())]))]))
+    }
+
+    #[test]
+    fn a_fresh_helpers_job_gets_fewers_record_of_the_helper_whose_note_it_holds() {
+        let h = HandoffCase::new("handoff-record");
+        let store = h.0.join("store");
+        let first = "HANDOFF: not finished. Do not send this helper more (its chat is full): start a new fewer-worker helper with the Agent tool, giving it the original job and this note.";
+        let note = format!("{first}\nDONE: src/a.rs changed: parse() takes a limit now.\nOPEN: the three callers in src/b.rs still pass none.\nFACTS: the limit is 4096 bytes (docs/limits.md, line 12).\nNEXT: change the callers, then cargo test.");
+        // a helper asked for its handoff by agent-size (its mark), which then ends with its note:
+        // what it changed, read and ran is in its own chat
+        let ends = |id: &str, mut lines: Vec<String>, last: &str| {
+            lines.insert(0, reply_line(1_000));
+            lines.push(reply_line(70_000));
+            assert!(h.step(id, &lines).is_some(), "{id}");
+            lines.push(said_line(last));
+            std::fs::write(h.chat(id), lines.join("\n") + "\n").unwrap();
+        };
+        let work = || vec![call_line("Read", "file_path", "/w/p/docs/limits.md"), call_line("Edit", "file_path", "/w/p/src/a.rs"), call_line("Bash", "command", "fewer read src/b.rs  src/c.rs 2>&1 || true"), call_line("Bash", "command", "cargo test parse")];
+        ends("a1", work(), &note);
+        let call = |chat: &str, prompt: &str| {
+            let job = vec![("description", "go on".into()), ("prompt", prompt.into()), ("subagent_type", "fewer-worker".into()), ("run_in_background", true.into())];
+            Json::o(vec![("tool_name", "Agent".into()), ("transcript_path", h.0.join("proj").join(chat).to_string_lossy().as_ref().into()), ("cwd", "/w/p".into()), ("tool_input", Json::o(job))])
+        };
+        let given = |j: &Json, view: Option<&str>| {
+            let out = json::parse(job_for(j, Some(&store), |_, _, _| view.map(str::to_string)).unwrap().as_bytes()).unwrap();
+            let u = out.get("hookSpecificOutput").unwrap().get("updatedInput").unwrap();
+            assert_eq!((u.get("description").and_then(Json::str), u.get("run_in_background")), (Some("go on"), Some(&Json::from(true))));
+            u.get("prompt").and_then(Json::str).unwrap().to_string()
+        };
+        // the fresh helper's job holds the note: fewer's record of that helper after the recipe,
+        // before read-ahead's view, through updatedInput (the main chat never pays for it). The
+        // link is the note itself and the mark agent-size wrote: agent-done never ran here, as
+        // for a background helper, and the first line may be left out
+        let job = format!("Make parse() take a limit everywhere.\n\nThe helper before you stopped with this note:\n{note}");
+        let got = given(&call("s1.jsonl", &job), Some("VIEW"));
+        let record = got.strip_prefix(&format!("{job}\n\n{RECIPE}\n\n")).unwrap().strip_suffix("\n\nVIEW").unwrap();
+        let chat = h.chat("a1").display().to_string();
+        assert_eq!(
+            record,
+            format!(
+                "fewer's record of the helper before you (it handed off; agent a1): go on from its note, and do not redo its work.\nFiles it changed: src/a.rs\nFiles it read: docs/limits.md, src/b.rs, src/c.rs\nIts last commands: `fewer read src/b.rs src/c.rs 2>&1 || true` · `cargo test parse`\nIts whole chat, word for word: {chat} (one JSON line a step: before you redo a step of it, look there with grep -o '.\\{{0,200\\}}WORDS.\\{{0,200\\}}')"
+            )
+        );
+        let body = note.strip_prefix(first).unwrap().replace('\n', "\n  > ");
+        assert!(given(&call("s1.jsonl", &format!("Go on.{body}")), None).ends_with(record));
+        // nothing added, the job as without it (the recipe alone): no note in the job; the note of
+        // a helper that is not this chat's; only a command shared with a note; a helper that was
+        // asked but ended with a plain result, quoted in the job
+        let plain = |j: &Json| assert_eq!(given(j, None), format!("{}\n\n{RECIPE}", j.get("tool_input").unwrap().get("prompt").and_then(Json::str).unwrap()));
+        plain(&call("s1.jsonl", "Fix the tests."));
+        plain(&call("s1.jsonl", &format!("Go on.\n{first}\nDONE: the report's first half is written in out/report.md.\nOPEN: its second half, from the part on costs.\nFACTS: 12 runs, $2.128 in all.\nNEXT: write the part on costs.")));
+        std::fs::write(h.0.join("proj").join("s2.jsonl"), "{}\n").unwrap();
+        plain(&call("s2.jsonl", &job));
+        plain(&call("s1.jsonl", "Run the tests:\nNEXT: change the callers, then cargo test."));
+        let result = "All 40 files checked: 3 findings, each with its file and line, are in out/findings.md as asked.\nNothing else is open on this job.";
+        ends("a2", work(), result);
+        plain(&call("s1.jsonl", &format!("Fix the findings.\n{first}\n{result}")));
+        // the switch off: nothing; on again: the record
+        std::fs::write(store.join("config"), "handoff_at = off\n").unwrap();
+        plain(&call("s1.jsonl", &job));
+        std::fs::remove_file(store.join("config")).unwrap();
+        assert!(given(&call("s1.jsonl", &job), None).ends_with(record));
+        // a later helper's note that carries the first one's facts on: the later helper's record
+        let later = format!("{note}\nDONE too: the callers in src/b.rs pass the limit; src/c.rs is left.");
+        ends("a3", vec![call_line("Write", "file_path", "/w/p/src/b.rs")], &later);
+        let got = given(&call("s1.jsonl", &format!("Make parse() take a limit everywhere.\n{later}")), None);
+        assert!(got.contains("agent a3): go on") && got.contains("Files it changed: src/b.rs\nIts whole chat") && !got.contains("agent a1"), "{got}");
+        // two helpers that ended with the same note: which one cannot be told, so nothing
+        ends("a4", work(), &later);
+        plain(&call("s1.jsonl", &format!("Make parse() take a limit everywhere.\n{later}")));
+    }
+
+    #[test]
+    fn fewers_record_of_a_helper_stays_under_its_cap() {
+        let h = HandoffCase::new("handoff-cap");
+        let long = |kind: &str, i: usize| format!("/w/p/{}/{kind}-{i:03}.rs", "deep/".repeat(30));
+        let mut lines = vec![reply_line(1_000)];
+        for i in 0..60 {
+            lines.push(call_line("Read", "file_path", &long("read", i)));
+            lines.push(call_line("Edit", "file_path", &long("changed", i)));
+            lines.push(call_line("Bash", "command", &format!("cargo test case_{i:03} -- {}", "--nocapture ".repeat(40))));
+        }
+        lines.push(reply_line(90_000));
+        assert!(h.step("big", &lines).is_some());
+        let note = "HANDOFF: not finished. Do not send this helper more (its chat is full): start a new Explore helper with the Agent tool, giving it the original job and this note.\nDONE: sixty files changed under deep/, each with its test run.\nOPEN: the files from 060 on.\nFACTS: none beyond the files themselves.\nNEXT: go on with changed-060.rs.";
+        lines.push(said_line(note));
+        std::fs::write(h.chat("big"), lines.join("\n") + "\n").unwrap();
+        let j = Json::o(vec![("tool_name", "Agent".into()), ("transcript_path", h.0.join("proj").join("s1.jsonl").to_string_lossy().as_ref().into()), ("cwd", "/w/p".into()), ("tool_input", Json::o(vec![("prompt", note.into())]))]);
+        let record = earlier_helper(&j, note, &h.0.join("store")).unwrap();
+        // (about 1,500 characters at most, whatever the helper did: the newest of each list, "…"
+        // for the older ones, and where its chat is kept always)
+        assert!(record.chars().count() <= crate::handoff::RECORD_CHARS && crate::handoff::RECORD_CHARS == 1_500, "{}", record.chars().count());
+        assert!(record.contains("Files it changed: …, ") && record.contains("changed-059.rs") && !record.contains("changed-049.rs"), "{record}");
+        assert!(record.contains("Files it read: …, ") && record.contains("read-059.rs") && record.contains("Its last commands: …") && record.contains("`cargo test case_059 -- --nocapture"), "{record}");
+        assert!(record.contains(&format!("Its whole chat, word for word: {}", h.chat("big").display())) && record.lines().count() == 5, "{record}");
     }
 
     #[test]
