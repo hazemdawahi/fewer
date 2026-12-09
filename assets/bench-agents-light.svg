@@ -4,7 +4,7 @@
 <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
 <text x="20" y="32" font-size="20" font-weight="700" fill="#1F2937">Long jobs with helpers</text>
 <text x="20" y="56" font-size="13" fill="#6B7280">Claude Opus 5.5, Fewer 1.3.0: each job run twice (2 rounds), alone and with Fewer's plugin.</text>
-<text x="20" y="74" font-size="13" fill="#6B7280">Right answers: 6 of 8 alone, 7 of 8 with Fewer's plugin.</text>
+<text x="20" y="74" font-size="13" fill="#6B7280">Right answers: 6 of 8 alone, 8 of 8 with Fewer's plugin.</text>
 <rect x="330" y="92" width="14" height="10" rx="2" fill="#D1D5DB"/><text x="350" y="101" font-size="12" fill="#6B7280">Claude Code alone</text>
 <rect x="470" y="92" width="14" height="10" rx="2" fill="#0D9488"/><text x="490" y="101" font-size="12" font-weight="600" fill="#0D9488">with Fewer's plugin</text>
 <text x="20" y="140" font-size="13" font-weight="400" fill="#1F2937">One helper reads 40 files, one at a time</text>
