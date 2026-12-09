@@ -23,10 +23,13 @@ features that keep no record: with none of them in the chats, no switch for them
 showing each (read-ahead's text as Claude Code keeps it, a `fewer read` of a long file with a fold, a
 `fewer web` answer read again until a compaction, a helper run as fewer-worker, a /clear with Fewer's
 handoff card; not what read-ahead did not give whole, a `fewer web --help`, a `fewer web` in the
-background, a `fewer read` Claude Code showed in part), each switch on with Python's own estimate
-(capped), the summary's "about" and "estimated"; before and after (the page's rings): each activity's
-tokens without Fewer, exact where only the shortened output saved there and an estimate where an
-estimate's switch did, and the percent the token card says Fewer saved, of the same two numbers as
+background, a `fewer read` Claude Code showed in part), each with Python's own estimate (capped),
+said apart in the summary's own line ("Estimated, not counted (in no total)", each with "about"
+and "estimated") and in no number of the data (1.3: no switch for an estimate, the shortened
+outputs' the only switch on, what was saved in each activity that switch's alone; of the helper
+run as fewer-worker no number at all); before and after (the page's rings): each activity's
+tokens without Fewer, its tokens and what the shortened outputs kept out of it, exact everywhere
+(also where an estimate lies beside them), and the percent the token card says Fewer saved, of the same two numbers as
 the map of its days, which the page's tests then draw: its center says that percent, and so does
 the badge `fewer badge` writes into a folder of its own, with its line of Markdown; read-ahead
 turned off, Fewer off: not theirs. Then
@@ -587,12 +590,20 @@ ok("tokens Claude read and wrote: 10 chats, 11 messages, %s replies" % want_repl
 
 # 8. the estimates of Fewer's features that keep no record: none in the chats (chat A's `fewer read`
 # and `fewer web` have no output), no switch for them
-EST = ["whole-files", "read-ahead", "web-short", "lean-helpers", "carry-over"]
+# (1.3, 2026-12-09, the founder: never a number that was not counted. An estimate is no switch of
+# the map's and in none of its numbers: the summary says the estimates in a line of their own,
+# "Estimated, not counted (in no total)". And of a helper run as fewer-worker the map says no
+# number at all: half of its tokens, a rate nothing had measured, was the map's guess once)
+EST = ["whole-files", "read-ahead", "web-short", "carry-over"]
+GONE = "lean-helpers"
+APART = "  Estimated, not counted (in no total): "
 with open(HOME + "/config", "w") as f:
     f.write("dna = off\nsessions = on\nsavers.on = %s\n" % ON)
 code, out, err = run("--json")
 got = json.loads(out) if code == 0 else {}
-ok(code == 0 and got.get("switches") and not [s for s in got["switches"] if s["id"] in EST], "no feature in the chats, no estimate: %s" % out[-400:])
+ok(code == 0 and got.get("switches") and not [s for s in got["switches"] if s["id"] in EST + [GONE]], "no feature in the chats, no estimate: %s" % out[-400:])
+code, out, err = run("--no-open")
+ok(code == 0 and "Estimated" not in out and "estimated" not in out, "no feature in the chats: no line of estimates:\n%s" % out)
 # a chat with read-ahead's text (two files and a command of the four things it gave whole: 3 at
 # most; not the outline of many files, nor a test run it stopped), a `fewer read` of 4,500 lines with
 # a fold (3 Read calls, 2 spared; the fold 30,000 characters at most) and a `fewer web` answer of
@@ -647,33 +658,53 @@ want_est = [
     ("whole-files", {"read": rround(2 * 20001 + fold)}),
     ("read-ahead", {"test": 10001, "read": 2 * 10001}),
     ("web-short", {"web": rround(web_kept + 3000)}),
-    ("lean-helpers", {"help": (5 + 2000 + 1000 + 95) // 2}),
     ("carry-over", {"read": 8000 // 4}),
 ]
+# (each estimate as the summary names it, and what it was estimated from)
+EST_WORDS = {"whole-files": ("whole files in one read", "1 fewer read of long or repeating files"), "read-ahead": ("read-ahead", "1 message answered with what it read ahead"),
+             "web-short": ("short web answers", "1 fewer web answer"), "carry-over": ("the carry-over after /clear", "1 /clear with Fewer's handoff")}
+
+
+def short_tokens(n):
+    """A count of tokens as the summary says it: 9,870, 870K, 3.1M."""
+    return format(n, ",") if n < 10000 else "%dK" % int(n / 1000 + 0.5) if n < 999500 else ("%.1f" % (n / 1e6)).replace(".0", "") + "M"
+
+
+def est_line(ids):
+    parts = ["%s (about %s tokens, estimated from %s)" % (EST_WORDS[i][0], short_tokens(sum(e.values())), EST_WORDS[i][1]) for i, e in want_est if i in ids]
+    return APART + (parts[0] if len(parts) == 1 else ", ".join(parts[:-1]) + " and " + parts[-1])
+
+
 code, out, err = run("--json")
 got = json.loads(out) if code == 0 else {}
-est = [(s["id"], s["effect"]) for s in got.get("switches", []) if s["id"] in EST]
-ok(est == want_est and all(s["on"] and s["by"] == "fewer" for s in got.get("switches", []) if s["id"] in EST), "the estimates:\n%r\nwant\n%r" % (est, want_est))
+# (in the data: no switch for an estimate, nor for the helper run as fewer-worker; the one switch on
+# is the shortened outputs', and what was saved in each activity is that switch's alone)
+ok(code == 0 and [s["id"] for s in got.get("switches", []) if s["id"] in EST + [GONE]] == [] and all(w not in out for w in EST + [GONE, "estimated", "fewer-worker"]),
+   "an estimate is no switch, and in no part of the data: %s" % out[-600:])
 on = [s for s in got.get("switches", []) if s["on"]]
-ok(got.get("estimate") is True and got.get("activities") and all(a["saved"] == sum(s["effect"].get(a["id"], 0) for s in on) for a in got["activities"]), "the switches on add up to saved: %s" % out[-600:])
-print("the estimates: %s" % json.dumps(est))
+ok([s["id"] for s in on] == ["short-output"] and got.get("estimate") is True and got.get("activities") and all(a["saved"] == sum(s["effect"].get(a["id"], 0) for s in on) for a in got["activities"]),
+   "what Fewer saved is what its shortened outputs kept out, and nothing else: %s" % out[-600:])
 code, out, err = run("--no-open")
 print(out)
-for part in ("whole files in one read (about ", "estimated from 1 fewer read of long or repeating files)", "read-ahead (about ", "estimated from 1 message answered with what it read ahead)",
-             "short web answers (about ", "estimated from 1 fewer web answer)", "lean helpers (about 1,550 tokens, estimated from 1 helper run as fewer-worker)",
-             "the carry-over after /clear (about 2,000 tokens, estimated from 1 /clear with Fewer's handoff)"):
-    ok("\n  Fewer saved about " in out and part in out.split("\n  Fewer saved about ", 1)[-1].split("\n", 1)[0], "summary: %s:\n%s" % (part, out))
+# (in the summary: Python's own estimate of each, capped, in a line of their own after what Fewer
+# saved, which names the shortened outputs alone; nothing of the helper run as fewer-worker)
+saved_line = out.split("\n  Fewer saved about ", 1)[-1].split("\n", 1)[0]
+ok("\n  Fewer saved about " in out and saved_line.endswith(" tokens: shorter command output (1 output)") and "estimated" not in saved_line, "summary: what Fewer saved, the shortened output alone:\n%s" % out)
+ok("\n" + est_line(EST) + "\n" in out and out.index(est_line(EST)) > out.index("\n  Fewer saved about ") and out.count("stimated, not counted") == 1, "summary: the estimates, apart:\n%s\nwant\n%s" % (out, est_line(EST)))
+ok("lean" not in out and "fewer-worker" not in out and "1,550" not in out, "summary: no number for the helper run as fewer-worker:\n%s" % out)
+print("the estimates, apart: %s" % est_line(EST).strip())
 # 8b. before and after (the page's rings): each activity's tokens without Fewer are its tokens and
-# what the switches on saved in it, exact where no estimate's switch has tokens in it (the shortened
-# output is Fewer's own record) and an estimate where one has, even beside the shortened output's.
+# what the shortened outputs kept out of it, by Fewer's own records: exact everywhere, also where an
+# estimate lies beside them (running tests: read-ahead's estimate there is in no number).
 # And the token card: the map of the card's own days (7) and the percent `fewer tokens` says Fewer
 # saved, which is of the map's two numbers (the tokens used, the tokens saved); the page's tests
 # below get both, and draw that map: its center says the card's percent
 acts = got.get("activities", [])
-est_ids = set(i for s in on if s["id"] in EST for i in s["effect"])
-short_ids = set(i for s in on if s["id"] == "short-output" for i in s["effect"])
-ok(acts and all(x.get("before") == x["tokens"] + x["saved"] and x.get("exact") is (x["id"] not in est_ids) for x in acts), "before and after: %r" % acts)
-ok(est_ids == {"test", "read", "web", "help"} and short_ids == {"test"}, "the estimates' activities %r, the shortened output's %r" % (sorted(est_ids), sorted(short_ids)))
+est_ids = set(i for _, e in want_est for i in e)
+short = dict((i, n) for s in on if s["id"] == "short-output" for i, n in s["effect"].items())
+ok(acts and all(x.get("before") == x["tokens"] + x["saved"] and x.get("exact") is True and x["saved"] == short.get(x["id"], 0) for x in acts), "before and after, all counted: %r" % acts)
+ok(est_ids == {"test", "read", "web"} and set(short) == {"test"} and sum(x["saved"] for x in acts) == sum(short.values()) > 0,
+   "the estimates' activities %r hold none of them; the shortened output's %r" % (sorted(est_ids), sorted(short)))
 code, out, err = run("--days", "7", "--json")
 week = json.loads(out) if code == 0 else {}
 used, saved7 = week.get("tokens", 0), sum(x["saved"] for x in week.get("activities", []))
@@ -695,15 +726,17 @@ WEEK = WORK + "/week.json"
 with open(WEEK, "w") as f:
     json.dump(week, f)
 print("before and after: %s; the token card: %d%% of %d" % (json.dumps([(x["id"], x["tokens"], x["before"], x["exact"]) for x in acts if x["saved"]]), CARD_PCT, used + saved7))
-# read-ahead turned off: not its switch; Fewer off: none of them
+# read-ahead turned off: not its estimate; Fewer off: none of them; never a switch
 with open(HOME + "/config", "a") as f:
     f.write("ahead = off\n")
-code, out, err = run("--json")
-ok(code == 0 and [s["id"] for s in json.loads(out)["switches"] if s["id"] in EST] == [x for x in EST if x != "read-ahead"], "ahead = off: %s" % out[-400:])
+code, out, err = run("--no-open")
+ok(code == 0 and "\n" + est_line([x for x in EST if x != "read-ahead"]) + "\n" in out and "read-ahead" not in out, "ahead = off: the other estimates:\n%s" % out)
 with open(HOME + "/config", "a") as f:
     f.write("savers.off = %s\n" % when(0, -60, z=False))
+code, out, err = run("--no-open")
+ok(code == 0 and "stimated" not in out, "Fewer off: no estimate:\n%s" % out)
 code, out, err = run("--json")
-ok(code == 0 and not [s for s in json.loads(out)["switches"] if s["id"] in EST], "Fewer off: no estimate: %s" % out[-400:])
+ok(code == 0 and not [s for s in json.loads(out)["switches"] if s["id"] in EST + [GONE]], "Fewer off: no estimate in the data: %s" % out[-400:])
 
 # 9. the page's own tests (map_page/run.js: the page this fewer writes, run in a fake DOM), with node
 # or bun when one is found on the caller's PATH; with them 8b's map of the card's days, drawn by the
