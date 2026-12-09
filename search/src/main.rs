@@ -186,6 +186,9 @@ For you:
                                   Fewer's elephant memory can leave a long helper's old outputs
                                   out (never set by itself); on: Claude Code's default again
   fewer tokens                    the tokens fewer saved
+  fewer badge                     a badge for your README with your own saving, the token card's
+                                  percent: it writes fewer-badge.svg here and prints its line of
+                                  Markdown (never run by itself; nothing is sent anywhere)
   fewer analyze                   the Fewer map: where your tokens go, what fewer saved and
                                   what could save more (opens it in your browser)
   fewer memory                    what fewer saved, its size, and delete what you want
@@ -487,6 +490,8 @@ fn main() {
         "read-rule-cases" => dev::read_rule_cases(),
         "hook" => hook::cmd_hook(rest),
         "tokens" => tokens::cmd_tokens(rest),
+        // a README badge with the person's own saving, the card's percent: only when asked
+        "badge" => tokens::cmd_badge(rest),
         "analyze" => analyze::cmd_analyze(rest),
         // the start card of a fresh session (history with no input), for a SessionStart hook
         "card" => {

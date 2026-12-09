@@ -1704,6 +1704,150 @@ pub fn percent_number(before: f64, now: f64) -> String {
     if p.round() >= 100.0 && now > 0.0 { format!("{:.1}", p.min(99.9)) } else { format!("{:.0}", p.round()) }
 }
 
+/// `fewer badge` (1.3, opt-in): a badge for a person's own README that says their own saving,
+/// the token card's percent (what `saved_now` counts for the card: all projects, the last
+/// SAVED_DAYS days; `Saved::pct`, the card's rounding), and the day it was counted. It writes
+/// BADGE_FILE into the current folder, a small picture made here (no badge service is asked: the
+/// file is the person's to commit), and prints the line of Markdown that shows it. Where the
+/// card has no saving to say it says so, and makes none. fewer never runs it by itself, and it
+/// puts nothing on the network.
+pub const BADGE_FILE: &str = "fewer-badge.svg";
+/// The comment a badge fewer wrote holds: cmd_badge writes over such a file only.
+const BADGE_MARK: &str = "<!-- fewer badge:";
+/// Where the badge's line of Markdown leads.
+const BADGE_LINK: &str = "https://github.com/hazemdawahi/fewer";
+/// The badge's first words, and how wide its letters draw them (Verdana at 11, in pixels).
+const BADGE_LABEL: &str = "tokens saved with Fewer";
+const BADGE_LABEL_W: u64 = 137;
+
+/// `fewer badge`'s help and usage (cmd_badge).
+const BADGE_HELP: &str = "\
+usage: fewer badge
+A badge for your own README with your own saving: the percent of your Claude Code tokens the
+token card says Fewer saved in the last 7 days (fewer tokens), and the day it was counted.
+It writes fewer-badge.svg into the current folder, a small picture made on this computer, and
+prints the line of Markdown that shows it: commit the file and put the line in your README.
+Run it again for a newer number. Where the card has no saving to say, it says so and makes no
+badge. Opt-in: fewer never runs it by itself, and nothing is sent anywhere (no badge service is
+asked). A fewer-badge.svg that fewer did not write is left as it is.";
+
+/// A badge: the percent it says, its words (the picture's name for a screen reader, and the
+/// Markdown's), the line of Markdown and the picture's text.
+#[derive(Debug, PartialEq)]
+pub struct Badge {
+    pub pct: u64,
+    pub words: String,
+    pub markdown: String,
+    pub svg: String,
+}
+
+/// About how wide the badge's letters draw a percent or a day, in pixels (Verdana at 11: a digit
+/// 7, a percent sign 12, a dash 5). The picture gives each text this length (textLength), so it
+/// fits its box whatever font draws it.
+fn badge_width(s: &str) -> u64 {
+    s.chars().map(|c| match c {
+        '0'..='9' => 7,
+        '%' => 12,
+        _ => 5,
+    }).sum()
+}
+
+/// The badge of what the card says Fewer saved (`saved`, as card_with gets it), counted on `day`
+/// (YYYY-MM-DD). Err, why there is none: the card has no saving to say (nothing counted, or
+/// none saved), or its percent rounds to 0.
+pub fn badge(saved: Option<&Saved>, day: &str) -> Result<Badge, String> {
+    let Some(m) = saved.filter(|m| m.saved > 0) else {
+        let days = Saved { days: saved.map_or(SAVED_DAYS, |m| m.days), ..Saved::default() }.days_words();
+        return Err(format!("the token card has no saving to say for {days} (fewer tokens shows it)"));
+    };
+    let pct = m.pct(m.saved);
+    if pct == 0 {
+        return Err(format!("the token card says about 0% for {}: too little for a badge", m.days_words()));
+    }
+    let words = format!("{BADGE_LABEL}: {pct}% in {}, counted {day}", m.days_words());
+    let value = format!("{pct}%");
+    // (three boxes side by side: each one its text, and 6 pixels on both sides)
+    let (vt, dt) = (badge_width(&value), badge_width(day));
+    let (lw, vw, dw) = (BADGE_LABEL_W + 12, vt + 12, dt + 12);
+    let (w, vx, dx) = (lw + vw + dw, lw, lw + vw);
+    let svg = format!(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{w}\" height=\"20\" viewBox=\"0 0 {w} 20\" role=\"img\" aria-label=\"{words}\">\n\
+         {BADGE_MARK} your own count, made on your computer by `fewer badge`; nothing was sent anywhere -->\n\
+         <title>{words}</title>\n\
+         <clipPath id=\"r\"><rect width=\"{w}\" height=\"20\" rx=\"3\"/></clipPath>\n\
+         <g clip-path=\"url(#r)\">\n\
+         <rect width=\"{lw}\" height=\"20\" fill=\"#1e1b4b\"/>\n\
+         <rect x=\"{vx}\" width=\"{vw}\" height=\"20\" fill=\"#6366f1\"/>\n\
+         <rect x=\"{dx}\" width=\"{dw}\" height=\"20\" fill=\"#c7d2fe\"/>\n\
+         </g>\n\
+         <g font-family=\"Verdana,Geneva,DejaVu Sans,sans-serif\" font-size=\"11\">\n\
+         <text x=\"6\" y=\"14\" fill=\"#fff\" textLength=\"{BADGE_LABEL_W}\">{BADGE_LABEL}</text>\n\
+         <text x=\"{}\" y=\"14\" fill=\"#fff\" textLength=\"{vt}\">{value}</text>\n\
+         <text x=\"{}\" y=\"14\" fill=\"#1e1b4b\" textLength=\"{dt}\">{day}</text>\n\
+         </g>\n\
+         </svg>\n",
+        vx + 6,
+        dx + 6
+    );
+    let markdown = format!("[![{words}]({BADGE_FILE})]({BADGE_LINK})");
+    Ok(Badge { pct, words, markdown, svg })
+}
+
+/// `fewer badge`: the badge's line of Markdown alone on stdout (so `fewer badge >> README.md`
+/// adds it), what it wrote and why there is none on stderr; 1 when there is no badge.
+pub fn cmd_badge(args: Vec<OsString>) -> i32 {
+    match args.iter().map(|a| a.to_str()).collect::<Vec<_>>().as_slice() {
+        [] => {}
+        [Some("-h" | "--help")] => {
+            println!("{BADGE_HELP}");
+            return 0;
+        }
+        _ => {
+            let words: Vec<String> = args.iter().map(|a| a.to_string_lossy().into_owned()).collect();
+            eprintln!("fewer badge: unknown arguments '{}'\n{BADGE_HELP}", words.join(" "));
+            return 2;
+        }
+    }
+    let none = |why: &str| -> i32 {
+        eprintln!("fewer badge: no badge: {why}");
+        1
+    };
+    // (a file of that name that is not a badge of fewer's is the person's: left as it is)
+    let file = Path::new(BADGE_FILE);
+    if file.exists() && !std::fs::read(file).is_ok_and(|b| String::from_utf8_lossy(&b).contains(BADGE_MARK)) {
+        return none(&format!("{BADGE_FILE} here is not a badge fewer wrote, so it is left as it is (move it away, then fewer badge again)"));
+    }
+    let home = match store::home() {
+        Ok(h) => h,
+        Err(e) => {
+            eprintln!("fewer badge: {e}");
+            return 2;
+        }
+    };
+    // (when the card says what Fewer saved, as cmd_tokens: fewer on at some time, and Claude
+    // Code's chats read; all projects)
+    let cfg = config::read(&home);
+    if periods_of(&cfg).is_empty() {
+        return none("Fewer was never turned on here (fewer install), so the token card has no saving to say");
+    }
+    if !crate::sessions::agents_on(&cfg, &mut Vec::new()).contains(&"claude") {
+        return none("your Claude Code chats are not being saved now (fewer memory sessions on), so the token card has no saving to say");
+    }
+    let now = crate::times::fmt_local(crate::times::now_ms());
+    match badge(saved_now(&home, false).as_ref(), now.get(..10).unwrap_or(&now)) {
+        Err(why) => none(&why),
+        Ok(b) => {
+            if let Err(e) = std::fs::write(file, &b.svg) {
+                eprintln!("fewer badge: cannot write {BADGE_FILE} here: {e}");
+                return 1;
+            }
+            eprintln!("fewer badge: {BADGE_FILE} written here ({}).\nCommit it, and put this line in your README. It is your own count; nothing was sent anywhere:", b.words);
+            println!("{}", b.markdown);
+            0
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2431,6 +2575,49 @@ mod tests {
         // more, said as more; nothing before: 0
         assert_eq!(percent_fewer(100.0, 112.0), "12% more");
         assert_eq!(percent_number(0.0, 5.0), "0");
+    }
+
+    #[test]
+    fn the_badge_says_the_cards_percent_or_why_there_is_none() {
+        // `fewer badge` (1.3), on made-up counts. A saving: the card's own percent and days, the
+        // day it was counted, the line of Markdown and the picture it shows
+        let m = Saved { days: 7, used: 6_500_000_000, saved: 1_900_000_000, more: Vec::new(), agents_used: 0, agents_saved: 0 };
+        let b = badge(Some(&m), "2026-12-09").unwrap();
+        let words = "tokens saved with Fewer: 23% in the last 7 days, counted 2026-12-09";
+        assert_eq!((b.pct, b.words.as_str()), (23, words));
+        assert_eq!(b.markdown, format!("[![{words}](fewer-badge.svg)](https://github.com/hazemdawahi/fewer)"));
+        // (the picture: three boxes as wide as their texts, fewer's mark, its words for a screen
+        // reader; one file that fetches nothing: no link, script, picture or font from elsewhere)
+        assert!(b.svg.starts_with(&format!("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"265\" height=\"20\" viewBox=\"0 0 265 20\" role=\"img\" aria-label=\"{words}\">\n{BADGE_MARK} ")), "{}", b.svg);
+        for part in [format!("<title>{words}</title>"), " textLength=\"137\">tokens saved with Fewer</text>".into(), "<text x=\"155\" y=\"14\" fill=\"#fff\" textLength=\"26\">23%</text>".into(), "<text x=\"193\" y=\"14\" fill=\"#1e1b4b\" textLength=\"66\">2026-12-09</text>".into()] {
+            assert!(b.svg.contains(&part), "{part}: {}", b.svg);
+        }
+        assert!(b.svg.ends_with("</g>\n</svg>\n") && b.svg.matches("http").count() == 1, "{}", b.svg);
+        for no in ["href", "<script", "<image", "<style", "@import", "url(http", "shields"] {
+            assert!(!b.svg.contains(no), "{no}: {}", b.svg);
+        }
+        // the card's rounding: the badge's percent is the one the card's first line says of the
+        // same counts (half a percent goes up, as on the card)
+        let on = vec![("2026-11-23".to_string(), None)];
+        let (before, after) = (chats(10, 20, 20_000, 500, 2), chats(10, 20, 40_000, 1_000, 2));
+        for (used, saved, pct) in [(775, 225, 23), (776, 224, 22), (995, 5, 1), (9_949, 51, 1), (1, 999, 100), (500, 500, 50), (3, 1, 25), (2, 1, 33), (1, 2, 67), (93, 7, 7)] {
+            let m = Saved { used, saved, ..m.clone() };
+            let b = badge(Some(&m), "2026-12-09").unwrap();
+            let card = card_with("all projects", &on, &before, &after, true, Some(&m));
+            assert!(card.contains(&format!("\n  Fewer saved about {pct}% of your tokens in the last 7 days: ")), "{used} {saved}: {card}");
+            assert!(b.pct == pct && b.markdown.starts_with(&format!("[![tokens saved with Fewer: {pct}% in the last 7 days, counted 2026-12-09](")) && b.svg.contains(&format!(">{pct}%</text>")), "{used} {saved}: {b:?}");
+        }
+        // (the map of one day: the card's words for it)
+        assert_eq!(badge(Some(&Saved { days: 1, ..m.clone() }), "2026-12-09").unwrap().words, "tokens saved with Fewer: 23% in the last day, counted 2026-12-09");
+        // none: the card has no saving to say (nothing counted, or none saved), or its percent
+        // rounds to 0: why, and no badge
+        let no_saving = Err("the token card has no saving to say for the last 7 days (fewer tokens shows it)".to_string());
+        assert_eq!(badge(None, "2026-12-09"), no_saving);
+        assert_eq!(badge(Some(&Saved { saved: 0, ..m.clone() }), "2026-12-09"), no_saving);
+        assert_eq!(card_with("all projects", &on, &before, &after, true, Some(&Saved { saved: 0, ..m.clone() })), card("all projects", &on, &before, &after, true));
+        assert_eq!(badge(Some(&Saved { used: 9_951, saved: 49, ..m.clone() }), "2026-12-09"), Err("the token card says about 0% for the last 7 days: too little for a badge".to_string()));
+        // (the help names the card's days)
+        assert!(BADGE_HELP.starts_with("usage: fewer badge\n") && BADGE_HELP.contains(&format!("in the last {SAVED_DAYS} days")));
     }
 
     #[test]
