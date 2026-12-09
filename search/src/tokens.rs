@@ -66,7 +66,7 @@ use crate::config;
 use crate::json::{self, Json};
 use crate::store::{self, Project, RunRec};
 
-const USAGE: &str = "usage: fewer tokens [--here] [--split YYYY-MM-DD[THH:MM]]";
+const USAGE: &str = "usage: fewer tokens [--here] [--split YYYY-MM-DD[THH:MM]] [--json]";
 
 /// One side of the report.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -1343,6 +1343,15 @@ pub struct Saved {
     pub more: Vec<(String, u64)>,
     pub agents_used: u64,
     pub agents_saved: u64,
+    /// (1.3: saved.rs) what the chats re-read more than without Fewer, when its count is below
+    /// zero (then `saved` is 0); what it is counted from: fresh chats, chats made small, fresh
+    /// helpers, outputs given short; and the chats in those days
+    pub lost: u64,
+    pub fresh: u64,
+    pub compact: u64,
+    pub handoff: u64,
+    pub short: u64,
+    pub chats: u64,
 }
 
 /// How many agents run for the price of one: what the tokens would have been without Fewer for
@@ -1358,6 +1367,22 @@ impl Saved {
     pub fn pct(&self, part: u64) -> u64 {
         let all = (self.used + self.saved).max(1);
         (part.saturating_mul(100) + all / 2) / all
+    }
+
+    /// What was saved (or lost) as a part of what the chats would have re-read without Fewer:
+    /// "23%" from one percent on, "0.4%" under it, "less than 0.1%" under that (never "0%" while
+    /// something was saved).
+    pub fn pct_text(&self) -> String {
+        let part = self.saved.max(self.lost);
+        let all = (self.used + self.saved).max(1) as f64;
+        let p = part as f64 * 100.0 / all;
+        if p >= 1.0 || part == 0 {
+            format!("{}%", self.pct(part))
+        } else if p >= 0.1 {
+            format!("{:.1}%", (p * 10.0).floor() / 10.0)
+        } else {
+            "less than 0.1%".to_string()
+        }
     }
 
     /// "the last 7 days".
@@ -1380,10 +1405,67 @@ fn and_words(v: &[String]) -> String {
     }
 }
 
-/// What the map says Fewer saved when it leads the card and the line: a whole percent or more of
-/// what the tokens would have been (under it, "about 0%" would say nothing).
-fn led(saved: Option<&Saved>) -> Option<&Saved> {
-    saved.filter(|m| m.saved > 0 && m.pct(m.saved) > 0)
+/// The card's first lines: what Fewer saved in the last days, counted (saved.rs), as a number and
+/// a part of what the chats would have re-read without it, always (under one percent, as the
+/// number it is: never "about 0"); what it is counted from; and under one percent, why, in counts
+/// of the person's own records (`after`: the card's own, since fewer). With no chat in those
+/// days, that.
+fn saved_lines(m: &Saved, after: &Totals) -> String {
+    let days = m.days_words();
+    if m.chats == 0 || m.used == 0 {
+        return format!("  fewer has no chat of yours to count in {days} yet: use Claude Code as usual, then look again\n");
+    }
+    let mut out = if m.lost > 0 {
+        format!("  fewer saved you no tokens in {days}: your chats re-read {} more than they would have without it ({})\n", human(m.lost), m.pct_text())
+    } else {
+        format!("  fewer saved you {} tokens in {days}: {} of what your chats would have re-read without it\n", human(m.saved), m.pct_text())
+    };
+    out.push_str(&format!(
+        "  counted from your chats' own records: {}, {}, {}, {}\n",
+        count_words(m.fresh, "fresh chat"),
+        count_words(m.compact, "chat made small"),
+        count_words(m.handoff, "fresh helper"),
+        count_words(m.short, "output given short")
+    ));
+    if m.lost > 0 || m.saved.saturating_mul(100) < m.used + m.saved {
+        let mut why = Vec::new();
+        if m.fresh == 0 && m.handoff == 0 {
+            why.push("no chat was moved to a fresh one and no agent started afresh in those days".to_string());
+        }
+        if m.lost > 0 {
+            why.push("a chat Fewer kept smaller reached Claude Code's own compaction later, and re-read more until then".to_string());
+        }
+        if after.own.busy_tokens > 0 {
+            let busy = (after.own.busy_tokens as u128 * 100 + after.own.tokens as u128 / 2) / after.own.tokens.max(1) as u128;
+            why.push(format!("{busy}% of your chats' own tokens with fewer were read while work ran in the background"));
+        }
+        if !why.is_empty() {
+            out.push_str(&format!("  why so little: {}\n", why.join("; ")));
+        }
+    } else {
+        // (as agents: how many run for the price of one; the helpers' and workflows' own)
+        let x = per_price(m.used, m.saved);
+        let agents = if m.agents_used > 0 { format!("; your helpers and workflows alone: {}", per_price(m.agents_used, m.agents_saved)) } else { String::new() };
+        out.push_str(&format!("  so you run {x} agents for the price of 1{agents}\n"));
+    }
+    let more = m.more_total();
+    if more > 0 {
+        let names: Vec<String> = m.more.iter().map(|(n, _)| n.clone()).collect();
+        out.push_str(&format!("  about {} more by the map's estimate with {} (fewer analyze)\n", human(more), and_words(&names)));
+    }
+    out
+}
+
+/// "1 fresh chat", "2 fresh chats", "3 chats made small", "4 outputs given short".
+fn count_words(n: u64, one: &str) -> String {
+    if n == 1 {
+        return format!("1 {one}");
+    }
+    let many = match one.split_once(' ') {
+        Some((first, rest)) if !one.starts_with("fresh") => format!("{first}s {rest}"),
+        _ => format!("{one}s"),
+    };
+    format!("{} {many}", group(n))
 }
 
 /// The card, with what the map says Fewer saved (`saved`) when it saved some: then that leads, as
@@ -1404,22 +1486,11 @@ pub fn card_with(scope: &str, periods: &[(String, Option<String>)], before: &Tot
             let day = first_day(when, after);
             // (said in place of the comparison: what the longest chats re-read is in its lines)
             let mut placed = false;
-            if let Some(m) = led(saved) {
-                out.push_str(&format!("  Fewer saved about {}% of your tokens in {}: about {} of {}\n", m.pct(m.saved), m.days_words(), human(m.saved), human(m.used + m.saved)));
-                // (as agents: how many run for the price of one, when that is more than one; the
-                // helpers' and workflows' own)
-                let x = per_price(m.used, m.saved);
-                if x != "1" {
-                    let agents = if m.agents_used > 0 { format!("; your helpers and workflows alone: {}", per_price(m.agents_used, m.agents_saved)) } else { String::new() };
-                    out.push_str(&format!("  so you run {x} agents for the price of 1{agents}\n"));
-                }
-                let more = m.more_total();
-                if more > 0 {
-                    let names: Vec<String> = m.more.iter().map(|(n, _)| n.clone()).collect();
-                    out.push_str(&format!("  about {} more ({}% in all) with {}\n", human(more), m.pct(m.saved + more), and_words(&names)));
-                }
-                out.push_str(&format!("  {BENCH_LINE}\n"));
-            } else {
+            // (first, always: what Fewer saved, counted; saved.rs)
+            if let Some(m) = saved {
+                out.push_str(&saved_lines(m, after));
+            }
+            {
                 match compared(before, after) {
                     Compared::Fair(s) => {
                         out.push_str(&format!("  {} tokens per message you send since {day}, at the same point in a chat: {} now, {} before\n", percent_fewer(s.b, s.a), group(s.a.round() as u64), group(s.b.round() as u64)));
@@ -1450,11 +1521,6 @@ pub fn card_with(scope: &str, periods: &[(String, Option<String>)], before: &Tot
                         }
                         out.push_str(&format!("  {BENCH_LINE}\n"));
                     }
-                }
-                // (what Fewer's own records count, when it is under a whole percent: said as the
-                // count it is, in no percent)
-                if let Some(m) = saved.filter(|m| m.saved > 0) {
-                    out.push_str(&format!("  by Fewer's own records, the outputs it shortened kept about {} tokens out of your chats in {}\n", human(m.saved), m.days_words()));
                 }
             }
             if let Some(l) = models_line(before, after) {
@@ -1517,22 +1583,23 @@ pub fn line_with(periods: &[(String, Option<String>)], before: &Totals, after: &
     // (the first that fits)
     let mut tries = Vec::new();
     // (the card's comparison, when it says one: a fair one only)
-    let same = match led(saved) {
+    // (what Fewer saved, counted, as the card's first line says it, whenever it has chats to count)
+    let counted = saved.filter(|m| m.chats > 0 && m.used > 0);
+    let same = match counted {
         Some(_) => None,
         None => match compared(before, after) {
             Compared::Fair(s) => Some(s),
             _ => None,
         },
     };
-    if let Some(m) = led(saved) {
-        let (pct, x) = (m.pct(m.saved), per_price(m.used, m.saved));
+    if let Some(m) = counted {
         let days = if m.days == 1 { "a day".to_string() } else { format!("{} days", m.days) };
-        // (as agents only when that is more than one)
-        if x != "1" {
-            tries.push(format!("Fewer: saved {pct}% in {days}, {x} agents for the price of 1"));
-            tries.push(format!("Fewer: saved {pct}%, {x} agents for the price of 1"));
+        if m.lost > 0 {
+            tries.push(format!("Fewer: no tokens saved in {days}"));
+        } else {
+            tries.push(format!("Fewer: saved {} tokens in {days}, {}", human(m.saved), m.pct_text()));
+            tries.push(format!("Fewer: saved {} tokens in {days}", human(m.saved)));
         }
-        tries.push(format!("Fewer: saved about {pct}% of your tokens"));
     } else if let Some(s) = same {
         let pct = percent_fewer(s.b, s.a);
         match s.saved() {
@@ -2103,11 +2170,13 @@ pub fn periods_of(cfg: &[(String, String)]) -> Periods {
 const SAY_COUNTING: usize = 20;
 
 pub fn cmd_tokens(args: Vec<OsString>) -> i32 {
-    let (mut here, mut split, mut line_only) = (false, None, false);
+    let (mut here, mut split, mut line_only, mut json_out) = (false, None, false, false);
     let mut it = args.iter().map(|a| a.to_str());
     while let Some(a) = it.next() {
         match a {
             Some("--here") => here = true,
+            // (every number of the card, as JSON)
+            Some("--json") => json_out = true,
             // (the earlier spelling: everything is the default now)
             Some("--all") => here = false,
             // (the line above the prompt only, printing nothing: the start hook's count)
@@ -2120,7 +2189,7 @@ pub fn cmd_tokens(args: Vec<OsString>) -> i32 {
                 }
             },
             Some("-h" | "--help") => {
-                println!("{USAGE}\n\nHow many tokens a message you send to Claude Code costs before fewer and with it, at the\nsame point in a chat, and about how many fewer saved: counted on this computer from your\nClaude Code chats (token counts only; and fewer's own helper and web runs). All your projects,\nor this one with --here; --split TIME compares before and after a time of your own (UTC,\nYYYY-MM-DD or YYYY-MM-DDTHH:MM). For all your projects it also writes the one line Fewer's\nClaude Code plugin shows above the prompt ({LINE} in the store); --line writes only that and\nprints nothing.");
+                println!("{USAGE}\n\nWhat Fewer saved you in the last 7 days, first: each chat replayed as it would have been\nwithout what Fewer did (its fresh chats, the chats it made small, fresh helpers, outputs it gave\nshort), from the chats' own records; --json prints every number of the card. Then how many\ntokens a message you send to Claude Code costs before fewer and with it, at the\nsame point in a chat, when that is fair: counted on this computer from your\nClaude Code chats (token counts only; and fewer's own helper and web runs). All your projects,\nor this one with --here; --split TIME compares before and after a time of your own (UTC,\nYYYY-MM-DD or YYYY-MM-DDTHH:MM). For all your projects it also writes the one line Fewer's\nClaude Code plugin shows above the prompt ({LINE} in the store); --line writes only that and\nprints nothing.");
                 return 0;
             }
             _ => {
@@ -2249,6 +2318,10 @@ pub fn cmd_tokens(args: Vec<OsString>) -> i32 {
     if line_only {
         return 0;
     }
+    if json_out {
+        println!("{}", card_json(&scope, &before, &after, saved.as_ref()));
+        return 0;
+    }
     if before.sessions + after.sessions == 0 {
         // (no chat: a short note, not a table of zeros (fewer's own runs count only with their
         // chats); sessions on already: none saved yet, say that)
@@ -2270,11 +2343,60 @@ pub fn cmd_tokens(args: Vec<OsString>) -> i32 {
     0
 }
 
+/// `fewer tokens --json`: every number of the card: what Fewer saved in the last days (saved.rs;
+/// null where it is not counted: one project, a time of the person's own, chats not read), with
+/// its part as the card says it; each side's counts; the comparison, when it is fair (null else).
+fn card_json(scope: &str, before: &Totals, after: &Totals, saved: Option<&Saved>) -> Json {
+    let side = |t: &Totals| {
+        Json::o(vec![
+            ("chats", Json::from(t.sessions)),
+            ("messages", Json::from(t.messages)),
+            ("replies", Json::from(t.replies)),
+            ("tokens", Json::from(t.tokens())),
+            ("helper_tokens", Json::from(t.helper_tokens)),
+            ("program_sessions", Json::from(t.programs.sessions)),
+        ])
+    };
+    let saved = match saved {
+        None => Json::Null,
+        Some(m) => {
+            let more = m.more.iter().map(|(n, t)| Json::Arr(vec![n.as_str().into(), Json::from(*t)])).collect();
+            Json::o(vec![
+                ("days", Json::from(m.days)),
+                ("used", Json::from(m.used)),
+                ("saved", Json::from(m.saved)),
+                ("lost", Json::from(m.lost)),
+                ("part", m.pct_text().into()),
+                ("fresh_chats", Json::from(m.fresh)),
+                ("made_small", Json::from(m.compact)),
+                ("fresh_helpers", Json::from(m.handoff)),
+                ("outputs_short", Json::from(m.short)),
+                ("chats", Json::from(m.chats)),
+                ("agents_used", Json::from(m.agents_used)),
+                ("agents_saved", Json::from(m.agents_saved)),
+                ("more", Json::Arr(more)),
+            ])
+        }
+    };
+    let same = match compared(before, after) {
+        Compared::Fair(s) => Json::o(vec![
+            ("now", Json::from(s.a.round() as u64)),
+            ("before", Json::from(s.b.round() as u64)),
+            ("replies_now", format!("{:.1}", s.ar).into()),
+            ("replies_before", format!("{:.1}", s.br).into()),
+            ("saved", Json::from(s.saved())),
+            ("messages", Json::from(s.m)),
+        ]),
+        _ => Json::Null,
+    };
+    Json::o(vec![("v", Json::from(1u64)), ("scope", scope.into()), ("saved", saved), ("before", side(before)), ("after", side(after)), ("compared", same)])
+}
+
 /// The days of the map the card and the line say Fewer saved in.
 const SAVED_DAYS: u64 = 7;
 /// What the map said, kept in the store for the line counted in the background (SAVED_EVERY).
 const SAVED_FILE: &str = "saved.json";
-const SAVED_V: i64 = 2;
+const SAVED_V: i64 = 3;
 /// The line counted in the background uses what the map said this many seconds ago at most.
 const SAVED_EVERY: i64 = 3600;
 
@@ -2308,6 +2430,12 @@ fn saved_json(at: i64, s: Option<&Saved>) -> Json {
                 ("more", Json::Arr(more)),
                 ("agents_used", Json::from(s.agents_used)),
                 ("agents_saved", Json::from(s.agents_saved)),
+                ("lost", Json::from(s.lost)),
+                ("fresh", Json::from(s.fresh)),
+                ("compact", Json::from(s.compact)),
+                ("handoff", Json::from(s.handoff)),
+                ("short", Json::from(s.short)),
+                ("chats", Json::from(s.chats)),
             ])
         }
     };
@@ -2330,7 +2458,23 @@ fn saved_of(j: &Json) -> Option<(i64, Option<Saved>)> {
         let [name, t] = m.arr()? else { return None };
         more.push((name.str()?.to_string(), t.int().filter(|&i| i >= 0)? as u64));
     }
-    Some((at, Some(Saved { days: n("days")?, used: n("used")?, saved: n("saved")?, more, agents_used: n("agents_used")?, agents_saved: n("agents_saved")? })))
+    Some((
+        at,
+        Some(Saved {
+            days: n("days")?,
+            used: n("used")?,
+            saved: n("saved")?,
+            more,
+            agents_used: n("agents_used")?,
+            agents_saved: n("agents_saved")?,
+            lost: n("lost")?,
+            fresh: n("fresh")?,
+            compact: n("compact")?,
+            handoff: n("handoff")?,
+            short: n("short")?,
+            chats: n("chats")?,
+        }),
+    ))
 }
 
 /// How much smaller `now` is than `before`, as people read it (the card, the post): "97% fewer"
@@ -2404,16 +2548,15 @@ fn badge_width(s: &str) -> u64 {
 /// (YYYY-MM-DD). Err, why there is none: the card has no saving to say (nothing counted, or
 /// none saved), or its percent rounds to 0.
 pub fn badge(saved: Option<&Saved>, day: &str) -> Result<Badge, String> {
-    let Some(m) = saved.filter(|m| m.saved > 0) else {
+    // (none only where there is truly nothing to count: no chat in those days)
+    let Some(m) = saved.filter(|m| m.chats > 0 && m.used > 0) else {
         let days = Saved { days: saved.map_or(SAVED_DAYS, |m| m.days), ..Saved::default() }.days_words();
-        return Err(format!("the token card has no saving to say for {days} (fewer tokens shows it)"));
+        return Err(format!("the token card has no chat of yours to count in {days} (fewer tokens shows it)"));
     };
     let pct = m.pct(m.saved);
-    if pct == 0 {
-        return Err(format!("what Fewer's own records count is under 1% of your tokens in {}: too little for a badge", m.days_words()));
-    }
-    let words = format!("{BADGE_LABEL}: {pct}% in {}, counted {day}", m.days_words());
-    let value = format!("{pct}%");
+    // (the card's own words for its part: under 1% as the number it is, "<0.1%" shorter)
+    let value = if m.lost > 0 { "0%".to_string() } else { m.pct_text().replace("less than ", "<") };
+    let words = format!("{BADGE_LABEL}: {value} in {}, counted {day}", m.days_words());
     // (three boxes side by side: each one its text, and 6 pixels on both sides)
     let (vt, dt) = (badge_width(&value), badge_width(day));
     let (lw, vw, dw) = (BADGE_LABEL_W + 12, vt + 12, dt + 12);
@@ -2934,6 +3077,8 @@ mod tests {
         let on = vec![("2026-11-23".to_string(), None)];
         // (a comparison that reads worse: a chat's length moves it, so it is not said)
         let (before, after) = (chats(10, 20, 20_000, 500, 2), chats(10, 20, 40_000, 1_000, 2));
+        // (1.3) what Fewer saved, counted (saved.rs), is the card's first line, always; the
+        // comparison after it only when it is fair (this one is: it reads worse, and says so)
         let m = Saved {
             days: 7,
             used: 6_500_000_000,
@@ -2941,56 +3086,72 @@ mod tests {
             more: vec![("a reminder to /clear a long chat (Fewer's plugin)".into(), 1_500_000_000)],
             agents_used: 4_300_000_000,
             agents_saved: 500_000_000,
+            lost: 0,
+            fresh: 12,
+            compact: 3,
+            handoff: 5,
+            short: 400,
+            chats: 30,
         };
         let c = card_with("all projects", &on, &before, &after, true, Some(&m));
         assert_eq!(
             c.lines().take(5).collect::<Vec<_>>(),
             [
                 "fewer: your Claude Code tokens, all projects",
-                "  Fewer saved about 23% of your tokens in the last 7 days: about 1.9B of 8.4B",
+                "  fewer saved you 1.9B tokens in the last 7 days: 23% of what your chats would have re-read without it",
+                "  counted from your chats' own records: 12 fresh chats, 3 chats made small, 5 fresh helpers, 400 outputs given short",
                 "  so you run 1.3 agents for the price of 1; your helpers and workflows alone: 1.1",
-                "  about 1.5B more (40% in all) with a reminder to /clear a long chat (Fewer's plugin)",
-                &format!("  {BENCH_LINE}"),
+                "  about 1.5B more by the map's estimate with a reminder to /clear a long chat (Fewer's plugin) (fewer analyze)",
             ],
             "{c}"
         );
-        assert!(!c.contains("more tokens per message") && !c.contains("replies now"), "{c}");
-        assert_eq!(line_with(&on, &before, &after, true, Some(&m)), "Fewer: saved 23% in 7 days, 1.3 agents for the price of 1");
+        assert!(c.contains("% more tokens per message you send since ") && !c.contains("why so little"), "{c}");
+        assert_eq!(line_with(&on, &before, &after, true, Some(&m)), "Fewer: saved 1.9B tokens in 7 days, 23%");
         // (agents for the price of one: a whole number from 10 on; none saved: 1; no helpers: no part of theirs)
         assert_eq!((per_price(100, 350), per_price(100, 900), per_price(100, 0), per_price(100, 300)), ("4.5".into(), "10".into(), "1".into(), "4".into()));
         let solo = Saved { agents_used: 0, agents_saved: 0, ..m.clone() };
         assert!(card_with("all projects", &on, &before, &after, true, Some(&solo)).contains("  so you run 1.3 agents for the price of 1\n"));
-        // (nothing more to save: no such line; two more: both named)
+        // (nothing more to save: no such line; two more: both named; one of each: said so)
         let none = Saved { more: Vec::new(), ..m.clone() };
-        assert!(!card_with("all projects", &on, &before, &after, true, Some(&none)).contains(" more ("));
+        assert!(!card_with("all projects", &on, &before, &after, true, Some(&none)).contains(" more by "));
         let two = Saved { more: vec![("a".into(), 1), ("b".into(), 2), ("c".into(), 3)], ..m.clone() };
-        assert!(card_with("all projects", &on, &before, &after, true, Some(&two)).contains(" with a, b and c\n"));
-        // (it saved none, or the map has nothing: the card as before)
-        let zero = Saved { saved: 0, ..m.clone() };
-        assert_eq!(card_with("all projects", &on, &before, &after, true, Some(&zero)), card("all projects", &on, &before, &after, true));
-        assert_eq!(line_with(&on, &before, &after, true, Some(&zero)), line(&on, &before, &after, true));
-        // (what Fewer's own records count is a few percent: said, and as agents only when that is
-        // more than one for the price of one)
-        let little = Saved { saved: 200_000_000, agents_saved: 0, more: Vec::new(), ..m.clone() };
-        let c = card_with("all projects", &on, &before, &after, true, Some(&little));
-        assert!(c.starts_with(&format!("fewer: your Claude Code tokens, all projects\n  Fewer saved about 3% of your tokens in the last 7 days: about 200M of 6.7B\n  {BENCH_LINE}\n")) && !c.contains("agents for the price"), "{c}");
-        assert_eq!(line_with(&on, &before, &after, true, Some(&little)), "Fewer: saved about 3% of your tokens");
-        // (under a whole percent it does not lead: the card goes on to its comparison, and says
-        // the count as the count it is, in no percent; the line says the comparison's)
-        let tiny = Saved { saved: 490_079, agents_saved: 0, more: Vec::new(), ..m.clone() };
+        assert!(card_with("all projects", &on, &before, &after, true, Some(&two)).contains(" with a, b and c (fewer analyze)\n"));
+        let ones = Saved { fresh: 1, compact: 1, handoff: 1, short: 1, ..m.clone() };
+        assert!(card_with("all projects", &on, &before, &after, true, Some(&ones)).contains(": 1 fresh chat, 1 chat made small, 1 fresh helper, 1 output given short\n"));
+        // (under a whole percent: the number it is, never "about 0"; and why, in counts)
+        let tiny = Saved { saved: 490_079, agents_saved: 0, more: Vec::new(), fresh: 0, compact: 0, handoff: 0, short: 31, ..m.clone() };
         let c = card_with("all projects", &on, &before, &after, true, Some(&tiny));
-        assert!(!c.contains("Fewer saved about") && !c.contains("about 0") && c.contains("% more tokens per message you send since "), "{c}");
-        assert!(c.contains("\n  by Fewer's own records, the outputs it shortened kept about 490K tokens out of your chats in the last 7 days\n"), "{c}");
-        assert_eq!(line_with(&on, &before, &after, true, Some(&tiny)), line(&on, &before, &after, true));
+        assert!(c.starts_with("fewer: your Claude Code tokens, all projects\n  fewer saved you 490K tokens in the last 7 days: less than 0.1% of what your chats would have re-read without it\n  counted from your chats' own records: 0 fresh chats, 0 chats made small, 0 fresh helpers, 31 outputs given short\n  why so little: no chat was moved to a fresh one and no agent started afresh in those days\n"), "{c}");
+        assert!(!c.contains("about 0") && !c.contains("agents for the price"), "{c}");
+        assert_eq!(line_with(&on, &before, &after, true, Some(&tiny)), "Fewer: saved 490K tokens in 7 days, less than 0.1%");
+        let half = Saved { used: 9_951, saved: 49, ..tiny.clone() };
+        assert!(card_with("all projects", &on, &before, &after, true, Some(&half)).contains("  fewer saved you 49 tokens in the last 7 days: 0.4% of what"));
+        // (none saved: 0%, with why; below zero: what the chats re-read more, and why)
+        let zero = Saved { saved: 0, ..tiny.clone() };
+        assert!(card_with("all projects", &on, &before, &after, true, Some(&zero)).contains("  fewer saved you 0 tokens in the last 7 days: 0% of what your chats would have re-read without it\n"));
+        let lost = Saved { saved: 0, lost: 2_000_000, ..tiny.clone() };
+        let c = card_with("all projects", &on, &before, &after, true, Some(&lost));
+        assert!(c.contains(&format!("  fewer saved you no tokens in the last 7 days: your chats re-read {} more than they would have without it (less than 0.1%)\n", human(2_000_000))) && c.contains("; a chat Fewer kept smaller reached Claude Code's own compaction later"), "{c}");
+        assert_eq!(line_with(&on, &before, &after, true, Some(&lost)), "Fewer: no tokens saved in 7 days");
+        // (no chat in those days: said; the line as before)
+        let empty = Saved { chats: 0, used: 0, saved: 0, ..m.clone() };
+        assert!(card_with("all projects", &on, &before, &after, true, Some(&empty)).contains("\n  fewer has no chat of yours to count in the last 7 days yet: "));
+        assert_eq!(line_with(&on, &before, &after, true, Some(&empty)), line(&on, &before, &after, true));
         // (fewer off: no line)
         assert_eq!(line_with(&[("2026-11-23".to_string(), Some("2026-11-24".to_string()))], &before, &after, true, Some(&m)), "");
         // (what the map said, kept for the line in the background, read back as written)
-        for s in [Some(m.clone()), Some(none), None] {
+        for s in [Some(m.clone()), Some(none), Some(lost), None] {
             let j = json::parse(saved_json(1_796_000_000, s.as_ref()).to_string().as_bytes()).unwrap();
             assert_eq!(saved_of(&j), Some((1_796_000_000, s)));
         }
-        // (version 1, before the helpers' part: counted again)
+        // (versions 1 and 2, before the count of 1.3: counted again)
         assert_eq!(saved_of(&json::parse(br#"{"v":1,"at":1,"saved":null}"#).unwrap()), None);
+        assert_eq!(saved_of(&json::parse(br#"{"v":2,"at":1,"saved":{"days":7,"used":1,"saved":0,"more":[],"agents_used":0,"agents_saved":0}}"#).unwrap()), None);
+        // (--json: every number of the card)
+        let j = card_json("all projects", &before, &after, Some(&m)).to_string();
+        for part in ["\"saved\":1900000000", "\"used\":6500000000", "\"part\":\"23%\"", "\"fresh_chats\":12", "\"made_small\":3", "\"fresh_helpers\":5", "\"outputs_short\":400", "\"compared\":{\"now\":"] {
+            assert!(j.contains(part), "{part}: {j}");
+        }
     }
 
     #[test]
@@ -3650,7 +3811,7 @@ mod tests {
     fn the_badge_says_the_cards_percent_or_why_there_is_none() {
         // `fewer badge` (1.3), on made-up counts. A saving: the card's own percent and days, the
         // day it was counted, the line of Markdown and the picture it shows
-        let m = Saved { days: 7, used: 6_500_000_000, saved: 1_900_000_000, more: Vec::new(), agents_used: 0, agents_saved: 0 };
+        let m = Saved { days: 7, used: 6_500_000_000, saved: 1_900_000_000, chats: 30, ..Saved::default() };
         let b = badge(Some(&m), "2026-12-09").unwrap();
         let words = "tokens saved with Fewer: 23% in the last 7 days, counted 2026-12-09";
         assert_eq!((b.pct, b.words.as_str()), (23, words));
@@ -3669,30 +3830,31 @@ mod tests {
         // same counts (half a percent goes up, as on the card)
         let on = vec![("2026-11-23".to_string(), None)];
         let (before, after) = (chats(10, 20, 20_000, 500, 2), chats(10, 20, 40_000, 1_000, 2));
-        for (used, saved, pct) in [(775, 225, 23), (776, 224, 22), (995, 5, 1), (9_949, 51, 1), (1, 999, 100), (500, 500, 50), (3, 1, 25), (2, 1, 33), (1, 2, 67), (93, 7, 7)] {
+        for (used, saved, pct) in [(775, 225, 23), (776, 224, 22), (99, 1, 1), (1, 999, 100), (500, 500, 50), (3, 1, 25), (2, 1, 33), (1, 2, 67), (93, 7, 7)] {
             let m = Saved { used, saved, ..m.clone() };
             let b = badge(Some(&m), "2026-12-09").unwrap();
             let card = card_with("all projects", &on, &before, &after, true, Some(&m));
-            assert!(card.contains(&format!("\n  Fewer saved about {pct}% of your tokens in the last 7 days: ")), "{used} {saved}: {card}");
+            assert!(card.contains(&format!(" tokens in the last 7 days: {pct}% of what your chats would have re-read without it\n")), "{used} {saved}: {card}");
             assert!(b.pct == pct && b.markdown.starts_with(&format!("[![tokens saved with Fewer: {pct}% in the last 7 days, counted 2026-12-09](")) && b.svg.contains(&format!(">{pct}%</text>")), "{used} {saved}: {b:?}");
         }
         // (the map of one day: the card's words for it)
         assert_eq!(badge(Some(&Saved { days: 1, ..m.clone() }), "2026-12-09").unwrap().words, "tokens saved with Fewer: 23% in the last day, counted 2026-12-09");
-        // none: the card has no saving to say (nothing counted, or none saved), or its percent
-        // rounds to 0: why, and no badge
-        let no_saving = Err("the token card has no saving to say for the last 7 days (fewer tokens shows it)".to_string());
-        assert_eq!(badge(None, "2026-12-09"), no_saving);
-        assert_eq!(badge(Some(&Saved { saved: 0, ..m.clone() }), "2026-12-09"), no_saving);
-        assert_eq!(card_with("all projects", &on, &before, &after, true, Some(&Saved { saved: 0, ..m.clone() })), card("all projects", &on, &before, &after, true));
+        // (under one percent: the card's number, never nothing; none saved: 0%)
         let little = Saved { used: 9_951, saved: 49, ..m.clone() };
-        assert_eq!(badge(Some(&little), "2026-12-09"), Err("what Fewer's own records count is under 1% of your tokens in the last 7 days: too little for a badge".to_string()));
+        assert!(badge(Some(&little), "2026-12-09").unwrap().svg.contains(">0.4%</text>"));
+        assert!(badge(Some(&Saved { used: 10_000_000, saved: 49, ..m.clone() }), "2026-12-09").unwrap().words.starts_with("tokens saved with Fewer: <0.1% in "));
+        assert!(badge(Some(&Saved { saved: 0, ..m.clone() }), "2026-12-09").unwrap().svg.contains(">0%</text>"));
+        // none only where there is nothing to count: no count, or no chat in those days
+        let nothing = Err("the token card has no chat of yours to count in the last 7 days (fewer tokens shows it)".to_string());
+        assert_eq!(badge(None, "2026-12-09"), nothing);
+        assert_eq!(badge(Some(&Saved { chats: 0, used: 0, saved: 0, ..m.clone() }), "2026-12-09"), nothing);
         // where the side with fewer is not lower in the card's comparison (these two sides: twice
         // the tokens a message with fewer), the card says that no saving shows, never "about 0
-        // tokens saved", and there is no badge: none counted, or under a whole percent
+        // tokens saved"
         for saved in [None, Some(&little)] {
             let card = card_with("all projects", &on, &before, &after, true, saved);
             assert!(card.contains("% more tokens per message you send since ") && card.contains("\n  no saving shows in this comparison, of 200 messages\n") && !card.contains("about 0") && !card.contains("tokens saved"), "{card}");
-            assert!(badge(saved, "2026-12-09").is_err());
+            assert_eq!(badge(saved, "2026-12-09").is_err(), saved.is_none());
         }
         // (the help names the card's days)
         assert!(BADGE_HELP.starts_with("usage: fewer badge\n") && BADGE_HELP.contains(&format!("in the last {SAVED_DAYS} days")));

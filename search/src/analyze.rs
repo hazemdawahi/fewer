@@ -283,6 +283,8 @@ pub struct Totals {
     pub cache: CacheUse,
     pub tools: ToolsLoaded,
     pub gaps: CacheTime,
+    /// each thread's record, for what Fewer saved (saved.rs: counted once every chat is read)
+    pub threads: Vec<crate::saved::Thread>,
 }
 
 /// The cache (a report): the tokens the replies read by kind (`tok`: plain input, written to the
@@ -437,6 +439,7 @@ impl Totals {
         self.replies += o.replies;
         self.long_chats += o.long_chats;
         self.shortened += o.shortened;
+        self.threads.extend_from_slice(&o.threads);
     }
 
     pub fn total(&self) -> u64 {
@@ -602,15 +605,15 @@ struct FileRead {
     order: Vec<String>,
     replies: HashMap<String, Reply>,
     tools: HashMap<String, usize>,
-    /// what the outputs Fewer shortened in this part of a thread (since it began or was
-    /// compacted) kept out, by activity: each later reply of that thread would have read it
-    /// again. By thread (FileRead::thread): the file's own (""), and in a chat's own file each
-    /// helper whose lines it holds, by its agentId (fewer's saved copy of a chat holds them all,
-    /// mixed with the chat's own): what one thread's output kept out waits for that thread's
-    /// replies only, never for the next reply of another's
-    waiting: HashMap<String, [f64; 8]>,
-    short: [f64; 8],
+    /// each thread's record (saved.rs), by thread (FileRead::thread): the file's own (""), and in
+    /// a chat's own file each helper whose lines it holds, by its agentId (fewer's saved copy of
+    /// a chat holds them all, mixed with the chat's own); what an output Fewer shortened kept out
+    /// is a step of its own thread's, so it is read again by that thread's later replies only
+    threads: std::collections::BTreeMap<String, crate::saved::Thread>,
     shortened: u64,
+    /// the entrypoints the main thread's lines name: a program's (sdk-cli), another
+    sdk: bool,
+    other: bool,
     /// a message the person sent in the window that no reply answered yet, and those answered
     asked: bool,
     messages: u64,
@@ -639,9 +642,10 @@ impl FileRead {
             order: Vec::new(),
             replies: HashMap::new(),
             tools: HashMap::new(),
-            waiting: HashMap::new(),
-            short: [0.0; 8],
+            threads: std::collections::BTreeMap::new(),
             shortened: 0,
+            sdk: false,
+            other: false,
             asked: false,
             messages: 0,
             turn: false,
@@ -669,7 +673,9 @@ impl FileRead {
         let folder = cwd.is_empty() && s.contains("\"cwd\"");
         let shape = !self.helper && self.shape.is_none() && s.contains("\"api-request-shape\"");
         let deferral = !self.helper && !self.deferred && s.contains("\"deferred_tools_delta\"");
-        if !(reply || result || started || user || folder || shape || deferral) {
+        // (a compaction's boundary, and Fewer's held message for its fresh chat: saved.rs)
+        let system = s.contains("\"compact_boundary\"") || s.contains(crate::saved::DROP);
+        if !(reply || result || started || user || folder || shape || deferral || system) {
             return;
         }
         let Ok(o) = json::parse(l.trim_ascii()) else { return };
@@ -680,6 +686,15 @@ impl FileRead {
         }
         let ts = o.get("timestamp").and_then(Json::str).unwrap_or("");
         let inside = !ts.is_empty() && ts >= since;
+        // (the entrypoint the main thread's lines name: a program's session, as the token card
+        // tells it, is left out of what Fewer saved)
+        if !self.helper && o.get("isSidechain").and_then(Json::bool) != Some(true) {
+            match o.get("entrypoint").and_then(Json::str) {
+                Some("sdk-cli") => self.sdk = true,
+                Some(_) => self.other = true,
+                None => {}
+            }
+        }
         match o.get("type").and_then(Json::str) {
             Some("assistant") => {
                 let Some(m) = o.get("message") else { return };
@@ -701,9 +716,13 @@ impl FileRead {
                     let fresh = side == self.helper && std::mem::take(&mut self.fresh);
                     self.replies.insert(id.to_string(), Reply { side, ts: ts.to_string(), tok, kinds: Vec::new(), turn, agent, model, hour, fresh });
                     self.order.push(id.to_string());
-                    // (a reply reads again all that came before it in its own thread)
+                    // (a reply: a step of its own thread's record)
+                    let th = self.thread_of(&o);
+                    if th.model.is_empty() {
+                        th.model = m.get("model").and_then(Json::str).unwrap_or("").to_string();
+                    }
+                    th.reply(tok[0] + tok[1] + tok[2], inside);
                     if inside {
-                        self.read_again(&self.thread(&o), tok[0] + tok[1] + tok[2]);
                         if !side && self.asked {
                             self.messages += 1;
                             self.asked = false;
@@ -729,10 +748,9 @@ impl FileRead {
             }
             Some("user") => {
                 if o.get("isCompactSummary").and_then(Json::bool) == Some(true) {
-                    // (a compaction: what came before it in its thread is not read again)
-                    let thread = self.thread(&o);
-                    self.waiting.remove(&thread);
-                    self.fresh |= thread.is_empty();
+                    // (a compaction: a step of its thread's record)
+                    self.fresh |= self.thread(&o).is_empty();
+                    self.thread_of(&o).summary(seconds(ts));
                     return;
                 }
                 // (an Agent or Task call's result names the helper it started: its agentId)
@@ -759,11 +777,19 @@ impl FileRead {
                             let kept = runs.bytes(pid.as_deref(), id, lines, cwd).map_or(0, |full| full.min(CC_KEEPS).saturating_sub(shown));
                             if kept > 0 {
                                 self.shortened += 1;
-                                self.waiting.entry(self.thread(&o)).or_insert([0.0; 8])[kind] += kept as f64 / 4.0;
+                                // (in tokens a quarter of its bytes, rounded down: fewer than
+                                // Claude makes of most outputs, about 2.5 characters a token)
+                                self.thread_of(&o).steps.push(crate::saved::Step::Short { tokens: kept / 4, kind: kind as u8 });
                             }
                         }
                     }
                     return;
+                }
+                // (a /clear before a chat's first reply; a fresh helper's job that names the
+                // helper it goes on from)
+                if !self.thread_of(&o).replied() {
+                    let text = result_text(o.get("message").and_then(|m| m.get("content")));
+                    self.thread_of(&o).said(&text, seconds(ts));
                 }
                 if !self.helper && crate::tokens::sent(&o) {
                     self.turn = true;
@@ -785,6 +811,10 @@ impl FileRead {
             Some("attachment") if deferral => {
                 self.deferred |= o.get("attachment").and_then(|a| a.get("type")).and_then(Json::str) == Some("deferred_tools_delta");
             }
+            Some("system") => {
+                let at = seconds(ts);
+                self.thread_of(&o).system(&o, at);
+            }
             _ => {}
         }
     }
@@ -798,26 +828,12 @@ impl FileRead {
         o.get("agentId").and_then(Json::str).filter(|a| !a.is_empty()).unwrap_or("?").to_string()
     }
 
-    /// A reply of the thread `thread` that read `context` tokens: it would have read again what
-    /// the outputs Fewer shortened before it in that thread kept out, as far as its context window
-    /// had room.
-    fn read_again(&mut self, thread: &str, context: u64) {
-        let Some(kept) = self.waiting.get(thread) else { return };
-        let waiting: f64 = kept.iter().sum();
-        if waiting <= 0.0 {
-            return;
-        }
-        let window = if context > WINDOW { WINDOW_1M } else { WINDOW };
-        let room = window.saturating_sub(context) as f64;
-        let part = if waiting > room { room / waiting } else { 1.0 };
-        for k in 0..8 {
-            self.short[k] += kept[k] * part;
-        }
-    }
-
-    /// The file's end: nothing of it is read again.
-    fn close(&mut self) {
-        self.waiting.clear();
+    /// The record of the thread a line is of (FileRead::thread): in a helper's own file an agent
+    /// with no id yet ("?": ChatCount names it), in a chat's own file a helper by its agentId.
+    fn thread_of(&mut self, o: &Json) -> &mut crate::saved::Thread {
+        let key = self.thread(o);
+        let agent = if key.is_empty() && self.helper { "?".to_string() } else { key.clone() };
+        self.threads.entry(key).or_insert_with(|| crate::saved::Thread { agent, ..Default::default() })
     }
 }
 
@@ -1044,12 +1060,15 @@ struct ChatCount<'a> {
     calls: HashMap<String, String>,
     launched: HashMap<String, String>,
     workflow: bool,
+    /// the chat's id (its session), and whether a program ran it (its own file tells)
+    id: String,
+    program: bool,
 }
 
 impl<'a> ChatCount<'a> {
     fn new(since: &'a str, runs: &'a Runs, whose: Whose) -> ChatCount<'a> {
         let (own, flow) = (whose != Whose::Person, whose == Whose::Workflow);
-        ChatCount { since, runs, own, flow, t: Totals::default(), seen: HashSet::new(), cwd: String::new(), any: false, long: false, calls: HashMap::new(), launched: HashMap::new(), workflow: false }
+        ChatCount { since, runs, own, flow, t: Totals::default(), seen: HashSet::new(), cwd: String::new(), any: false, long: false, calls: HashMap::new(), launched: HashMap::new(), workflow: false, id: String::new(), program: false }
     }
 
     /// The kind of a helper whose replies a chat's own file holds (fewer's saved copy of a chat
@@ -1075,7 +1094,6 @@ impl<'a> ChatCount<'a> {
         let mut fr = FileRead::new(helper.is_some());
         let (since, runs, cwd) = (self.since, self.runs, &mut self.cwd);
         feed(&mut |l| fr.line(l, since, runs, cwd));
-        fr.close();
         if helper.is_none() {
             self.calls.extend(std::mem::take(&mut fr.calls));
             self.launched.extend(std::mem::take(&mut fr.launched));
@@ -1173,9 +1191,20 @@ impl<'a> ChatCount<'a> {
         }
         self.t.messages += fr.messages;
         self.t.shortened += fr.shortened;
-        for k in 0..8 {
-            self.t.short[k] += fr.short[k];
-            self.t.agent_short[kind] += fr.short[k];
+        // (each thread's record with its chat, folder and kind; a program's session's all, as
+        // the chat's own file tells it)
+        if helper.is_none() {
+            self.program = fr.sdk && !fr.other;
+        }
+        for (key, mut th) in std::mem::take(&mut fr.threads) {
+            th.chat = self.id.clone();
+            th.folder = self.cwd.clone();
+            th.program = self.program;
+            th.kind = if key.is_empty() { kind } else { self.side_kind(&key, "") } as u8;
+            if key.is_empty() {
+                th.agent = helper.map_or(String::new(), |h| h.id.clone());
+            }
+            self.t.threads.push(th);
         }
     }
 
@@ -1198,6 +1227,8 @@ fn read_chat(files: &[PathBuf], since: &str, cutoff: SystemTime, runs: &Runs, ow
         return None;
     }
     let mut c = ChatCount::new(since, runs, own);
+    // (the session's id: its transcript's name)
+    c.id = files.first().and_then(|p| p.file_stem()).map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
     for (k, p) in files.iter().enumerate() {
         let Ok(mut f) = std::fs::File::open(p) else {
             if k == 0 {
@@ -1243,6 +1274,7 @@ fn store_chats(home: &Path, skip: &HashSet<String>, since: &str, cutoff_ms: i64,
             }
             pieces.sort_by_key(|r| r.id());
             let mut c = ChatCount::new(since, runs, own.get(&id).copied().unwrap_or(Whose::Person));
+            c.id = id.clone();
             c.file(None, &mut |line| {
                 for r in &pieces {
                     let n = r.i("lines").unwrap_or(0).max(0) as u64;
@@ -3052,7 +3084,7 @@ impl Switch {
     /// Whether its tokens are by Fewer's own records (the outputs it shortened, each kept whole
     /// in its store with its full size), not estimated from the chats.
     fn recorded(&self) -> bool {
-        self.id == "short-output"
+        matches!(self.id, "short-output" | "smaller-chats")
     }
 }
 
@@ -3060,6 +3092,7 @@ impl Switch {
 fn switch_name(id: &str) -> &'static str {
     match id {
         "short-output" => "shorter command output",
+        "smaller-chats" => "smaller chats",
         "whole-files" => "whole files in one read",
         "read-ahead" => "read-ahead",
         "web-short" => "short web answers",
@@ -3102,6 +3135,8 @@ pub struct Map {
     pub set_force: bool,
     pub set_model_from: &'static str,
     pub set_force_from: &'static str,
+    /// what Fewer saved, counted (saved.rs): the card's number, the switches on take theirs from it
+    pub counted: crate::saved::Count,
 }
 
 /// Tokens by activity, rounded.
@@ -3114,13 +3149,30 @@ impl Map {
     /// tokens Claude read and wrote, about how many Fewer saved and what more could save, by
     /// name. None when the chats were not read, are fewer than MIN_CHATS, or used no tokens.
     pub fn card_saved(&self) -> Option<crate::tokens::Saved> {
-        let used = self.t.total();
-        if self.not_read || self.t.chats < MIN_CHATS || used == 0 {
+        if self.not_read {
             return None;
         }
         let more = self.switches.iter().filter(|s| !s.on && s.total() > 0).map(|s| (switch_name(s.id).to_string(), s.total())).collect();
-        let saved = self.saved();
-        Some(crate::tokens::Saved { days: self.days, used, saved: saved.iter().sum(), more, agents_used: self.t.tokens[HELP], agents_saved: saved[HELP] })
+        let c = &self.counted;
+        // (the same two numbers as the page's center: the map's tokens (Claude read and wrote,
+        // every session: more than the replies re-read, so a smaller part), and what the switches
+        // on saved, which is the count shared among them; while Fewer is off, the count)
+        let on = self.switches.iter().any(|s| s.on);
+        let saved = if on { self.saved().iter().sum() } else { c.saved.max(0) as u64 };
+        Some(crate::tokens::Saved {
+            days: self.days,
+            used: self.t.total(),
+            saved,
+            more,
+            agents_used: self.t.tokens[HELP],
+            agents_saved: c.agents_saved.max(0) as u64,
+            lost: c.saved.min(0).unsigned_abs(),
+            fresh: c.fresh,
+            compact: c.compact,
+            handoff: c.handoff,
+            short: c.short,
+            chats: self.t.chats,
+        })
     }
 
     /// What Fewer saved by activity: what its switches that are on saved.
@@ -3191,6 +3243,29 @@ impl Map {
         ];
         fields.extend(self.t.model_est().map(|e| ("models", models_json(&e, self))));
         fields.extend(self.t.reports_json().map(|r| ("reports", r)));
+        // (what Fewer saved, as saved.rs counted it, only when a thread was counted: the tokens the
+        // replies re-read, what was saved (below zero: what it cost), what it is counted from, the
+        // size after a compaction taken and where from, and where each thread's compaction point
+        // without Fewer was taken from)
+        let c = &self.counted;
+        if !c.threads.is_empty() {
+            let from = |f: &str| Json::from(c.threads.iter().filter(|t| t.point.from == f).count());
+            fields.push((
+                "counted",
+                Json::o(vec![
+                    ("used", Json::from(c.used)),
+                    ("saved", Json::from(c.saved)),
+                    ("fresh", Json::from(c.fresh)),
+                    ("compact", Json::from(c.compact)),
+                    ("handoff", Json::from(c.handoff)),
+                    ("short", Json::from(c.short)),
+                    ("threads", Json::from(c.threads.len())),
+                    ("after", Json::from(c.after)),
+                    ("afterFrom", c.after_from.into()),
+                    ("points", Json::o(vec![("chat", from("chat")), ("person", from("person")), ("window", from("window"))])),
+                ]),
+            ));
+        }
         Json::o(fields)
     }
 
@@ -3375,13 +3450,29 @@ pub fn analyze(home: &Path, places: &Places, days: u64, now_secs: i64) -> Map {
     t.add(&stored);
     ids.extend(more);
     own_runs(&own_text, &since, &ids, &mut t);
+    // (what Fewer saved, counted (saved.rs): each thread replayed as it would have been without
+    // what Fewer did; shared among the shortened outputs' activities and, for the smaller chats,
+    // the replies' own. Two switches on now; while Fewer is off, what it saved before is no
+    // switch's: an off switch's tokens are what it would save, taken off the tokens in the map's
+    // preview, and these were kept out already. The summary says them)
+    let counted = crate::saved::count(&std::mem::take(&mut t.threads), &crate::saved::read_marks(home));
+    let total = counted.saved.max(0) as u64;
+    let parts = crate::saved::shares(&counted.by, total);
+    let mut short = [0u64; 8];
+    short.copy_from_slice(&parts[..8]);
+    let smaller = crate::saved::shares(&t.share, parts[8]);
+    t.short = short.map(|x| x as f64);
+    t.agent_short = [0.0; 7];
+    for tc in &counted.threads {
+        t.agent_short[usize::from(tc.kind).min(6)] += tc.saved.max(0) as f64;
+    }
     let mut switches = Vec::new();
-    let short = rounded(&t.short);
-    // (what Fewer's short outputs kept out, a switch on now; while Fewer is off, what it saved
-    // before is no switch's: an off switch's tokens are what it would save, taken off the tokens
-    // in the map's preview, and these were kept out already. The summary says them)
     if on && short.iter().any(|&x| x > 0) {
         switches.push(Switch { id: "short-output", on: true, by: "fewer", effect: short, detail: words(t.shortened, "output") });
+    }
+    if on && smaller.iter().any(|&x| x > 0) {
+        let detail = format!("{}, {}, {}", words(counted.fresh, "fresh chat"), words(counted.compact, "compaction"), words(counted.handoff, "fresh helper"));
+        switches.push(Switch { id: "smaller-chats", on: true, by: "fewer", effect: smaller, detail });
     }
     // (what Fewer's features that keep no record may have saved, estimated: while Fewer is on,
     // each where the chats show it was used; read-ahead while `ahead = off` does not turn it off.
@@ -3404,10 +3495,10 @@ pub fn analyze(home: &Path, places: &Places, days: u64, now_secs: i64) -> Map {
             switches.push(Switch { id: "smaller-start", on: false, by: "fewer", effect, detail });
         }
     }
-    let off_saved = (!on && !periods.is_empty()).then(|| short.iter().sum());
+    let off_saved = (!on && !periods.is_empty()).then_some(total);
     let claude_dir = claude_dir(&places.claude, crate::defaults::home_var().map(PathBuf::from).filter(|h| h.is_absolute()));
     let (set_model, set_force, set_model_from, set_force_from) = subagent_set(places.claude.as_ref().ok().map(PathBuf::as_path), &|k| std::env::var(k).ok());
-    Map { made: format!("{}Z", utc(now_secs)), days, t, fewer_since: periods.first().map(|(s, _)| with_z(s)), switches, estimated, not_read: !reading, off_saved, os: std::env::consts::OS, claude_dir, set_model, set_force, set_model_from, set_force_from }
+    Map { made: format!("{}Z", utc(now_secs)), days, t, fewer_since: periods.first().map(|(s, _)| with_z(s)), switches, estimated, not_read: !reading, off_saved, os: std::env::consts::OS, claude_dir, set_model, set_force, set_model_from, set_force_from, counted }
 }
 
 // ---------------------------------------------------------------------------- the page
@@ -3842,14 +3933,20 @@ mod tests {
         ]
         .concat();
         let t = count("short", &[main], since, &runs);
-        // (of the 40,000 bytes, Claude Code would have kept 30,000 characters)
-        let kept = (30_000 - view.len()) as f64 / 4.0;
-        assert!(kept > 5_000.0);
-        assert!((t.short[TEST] - (kept * 2.0 + 5_000.0)).abs() < 1e-6, "{:?}", t.short);
-        assert!((t.short.iter().sum::<f64>() - (kept * 2.0 + 5_000.0)).abs() < 1e-6, "{:?}", t.short);
-        assert_eq!(t.shortened, 1);
+        let c = crate::saved::count(&t.threads, &[]);
+        // (of the 40,000 bytes, Claude Code would have kept 30,000 characters; in tokens a
+        // quarter, rounded down)
+        let kept = ((30_000 - view.len()) / 4) as i64;
+        assert!(kept > 5_000);
+        // (1.3, saved.rs: read again by the next two replies; at the third, 195,000 and what was
+        // kept out reach where Claude Code would compact this chat (no record says where: past
+        // its largest reply, 195,001), so the chat without Fewer is compacted there, to its start,
+        // 11: d = 11 - 195,000; after the compaction, nothing)
+        assert_eq!(c.saved, kept * 2 + 11 - 195_000, "{c:?}");
+        assert_eq!(c.by[TEST].round() as i64, c.saved);
+        assert_eq!((t.shortened, c.short), (1, 1));
         // (kept out of the chat's own replies: the main agent's)
-        assert!((t.agent_short[MAIN] - (kept * 2.0 + 5_000.0)).abs() < 1e-6 && t.agent_short[1..].iter().all(|&x| x == 0.0), "{:?}", t.agent_short);
+        assert_eq!(c.threads.iter().map(|x| (x.kind, x.agent.as_str())).collect::<Vec<_>>(), [(MAIN as u8, "")]);
         // a helper's lines in the chat's own file (as fewer's saved copy of a chat holds them,
         // mixed with the chat's own): what its shortened output kept out waits for that helper's
         // own next replies, never for the chat's next reply, nor for another helper's
@@ -3866,8 +3963,9 @@ mod tests {
         ]
         .concat();
         let t = count("short-mixed", &[mixed], since, &runs);
+        let c = crate::saved::count(&t.threads, &[]);
         // (once: the helper's one later reply; the fault this was: the chat's two later replies)
-        assert!((t.short.iter().sum::<f64>() - kept).abs() < 1e-6 && (t.short[HELP] - kept).abs() < 1e-6 && t.shortened == 1, "{:?}", t.short);
+        assert!(c.saved == kept && c.by[HELP].round() as i64 == kept && t.shortened == 1, "{c:?}");
         // (a chat past 200K: a window of 1M)
         let big = [
             reply("b1", "2026-11-25T10:00:05Z", false, [1, 10, 300_000, 1], vec![bash("t1", "fewer run --short -- cargo test")]),
@@ -3875,7 +3973,7 @@ mod tests {
             reply("b2", "2026-11-25T10:01:00Z", false, [1, 10, 310_000, 1], vec![]),
         ]
         .concat();
-        assert_eq!(count("short-1m", &[big], since, &runs).short[TEST], kept);
+        assert_eq!(crate::saved::count(&count("short-1m", &[big], since, &runs).threads, &[]).saved, kept);
     }
 
     #[test]
@@ -3941,7 +4039,7 @@ mod tests {
             Switch { id: "short-output", on: true, by: "fewer", effect: [18_900_000, 0, 0, 0, 0, 5_200_000, 0, 0], detail: "41 outputs".into() },
             Switch { id: "clear-reminder", on: false, by: "fewer", effect: [9_600_000, 8_100_000, 0, 0, 0, 0, 0, 0], detail: "3 chats re-read over 150K tokens a reply".into() },
         ];
-        Map { made: "2026-12-01T19:50:00Z".into(), days: 30, t, fewer_since: Some("2026-11-28T15:09:00Z".into()), switches, estimated: Vec::new(), not_read: false, off_saved: None, os: "macos", claude_dir: "usual", set_model: "", set_force: false, set_model_from: "", set_force_from: "" }
+        Map { made: "2026-12-01T19:50:00Z".into(), days: 30, t, fewer_since: Some("2026-11-28T15:09:00Z".into()), switches, estimated: Vec::new(), not_read: false, off_saved: None, os: "macos", claude_dir: "usual", set_model: "", set_force: false, set_model_from: "", set_force_from: "", counted: Default::default() }
     }
 
     #[test]
@@ -4010,7 +4108,7 @@ mod tests {
         let cases: [(u64, u64, u64); 13] =
             [(153_600_000, 58_400_000, 28), (199, 1, 1), (201, 1, 0), (1, 199, 100), (3, 1, 25), (2, 1, 33), (1, 2, 67), (7, 1, 13), (39, 1, 3), (0, 5, 100), (38_400_000, 18_900_000, 33), (27_500_000, 14_100_000, 34), (7_600_000, 3_200_000, 30)];
         for (used, saved, want) in cases {
-            let s = crate::tokens::Saved { days: 30, used, saved, more: Vec::new(), agents_used: 0, agents_saved: 0 };
+            let s = crate::tokens::Saved { days: 30, used, saved, ..Default::default() };
             assert_eq!(s.pct(saved), want, "{saved} of {}", used + saved);
         }
     }
