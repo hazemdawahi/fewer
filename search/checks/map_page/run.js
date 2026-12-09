@@ -777,11 +777,12 @@ if (process.env.FEWER_MAP_DATA) test("this fewer's own map: its center says what
   // that was not counted): the outputs it shortened are its only switch on, every activity's tokens
   // without Fewer are exact, each is its tokens and what that switch saved in it, and the page
   // says "est." nowhere, its legend neither
-  same(data.switches.filter((s) => s.on).map((s) => s.id), data.switches.some((s) => s.on) ? ["short-output"] : [], "the switches on: the shortened outputs' alone");
-  const kept = (data.switches.find((s) => s.id === "short-output") || { effect: {} }).effect;
+  // (1.3: what saved.rs counted: the shortened outputs and the smaller chats, both on)
+  const on = data.switches.filter((s) => s.on);
+  ok(on.every((s) => s.id === "short-output" || s.id === "smaller-chats"), "the switches on: the shortened outputs' and the smaller chats' alone");
   for (const a of data.activities) {
     eq(a.exact, true, a.id + ": exact");
-    eq(a.saved, kept[a.id] || 0, a.id + ": saved is what the shortened outputs kept out of it");
+    eq(a.saved, on.reduce((n, s) => n + (s.effect[a.id] || 0), 0), a.id + ": saved is what the counted switches saved in it");
   }
   ok(!shownText(b.doc).includes("est."), "no est. on the page");
   if (visible(b.$("fm-leg-was"))) eq(shownText(b.$("fm-leg-was")).trim(), "Size without Fewer", "the legend: no estimate");
