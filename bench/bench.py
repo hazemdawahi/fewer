@@ -746,6 +746,38 @@ Keep answers short: lists over paragraphs, exact names and values over descripti
 # the tools both setups may use without asking (a `-p` run cannot ask)
 ALLOWED = ["Read", "Grep", "Glob", "Edit", "Write"] + ["Bash(%s:*)" % c for c in (
     "python3", "python", "git", "cat", "head", "tail", "grep", "wc", "sort", "uniq", "awk", "cut", "ls", "find", "jq", "sed", "echo")]
+
+
+def allowed(more=(), windows=None):
+    """ALLOWED and `more`, and on Windows (`windows`: os.name is nt, unless given) the PowerShell
+    tool's twin of each Bash rule after them, `PowerShell(git:*)` for `Bash(git:*)`: Claude Code
+    there often runs the same command in its PowerShell tool, which a `-p` run would refuse (a
+    reply lost, on either side). Elsewhere the list is as it always was."""
+    rules = ALLOWED + list(more)
+    if os.name == "nt" if windows is None else windows:
+        rules += ["PowerShell(" + r[len("Bash("):] for r in rules if r.startswith("Bash(")]
+    return rules
+
+
+def fewer_settings(allow=(), window=None, windows=None):
+    """The settings of a Fewer setup's run (prepare_fewer): `allowed` with `fewer` (both tools'
+    rules on Windows), then the task's own tools (ALLOW_MORE); `window`: autoCompactWindow."""
+    settings = {"permissions": {"allow": allowed(["Bash(fewer:*)"], windows) + list(allow)}}
+    if window:
+        settings["autoCompactWindow"] = window
+    return settings
+
+
+def alone_allow(t, windows=None):
+    """The tools allowed with --allowedTools in the other setups' runs of task `t` (claude and
+    the other tools): `allowed` without Grep or Glob, the web's tools for a web task, ALLOW_MORE.
+    (not Grep or Glob: on Mac and Linux Claude Code leaves both out, and naming either here
+    brings both back, while the Fewer side's allow rules in a settings file do not: until
+    2026-11-30 the alone side had them on Linux. Both sides now have the same tools; Windows has
+    both on either side)"""
+    return [a for a in allowed((), windows) if a not in ("Grep", "Glob")] + (["WebFetch", "WebSearch"] if t in WEB_TOOLS else []) + ALLOW_MORE.get(t, [])
+
+
 WEB_FACTS = {"T21": [["416"], ["421"]], "T22": [["2015"]]}
 BUGGY = ("n02", "n07", "n11", "n15", "n19")
 
@@ -1736,9 +1768,7 @@ def prepare_fewer(dest, store, fewer, claude, web, window=None, allow=(), rules=
         if "subagent-start" in open(sp).read():
             die("Fewer's SubagentStart hook is still in %s: fewer-nosub would not measure what it says" % sp)
     perms = os.path.join(store, "perms.json")
-    settings = {"permissions": {"allow": ALLOWED + ["Bash(fewer:*)"] + list(allow)}}
-    if window:
-        settings["autoCompactWindow"] = window
+    settings = fewer_settings(allow, window)
     with open(perms, "w") as f:
         json.dump(settings, f)
     # (the same rules in the project's own settings too, where Fewer reads them on every system:
@@ -3171,11 +3201,7 @@ def run_all(work, tasks, runs, setups, model, claude, fewer, project, facts, sdk
                             return 3
                         args += ["--resume", first.get("session_id") or "none"]
                 else:
-                    # (not Grep or Glob: on Mac and Linux Claude Code leaves both out, and naming
-                    # either here brings both back, while the Fewer side's allow rules in a settings
-                    # file do not: until 2026-11-30 the alone side had them on Linux. Both sides now
-                    # have the same tools; Windows has both on either side)
-                    allow = [a for a in ALLOWED if a not in ("Grep", "Glob")] + (["WebFetch", "WebSearch"] if t in WEB_TOOLS else []) + ALLOW_MORE.get(t, [])
+                    allow = alone_allow(t)
                     if s in OTHERS:
                         # (another tool, on every task Fewer runs: what its own install sets
                         # up, loaded for this run, and its own tools allowed with the others)

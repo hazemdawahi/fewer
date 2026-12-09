@@ -37,10 +37,14 @@ out again at the end. Neither Fewer nor its plugin has a switch for this.
   plugin says Fewer is installed and to open a new chat; no model request;
 - a new chat: the plugin's line is the line Fewer wrote (Fewer's start hook counts it);
 - /fewer-install again: Fewer is installed already, it names fewer update, asks nothing and
-  runs nothing.
+  runs nothing;
+- the benchmark's allowed tools on Windows (bench/bench.py, as its runs pass them): the made-up
+  model's PowerShell call, which a `claude -p` with no rule for it refuses, goes through with
+  them: `fewer --version` with a Fewer setup's settings file (it says this checkout's version),
+  `git init` with the other setups' --allowedTools (the folder is made).
 It prints the Claude Code version it ran and how long the Yes took.
 """
-import ctypes, datetime, hashlib, http.server, json, os, queue, re, shutil, socket, ssl, subprocess, sys, threading, time, traceback, zipfile
+import ctypes, datetime, hashlib, http.server, importlib.util, json, os, queue, re, shutil, socket, ssl, subprocess, sys, threading, time, traceback, zipfile
 
 if len(sys.argv) != 4:
     raise SystemExit(__doc__)
@@ -112,18 +116,32 @@ def sha(data):
 
 
 # ---------------------------------------------------------------------------- a made-up API
-# (plugin_check.py's, without its sizes and helpers: every reply says "ok")
+# (plugin_check.py's, without its sizes and helpers: every reply says "ok", but a message that
+# begins with PS_CALL, whose first reply is one call of the PowerShell tool with the command
+# that follows it)
 REQS = []
+PS_CALL = "Run this in the PowerShell tool: "
 
 
-def sse(model):
+def reply_to(req):
+    names = [t.get("name") for t in req.get("tools") or []]
+    msgs = json.dumps(req.get("messages"))
+    m = re.search(re.escape(PS_CALL) + r'([^"\\]+)', msgs)
+    if m and "PowerShell" in names and '"tool_result"' not in msgs:
+        # (an id as the API makes them, each its own)
+        return dict(type="tool_use", id="toolu_01WindowsPowerShellCall%04d" % len(REQS), name="PowerShell", input=dict(command=m.group(1), description="the check's call")), "tool_use"
+    return dict(type="text", text="ok"), "end_turn"
+
+
+def sse(model, block, stop):
     usage = dict(input_tokens=1, output_tokens=1)
+    tool = block["type"] == "tool_use"
     ev = [
-        ("message_start", dict(type="message_start", message=dict(id="msg_windows", type="message", role="assistant", model=model, content=[], stop_reason=None, stop_sequence=None, usage=usage))),
-        ("content_block_start", dict(type="content_block_start", index=0, content_block=dict(type="text", text=""))),
-        ("content_block_delta", dict(type="content_block_delta", index=0, delta=dict(type="text_delta", text="ok"))),
+        ("message_start", dict(type="message_start", message=dict(id="msg_windows_%04d" % len(REQS), type="message", role="assistant", model=model, content=[], stop_reason=None, stop_sequence=None, usage=usage))),
+        ("content_block_start", dict(type="content_block_start", index=0, content_block=dict(block, input=dict()) if tool else dict(type="text", text=""))),
+        ("content_block_delta", dict(type="content_block_delta", index=0, delta=dict(type="input_json_delta", partial_json=json.dumps(block["input"])) if tool else dict(type="text_delta", text=block["text"]))),
         ("content_block_stop", dict(type="content_block_stop", index=0)),
-        ("message_delta", dict(type="message_delta", delta=dict(stop_reason="end_turn", stop_sequence=None), usage=dict(output_tokens=1))),
+        ("message_delta", dict(type="message_delta", delta=dict(stop_reason=stop, stop_sequence=None), usage=dict(output_tokens=1))),
         ("message_stop", dict(type="message_stop")),
     ]
     return "".join("event: %s\ndata: %s\n\n" % (n, json.dumps(d)) for n, d in ev).encode()
@@ -155,11 +173,12 @@ class Api(Quiet):
             req = json.loads(body)
         except ValueError:
             req = dict()
+        block, stop = reply_to(req)
         REQS.append(req)
         model = req.get("model", "m")
         if req.get("stream"):
-            return self.answer(200, "text/event-stream", sse(model))
-        msg = dict(id="msg_windows", type="message", role="assistant", model=model, content=[dict(type="text", text="ok")], stop_reason="end_turn", stop_sequence=None, usage=dict(input_tokens=1, output_tokens=1))
+            return self.answer(200, "text/event-stream", sse(model, block, stop))
+        msg = dict(id="msg_windows_%04d" % len(REQS), type="message", role="assistant", model=model, content=[block], stop_reason=stop, stop_sequence=None, usage=dict(input_tokens=1, output_tokens=1))
         self.answer(200, "application/json", json.dumps(msg).encode())
 
 
@@ -607,6 +626,42 @@ try:
     ok(not r["asked"] and not r["github"] and said(r["result"]) == "Fewer is installed already (fewer %s). To get the newest version, run in PowerShell:\n  fewer update" % fewer_version,
        "/fewer-install again: installed already, names fewer update, asks nothing, runs nothing: %r" % dict((k, r[k]) for k in ("asked", "result", "github")))
     step("again: %r" % said(r["result"]).split("\n")[0])
+
+    # ------------------------------------------------------------------------ the benchmark's allowed tools
+    # (bench/bench.py's rules on Windows, passed as its runs pass them, with its setting sources:
+    # a Fewer setup's in a settings file, the other setups' as --allowedTools)
+    spec = importlib.util.spec_from_file_location("bench", os.path.join(REPO, "bench", "bench.py"))
+    bench = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(bench)
+
+    def powershell_call(command, *more):
+        """One `claude -p` whose model calls the PowerShell tool once: whether the tool was offered,
+        the tools refused, the call's result."""
+        n = len(REQS)
+        code, out, err, _ = run_claude(["-p", PS_CALL + command, "--output-format", "json", "--setting-sources", "project,local", *more])
+        try:
+            res = json.loads(out)
+        except ValueError:
+            res = dict()
+        offered = any("PowerShell" in [t.get("name") for t in q.get("tools") or []] for q in REQS[n:])
+        results = [b for q in REQS[n:] for m in q.get("messages") or [] if isinstance(m.get("content"), list) for b in m["content"] if isinstance(b, dict) and b.get("type") == "tool_result"]
+        return dict(code=code, offered=offered, refused=[d.get("tool_name") for d in res.get("permission_denials") or []], result=json.dumps(results[-1].get("content")) if results else "", err=err[-300:])
+
+    with open(os.path.join(WORK, "bench-fewer-settings.json"), "w") as f:
+        json.dump(bench.fewer_settings(windows=True), f)
+    for side, command, rules, done in (
+            ("a Fewer setup's settings file", "fewer --version", ["--settings", os.path.join(WORK, "bench-fewer-settings.json")], lambda r: ("fewer " + fewer_version) in r["result"]),
+            ("the other setups' --allowedTools", "git init -q bench-probe", ["--allowedTools", *bench.alone_allow("T6", windows=True)], lambda r: os.path.isdir(os.path.join(proj, "bench-probe", ".git")))):
+        r = powershell_call(command)
+        ok(r["offered"] and r["refused"] == ["PowerShell"] and not done(r), "with no rule, `claude -p` refuses the PowerShell call %r: %r" % (command, r))
+        r = powershell_call(command, *rules)
+        ok(r["offered"] and r["refused"] == [] and done(r), "bench.py's rules on Windows (%s) let the PowerShell call %r through: %r" % (side, command, r))
+        step("bench.py's rules on Windows, %s: PowerShell %r refused %r, said %r" % (side, command, r["refused"], r["result"][:120]))
+    # (the rule's other form, for the record: printed, not checked)
+    with open(os.path.join(WORK, "bench-space-settings.json"), "w") as f:
+        json.dump(dict(permissions=dict(allow=["PowerShell(fewer *)"])), f)
+    r = powershell_call("fewer --version", "--settings", os.path.join(WORK, "bench-space-settings.json"))
+    step("(PowerShell(fewer *) alone: refused %r, said %r)" % (r["refused"], r["result"][:120]))
 except Stop as e:
     fails.append(str(e))
 except Exception:
