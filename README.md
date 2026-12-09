@@ -12,7 +12,15 @@
   <img src="https://img.shields.io/badge/version-1.3.0-818CF8?style=flat-square" alt="Version 1.3.0">
 </p>
 
-<!-- The hero picture goes here once it exists: assets/cartoon/hero-light.svg and assets/cartoon/hero-dark.svg, light and dark as the logo above, width 880. -->
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/cartoon/hero-dark.svg">
+    <img src="assets/cartoon/hero-light.svg" alt="Claude Code, drawn as a small terminal, is buried in chat papers beside a goldfish in its bowl, while the elephant, Fewer, holds out the one exact page it needs." width="880">
+  </picture>
+</p>
+
+<p align="center">The goldfish: a chat that reads everything again at every reply. The elephant: Fewer, which keeps it all and hands back the exact page.</p>
+
 <!-- The cartoon GIF goes here once it exists: assets/cartoon.gif, centered, width 720. -->
 
 ## Install
