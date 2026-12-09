@@ -17,6 +17,10 @@
   on long helpers; `fewer threads on` takes it out again, and `fewer threads` says which it is.
   Fewer never sets it by itself, and `fewer off` and uninstall take the line out only when
   `fewer threads off` put it there.
+- Fewer's slash commands cost no reply of Claude's any more, with Fewer's plugin: `/fewer-tokens`,
+  `/fewer-analyze`, `/fewer-memory`, `/fewer-on`, `/fewer-off` and `/fewer-subagents-claude-md`
+  are answered by Fewer's own program and shown to you alone. Before, each one ended in a reply
+  that re-read the whole chat. Without the plugin they work as before.
 
 ## 1.2.20 (2026-12-04)
 

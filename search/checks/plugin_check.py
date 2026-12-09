@@ -642,6 +642,39 @@ text, bad = problems(debug)
 bad = [l for l in bad if "skipped: re-entry (the plugin's own code raised it" not in l]
 ok(code == 0 and not bad, "fresh chats after background work: the session ended well, no error of the plugin in its debug log: %d %r %r" % (code, bad[:5], err[-300:]))
 
+# ---------------------------------------------------------------------------- Fewer's own slash commands
+# (1.3) A slash command of Fewer's, as `fewer install` writes its file into Claude Code's commands
+# folder: it runs fewer's fixed words, then Claude shows what they said (a model request). With
+# the plugin, and Fewer's program and store where it looks, the command's run is answered by the
+# program itself: what it printed, and no request; what is typed after the name runs nothing.
+# Without the plugin the file runs as before.
+slash_bin = os.path.join(WORK, "slash-bin")
+os.makedirs(slash_bin)
+with open(os.path.join(slash_bin, "fewer"), "w") as f:
+    f.write("#!/bin/sh\nif [ \"$1\" = --version ]; then echo 'fewer 9.9.9'; exit 0; fi\necho \"stand-in fewer ran: $*\"\n")
+os.chmod(os.path.join(slash_bin, "fewer"), 0o755)
+slash_store = os.path.join(WORK, "slash-store")
+write_line(slash_store, SAVED)
+with open(os.path.join(slash_store, "config"), "w") as f:
+    f.write("savers.on = 2026-11-30T21:00:00\n")
+commands = os.path.join(claude_dir, "commands")
+commands_made = not os.path.isdir(commands)
+os.makedirs(commands, exist_ok=True)
+slash_file = os.path.join(commands, "fewer-tokens.md")
+slash_run = "%s tokens" % os.path.join(slash_bin, "fewer")
+with open(slash_file, "w") as f:
+    f.write("---\ndescription: fewer: how many tokens you saved\nallowed-tools: Bash(%s)\ndisable-model-invocation: true\n---\n<!-- fewer's slash command: fewer uninstall takes it out -->\n"
+            "!`%s`\n\nThe lines above are what `fewer tokens` said. Show them to the user as they are, in a code block.\n" % (slash_run, slash_run))
+slash_env = cenv(FEWER_HOME=slash_store, FEWER_BIN_DIR=slash_bin)
+code, out, err, n = run_claude(["-p", "/fewer-tokens memory clear", *PLUG], env=slash_env)
+# (Claude Code shows a plugin's answer under the plugin's name: "fewer: ...")
+ok(code == 0 and out.strip().endswith("stand-in fewer ran: tokens") and "memory clear" not in out and n == 0, "Fewer's slash commands: with the plugin, /fewer-tokens is answered by Fewer's program with its fixed words and no model request: %d %r %r %d requests" % (code, out[-300:], err[-300:], n))
+code, out, err, n = run_claude(["-p", "/fewer-tokens"], env=slash_env)
+ok(code == 0 and n >= 1, "Fewer's slash commands: without the plugin, the command's file runs and Claude answers (a model request): %d %r %r %d requests" % (code, out[-300:], err[-300:], n))
+os.remove(slash_file)
+if commands_made:
+    os.rmdir(commands)
+
 # ---------------------------------------------------------------------------- /fewer-install
 local_bin = os.path.join(safe.home, ".local", "bin")
 fewer_config = os.path.join(safe.store, "config")
