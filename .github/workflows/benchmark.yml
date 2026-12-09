@@ -34,6 +34,9 @@ on:
       claude_md:
         description: "yes: the made-up project has a CLAUDE.md of rules (every setup alike; not the main page's numbers)"
         default: "no"
+      sdk:
+        description: "yes: every setup's Claude Code is started as a program starts it (the VS Code extension, the Agent SDK: stream-json on its input and output), so that Fewer's web answers in short are measured; its results are named apart (not the main page's numbers)"
+        default: "no"
 jobs:
   bench:
     strategy:
@@ -143,12 +146,14 @@ jobs:
           BENCH_RUNS: ${{ inputs.runs }}
           BENCH_TASKS: ${{ inputs.tasks }}
           BENCH_CLAUDE_MD: ${{ inputs.claude_md }}
+          BENCH_SDK: ${{ inputs.sdk }}
         run: |
           # (every input as an environment variable: none is written into the script itself)
           # (--claude-code: bench.py stops before any run when the claude installed is another version)
           set -- run "$RUNNER_TEMP/bench" --runs "${BENCH_RUNS:-3}" --model "${BENCH_MODEL:-claude-opus-5-5}" --setups "${BENCH_SETUPS:-claude,fewer}" --claude-code "${BENCH_CLAUDE_CODE:-2.1.332}"
           if [ "${BENCH_TASKS:-all}" != all ]; then set -- "$@" --tasks "$BENCH_TASKS"; fi
           if [ "${BENCH_CLAUDE_MD:-no}" = yes ]; then set -- "$@" --claude-md; fi
+          if [ "${BENCH_SDK:-no}" = yes ]; then set -- "$@" --sdk; fi
           python3 bench/bench.py "$@"
       - name: The table
         if: success() || failure()
@@ -176,7 +181,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: success() || failure()
         with:
-          name: bench-${{ matrix.system }}-claude-code-${{ inputs.claude_code }}
+          name: bench-${{ matrix.system }}-claude-code-${{ inputs.claude_code }}${{ inputs.sdk == 'yes' && '-sdk' || '' }}
           path: |
             ${{ runner.temp }}/bench/results
             ${{ runner.temp }}/bench/setup.json
