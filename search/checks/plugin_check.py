@@ -222,8 +222,9 @@ def window_reply(req, agent, size):
         return dict(type="text", text="WINDOW-REPORT " + " ".join(window_key(n) for n in range(1, WINDOW_FILES + 1))), "end_turn", usage
     if any(m.get("role") == "assistant" for m in req.get("messages") or []):
         return dict(type="text", text="ok"), "end_turn", dict(input_tokens=1, output_tokens=1)
-    if "WINDOW-WF" in t and "Workflow" in names:
-        script = "export const meta = { name: 'window', description: 'an agent of the type' }\nconst r = await agent(%s, { agentType: 'fewer-worker', label: 'one' })\nreturn r\n" % json.dumps(WINDOW_JOB)
+    if ("WINDOW-WF" in t or "WINDOW-FLOW" in t) and "Workflow" in names:
+        kind = "fewer-flow" if "WINDOW-FLOW" in t else "fewer-worker"
+        script = "export const meta = { name: 'window', description: 'an agent of the type' }\nconst r = await agent(%s, { agentType: '%s', label: 'one' })\nreturn r\n" % (json.dumps(WINDOW_JOB), kind)
         return dict(type="tool_use", id="toolu_01WindowCheckWorkflowCall001", name="Workflow", input=dict(script=script)), "tool_use", dict(input_tokens=1, output_tokens=1)
     if "WINDOW-AGENT" in t and "Agent" in names:
         return dict(type="tool_use", id="toolu_01WindowCheckAgentCall00001", name="Agent", input=dict(description="a long job", prompt=WINDOW_JOB, subagent_type="fewer-worker")), "tool_use", dict(input_tokens=1, output_tokens=1)
@@ -1420,13 +1421,14 @@ os.makedirs(wclaude)
 wenv = safe.env(FEWER_HOME=wstore, FEWER_CLAUDE_DIR=wclaude)
 
 
-def window_run(ask, line):
+def window_run(ask, line, kind="fewer-worker"):
     """Fewer on with `line` in its config, then one `claude -p` of WINDOW_MARK's chats: (exit of
-    fewer on, the worker's front matter, the run's exit, the agent's requests, the main chat's)."""
+    fewer on, the front matter of the agent type `kind`, the run's exit, the agent's requests, the
+    main chat's)."""
     with open(os.path.join(wstore, "config"), "w") as f:
         f.write("dna = off\nsessions = off\nhandoff_at = off\n" + line)
     on_code, _, on_err = fewer("on", env=wenv)
-    wp = os.path.join(wclaude, "agents", "fewer-worker.md")
+    wp = os.path.join(wclaude, "agents", kind + ".md")
     front = open(wp).read().split("---\n")[1] if os.path.exists(wp) else on_err[-300:]
     n = len(WINDOW_SEEN)
     code, out, err, _ = run_claude(["-p", ask, "--output-format", "json", "--allowedTools", "Workflow", "Bash", "Read", "Edit", "Agent"] + PLUG,
@@ -1448,6 +1450,16 @@ for how, ask in (("the Agent tool's helper", "WINDOW-AGENT " + WINDOW_MARK + " h
 on_code, front, code, agent, main = window_run("WINDOW-AGENT " + WINDOW_MARK + " have a helper do the job", "")
 ok(on_code == 0 and "autoCompactWindow" not in front and code == 0 and not any(s["compact"] for s in agent) and max([s["tokens"] for s in agent] or [0]) > 150000 and any(s["has_report"] for s in main),
    "an agent's compaction point: without the line no line, and the helper is never compacted (the largest request %d tokens)" % max([s["tokens"] for s in agent] or [0]))
+# (1.3) Fewer's default, no line: a Workflow script's agents take fewer-flow, whose file has
+# `autoCompactWindow: 200000` (Claude Code compacts near 167K): the same job's agent is compacted,
+# no request of it reaches 200,000 tokens, and it finishes right
+on_code, front, code, agent, main = window_run("WINDOW-FLOW " + WINDOW_MARK + " run the workflow", "", "fewer-flow")
+steps = [s for s in agent if not s["compact"]]
+reads = [s["read"] for s in agent if "read" in s]
+ok(on_code == 0 and front.endswith("omitClaudeMd: true\nautoCompactWindow: 200000\n") and code == 0 and any(s["compact"] for s in agent) and steps and max(s["tokens"] for s in steps) < 200000,
+   "an agent's compaction point, Fewer's default: fewer-flow's line, and a workflow's agent of that type compacted (exit %d, %d compactions, the largest request %d tokens) %r" % (code, sum(s["compact"] for s in agent), max([s["tokens"] for s in steps] or [0]), front))
+ok(reads == list(range(1, WINDOW_FILES + 1)) and any(s["has_report"] for s in main), "an agent's compaction point, Fewer's default: the workflow's agent finishes its job right (%s; the report in the main chat: %s)" % (reads, any(s["has_report"] for s in main)))
+print("an agent's compaction point, Fewer's default (fewer-flow): %d requests of the agent, %d compactions, the largest %d tokens" % (len(steps), sum(s["compact"] for s in agent), max([s["tokens"] for s in steps] or [0])))
 
 srv.shutdown()
 print("plugin_check: Claude Code %s; claude plugin test: %s; the plugin directory's profile: %s" % (version, tests, directory))

@@ -101,7 +101,7 @@ are kept as a foreground helper's are, and its report comes as its helper wrote 
 
 An elephant remembers where the water is; it does not carry it. A helper or a workflow's agent
 re-reads its whole chat at every step, and most of what it re-reads is old tool output. Claude
-Code never shortens an agent's chat, so the plugin asks Anthropic's API to: once an agent's chat
+Code does not shorten an agent's chat unless its type sets a compaction point (below), so the plugin asks Anthropic's API to: once an agent's chat
 reads 60,000 tokens, its oldest tool outputs and the texts its tool calls wrote are left out of
 what Claude reads, the newest 3 kept, in batches so the prompt cache holds. Every tool call stays
 in the chat (what was run or read, and where), so the agent runs or reads again what it needs,
@@ -112,6 +112,13 @@ benchmark's agents has grown past 60,000 tokens yet, so none of them has used it
 `fewer autoclear off` turns it off with fresh chats, or `agent_memory = off` in Fewer's config
 alone. Nothing is added where an organization's settings or a data rule apply, and if the API
 refuses it once, the plugin sends requests as Claude Code made them for the rest of the session.
+
+A workflow's agents get one more: an agent type of Fewer's own, `fewer-flow` (Fewer's rules name it
+in every Workflow script), with Claude Code's own compaction at 200,000 tokens, so a long workflow
+agent's chat is summarized near 167,000 instead of growing on. Helpers started with the Agent tool
+keep `fewer-worker`, without it: Fewer's handoff makes them small first. `helper_window = off` in
+Fewer's config turns it off (the agents' files as before), from your next `fewer on`;
+`helper_window = 150000` (100000 or more) sets the point, for every helper too.
 
 Explore and Plan helpers, which never edit, read files with `fewer read` (one call for every
 file, nothing lost) instead of reading them whole with Read, and a helper whose job names files

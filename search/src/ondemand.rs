@@ -278,8 +278,8 @@ pub fn cmd_skill(args: Vec<OsString>) -> i32 {
             let saved = crate::store::home().ok().map(|h| h.join("builtin-skills").join("workflow-authoring.md")).and_then(|p| std::fs::read_to_string(p).ok());
             match (all, saved) {
                 (true, Some(text)) => print!("{text}"),
-                (true, None) => println!("The whole guide is Claude Code's own (built in, not a file): load it with the Skill tool, skill workflow-authoring. Fewer's card:\n\n{WORKFLOW_CARD}"),
-                (false, _) => println!("{WORKFLOW_CARD}"),
+                (true, None) => println!("The whole guide is Claude Code's own (built in, not a file): load it with the Skill tool, skill workflow-authoring. Fewer's card:\n\n{}", workflow_card()),
+                (false, _) => println!("{}", workflow_card()),
             }
             0
         }
@@ -296,6 +296,19 @@ pub fn cmd_skill(args: Vec<OsString>) -> i32 {
 /// later step of the main chat re-reads (bench M2: the main chat ~113K of ~320K tokens). `fewer
 /// skill workflow-authoring` prints it; Fewer's plugin gives it when the Skill tool loads the
 /// guide, saving the guide for `--all`.
+/// WORKFLOW_CARD with the agent type the store's config gives a Workflow script's agents
+/// (savers::Window::flow_type: fewer-flow, or with `helper_window = off` fewer-worker, the card
+/// byte for byte as before the type).
+fn workflow_card() -> String {
+    let window = crate::store::home().ok().and_then(|h| crate::savers::helper_window(&crate::config::text(&h)).ok()).unwrap_or_default();
+    flow_card(window)
+}
+
+/// WORKFLOW_CARD naming `window`'s type for a Workflow script's agents.
+fn flow_card(window: crate::savers::Window) -> String {
+    WORKFLOW_CARD.replace("'fewer-worker'", &format!("'{}'", window.flow_type()))
+}
+
 pub const WORKFLOW_CARD: &str = "Fewer's card for Claude Code's Workflow tool: the common job, split the work across agents, then combine. The whole guide: `fewer skill workflow-authoring --all`.
 
 A script is plain JavaScript (no TypeScript types), passed inline as the Workflow tool's `script`. It starts with a meta that is a pure literal (no variables, calls or template interpolation in it):
@@ -918,6 +931,12 @@ mod tests {
         for must in ["export const meta = {", "pure literal", "agent(prompt, opts?)", "parallel([", "pipeline(items", "Date.now()", "no TypeScript", ".filter(Boolean)", "agentType: 'fewer-worker'", "one line each", "`fewer skill workflow-authoring --all`"] {
             assert!(WORKFLOW_CARD.contains(must), "{must}");
         }
+        // (1.3: the card names a Workflow script's agents' type as the config gives it: fewer-flow
+        // by default, fewer-worker with `helper_window = off`, then the card as before)
+        use crate::savers::Window;
+        let flow = flow_card(Window::Default);
+        assert!(flow.contains("agentType: 'fewer-flow' })))") && flow.contains("- agentType 'fewer-flow' for every agent():") && !flow.contains("fewer-worker"), "{flow}");
+        assert_eq!((flow_card(Window::Own(150_000)), flow_card(Window::Off)), (flow.clone(), WORKFLOW_CARD.to_string()));
     }
 
     #[test]

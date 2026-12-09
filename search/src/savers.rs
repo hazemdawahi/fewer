@@ -468,13 +468,13 @@ mod tests {
         // the lean agent's file: the tools in its disallowedTools line, after fewer's own, and one
         // rule saying tools were left out and the command that brings them back (not by name: as
         // short however many); none left out: neither
-        let main = lean_agent_text("fewer", &three);
+        let main = lean_agent_text("fewer", &three, Window::Default);
         assert!(main.contains("\ndisallowedTools: mcp__fewer, ScheduleWakeup, ReportFindings, ListAgents\n") && !main.contains("\ntools:"), "{main}");
         let rule = " Some of Claude Code's tools are left out by fewer, as the user's chats of the last 30 days never used them; a job that needs one: tell the user `fewer tools all` brings them back in a new chat.";
         assert!(main.contains(rule) && tools_rule("fewer", &three) == rule && tools_rule("fewer", &tools_to_leave_out(50, &[])) == rule, "{main}");
-        assert_eq!(main.replacen(", ScheduleWakeup, ReportFindings, ListAgents\n", "\n", 1).replacen(rule, "", 1), lean_agent_text("fewer", &[]));
-        assert!(!lean_agent_text("fewer", &[]).contains("are left out by fewer"));
-        assert!(lean_agent_text("'/opt/my tools/fewer'", &three).contains("`'/opt/my tools/fewer' tools all`"));
+        assert_eq!(main.replacen(", ScheduleWakeup, ReportFindings, ListAgents\n", "\n", 1).replacen(rule, "", 1), lean_agent_text("fewer", &[], Window::Default));
+        assert!(!lean_agent_text("fewer", &[], Window::Default).contains("are left out by fewer"));
+        assert!(lean_agent_text("'/opt/my tools/fewer'", &three, Window::Default).contains("`'/opt/my tools/fewer' tools all`"));
         // the store's config: not decided yet (no line, an empty one), decided (`none` or names),
         // or every tool kept (`tools = all`, any case, a comment after it); only RARE_TOOLS' names,
         // in their order
@@ -535,7 +535,7 @@ mod tests {
     fn the_lean_agent_keeps_claude_codes_tools_and_the_add_ons() {
         // (the main agent names what it leaves out: then Claude Code gives it the add-ons' tools,
         // which a `tools` list takes only by server name; the probes of 2026-11-26, 2.1.332)
-        let main = lean_agent_text("fewer", &[]);
+        let main = lean_agent_text("fewer", &[], Window::Default);
         assert!(main.contains("\ndisallowedTools: mcp__fewer\n") && !main.contains("\ntools:"), "{main}");
         // (every one of Claude Code's own tools as the developer has it: "the switch belongs to the
         // user", 2026-11-26; only fewer's own server's tools left out)
@@ -545,7 +545,7 @@ mod tests {
         assert_eq!(LEAN_LEAVES_OUT, "mcp__fewer");
         assert!(!main.contains("mcp__*"), "every add-on but fewer's own stays: {main}");
         // (the agents it starts are lean; a tool the user turned off stays off)
-        assert!(main.contains("subagent_type 'fewer-worker'") && main.contains("agentType: 'fewer-worker' for every"), "{main}");
+        assert!(main.contains("subagent_type 'fewer-worker'") && main.contains("agentType: 'fewer-flow' for every"), "{main}");
         // (a helper's handoff, hook.rs agent-size: the main chat starts a new helper from it; its
         // own words may be handed on as a finding, so the main chat's rules say it)
         assert!(main.contains("A helper's result that starts with HANDOFF: is not the answer: start a new helper of its kind with the Agent tool, giving it the original job and that note."), "{main}");
@@ -555,7 +555,7 @@ mod tests {
         assert!(main.contains("ToolSearch loads them") && !main.contains("not with fewer on"), "{main}");
         let worker = worker_agent_text("fewer", false, None, None);
         assert!(worker.contains("\ntools: Bash, Read, Edit, Write\nomitClaudeMd: true\n---\n"), "{worker}");
-        assert!(workflow_agent_text("fewer").contains("\ntools: Bash, Read, Edit, Write, Workflow, Skill\n---\n"));
+        assert!(workflow_agent_text("fewer", Window::Default).contains("\ntools: Bash, Read, Edit, Write, Workflow, Skill\n---\n"));
         // (the split rule, 1.3: one sentence between the agents' types and the handoff, once, the
         // same bytes in every chat: it names no path. It says how many helpers, and leaves a
         // number the person names as asked. A worker and the workflow agent, whose rules are for
@@ -565,8 +565,8 @@ mod tests {
         assert_eq!(SPLIT_RULE, " When helpers do a job: one helper unless the user says how many or its files do not fit in one (each costs a start and a report).");
         assert!(main.contains(&format!("agent() with no schema).{SPLIT_RULE} A helper's result that starts with HANDOFF: is not the answer:")) && main.matches(SPLIT_RULE).count() == 1, "{main}");
         assert!(main.replacen(SPLIT_RULE, "", 1).contains("agent() with no schema). A helper's result that starts with HANDOFF: is not the answer:") && SPLIT_RULE.len() == 130, "{main}");
-        assert_eq!(lean_agent_text("/opt/my tools/fewer", &[]).matches(SPLIT_RULE).count(), 1);
-        assert!(!worker.contains("When helpers do a job") && !workflow_agent_text("fewer").contains("When helpers do a job"), "{worker}");
+        assert_eq!(lean_agent_text("/opt/my tools/fewer", &[], Window::Default).matches(SPLIT_RULE).count(), 1);
+        assert!(!worker.contains("When helpers do a job") && !workflow_agent_text("fewer", Window::Default).contains("When helpers do a job"), "{worker}");
         let bench = fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../bench/bench.py")).unwrap();
         assert!(bench.contains(&format!("\nSPLIT_RULE = \"{SPLIT_RULE}\"\n")), "bench.py's SPLIT_RULE is not the rules' sentence: fewer-nosplit would not find it");
         // (fewer's own MCP server, the one add-on fewer keeps off: its registered name)
@@ -617,8 +617,8 @@ mod tests {
         // whatever the switch says: an open chat keeps the rules it began with when the switch
         // changes. 47 characters more than 1.2.12's rules, ~12 tokens a step
         let words = ", its job with the CLAUDE.md rules it must keep";
-        let main = lean_agent_text("fewer", &[]);
-        assert!(main.contains("then every agent lean, its job with the CLAUDE.md rules it must keep: the Agent tool's subagent_type 'fewer-worker', and in a Workflow script agentType: 'fewer-worker' for every agent() call (each agent's job as the facts to find; agent() with no schema)."), "{main}");
+        let main = lean_agent_text("fewer", &[], Window::Default);
+        assert!(main.contains("then every agent lean, its job with the CLAUDE.md rules it must keep: the Agent tool's subagent_type 'fewer-worker', and in a Workflow script agentType: 'fewer-flow' for every agent() call (each agent's job as the facts to find; agent() with no schema)."), "{main}");
         assert!(main.replacen(words, "", 1).contains("then every agent lean: the Agent tool's") && words.len() == 47, "{main}");
         // the worker: without the CLAUDE.md files unless the switch is on (no omitClaudeMd: the
         // agents get the files their session loaded); nothing else changes
@@ -635,7 +635,7 @@ mod tests {
             assert!(agents_there(&d, "fewer", md, None, None, &[]) && !agents_there(&d, "fewer", !md, None, None, &[]), "{md}");
             assert_eq!(fs::read_to_string(worker_agent_file(&d)).unwrap(), worker_agent_text("fewer", md, None, None));
             assert_eq!(fs::read_to_string(lean_agent_file(&d)).unwrap(), main);
-            assert_eq!(fs::read_to_string(workflow_agent_file(&d)).unwrap(), workflow_agent_text("fewer"));
+            assert_eq!(fs::read_to_string(workflow_agent_file(&d)).unwrap(), workflow_agent_text("fewer", Window::Default));
             write_lean_agent(&d, "fewer", !md, None, None, &[]).unwrap();
             assert!(agents_there(&d, "fewer", !md, None, None, &[]) && !agents_there(&d, "fewer", md, None, None, &[]), "{md}");
             write_lean_agent(&d, "fewer", md, None, None, &[]).unwrap();
@@ -717,7 +717,7 @@ mod tests {
         }
         // only the worker: the main chat's agent and a workflow session's own name no model (a
         // workflow's agents are workers, so they get the line)
-        let (main, workflow) = (lean_agent_text("fewer", &[]), workflow_agent_text("fewer"));
+        let (main, workflow) = (lean_agent_text("fewer", &[], Window::Default), workflow_agent_text("fewer", Window::Default));
         assert!(!front(&main).contains("model") && !front(&workflow).contains("model"), "{main}\n{workflow}");
         // the files follow the model: there as written only for the same one (the worker's file
         // alone differs); written back without it; taken out whichever text they have
@@ -753,11 +753,16 @@ mod tests {
             ("helper_window = 120000\nhelper_window = 5\n", 120_000),
             ("helper_window = 9007199254740991\n", 9_007_199_254_740_991),
         ] {
-            assert_eq!(worker_window(text), Ok(Some(n)), "{text:?}");
+            assert_eq!(helper_window(text), Ok(Window::Own(n)), "{text:?}");
         }
-        // off unless set: no line, or a key that is not it, or a line the config's readers skip
+        // Fewer's default unless set: no line, or a key that is not it, or a line the config's
+        // readers skip
         for none in ["", "dna = off\n", "# helper_window = 100000\n", "Helper_Window = 100000\n", "helper-window = 100000\n", "helper_window.x = 100000\n", "helper_window: 100000\n"] {
-            assert_eq!(worker_window(none), Ok(None), "{none:?}");
+            assert_eq!(helper_window(none), Ok(Window::Default), "{none:?}");
+        }
+        // off, in any case, a comment after it allowed (1.3: no longer a value refused)
+        for off in ["helper_window = off\n", "helper_window = OFF   # no compaction of fewer's own\n", "helper_window=Off\r\n"] {
+            assert_eq!(helper_window(off), Ok(Window::Off), "{off:?}");
         }
         // anything else is refused, with one plain note that names the line as written
         for bad in [
@@ -765,7 +770,7 @@ mod tests {
             "helper_window = # 100000\n",
             "helper_window = 99999\n",
             "helper_window = 0\n",
-            "helper_window = off\n",
+            "helper_window = offf\n",
             "helper_window = on\n",
             "helper_window = 100k\n",
             "helper_window = 100K\n",
@@ -782,7 +787,7 @@ mod tests {
             "helper_window = ５00000\n",
             "helper_window = 99999\nhelper_window = 100000\n",
         ] {
-            let note = worker_window(bad).unwrap_err();
+            let note = helper_window(bad).unwrap_err();
             let shown = bad.split('\n').next().unwrap().split('=').nth(1).unwrap().split('#').next().unwrap().trim();
             assert_eq!(note, format!("`helper_window = {shown}` is not a whole number of tokens of 100000 or more, so fewer-worker's file gets no compaction point (autoCompactWindow) of its own"), "{bad:?}");
         }
@@ -801,7 +806,7 @@ mod tests {
             assert_eq!(both.replacen("autoCompactWindow: 250000\n", "", 1), worker_agent_text("fewer", md, Some("haiku"), None));
         }
         // only the worker: the main chat's agent and a workflow session's own have no such line
-        let (main, workflow) = (lean_agent_text("fewer", &[]), workflow_agent_text("fewer"));
+        let (main, workflow) = (lean_agent_text("fewer", &[], Window::Default), workflow_agent_text("fewer", Window::Default));
         assert!(!main.contains("autoCompactWindow") && !workflow.contains("autoCompactWindow"));
         // the files follow the line: there as written only for the same point (the worker's file
         // alone differs); an install's files from before the line brought to it; written back
@@ -823,6 +828,52 @@ mod tests {
             assert!(agents_there(&d, "fewer", md, Some("haiku"), Some(100_000), &[]), "{md}");
             assert!(remove_lean_agent(&d) && !lean_agent_file(&d).exists() && !workflow_agent_file(&d).exists() && !worker_agent_file(&d).exists(), "{md}");
         }
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_workflows_agents_get_a_type_of_their_own_with_its_compaction_point() {
+        // (1.3) Fewer's default: fewer-flow, the worker's file under its own name with
+        // `autoCompactWindow: 200000`, the rules naming it for a Workflow script's agents, and
+        // fewer-worker with no line; a person's own number: both files at it; `helper_window =
+        // off`: no fewer-flow (an earlier one taken out) and the rules naming fewer-worker: the
+        // files byte for byte as before the type
+        let d = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target").join("test-tmp").join(format!("{}-flow", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        let left = ["CronCreate".to_string()];
+        let read = |p: PathBuf| fs::read_to_string(p).unwrap();
+        for md in [false, true] {
+            for model in [None, Some("haiku")] {
+                let worker = worker_agent_text("fewer", md, model, None);
+                let flow = flow_agent_text("fewer", md, model, FLOW_WINDOW);
+                assert!(flow.starts_with("---\nname: fewer-flow\ndescription: fewer: one job of a Workflow script\ntools: Bash, Read, Edit, Write\n") && flow.contains("autoCompactWindow: 200000\n---\n"), "{flow}");
+                assert_eq!(flow.replacen("name: fewer-flow\ndescription: fewer: one job of a Workflow script\n", "name: fewer-worker\ndescription: fewer: one job\n", 1).replacen("autoCompactWindow: 200000\n", "", 1), worker);
+                write_lean_agent(&d, "fewer", md, model, Window::Default, &left).unwrap();
+                assert!(agents_there(&d, "fewer", md, model, None, &left) && !agents_there(&d, "fewer", md, model, Window::Off, &left), "{md}");
+                assert_eq!((read(worker_agent_file(&d)), read(flow_agent_file(&d))), (worker.clone(), flow.clone()));
+                let (main, workflow) = (read(lean_agent_file(&d)), read(workflow_agent_file(&d)));
+                assert!(main.contains("and in a Workflow script agentType: 'fewer-flow' for every agent() call") && main.contains("the Agent tool's subagent_type 'fewer-worker'"), "{main}");
+                assert_eq!((main.matches("'fewer-flow'").count(), workflow.matches("'fewer-flow'").count(), workflow.matches("fewer-worker").count()), (1, 2, 0), "{workflow}");
+                // off: the three files of before, fewer-flow's taken out
+                write_lean_agent(&d, "fewer", md, model, Window::Off, &left).unwrap();
+                assert!(!flow_agent_file(&d).exists() && agents_there(&d, "fewer", md, model, Window::Off, &left) && !agents_there(&d, "fewer", md, model, Window::Default, &left), "{md}");
+                let (main_off, workflow_off) = (read(lean_agent_file(&d)), read(workflow_agent_file(&d)));
+                assert_eq!((main_off.clone(), workflow_off.clone(), read(worker_agent_file(&d))), (main.replace("'fewer-flow'", "'fewer-worker'"), workflow.replace("'fewer-flow'", "'fewer-worker'"), worker.clone()));
+                assert!(!main_off.contains("fewer-flow") && !workflow_off.contains("fewer-flow") && workflow_off.contains("`await agent(prompt, { agentType: 'fewer-worker', label: 'x' })`"), "{workflow_off}");
+                assert_eq!(fs::read_dir(d.join("agents")).unwrap().count(), 3);
+                // the person's own number: both files at it, the rules as the default's
+                write_lean_agent(&d, "fewer", md, model, Some(150_000), &left).unwrap();
+                assert_eq!((read(worker_agent_file(&d)), read(flow_agent_file(&d))), (worker_agent_text("fewer", md, model, Some(150_000)), flow_agent_text("fewer", md, model, 150_000)));
+                assert_eq!((read(lean_agent_file(&d)), read(workflow_agent_file(&d))), (main, workflow));
+                assert!(remove_lean_agent(&d) && !flow_agent_file(&d).exists() && !worker_agent_file(&d).exists(), "{md}");
+            }
+        }
+        // someone else's fewer-flow: left as it is, and off does not take it out
+        fs::create_dir_all(d.join("agents")).unwrap();
+        fs::write(flow_agent_file(&d), "---\nname: fewer-flow\n---\nmine\n").unwrap();
+        assert!(write_lean_agent(&d, "fewer", false, None, None, &[]).unwrap_err().contains("someone else's agent"));
+        write_lean_agent(&d, "fewer", false, None, Window::Off, &[]).unwrap();
+        assert!(agents_there(&d, "fewer", false, None, Window::Off, &[]) && read(flow_agent_file(&d)).ends_with("mine\n"));
         let _ = fs::remove_dir_all(&d);
     }
 
@@ -1576,6 +1627,63 @@ pub const WORKFLOW_AGENT: &str = "fewer-lean-workflow";
 /// The agent of helpers and workflow agents: the lean rules for one job, without the features
 /// (a helper starts no skill, helper or workflow of its own).
 pub const WORKER_AGENT: &str = "fewer-worker";
+/// The agent of a Workflow script's agents (1.3): the worker's file under a name of its own, with
+/// Claude Code's own compaction point as the last line of its front matter (flow_agent_text). A
+/// type of its own because Claude Code reads that line per agent type, for the Agent tool's helpers
+/// and a workflow's agents alike, and one point cannot serve both: below 200,000 it compacts the
+/// Agent tool's helpers before Fewer's handoff (at 60,000) reaches them, which only adds a
+/// compaction's cost, while a workflow's agents, which no handoff reaches, re-read their whole chat
+/// at every step (lanes/AGENTS_WINDOW_FACTS.md: 2.1.332 against a made-up API, 2026-12-09). The
+/// rules name it for every agent() call of a Workflow script; a script that names fewer-worker
+/// works as before. With `helper_window = off` (Window::Off) no such file, and the rules name
+/// fewer-worker for workflows, the agents' files byte for byte as before.
+pub const FLOW_AGENT: &str = "fewer-flow";
+/// fewer-flow's compaction point unless HELPER_WINDOW_SWITCH says otherwise (Claude Code compacts
+/// near 167,000: N less 33,000 on 2.1.332). The smallest point at which no probe's workflow agent
+/// ended unfinished, with room to spare: at 100,000 and 120,000 Claude Code's breaker (a chat that
+/// refills within 3 requests of each of 3 compactions in a row) ended jobs of two or three 22K reads
+/// a message unfinished, the workflow's result null; at 150,000 one came one compaction short.
+pub const FLOW_WINDOW: u64 = 200_000;
+
+/// What HELPER_WINDOW_SWITCH says (helper_window): no line, or a value it refuses: Fewer's default
+/// (fewer-flow at FLOW_WINDOW, fewer-worker with no line); a number: the person's own, in both
+/// files; `off`: no fewer-flow, and every agent's file as before workflows had a type of their own.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Window {
+    #[default]
+    Default,
+    Own(u64),
+    Off,
+}
+
+impl Window {
+    /// fewer-worker's compaction point: the person's own number alone.
+    pub fn worker(self) -> Option<u64> {
+        if let Window::Own(n) = self { Some(n) } else { None }
+    }
+
+    /// fewer-flow's: None with off, and then no fewer-flow file.
+    pub fn flow(self) -> Option<u64> {
+        match self {
+            Window::Default => Some(FLOW_WINDOW),
+            Window::Own(n) => Some(n),
+            Window::Off => None,
+        }
+    }
+
+    /// The type fewer's rules name for a Workflow script's agents.
+    pub fn flow_type(self) -> &'static str {
+        if self == Window::Off { WORKER_AGENT } else { FLOW_AGENT }
+    }
+}
+
+/// The person's own number (Some), or none: Fewer's default.
+impl From<Option<u64>> for Window {
+    fn from(n: Option<u64>) -> Window {
+        n.map_or(Window::Default, Window::Own)
+    }
+}
+
 /// How the main session's agent starts its rules, and how a worker's start.
 const MAIN_WHO: &str = "You are Claude Code, working in the user's repository.";
 /// (Between tool calls nothing, and a report of facts alone: a helper's every word out is billed at
@@ -1617,16 +1725,18 @@ pub fn worker_model(config: &str) -> Option<String> {
     (named && !a_switch_word).then(|| v.to_string())
 }
 
-/// The config line that gives fewer's helpers and workflow agents a compaction point of their own
-/// (1.3): `helper_window = 100000` in the store's config, written by hand, off unless set, never a
-/// default. With it, `fewer on`, install and update write fewer-worker's file with an
-/// `autoCompactWindow: N` line, the last of its front matter (worker_agent_text): Claude Code
-/// (2.1.296 and later) compacts such an agent's own chat once it nears N tokens (N less 20,000 on
-/// 2.1.332), as it compacts the main chat. Seen with 2.1.332 against a made-up API (lane H6,
-/// 2026-12-09): the Agent tool's helpers of that type and a workflow's agents started with
-/// `agentType: 'fewer-worker'` follow it, message threads on or off; a workflow's agent started
-/// without a type (workflow-subagent) does not. Only that file: the main chat's agent and a
-/// workflow session's own never get the line.
+/// The config line that sets the compaction point of fewer's helpers' and workflow agents' own
+/// chats (1.3), written by hand. With no line (or a value it refuses), Fewer's default: a Workflow
+/// script's agents (FLOW_AGENT) at FLOW_WINDOW, the Agent tool's helpers (fewer-worker) none, since
+/// Fewer's handoff makes those small. `helper_window = N`: both files at N, the person's own.
+/// `helper_window = off`: no fewer-flow, the agents' files as before (Window). `fewer on`, install
+/// and update write the line `autoCompactWindow: N`, the last of the front matter
+/// (worker_agent_text): Claude Code (2.1.296 and later) compacts such an agent's own chat once it
+/// nears N tokens (N less 33,000 on 2.1.332), as it compacts the main chat. Seen with 2.1.332
+/// against a made-up API (lane H, 2026-12-09): the Agent tool's helpers of that type and a
+/// workflow's agents started with its agentType follow it, message threads on or off; a workflow's
+/// agent started without a type (workflow-subagent) does not. The main chat's agent and a workflow
+/// session's own never get the line.
 pub const HELPER_WINDOW_SWITCH: &str = "helper_window";
 
 /// The lowest compaction point Claude Code takes in an agent's front matter (autoCompactWindow:
@@ -1634,18 +1744,21 @@ pub const HELPER_WINDOW_SWITCH: &str = "helper_window";
 pub const HELPER_WINDOW_MIN: u64 = 100_000;
 const HELPER_WINDOW_MAX: u64 = 9_007_199_254_740_991;
 
-/// The compaction point HELPER_WINDOW_SWITCH sets in the store's config (its text, `config`): its
-/// first line's value, a `# comment` after it allowed, as the other switches read theirs. Ok(None)
-/// with no line; Ok(Some(n)) for a whole number of tokens written in digits alone, HELPER_WINDOW_MIN
-/// or more (as Claude Code takes it); anything else is refused, Err with the note that says so
-/// (no line is written for it).
-pub fn worker_window(config: &str) -> Result<Option<u64>, String> {
+/// What HELPER_WINDOW_SWITCH says in the store's config (its text, `config`): its first line's
+/// value, a `# comment` after it allowed, as the other switches read theirs. Ok(Window::Default)
+/// with no line; Ok(Window::Off) for `off`, in any case; Ok(Window::Own(n)) for a whole number of
+/// tokens written in digits alone, HELPER_WINDOW_MIN or more (as Claude Code takes it); anything
+/// else is refused, Err with the note that says so (then the default holds).
+pub fn helper_window(config: &str) -> Result<Window, String> {
     let settings = crate::store::read_settings(config);
-    let Some(raw) = crate::config::get(&settings, HELPER_WINDOW_SWITCH) else { return Ok(None) };
+    let Some(raw) = crate::config::get(&settings, HELPER_WINDOW_SWITCH) else { return Ok(Window::Default) };
     let v = raw.split('#').next().unwrap_or_default().trim();
+    if v.eq_ignore_ascii_case("off") {
+        return Ok(Window::Off);
+    }
     let n = (!v.is_empty() && v.len() <= 16 && v.bytes().all(|b| b.is_ascii_digit())).then(|| v.parse::<u64>().ok()).flatten();
     match n {
-        Some(n) if (HELPER_WINDOW_MIN..=HELPER_WINDOW_MAX).contains(&n) => Ok(Some(n)),
+        Some(n) if (HELPER_WINDOW_MIN..=HELPER_WINDOW_MAX).contains(&n) => Ok(Window::Own(n)),
         _ => {
             let shown: String = v.chars().filter(|c| !c.is_control() && !matches!(*c, '\u{feff}' | '\u{fffd}')).collect();
             Err(format!("`{HELPER_WINDOW_SWITCH} = {shown}` is not a whole number of tokens of {HELPER_WINDOW_MIN} or more, so fewer-worker's file gets no compaction point (autoCompactWindow) of its own"))
@@ -1967,31 +2080,32 @@ const SPLIT_RULE: &str = " When helpers do a job: one helper unless the user say
 /// tokens a step): the agents start without the CLAUDE.md files unless CLAUDE_MD_SWITCH is on.
 /// Said whatever the switch says, so that the rules of an open chat (which Claude Code keeps as the
 /// chat began, /clear included) stay right when the switch changes: turned off, its next agents
-/// start without the files (2.1.332, the end-to-end runs of 2026-12-02).
-pub fn feature_rules(c: &str) -> String {
+/// start without the files (2.1.332, the end-to-end runs of 2026-12-02). `flow`: the type a
+/// Workflow script's agents take (Window::flow_type).
+pub fn feature_rules(c: &str, flow: &str) -> String {
     format!(
         " Claude Code's tools and features are all as the user has them; where fewer has a cheaper way, use it first: \
 the web: `{c} web \"question, or a page's address and question\"` (before WebFetch and WebSearch); a picture or a scanned \
 PDF: `{c} look FILE... \"question\"`; a skill: `{c} skill NAME \"the job\"` (the parts the job needs; `--all`: all of it). \
 Subagents and workflows only when the user asks or a job needs several agents at once, then every agent lean, its job with \
 the CLAUDE.md rules it must keep: the Agent \
-tool's subagent_type 'fewer-worker', and in a Workflow script agentType: 'fewer-worker' for every agent() call (each \
+tool's subagent_type 'fewer-worker', and in a Workflow script agentType: '{flow}' for every agent() call (each \
 agent's job as the facts to find; agent() with no schema).{SPLIT_RULE} A helper's result that starts with HANDOFF: is not the answer: \
 start a new helper of its kind with the Agent tool, giving it the original job and that note. A tool the user turned off is off: use it no other way. An \
 add-on (MCP server) or a claude.ai connector: its tools, as usual (ToolSearch loads them)."
     )
 }
 
-/// What the workflow agent adds.
-pub fn workflow_rules(c: &str) -> String {
+/// What the workflow agent adds (`flow`: the type a Workflow script's agents take).
+pub fn workflow_rules(c: &str, flow: &str) -> String {
     format!(
         " This session runs a workflow for the job: write one Workflow script for it, and in the script give \
-every agent() call the option agentType: 'fewer-worker' (fewer's lean helper type), with as many agents as the job needs. Write each \
+every agent() call the option agentType: '{flow}' (fewer's lean helper type), with as many agents as the job needs. Write each \
 agent's prompt as the facts it must find; when the job says to read files whole, tell the agent to read all of them with one \
 `{c} read FILE...`, never to print them. Give agent() no schema: ask each agent for a short plain answer (a schema costs every \
 agent a step more), and combine the answers yourself, in the script's code or in your answer: never with one more agent (each agent is a session of its own); check a fact again yourself only when the agents' answers disagree or one is missing. Load no skill (not workflow-authoring either): a \
 script is `export const meta = {{ name: 'x', description: 'y' }}` (plain literals only), then its code; \
-`await agent(prompt, {{ agentType: 'fewer-worker', label: 'x' }})` returns an agent's answer; \
+`await agent(prompt, {{ agentType: '{flow}', label: 'x' }})` returns an agent's answer; \
 `await parallel(items.map(i => () => agent(...)))` runs them at once; `return` what the workflow gives back. When the workflow \
 ends, answer with its result: exact names, numbers, paths, errors."
     )
@@ -2021,18 +2135,19 @@ fn agent_text(name: &str, description: &str, tools: &str, more: &str, rules: &st
 }
 
 /// The lean agent's file (the main session's): every tool but those it leaves out (fewer's own,
-/// and the smaller start's: `left`), so the developer's add-ons come as they do without fewer.
-pub fn lean_agent_text(c: &str, left: &[String]) -> String {
+/// and the smaller start's: `left`), so the developer's add-ons come as they do without fewer;
+/// `window`: HELPER_WINDOW_SWITCH's, for the type its rules name for a Workflow script's agents.
+pub fn lean_agent_text(c: &str, left: &[String], window: Window) -> String {
     let out: Vec<&str> = std::iter::once(LEAN_LEAVES_OUT).chain(left.iter().map(String::as_str)).collect();
-    agent_text(LEAN_AGENT, "fewer", &format!("disallowedTools: {}\n", out.join(", ")), "", &format!("{}{}{}", core_rules(c, MAIN_WHO), feature_rules(c), tools_rule(c, left)))
+    agent_text(LEAN_AGENT, "fewer", &format!("disallowedTools: {}\n", out.join(", ")), "", &format!("{}{}{}", core_rules(c, MAIN_WHO), feature_rules(c, window.flow_type()), tools_rule(c, left)))
 }
 
-/// The workflow agent's file.
-pub fn workflow_agent_text(c: &str) -> String {
+/// The workflow agent's file (`window`: as lean_agent_text's).
+pub fn workflow_agent_text(c: &str, window: Window) -> String {
     // (with the Skill tool in its list, Claude Code gives the Workflow tool its short description,
     // 3,480 characters instead of 20,256 that every step of the workflow's session re-read; the
     // rules say what a script needs and to load no skill)
-    agent_text(WORKFLOW_AGENT, "fewer: a workflow", "tools: Bash, Read, Edit, Write, Workflow, Skill\n", "", &format!("{}{}", core_rules(c, MAIN_WHO), workflow_rules(c)))
+    agent_text(WORKFLOW_AGENT, "fewer: a workflow", "tools: Bash, Read, Edit, Write, Workflow, Skill\n", "", &format!("{}{}", core_rules(c, MAIN_WHO), workflow_rules(c, window.flow_type())))
 }
 
 /// The worker's file (helpers' and workflow agents'). A workflow agent leaves out the CLAUDE.md
@@ -2059,6 +2174,14 @@ pub fn worker_agent_text(c: &str, claude_md: bool, model: Option<&str>, window: 
     agent_text(WORKER_AGENT, "fewer: one job", &format!("tools: {WORKER_TOOLS}\n"), &more, &core_rules(c, WORKER_WHO))
 }
 
+/// The file of a Workflow script's agents (FLOW_AGENT): the worker's (worker_agent_text: its front
+/// matter, tools and rules as they are) under its own name and description, with `window` as its
+/// compaction point, the last line of its front matter.
+pub fn flow_agent_text(c: &str, claude_md: bool, model: Option<&str>, window: u64) -> String {
+    let worker = format!("---\nname: {WORKER_AGENT}\ndescription: fewer: one job\n");
+    worker_agent_text(c, claude_md, model, Some(window)).replacen(&worker, &format!("---\nname: {FLOW_AGENT}\ndescription: fewer: one job of a Workflow script\n"), 1)
+}
+
 /// The lean agent's file in Claude Code's folder.
 pub fn lean_agent_file(claude_dir: &Path) -> PathBuf {
     claude_dir.join("agents").join(format!("{LEAN_AGENT}.md"))
@@ -2074,24 +2197,39 @@ pub fn worker_agent_file(claude_dir: &Path) -> PathBuf {
     claude_dir.join("agents").join(format!("{WORKER_AGENT}.md"))
 }
 
+/// The file of a Workflow script's agents in Claude Code's folder.
+pub fn flow_agent_file(claude_dir: &Path) -> PathBuf {
+    claude_dir.join("agents").join(format!("{FLOW_AGENT}.md"))
+}
+
 /// Each agent's file and its text as this version writes it (`claude_md`: CLAUDE_MD_SWITCH on,
-/// `model`: the model HELPER_MODEL_SWITCH names and `window`: the compaction point
-/// HELPER_WINDOW_SWITCH sets, which only the worker's file follows; `left`: the tools the lean
-/// agent leaves out, RARE_TOOLS).
-fn agent_files(claude_dir: &Path, c: &str, claude_md: bool, model: Option<&str>, window: Option<u64>, left: &[String]) -> [(PathBuf, String); 3] {
-    [(lean_agent_file(claude_dir), lean_agent_text(c, left)), (workflow_agent_file(claude_dir), workflow_agent_text(c)), (worker_agent_file(claude_dir), worker_agent_text(c, claude_md, model, window))]
+/// `model`: the model HELPER_MODEL_SWITCH names, which the worker's and fewer-flow's files follow,
+/// and `window`: what HELPER_WINDOW_SWITCH says, Window; `left`: the tools the lean agent leaves
+/// out, RARE_TOOLS). fewer-flow's file last, and none with `helper_window = off`.
+fn agent_files(claude_dir: &Path, c: &str, claude_md: bool, model: Option<&str>, window: Window, left: &[String]) -> Vec<(PathBuf, String)> {
+    let mut files = vec![(lean_agent_file(claude_dir), lean_agent_text(c, left, window)), (workflow_agent_file(claude_dir), workflow_agent_text(c, window)), (worker_agent_file(claude_dir), worker_agent_text(c, claude_md, model, window.worker()))];
+    files.extend(window.flow().map(|n| (flow_agent_file(claude_dir), flow_agent_text(c, claude_md, model, n))));
+    files
+}
+
+/// Whether fewer's own fewer-flow file is there (one that is not fewer's is not counted).
+fn flow_file_ours(claude_dir: &Path) -> bool {
+    fs::read_to_string(flow_agent_file(claude_dir)).is_ok_and(|t| t.contains(LEAN_MARK))
 }
 
 /// Whether every agent's file is there as this version writes it, with CLAUDE_MD_SWITCH as
-/// `claude_md` says, the worker's model as `model` says (HELPER_MODEL_SWITCH), its compaction point
-/// as `window` says (HELPER_WINDOW_SWITCH) and `left` the tools left out.
-pub fn agents_there(claude_dir: &Path, c: &str, claude_md: bool, model: Option<&str>, window: Option<u64>, left: &[String]) -> bool {
-    agent_files(claude_dir, c, claude_md, model, window, left).iter().all(|(p, t)| fs::read_to_string(p).is_ok_and(|a| a == *t))
+/// `claude_md` says, the model as `model` says (HELPER_MODEL_SWITCH), the compaction points as
+/// `window` says (HELPER_WINDOW_SWITCH: Window, or the person's own number as an Option) and `left`
+/// the tools left out; with `helper_window = off`, and fewer's fewer-flow file gone.
+pub fn agents_there(claude_dir: &Path, c: &str, claude_md: bool, model: Option<&str>, window: impl Into<Window>, left: &[String]) -> bool {
+    let window = window.into();
+    agent_files(claude_dir, c, claude_md, model, window, left).iter().all(|(p, t)| fs::read_to_string(p).is_ok_and(|a| a == *t)) && (window.flow().is_some() || !flow_file_ours(claude_dir))
 }
 
 /// Write the agents' files (a file there that is not fewer's is left alone: an error, and
-/// nothing is written).
-pub fn write_lean_agent(claude_dir: &Path, c: &str, claude_md: bool, model: Option<&str>, window: Option<u64>, left: &[String]) -> Result<(), String> {
+/// nothing is written); with `helper_window = off`, fewer's fewer-flow file taken out.
+pub fn write_lean_agent(claude_dir: &Path, c: &str, claude_md: bool, model: Option<&str>, window: impl Into<Window>, left: &[String]) -> Result<(), String> {
+    let window = window.into();
     let files = agent_files(claude_dir, c, claude_md, model, window, left);
     for (p, _) in &files {
         if let Ok(old) = fs::read_to_string(p)
@@ -2108,6 +2246,9 @@ pub fn write_lean_agent(claude_dir: &Path, c: &str, claude_md: bool, model: Opti
             let _ = fs::remove_file(&tmp);
             e.to_string()
         })?;
+    }
+    if window.flow().is_none() && flow_file_ours(claude_dir) {
+        fs::remove_file(flow_agent_file(claude_dir)).map_err(|e| e.to_string())?;
     }
     Ok(())
 }
@@ -2196,7 +2337,7 @@ pub fn remove_slash(claude_dir: &Path) -> bool {
 /// Remove the agents' files, each only when it is fewer's: whether any was removed.
 pub fn remove_lean_agent(claude_dir: &Path) -> bool {
     let mut any = false;
-    for p in [lean_agent_file(claude_dir), workflow_agent_file(claude_dir), worker_agent_file(claude_dir)] {
+    for p in [lean_agent_file(claude_dir), workflow_agent_file(claude_dir), worker_agent_file(claude_dir), flow_agent_file(claude_dir)] {
         if let Ok(t) = fs::read_to_string(&p)
             && t.contains(LEAN_MARK)
         {
@@ -2507,7 +2648,11 @@ mod lean_tests {
         assert!(text.contains("Tests: `fewer test [the runner's own test names]` (it finds the project's runner;") && text.contains("ending in ` 2>&1 || true` in Bash (a long output comes back short, all of it saved; PowerShell: the command alone)") && text.contains("the Edit and `fewer test` again in one step") && !text.contains("Tests and builds"), "{text}");
         assert!(text.starts_with("---\nname: fewer-lean\n") && text.contains(&format!("disallowedTools: {LEAN_LEAVES_OUT}\n---\n")) && text.contains("ending in ` 2>&1 || true`") && text.contains("An add-on (MCP server) or a claude.ai connector: its tools, as usual (ToolSearch loads them)") && !text.contains("mcp list") && text.contains("the Agent tool's subagent_type 'fewer-worker'"), "{text}");
         let wf = fs::read_to_string(workflow_agent_file(&d)).unwrap();
-        assert!(wf.starts_with("---\nname: fewer-lean-workflow\n") && wf.contains("tools: Bash, Read, Edit, Write, Workflow, Skill\n") && wf.contains("agentType: 'fewer-worker'") && wf.contains("Load no skill"), "{wf}");
+        assert!(wf.starts_with("---\nname: fewer-lean-workflow\n") && wf.contains("tools: Bash, Read, Edit, Write, Workflow, Skill\n") && wf.contains("agentType: 'fewer-flow'") && !wf.contains("'fewer-worker'") && wf.contains("Load no skill"), "{wf}");
+        // (1.3: a Workflow script's agents take fewer-flow, the worker's file under its own name
+        // with Claude Code's own compaction point at 200,000; the Agent tool's helpers fewer-worker)
+        let fl = fs::read_to_string(flow_agent_file(&d)).unwrap();
+        assert!(fl.starts_with("---\nname: fewer-flow\ndescription: fewer: one job of a Workflow script\ntools: Bash, Read, Edit, Write\nomitClaudeMd: true\nautoCompactWindow: 200000\n---\n") && text.contains("in a Workflow script agentType: 'fewer-flow' for every agent() call"), "{fl}");
         let wk = fs::read_to_string(worker_agent_file(&d)).unwrap();
         assert!(wk.starts_with("---\nname: fewer-worker\n") && wk.contains("tools: Bash, Read, Edit, Write\nomitClaudeMd: true\n---\n") && wk.contains("You are a helper of Claude Code doing one job") && !wk.contains("mcp ask") && wk.contains("`fewer changes [REV]`") && wk.contains("`fewer read FILE...`") && wk.contains("never write a { with a quote before its } ({'a': 1}, f\"{', '.join(x)}\"): Claude Code asks about such a command") && wk.contains("keep quotes out of an f-string's braces (sep = ', ' then f\"{sep.join(x)}\")") && wk.contains("no $(...) in a command"), "{wk}");
         assert!(wf.contains("tell the agent to read all of them with one `fewer read FILE...`"), "{wf}");

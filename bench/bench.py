@@ -244,6 +244,19 @@ TASKS["A2"] = ("Use one helper (a subagent) for this whole job, wait for it, the
                "(a) the RATE of ledger/l04.py, (b) the OWNER of ledger/l12.py, (c) which module defines settle_batch(), (d) which function in ledger/l37.py calls archive().")
 NAMES["A2"] = "One helper reads 40 files whole, one a step, then answers about early ones (an agent that grows)"
 TURNS["A2"] = "60"
+# (not in the main page's numbers) A2W, fixed 2026-12-09 before any run of it: A2's job done by ONE
+# agent of a workflow (Claude Code's Workflow tool), where Fewer's handoff never reaches: Fewer
+# 1.3 gives a Workflow script's agents a type of their own, fewer-flow, with Claude Code's own
+# compaction at 200,000 (savers.rs FLOW_WINDOW: near 167K on 2.1.332). fewer-plugin runs it with
+# that default, fewer-nowindow (`helper_window = off`: fewer-worker, no compaction, the agents'
+# files as before) beside it, claude alone too. Scored as A2. An agent that ends unfinished
+# (Claude Code's breaker, "Autocompact is thrashing") gives the workflow a null result: the answer
+# then misses facts (scored wrong), and the many-helpers table says "N agents ended thrashing".
+TASKS["A2W"] = ("Run one workflow (Claude Code's Workflow tool) of ONE agent for this whole job, wait for it, then pass on the agent's final report in full. The agent's job: "
+                + TASKS["A2"].split("The job: ", 1)[1])
+NAMES["A2W"] = "One workflow agent reads 40 files whole, one a step, then answers about early ones (an agent that grows, no handoff)"
+TURNS["A2W"] = TURNS["A2"]
+ALLOW_MORE["A2W"] = ["Workflow"]
 # (not in the main page's numbers) W1, one person's way of working (fixed 2026-12-09, before any
 # run of it; from A2's job and the workday's parts): one long chat with work in the background and
 # many short questions. One person's 30 days: a single chat was 95% of the tokens, it re-read
@@ -490,7 +503,7 @@ TASKS["A3M"] = ("Use one helper (a subagent) for this whole job, wait for it, th
                 "The notes of the 38 unchanged files:\n" + A3M_NOTES)
 NAMES["A3M"] = "A mock of the repeat review with a perfect memory: notes for 38 files, 2 read again"
 TURNS["A3M"] = "30"
-LONG_AGENTS = LONG_AGENTS + ("A3M",)
+LONG_AGENTS = LONG_AGENTS + ("A3M", "A2W")
 # (not in the main page's numbers) A3, the repeat job itself, where A3M is its mock (fixed
 # 2026-12-09, before any run of it): A2's review asked once (the first pass: a result and a row of
 # its own, A3_FIRST, scored as A2), then bench.py changes two of the 40 files (A3_CHANGED: one more
@@ -684,14 +697,15 @@ BUSY_LINE = "setting(cfg, 'busy')"
 BUSY_AT_LINE = "setting(cfg, 'busy_at')"
 PLUGIN_SETUPS, ALL_SETUPS = PLUGIN_SETUPS + BUSY_SETUPS, ALL_SETUPS + BUSY_SETUPS
 # "fewer-window": the plugin's defaults with Fewer's helpers and workflow agents compacted at a
-# point of their own: `helper_window = 100000` in Fewer's config (off unless set, never a default),
-# so the install writes `autoCompactWindow: 100000` into fewer-worker's file. Claude Code (2.1.332,
+# point of their own: `helper_window = 100000` in Fewer's config, so the install writes
+# `autoCompactWindow: 100000` into fewer-worker's file (and fewer-flow's: 1.3's default there is
+# 200000; "fewer-nowindow", `helper_window = off`, has no fewer-flow and no line). Claude Code (2.1.332,
 # against a made-up API) compacts such an agent's chat near that point (100K less its 20K reserve):
 # the Agent tool's helpers of that type and a workflow's agents started with agentType
 # 'fewer-worker'; never a workflow's agent with no type. For M2, A1 and A2 against fewer-plugin in
 # the same hour. Made as fewer-helpers-haiku is: prepare_fewer stops unless fewer-worker's front
 # matter holds exactly the setup's line, and none for every other setup.
-HELPER_WINDOW = {"fewer-window": 100000}
+HELPER_WINDOW = {"fewer-window": 100000, "fewer-nowindow": "off"}
 PLUGIN_SETUPS, ALL_SETUPS = PLUGIN_SETUPS + tuple(HELPER_WINDOW), ALL_SETUPS + tuple(HELPER_WINDOW)
 PROJECT_RULES = """# Working in this repository
 
@@ -1118,7 +1132,7 @@ def score(t, res, facts):
             return "the fixes failed" if res.get("_tests_unchanged") else "a test was changed"
         texts = [res.get("result") or ""] + list(reversed(res.get("_replies") or []))
         return next((g for g in (score("L1", dict(result=x), facts) for x in texts) if g == "right"), score("L1", dict(result=texts[0]), facts))
-    if t in ("A2", "A3M", A3_FIRST, "A3"):
+    if t in ("A2", "A3M", A3_FIRST, "A3", "A2W"):
         # (the report as L1's last message, as A1's, with no fixes before it; read without a
         # per-file lists of notes (without_notes), the same for every setup and whatever their
         # heading: the job asks for a note after each file, and with `remember = on` a helper
@@ -1448,6 +1462,9 @@ def agents_of(res, config):
         agents.append(dict(kind="workflow agent" if parts[0] == "workflows" else "subagent", tokens=n, when=when, steps=st.get("steps", 0), most=st.get("most", 0),
                            asked=text.count("this helper's chat is now about"), handed=text.count("HANDOFF: not finished.") > text.count("this helper's chat is now about"),
                            calls=calls[:40], steered=text.count("Fewer: in this helper, read files with"),
+                           # (Claude Code's own compactions of its chat, and whether its breaker
+                           # ended it unfinished: "Autocompact is thrashing")
+                           compactions=len(re.findall(r'"isCompactSummary":\s*true', text)), thrash="autocompact is thrashing" in text.lower(),
                            first=len(first), ahead="fewer, before you started" in first, recipe="fewer's recipe for fewer steps" in first,
                            head=(first[:first.find("fewer's recipe for fewer steps")] if "fewer's recipe for fewer steps" in first else first)[:6000]))
     # (the replies of the main chat and its agents, against what the run's modelUsage counts)
@@ -1487,6 +1504,7 @@ def agents_of(res, config):
     return dict(n=len(agents), kinds=kinds, tokens=sum(a["tokens"] for a in agents), main=own, model_usage=usage,
                 steps=sum(a.get("steps", 0) for a in agents), most_read=max([a.get("most", 0) for a in agents] or [0]),
                 asked=sum(1 for a in agents if a.get("asked")), handed=sum(1 for a in agents if a.get("handed")),
+                compactions=sum(a.get("compactions", 0) for a in agents), thrashed=sum(1 for a in agents if a.get("thrash")),
                 uncounted=uncounted, most_at_once=most, workflows=len(workflows) + runs, found=bool(main),
                 calls=[a.get("calls") for a in agents if a.get("calls")], steered=sum(a.get("steered", 0) for a in agents),
                 first=[(a.get("first"), a.get("ahead")) for a in agents if "first" in a],
@@ -1708,7 +1726,7 @@ def prepare_fewer(dest, store, fewer, claude, web, window=None, allow=(), rules=
     os.makedirs(store, exist_ok=True)
     with open(os.path.join(store, "config"), "w") as f:
         f.write("dna = off\nsessions = off\n" + ("subagents_claude_md = on\n" if rules else "") + ("helper_model = %s\n" % helper_model if helper_model else "")
-                + ("helper_window = %d\n" % helper_window if helper_window else ""))
+                + ("helper_window = %s\n" % helper_window if helper_window else ""))
     claude_dir = os.path.join(dest, ".claude")
     env = fewer_env(dest, store, fewer)
     r = subprocess.run([fewer, "install", "claude", "--yes"], cwd=dest, env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=120)
@@ -1724,9 +1742,18 @@ def prepare_fewer(dest, store, fewer, claude, web, window=None, allow=(), rules=
         die("Fewer's install into %s wrote fewer-worker with the model %s, not %s: the setup would not measure what it says" % (dest, ", ".join(models) or "none", helper_model or "none"))
     # (the worker's compaction point: its front matter's `autoCompactWindow:` lines, the setup's one
     # and no other, none unless the setup sets one)
+    own = isinstance(helper_window, int)
     windows = re.findall(r"(?m)^autoCompactWindow: (.*)$", open(worker).read().split("---\n")[1]) if os.path.exists(worker) else []
-    if windows != (["%d" % helper_window] if helper_window else []):
-        die("Fewer's install into %s wrote fewer-worker with the compaction point %s, not %s: the setup would not measure what it says" % (dest, ", ".join(windows) or "none", helper_window or "none"))
+    if windows != (["%d" % helper_window] if own else []):
+        die("Fewer's install into %s wrote fewer-worker with the compaction point %s, not %s: the setup would not measure what it says" % (dest, ", ".join(windows) or "none", helper_window if own else "none"))
+    # (a Workflow script's agents' type, fewer-flow, 1.3: 200000 by default, the setup's number,
+    # or no file with `helper_window = off`; the lean rules name it, or fewer-worker with off)
+    flow = os.path.join(claude_dir, "agents", "fewer-flow.md")
+    flows = re.findall(r"(?m)^autoCompactWindow: (.*)$", open(flow).read().split("---\n")[1]) if os.path.exists(flow) else None
+    want = None if helper_window == "off" else ["%d" % (helper_window if own else 200000)]
+    named = "agentType: '%s'" % ("fewer-worker" if helper_window == "off" else "fewer-flow")
+    if flows != want or named not in open(os.path.join(claude_dir, "agents", "fewer-lean.md")).read():
+        die("Fewer's install into %s wrote fewer-flow with the compaction point %s, not %s (or its rules do not say %s): the setup would not measure what it says" % (dest, flows, want, named))
     if nosub:
         sp = os.path.join(claude_dir, "settings.json")
         s = json.load(open(sp))
@@ -3494,9 +3521,12 @@ def many_helpers(got):
             ags = [x[5] for x in v if isinstance(x[5], dict) and x[5].get("found")]
             share = med([round(100 * a["tokens"] / x[0]) for x in v for a in [x[5]] if isinstance(a, dict) and a.get("found") and x[0]])
             # (runs that did not do as asked: their tokens are in the medians too)
-            bare = sum(1 for a in ags if not a.get("workflows")) if t == "M2" else 0
+            bare = sum(1 for a in ags if not a.get("workflows")) if t in ("M2", "A2W") else 0
             alone = sum(1 for a in ags if not a.get("n"))
-            said = ("; %d ran no workflow" % bare if bare else "") + ("; %d ran no helpers" % alone if alone else "")
+            # (an agent Claude Code's breaker ended unfinished, and its agents' own compactions)
+            thrashed = sum(a.get("thrashed", 0) for a in ags)
+            said = ("; %d ran no workflow" % bare if bare else "") + ("; %d ran no helpers" % alone if alone else "") + ("; **%d agents ended thrashing**" % thrashed if thrashed else "") \
+                + ("; %s agents' compactions" % med([a.get("compactions", 0) for a in ags]) if t == "A2W" and ags else "")
             # (more than alone: said as more, not as negative fewer)
             vs = "" if s == "claude" or not mb else " (**%d%%** fewer)" % round(100 * (1 - m / mb)) if m <= mb else " (**%d%%** more)" % round(100 * (m / mb - 1))
             # (the dollars and the time beside Claude Code alone's, as the tokens are)

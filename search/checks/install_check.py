@@ -759,23 +759,34 @@ def check_helper_window(ctx):
     # list of changes; `fewer off` takes the files out
     worker = lambda c: open(os.path.join(c.agent_dir("FEWER_CLAUDE_DIR"), "agents", "fewer-worker.md")).read()
     others = lambda c: [open(os.path.join(c.agent_dir("FEWER_CLAUDE_DIR"), "agents", n)).read() for n in ("fewer-lean.md", "fewer-lean-workflow.md")]
+    # (1.3: a Workflow script's agents' own type, fewer-flow: with no line Fewer's default,
+    # `autoCompactWindow: 200000`; with N, N; with `helper_window = off` no such file, and the
+    # other files as before the type)
+    flow_path = lambda c: os.path.join(c.agent_dir("FEWER_CLAUDE_DIR"), "agents", "fewer-flow.md")
+    flow = lambda c: open(flow_path(c)).read() if os.path.exists(flow_path(c)) else None
     texts = dict()
-    for name, line in (("plain", b""), ("set", b"helper_window = 100000\n"), ("refused", b"helper_window = 99999\n")):
+    for name, line in (("plain", b""), ("set", b"helper_window = 100000\n"), ("refused", b"helper_window = 99999\n"), ("off", b"helper_window = off\n")):
         c = Case(ctx, "window-" + name)
         c.put_config(b"dna = off\n" + line)
         code, out, asked = c.tty(["install", "claude"], ["y"])
         ok(code == 0 and asked == 1 and TENX_ON in out, "helper_window %s: exit %r, %d questions\n%s" % (name, code, asked, out))
-        texts[name] = (worker(c), others(c))
+        texts[name] = (worker(c), others(c), flow(c))
         note = "`helper_window = 99999` is not a whole number of tokens of 100000 or more, so fewer-worker's file gets no compaction point (autoCompactWindow) of its own."
         ok(flat(out).count(note) == (1 if name == "refused" else 0), "helper_window %s: the note said %d times:\n%s" % (name, flat(out).count(note), out))
         if name == "set":
             code, out, err = c.pipe(["off"])
-            ok(code == 0 and not os.path.exists(os.path.join(c.agent_dir("FEWER_CLAUDE_DIR"), "agents", "fewer-worker.md")), "helper_window: fewer off takes the files out: %r %r" % (code, err))
+            ok(code == 0 and not os.path.exists(os.path.join(c.agent_dir("FEWER_CLAUDE_DIR"), "agents", "fewer-worker.md")) and not os.path.exists(flow_path(c)), "helper_window: fewer off takes the files out: %r %r" % (code, err))
         c.done()
     plain, with_line, refused = texts["plain"][0], texts["set"][0], texts["refused"][0]
     ok("autoCompactWindow" not in plain and refused == plain, "helper_window: no line without it or with a refused value:\n%s" % refused[:400])
     ok("\nomitClaudeMd: true\nautoCompactWindow: 100000\n---\n" in with_line and with_line.replace("autoCompactWindow: 100000\n", "", 1) == plain, "helper_window: the worker's line:\n%s" % with_line[:400])
     ok(texts["set"][1] == texts["plain"][1] and not any("autoCompactWindow" in t for t in texts["set"][1]), "helper_window: the other agents' files are as without it")
+    plain_flow = texts["plain"][2] or ""
+    ok(plain_flow.startswith("---\nname: fewer-flow\n") and "\nomitClaudeMd: true\nautoCompactWindow: 200000\n---\n" in plain_flow and texts["refused"][2] == plain_flow
+       and texts["set"][2] == plain_flow.replace("autoCompactWindow: 200000\n", "autoCompactWindow: 100000\n", 1) and "agentType: 'fewer-flow'" in texts["plain"][1][1],
+       "helper_window: fewer-flow's file, 200000 by default, the person's number with one:\n%s" % plain_flow[:400])
+    ok(texts["off"][2] is None and texts["off"][0] == plain and texts["off"][1] == [t.replace("'fewer-flow'", "'fewer-worker'") for t in texts["plain"][1]] and "fewer-flow" not in "".join(texts["off"][1]),
+       "helper_window = off: no fewer-flow, the other files as before the type")
 
 
 def check_uninstall(ctx):
@@ -859,7 +870,7 @@ def check_savers(ctx):
     ok(stat.S_IMODE(os.stat(c.settings_file()).st_mode) == 0o600 and sorted(os.listdir(c.agent_dir("FEWER_CLAUDE_DIR"))) == ["agents", "commands", "settings.json"], "savers: a new file, mode 600, the agent's folder and the slash commands' folder")
     lean = open(os.path.join(c.agent_dir("FEWER_CLAUDE_DIR"), "agents", "fewer-lean.md")).read()
     ok(lean.startswith("---\nname: fewer-lean\n") and ("`%s changes [REV]`" % shlex.quote(ctx.bin)) in lean and ("`%s test [the runner's own test names]`" % shlex.quote(ctx.bin)) in lean and "ending in ` 2>&1 || true` in Bash" in lean and "its tools, as usual (ToolSearch loads them)" in lean and "mcp list" not in lean
-       and ("\ndisallowedTools: mcp__fewer, %s\n" % FRESH_TOOLS) in lean and "\ntools:" not in lean.split("\n---\n")[0] and "agentType: 'fewer-worker' for every" in lean and "Change files only with Edit and Write" in lean
+       and ("\ndisallowedTools: mcp__fewer, %s\n" % FRESH_TOOLS) in lean and "\ntools:" not in lean.split("\n---\n")[0] and "agentType: 'fewer-flow' for every" in lean and "Change files only with Edit and Write" in lean
        # (the split rule, 1.3: one sentence, once, between the agents' types and the handoff)
        and lean.count("agent() with no schema). When helpers do a job: one helper unless the user says how many or its files do not fit in one (each costs a start and a report). A helper's result that starts with HANDOFF: is not the answer:") == 1
        and lean.count("When helpers do a job") == 1, "savers: the lean agent's file: %r" % lean[:200])
@@ -879,7 +890,7 @@ def check_savers(ctx):
     t_code, t_out, t_err = c.pipe(["tools", "maybe"])
     ok(t_code == 2 and t_err.startswith("fewer tools: unknown arguments 'maybe'\nusage: fewer tools [all|lean]\n") and open(c.settings_file(), "rb").read() == before, "fewer tools maybe: %r %r" % (t_code, t_err))
     wf = open(os.path.join(c.agent_dir("FEWER_CLAUDE_DIR"), "agents", "fewer-lean-workflow.md")).read()
-    ok(wf.startswith("---\nname: fewer-lean-workflow\n") and "tools: Bash, Read, Edit, Write, Workflow, Skill\n" in wf and "agentType: 'fewer-worker'" in wf, "savers: the workflow agent's file: %r" % wf[:200])
+    ok(wf.startswith("---\nname: fewer-lean-workflow\n") and "tools: Bash, Read, Edit, Write, Workflow, Skill\n" in wf and "agentType: 'fewer-flow'" in wf, "savers: the workflow agent's file: %r" % wf[:200])
     wk = open(os.path.join(c.agent_dir("FEWER_CLAUDE_DIR"), "agents", "fewer-worker.md")).read()
     ok(wk.startswith("---\nname: fewer-worker\n") and "tools: Bash, Read, Edit, Write\n" in wk and ("`%s changes [REV]`" % shlex.quote(ctx.bin)) in wk and "mcp list" not in wk, "savers: the worker's file: %r" % wk[:200])
     ok((TENX_ON + SLASH_ON) in out and out.endswith(PLUGIN_ON + USE_LINE + "\n" + MAP_NONE), "savers: what was done:\n%s" % out)

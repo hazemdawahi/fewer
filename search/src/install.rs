@@ -32,7 +32,7 @@
 //! 7. Turn fewer on under the same yes (savers.rs), after showing
 //!    what it changes in Claude Code's settings.json: the token savers (four hooks), a smaller
 //!    start, and fewer's lean agents (agents/fewer-lean.md,
-//!    fewer-lean-workflow.md and fewer-worker.md). Also when fewer is registered already; not again when it is on
+//!    fewer-lean-workflow.md, fewer-worker.md and, unless `helper_window = off`, fewer-flow.md). Also when fewer is registered already; not again when it is on
 //!    already. A copy of the file as it was is kept next to it; `fewer off` takes it
 //!    back. The file is the one in Claude Code's folder (FEWER_CLAUDE_DIR, else its usual place;
 //!    in development without FEWER_CLAUDE_DIR, nothing is changed). Claude Code compacts long
@@ -2164,11 +2164,12 @@ fn tenx_step(s: &Setup, o: Opts, t: &mut Talk, me: &Path, plan_shown: Plan) -> i
     // workflow agents run on it; none unless the line is there, never a default. Read now for the
     // same reason)
     let model = model_in_config(s);
-    // (helper_window = N: fewer-worker's file gets its own compaction point, as helper_model's
-    // line; none unless the line is there. A value it does not take writes no line, and is said
-    // once with the config's other notes)
+    // (helper_window: fewer-flow's file, a Workflow script's agents', gets Claude Code's own
+    // compaction point, 200,000 unless the line says another; with N fewer-worker's too, as
+    // helper_model's line; with off no fewer-flow. A value it does not take is said once with the
+    // config's other notes, and the default holds)
     let window = window_in_config(s);
-    if let Some(Err(note)) = s.home.as_ref().ok().map(|h| savers::worker_window(&config::text(h))) {
+    if let Some(Err(note)) = s.home.as_ref().ok().map(|h| savers::helper_window(&config::text(h))) {
         md_notes.push(note);
     }
     let config_file = s.home.as_ref().map(|h| tilde(&config::path(h))).unwrap_or_else(|_| "Fewer's config".into());
@@ -2689,7 +2690,7 @@ fn tenx_status(s: &Setup, t: &mut Talk) -> io::Result<i32> {
 /// for by name).
 fn tenx_off(s: &Setup, dry_run: bool, t: &mut Talk) -> io::Result<i32> {
     let plan = take_back_plan(s);
-    let agents = s.places.claude.as_ref().is_ok_and(|d| savers::lean_agent_file(d).exists() || savers::workflow_agent_file(d).exists() || savers::worker_agent_file(d).exists());
+    let agents = s.places.claude.as_ref().is_ok_and(|d| savers::lean_agent_file(d).exists() || savers::workflow_agent_file(d).exists() || savers::worker_agent_file(d).exists() || savers::flow_agent_file(d).exists());
     let Some(plan) = plan.or_else(|| {
         // only the agents' files are left: take them out alone
         agents.then(|| savers::settings_file(&s.places).ok().and_then(|f| savers::read(&f).ok().map(|(was, now)| (f, was, now, Vec::new(), false)))).flatten()
@@ -3103,12 +3104,12 @@ fn model_in_config(s: &Setup) -> Option<String> {
     s.home.as_ref().ok().and_then(|h| savers::worker_model(&config::text(h)))
 }
 
-/// The compaction point the store's config sets for fewer's helpers and workflow agents
-/// (savers::HELPER_WINDOW_SWITCH, as savers::worker_window takes it): fewer-worker's
-/// `autoCompactWindow:` line. None when the config sets none, which is the default, when its value
-/// is refused (tenx_step says so), or when the store is not known.
-fn window_in_config(s: &Setup) -> Option<u64> {
-    s.home.as_ref().ok().and_then(|h| savers::worker_window(&config::text(h)).ok().flatten())
+/// What the store's config says of fewer's helpers' and workflow agents' compaction points
+/// (savers::HELPER_WINDOW_SWITCH, as savers::helper_window takes it): the `autoCompactWindow:`
+/// lines of fewer-flow's and fewer-worker's files. Fewer's default when the config says nothing,
+/// when its value is refused (tenx_step says so), or when the store is not known.
+fn window_in_config(s: &Setup) -> savers::Window {
+    s.home.as_ref().ok().and_then(|h| savers::helper_window(&config::text(h)).ok()).unwrap_or_default()
 }
 
 /// The tools the store's config leaves out (savers::tools_left_out), none when it is not decided
@@ -4005,7 +4006,9 @@ mod tests {
         let agent = fs::read_to_string(d.join("claude").join("agents").join("fewer-lean.md")).unwrap();
         assert!(agent.contains(&format!("`{ME} changes [REV]`")) && agent.contains(&format!("`{ME} test [the runner's own test names]`")) && agent.contains("ending in ` 2>&1 || true`") && agent.contains("its tools, as usual (ToolSearch loads them)") && !agent.contains("mcp list"), "{agent}");
         let wf = fs::read_to_string(d.join("claude").join("agents").join("fewer-lean-workflow.md")).unwrap();
-        assert!(wf.contains("tools: Bash, Read, Edit, Write, Workflow, Skill\n") && wf.contains("agentType: 'fewer-worker'"), "{wf}");
+        assert!(wf.contains("tools: Bash, Read, Edit, Write, Workflow, Skill\n") && wf.contains("agentType: 'fewer-flow'"), "{wf}");
+        let fl = fs::read_to_string(d.join("claude").join("agents").join("fewer-flow.md")).unwrap();
+        assert!(fl.starts_with("---\nname: fewer-flow\n") && fl.contains("\nautoCompactWindow: 200000\n---\n"), "{fl}");
         let wk = fs::read_to_string(d.join("claude").join("agents").join("fewer-worker.md")).unwrap();
         assert!(wk.contains("tools: Bash, Read, Edit, Write\n") && wk.contains(&format!("`{ME} changes [REV]`")) && !wk.contains("mcp list"), "{wk}");
         let cfg = config_text(&d).unwrap_or_default();

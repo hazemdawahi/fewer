@@ -299,7 +299,7 @@ lean = open(claude_dir + "/agents/fewer-lean.md").read()
 ok("its tools, as usual (ToolSearch loads them)" in lean and ("`%s web \"question, or a page's address and question\"`" % SEARCH) in lean and "mcp list" not in lean and "mcp ask" not in lean, "the lean agent names fewer by its path (not on the safe PATH), and no add-on command")
 worker = open(claude_dir + "/agents/fewer-worker.md").read()
 ok(("`%s changes [REV]`" % SEARCH) in worker and "mcp list" not in worker and "helper \"" not in worker, "the worker: the lean rules for one job, without the features: %r" % worker[-400:])
-ok("agentType: 'fewer-worker'" in open(claude_dir + "/agents/fewer-lean-workflow.md").read(), "the workflow agent gives its agents the worker's type")
+ok("agentType: 'fewer-flow'" in open(claude_dir + "/agents/fewer-lean-workflow.md").read() and os.path.exists(claude_dir + "/agents/fewer-flow.md"), "the workflow agent gives its agents fewer-flow's type (1.3: the worker's with its own compaction point)")
 os.remove(proj + "/.claude/agents/fewer-worker.md")
 code, out, err = run(["helper", "find the retry limit"], e=henv)
 helper = [json.loads(l) for l in open(stub_log)][-1]
@@ -307,7 +307,7 @@ ok(code == 0 and helper[4:6] == ["--agent", "fewer-worker"], "the worker's file 
 code, out, err = run(["off"], e=tenv)
 ok(code == 0 and out == OFF_SAID, "off: %r %r" % (out, err))
 ok(json.load(open(settings)) == json.loads(before), "off leaves the settings as they were: %r" % open(settings).read())
-ok(not any(os.path.exists(claude_dir + "/agents/" + f) for f in ("fewer-lean.md", "fewer-lean-workflow.md", "fewer-worker.md")), "off removes the agents' files")
+ok(not any(os.path.exists(claude_dir + "/agents/" + f) for f in ("fewer-lean.md", "fewer-lean-workflow.md", "fewer-worker.md", "fewer-flow.md")), "off removes the agents' files")
 copies = [n for n in os.listdir(claude_dir) if n.startswith("settings.json.before-fewer-")]
 ok(len(copies) == 2, "a copy of the settings each time: %r" % copies)
 # (theirs as fewer writes JSON: another file than theirs as they wrote it)

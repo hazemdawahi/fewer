@@ -192,7 +192,7 @@ fn text(o: &Output) -> String {
 
 #[test]
 fn the_agents_files_are_the_same_bytes_a_day_later_and_in_another_home() {
-    let files = ["fewer-lean.md", "fewer-lean-workflow.md", "fewer-worker.md"];
+    let files = ["fewer-lean.md", "fewer-lean-workflow.md", "fewer-worker.md", "fewer-flow.md"];
     let written: Vec<Vec<String>> = [("first", NOW), ("a-day-on", NOW + DAY + MINUTE)]
         .iter()
         .map(|(name, now)| {

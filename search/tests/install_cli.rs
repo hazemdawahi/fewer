@@ -598,6 +598,10 @@ fn the_helper_window_line_by_the_config() {
     ok(&cmd(&["install", "claude", "--yes"]));
     let plain = files();
     assert!(plain.iter().all(|t| !t.contains("autoCompactWindow")), "{}", plain[2]);
+    // (1.3: and Fewer's default, a Workflow script's agents' own type at 200,000)
+    let flow = || fs::read_to_string(agents.join("fewer-flow.md")).unwrap();
+    let plain_flow = flow();
+    assert!(plain_flow.starts_with("---\nname: fewer-flow\n") && plain_flow.contains("\nautoCompactWindow: 200000\n---\n") && plain[0].contains("agentType: 'fewer-flow'"), "{plain_flow}");
     ok(&cmd(&["uninstall", "claude", "--yes"]));
     assert!(!agents.join("fewer-worker.md").exists());
     // set before the install, beside helper_model: the worker's file alone gains both lines
@@ -607,6 +611,7 @@ fn the_helper_window_line_by_the_config() {
     assert_eq!((&with[0], &with[1]), (&plain[0], &plain[1]));
     assert!(with[2].contains("\ntools: Bash, Read, Edit, Write\nomitClaudeMd: true\nmodel: haiku\nautoCompactWindow: 150000\n---\n"), "{}", with[2]);
     assert_eq!(with[2].replacen("model: haiku\nautoCompactWindow: 150000\n", "", 1), plain[2]);
+    assert_eq!(flow(), plain_flow.replacen("autoCompactWindow: 200000\n", "model: haiku\nautoCompactWindow: 150000\n", 1));
     // a worker's file as an install from before the line wrote it: `fewer on` brings it to the line
     fs::write(agents.join("fewer-worker.md"), &plain[2]).unwrap();
     ok(&cmd(&["on"]));
@@ -616,9 +621,18 @@ fn the_helper_window_line_by_the_config() {
     fs::write(&config, config_now).unwrap();
     let out = ok(&cmd(&["on"]));
     assert_eq!(flat(&out).matches("`helper_window = 100k` is not a whole number of tokens of 100000 or more, so fewer-worker's file gets no compaction point (autoCompactWindow) of its own.").count(), 1, "{out}");
-    assert_eq!(files(), plain);
+    assert_eq!((files(), flow()), (plain.clone(), plain_flow.clone()));
+    // `helper_window = off`: the files of before the type: no fewer-flow, the rules naming
+    // fewer-worker for a Workflow script's agents, the worker's file as it is
+    let config_now = fs::read_to_string(&config).unwrap().replace("helper_window = 100k", "helper_window = off");
+    fs::write(&config, config_now).unwrap();
+    let out = ok(&cmd(&["on"]));
+    assert!(!out.contains("helper_window") && !agents.join("fewer-flow.md").exists(), "{out}");
+    let before = plain.clone().map(|t| t.replace("'fewer-flow'", "'fewer-worker'"));
+    assert!(before[0].contains("agentType: 'fewer-worker' for every agent() call") && before[2] == plain[2], "{}", before[0]);
+    assert_eq!(files(), before);
     ok(&cmd(&["uninstall", "claude", "--yes"]));
-    assert!(!agents.join("fewer-worker.md").exists());
+    assert!(!agents.join("fewer-worker.md").exists() && !agents.join("fewer-flow.md").exists());
     c.done();
 }
 
