@@ -2243,6 +2243,143 @@ test("deep mode: with main_memory = on the main chat past 60K gets the same batc
   expect(off.got).toEqual([o.text])
 })
 
+import { anthropicHost, mainMemoryPoint } from '../hooks/fewer.mjs'
+
+// (Claude Code's requests with CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS=1: no context-management beta)
+const NO_BETA = 'claude-code-20250219,interleaved-thinking-2025-05-14,effort-2025-11-24'
+const MAIN_NO_BETA = { ...MAIN_HEADERS, 'anthropic-beta': NO_BETA }
+const AGENT_NO_BETA = { ...AGENT_HEADERS, 'anthropic-beta': NO_BETA }
+const WITH_BETA = `${NO_BETA},context-management-2025-06-27`
+
+// The network beneath the mod: each request as it reached it (its URL, headers and body)
+function wire(status: (body: string) => number = () => 200) {
+  const got: any[] = []
+  const next = async (e: any) => {
+    got.push(e)
+    const s = status(e.init.body)
+    return { value: { status: s, ok: s < 300, headers: {}, text: '', isStreaming: true } }
+  }
+  return { got, next }
+}
+
+async function through(at: any, net: ReturnType<typeof wire>, body: object, headers: Record<string, string>, url = API) {
+  const e = { url, init: { method: 'POST', headers, body: JSON.stringify(body) } }
+  await passOn(e, net.next, at)
+  return e
+}
+
+test("deep mode's point: main_memory_at, a whole number from 20000 to 900000; else 40000", () => {
+  expect(mainMemoryPoint('')).toBe(40000)
+  expect(mainMemoryPoint('savers.on = yes\nmain_memory_at = 30000 # mine\n')).toBe(30000)
+  expect(mainMemoryPoint('main_memory_at = 20000\n')).toBe(20000)
+  expect(mainMemoryPoint('main_memory_at = 900000\n')).toBe(900000)
+  for (const v of ['19999', '900001', '3e4', '-30000', 'off', '30000.5', '']) expect(mainMemoryPoint(`main_memory_at = ${v}\n`)).toBe(40000)
+})
+
+test("deep mode's host: Anthropic's own API over https alone; Bedrock, Vertex, a gateway or a proxy: no", () => {
+  expect(anthropicHost(API)).toBe(true)
+  expect(anthropicHost('https://api.anthropic.com:8443/v1/messages')).toBe(true)
+  for (const url of [
+    'http://api.anthropic.com/v1/messages',
+    'https://bedrock-runtime.us-east-1.amazonaws.com/model/claude/invoke-with-response-stream',
+    'https://us-east5-aiplatform.googleapis.com/v1/projects/p/locations/us-east5/publishers/anthropic/models/claude:streamRawPredict',
+    'https://gateway.example.com/v1/messages',
+    'http://127.0.0.1:8080/v1/messages',
+    'https://api.anthropic.com.example.com/v1/messages',
+    'https://example.com/api.anthropic.com/v1/messages',
+    'not a url',
+    '',
+  ])
+    expect(anthropicHost(url)).toBe(false)
+})
+
+test("deep mode: where Claude Code sends no context-management beta, the main chat's request past its point gets the beta and the edit, on Anthropic's own API alone; one line in the plugin's log each time", async () => {
+  const net = wire()
+  const notes: string[] = []
+  const at = held({ main: true, notes })
+  // (20 results of 8,000 characters: ~41,000 tokens, past the main chat's 40,000, under the helpers' 60,000)
+  const e = await through(at, net, agentRequest(20), MAIN_NO_BETA)
+  let sent = net.got.at(-1)
+  expect(sent.url).toBe(API)
+  expect(sent.init.headers).toEqual({ ...MAIN_NO_BETA, 'anthropic-beta': WITH_BETA })
+  expect(clearsOf(sent.init.body)).toEqual([{ type: CLEAR_EDIT, trigger: { type: 'tool_uses', value: 19 }, keep: { type: 'tool_uses', value: 3 }, clear_tool_inputs: true }])
+  expect(less(sent.init.body, [1, 1])).toBe(e.init.body)
+  // (Claude Code's own request as it made it)
+  expect(e.init.headers).toEqual(MAIN_NO_BETA)
+  // the next request: the beta and the edit again
+  await through(at, net, agentRequest(21), MAIN_NO_BETA)
+  sent = net.got.at(-1)
+  expect(sent.init.headers['anthropic-beta']).toBe(WITH_BETA)
+  expect(clearsOf(sent.init.body)).toEqual([{ type: CLEAR_EDIT, trigger: { type: 'tool_uses', value: 20 }, keep: { type: 'tool_uses', value: 4 }, clear_tool_inputs: true }])
+  const lines = notes.filter((n) => n.includes('the main chat: the edit added'))
+  expect(lines).toEqual([
+    `elephant memory: the main chat: the edit added (~${Math.round(e.init.body.length / 4)} tokens, point 40000, keep 3 of 20, beta added: yes)`,
+    expect.stringMatching(/^elephant memory: the main chat: the edit added \(~\d+ tokens, point 40000, keep 4 of 21, beta added: yes\)$/),
+  ])
+  // (the header named in other letters keeps its name; none at all: one made)
+  const upper: Record<string, string> = { 'Anthropic-Beta': NO_BETA, 'content-type': 'application/json' }
+  await through(held({ main: true }), net, agentRequest(20), upper)
+  expect(net.got.at(-1).init.headers).toEqual({ 'Anthropic-Beta': WITH_BETA, 'content-type': 'application/json' })
+  await through(held({ main: true }), net, agentRequest(20), { 'content-type': 'application/json' })
+  expect(net.got.at(-1).init.headers).toEqual({ 'content-type': 'application/json', 'anthropic-beta': 'context-management-2025-06-27' })
+  // (the beta there already: the headers as they came)
+  const had = await through(held({ main: true }), net, agentRequest(20), MAIN_HEADERS)
+  expect(net.got.at(-1).init.headers).toBe(had.init.headers)
+  expect(clearsOf(net.got.at(-1).init.body)).toHaveLength(1)
+})
+
+test("deep mode: main_memory_at moves the main chat's point alone; under it, on another host, off, guarded or refused, the request goes as it came", async () => {
+  const net = wire()
+  // (under the point: main_memory_at = 50000)
+  let e = await through(held({ main: true, mainAt: 50000 }), net, agentRequest(20), MAIN_NO_BETA)
+  expect(net.got.at(-1)).toBe(e)
+  // (a lower point: a batch from 30,000)
+  e = await through(held({ main: true, mainAt: 30000 }), net, agentRequest(16), MAIN_NO_BETA)
+  expect(net.got.at(-1).init.headers['anthropic-beta']).toBe(WITH_BETA)
+  expect(clearsOf(net.got.at(-1).init.body)).toHaveLength(1)
+  // (Bedrock's and Vertex's own URLs, a gateway, a proxy on this machine, http)
+  for (const url of ['https://gateway.example.com/v1/messages', 'http://127.0.0.1:8080/v1/messages', 'http://api.anthropic.com/v1/messages', 'https://bedrock-runtime.us-east-1.amazonaws.com/v1/messages']) {
+    e = await through(held({ main: true }), net, agentRequest(30), MAIN_NO_BETA, url)
+    expect(net.got.at(-1)).toBe(e)
+  }
+  // (deep mode off; Fewer off, the guard, refused before, not Claude Code's own, a data rule)
+  for (const over of [{}, { on: false, main: true }, { managed: true, main: true }, { refused: true, main: true }, { engine: false, main: true }, { info: { dataRules: ['hipaa'] }, main: true }]) {
+    e = await through(held(over), net, agentRequest(30), MAIN_NO_BETA)
+    expect(net.got.at(-1)).toBe(e)
+  }
+})
+
+test("deep mode: a helper's and a workflow agent's requests stay as before, byte for byte, whatever the main chat's point", async () => {
+  const net = wire()
+  // (no beta: nothing added, as before)
+  let e = await through(held({ main: true, mainAt: 20000 }), net, agentRequest(30), AGENT_NO_BETA)
+  expect(net.got.at(-1)).toBe(e)
+  // (with the beta, under the helpers' 60,000: as it came)
+  e = await through(held({ main: true, mainAt: 20000 }), net, agentRequest(20), AGENT_HEADERS)
+  expect(net.got.at(-1)).toBe(e)
+  // (past 60,000: the same request whether deep mode is on or off, its headers Claude Code's own)
+  const before = wire()
+  await through(held(), before, agentRequest(30), AGENT_HEADERS)
+  e = await through(held({ main: true, mainAt: 20000 }), net, agentRequest(30), AGENT_HEADERS)
+  expect(net.got.at(-1).init.body).toBe(before.got[0].init.body)
+  expect(net.got.at(-1).init.headers).toBe(e.init.headers)
+  expect(net.got.at(-1).url).toBe(e.url)
+})
+
+test('deep mode: a request the API refuses with the beta and the edit goes again as Claude Code made it, and none is added after', async () => {
+  const net = wire((body) => (body.includes(CLEAR_EDIT) ? 400 : 200))
+  const notes: string[] = []
+  const at = held({ main: true, notes })
+  let e = await through(at, net, agentRequest(20), MAIN_NO_BETA)
+  expect(net.got).toHaveLength(2)
+  expect(net.got[0].init.headers['anthropic-beta']).toBe(WITH_BETA)
+  expect(net.got[1]).toBe(e)
+  expect(at.refused).toBe(true)
+  expect(notes.some((n) => n.includes('the API refused the edit (400)'))).toBe(true)
+  e = await through(at, net, agentRequest(21), MAIN_NO_BETA)
+  expect(net.got.at(-1)).toBe(e)
+})
+
 test("elephant memory: the main chat's requests, an agent under 60K or with under 20K of old tool uses, and anything off or guarded go as they came", async () => {
   const net = network()
   // (the main chat: fresh chats and the history librarian keep it small)

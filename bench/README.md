@@ -278,7 +278,7 @@ gh workflow run scbench -f setup=deep        # deep mode
 
 | Input | |
 |---|---|
-| `setup` | The Fewer side. `default`: Fewer as `fewer on` leaves it. `deep`: deep mode, which is Fewer's plugin too, `main_memory = on` in Fewer's config and Claude Code's message threads off. |
+| `setup` | The Fewer side. `default`: Fewer as `fewer on` leaves it. `deep`: deep mode, which is Fewer's plugin too, `main_memory = on` in Fewer's config and Claude Code's message threads off. The harness sets CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS=1, so Claude Code sends no context-management beta; deep mode's plugin adds it to the main chat's requests that carry its edit (from 40,000 tokens, `main_memory_at`), on api.anthropic.com alone. |
 | `checkpoints` | The first 1 to 8 checkpoints, the same on both sides. 8 unless you say. |
 
 It needs the repository's secret `CLAUDE_CODE_OAUTH_TOKEN` (`claude setup-token`) and uses that

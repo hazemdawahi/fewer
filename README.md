@@ -167,6 +167,7 @@ Each one is a line you add to Fewer's config, `~/.fewer/config`.
 | `compact_tools = on` | Claude Code's own tool descriptions go in shorter at a chat's start: the same tools (Fewer's plugin) | Off |
 | `helper_model = haiku` | Fewer's helpers and workflow agents run on the model you name (an alias, or a model's id), from your next `fewer on` | Off |
 | `handoff_at = off` | A long helper hands its job to a fresh one at 60K tokens, or 40K past its own start where that is more. `off` stops that; a number (30000 or more) sets the point for every helper | On, at that point |
+| `main_memory = on` | Deep mode (Fewer's plugin): in one long turn, the main chat's old tool outputs are left out of what Claude reads, as a helper's are, once its chat reads 40,000 tokens; `main_memory_at = N` sets that point (20000 to 900000). Only where Claude Code sends the whole chat (`fewer threads off`). Where Claude Code sends no context-management beta, the plugin adds it on Anthropic's own API (api.anthropic.com) alone; if the API refuses it once, none for the rest of the session | Off |
 
 </details>
 

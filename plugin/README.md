@@ -105,13 +105,22 @@ Code never shortens an agent's chat, so the plugin asks Anthropic's API to: once
 reads 60,000 tokens, its oldest tool outputs and the texts its tool calls wrote are left out of
 what Claude reads, the newest 3 kept, in batches so the prompt cache holds. Every tool call stays
 in the chat (what was run or read, and where), so the agent runs or reads again what it needs,
-and Claude Code's own copy of the chat stays whole. The main chat is never changed, and short
-helpers are left as they are. Its savings on long agents are being measured: none of our
+and Claude Code's own copy of the chat stays whole. The main chat is changed only in deep mode
+(below), and short helpers are left as they are. Its savings on long agents are being measured: none of our
 benchmark's agents has grown past 60,000 tokens yet, so none of them has used it so far.
 
 `fewer autoclear off` turns it off with fresh chats, or `agent_memory = off` in Fewer's config
 alone. Nothing is added where an organization's settings or a data rule apply, and if the API
 refuses it once, the plugin sends requests as Claude Code made them for the rest of the session.
+
+Deep mode, `main_memory = on` in Fewer's config (off unless you set it): in one long turn the
+main chat's old tool outputs are left out the same way, once its chat reads 40,000 tokens;
+`main_memory_at = N` sets that point (a whole number from 20000 to 900000; the helpers' 60,000
+stays). It works only where Claude Code sends the whole chat: `fewer threads off`, which Fewer
+never does by itself. Where Claude Code sends no context-management beta (as with
+CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS=1), the plugin adds it to the main chat's requests that
+carry the edit, on Anthropic's own API (api.anthropic.com) alone: Bedrock, Vertex, a gateway or
+a proxy get nothing added. `main_memory = off`, or no line, turns it off.
 
 Explore and Plan helpers, which never edit, read files with `fewer read` (one call for every
 file, nothing lost) instead of reading them whole with Read, and a helper whose job names files
