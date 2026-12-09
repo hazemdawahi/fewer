@@ -20,7 +20,11 @@
 //!   failure points at, when the files above do not show it);
 //! - the tests, when the message asks to run them or says they fail, and names no test file and no
 //!   command (2026-11-28): the project's whole test run, as `fewer test` finds it (under the same
-//!   rules), with the code each failure points at.
+//!   rules), with the code each failure points at;
+//! - a workflow to run or use ("run one workflow", "with the Workflow tool"; not a GitHub one:
+//!   workflow_asked, 1.3): after what the message names, or alone, the card of a plain fan-out
+//!   script for Claude Code's Workflow tool (ondemand.rs WORKFLOW_AHEAD), so that the script is
+//!   written in the first reply, with no step to load the guide.
 //!
 //! All within ROOM characters (Claude Code moves a hook's text past 10,000 characters to a file,
 //! which costs a reply to read: 2.1.332, lDe=1e4). Nothing read past the session's Read rules and
@@ -111,6 +115,12 @@ struct Asked {
 /// What a message asks read-ahead for; None when it names nothing fewer reads ahead, or
 /// read-ahead is off.
 fn asked(j: &Json) -> Option<Asked> {
+    asked_in(&own_prompt(j)?, j)
+}
+
+/// The person's own words in a message, trimmed, when read-ahead reads it: None for a very long
+/// one, one Claude Code wrote or sent by itself, a slash command, or with `ahead = off`.
+fn own_prompt(j: &Json) -> Option<String> {
     let whole = j.get("prompt").and_then(Json::str)?;
     // (a very long message is mostly Claude Code's own text; a message Claude Code sends by itself,
     // as its hook input says once it names a source (2.1.332 does not yet): a system notice, a
@@ -129,6 +139,11 @@ fn asked(j: &Json) -> Option<Asked> {
     if crate::config::get(&crate::config::read(&home), "ahead") == Some("off") {
         return None;
     }
+    Some(prompt.to_string())
+}
+
+/// asked, for the message's own words (`prompt`: own_prompt).
+fn asked_in(prompt: &str, j: &Json) -> Option<Asked> {
     let cwd = std::env::current_dir().ok()?;
     let mode = j.get("permission_mode").and_then(Json::str).unwrap_or("default");
     let jobs = jobs_of(prompt, &cwd, &crate::store::project_root(&cwd), mode);
@@ -144,17 +159,102 @@ fn hook_json(context: String) -> String {
     Json::o(vec![("hookSpecificOutput", Json::o(vec![("hookEventName", "UserPromptSubmit".into()), ("additionalContext", context.into())]))]).to_string()
 }
 
-/// UserPromptSubmit: what the message names, read and run, as the hook's JSON; None when it names
-/// nothing fewer reads ahead, or read-ahead is off.
+/// UserPromptSubmit: what the message names, read and run, and for a message that asks for a
+/// workflow the card of its script after it (context), as the hook's JSON; None when it names
+/// nothing fewer reads ahead and asks for no workflow, or read-ahead is off.
 pub fn ahead(j: &Json) -> Option<String> {
-    let a = asked(j)?;
-    let me = crate::savers::me();
-    let moved = long_file(&a, &me);
-    let text = give(&a.prompt, &a.jobs, &a.cwd, &a.rules, &a.mode, moved.as_ref().map(|(i, _, p)| (*i, p.len())));
-    if text.is_empty() {
-        return None;
+    let prompt = own_prompt(j)?;
+    let a = asked_in(&prompt, j);
+    context(&prompt, a.as_ref()).map(hook_json)
+}
+
+/// ahead's context for the message's own words (`prompt`) and what they name (`a`; None:
+/// nothing): HEAD's line and what is read and run, within ROOM; for a message that asks for a
+/// workflow (card_for), the card after them, within ROOM too, or the card alone. A message that
+/// asks for none gets what it got before 1.3, byte for byte.
+fn context(prompt: &str, a: Option<&Asked>) -> Option<String> {
+    let card = card_for(prompt);
+    let text = match a {
+        Some(a) => {
+            let me = crate::savers::me();
+            let moved = long_file(a, &me);
+            give_in(&a.prompt, &a.jobs, &a.cwd, &a.rules, &a.mode, moved.as_ref().map(|(i, _, p)| (*i, p.len())), ROOM - card_room(card))
+        }
+        None => String::new(),
+    };
+    match (text.is_empty(), card.is_empty()) {
+        (true, true) => None,
+        (true, false) => Some(card.to_string()),
+        (false, true) => Some(format!("{HEAD}\n{text}")),
+        (false, false) => Some(format!("{HEAD}\n{}{card}", with_end(text))),
     }
-    Some(hook_json(format!("{HEAD}\n{text}")))
+}
+
+/// The card read-ahead gives a message (`prompt`, its own words): WORKFLOW_AHEAD when it asks for
+/// a workflow (workflow_asked), else none ("").
+fn card_for(prompt: &str) -> &'static str {
+    if workflow_asked(prompt) { crate::ondemand::WORKFLOW_AHEAD } else { "" }
+}
+
+/// The room a card takes in the first hook's ROOM: its characters and a line end, or none.
+fn card_room(card: &str) -> usize {
+    if card.is_empty() { 0 } else { card.len() + 1 }
+}
+
+/// Words that make the "workflow" after them one to run or use ("run one workflow", "use a
+/// workflow", "with the Workflow tool"). Not "write", "create" or "in": "write a workflow that
+/// runs the tests on push" and "cache pip in a workflow" are GitHub's.
+const WORKFLOW_DO: &[&str] = &["run", "running", "start", "launch", "spawn", "use", "using", "with", "via", "through"];
+/// Words that may stand between one of WORKFLOW_DO and "workflow": a count, never a name ("run
+/// the CI workflow", "use our deploy workflow": one that is there already).
+const WORKFLOW_COUNT: &[&str] = &["a", "an", "one", "single", "new", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"];
+/// Words that may stand there too before "Workflow tool": Claude Code's own.
+const WORKFLOW_TOOL: &[&str] = &["the", "claude", "code", "code's", "claude's"];
+/// Words after "workflow" that make it a GitHub one ("the workflow file", "gh workflow run").
+const WORKFLOW_GITHUB: &[&str] = &["file", "files", "run", "runs", "job", "jobs", "yaml", "yml", "dispatch", "step", "steps"];
+/// Words, up to three before the word of running or using in its clause, that deny it ("do not
+/// use a workflow", "no need to run a workflow").
+const WORKFLOW_NOT: &[&str] = &["not", "don't", "dont", "never", "no", "without", "instead", "nor", "avoid"];
+
+/// Whether a message (its own words) asks for a workflow of Claude Code's Workflow tool (1.3):
+/// "workflow" or "workflows" after one of WORKFLOW_DO in its clause, with only a count between
+/// (WORKFLOW_COUNT; for "Workflow tool", Claude Code's name too), not denied before it
+/// (WORKFLOW_NOT); and, but for the Workflow tool named so, not a GitHub workflow: the message
+/// names GitHub, GitLab, CI, gh or a YAML file nowhere, and no WORKFLOW_GITHUB word comes after
+/// it. A path (".github/workflows/ci.yml") or a name ("workflow-authoring") is no such word.
+fn workflow_asked(prompt: &str) -> bool {
+    let lower = prompt.to_lowercase().replace('\u{2019}', "'");
+    let words_of = |s: &str| -> Vec<String> { s.split(|c: char| !(c.is_alphanumeric() || "'./-_*".contains(c))).map(|w| w.trim_matches(|c: char| "'.-_*".contains(c)).to_string()).filter(|w| !w.is_empty()).collect() };
+    let all = words_of(&lower);
+    let github = ["github", "gitlab", ".yml", ".yaml"].iter().any(|w| lower.contains(w)) || all.iter().any(|w| w == "gh" || w == "ci" || w == "ci/cd");
+    // (clauses: to a ; ! ? or line end, or a . or : before a blank or the end)
+    let mut clauses = Vec::new();
+    let mut start = 0;
+    for (i, c) in lower.char_indices() {
+        if matches!(c, ';' | '!' | '?' | '\n') || matches!(c, '.' | ':') && lower[i + 1..].chars().next().is_none_or(char::is_whitespace) {
+            clauses.push(&lower[start..i]);
+            start = i + 1;
+        }
+    }
+    clauses.push(&lower[start..]);
+    clauses.iter().any(|clause| {
+        let ws = words_of(clause);
+        (0..ws.len()).any(|i| {
+            if ws[i] != "workflow" && ws[i] != "workflows" {
+                return false;
+            }
+            let next = ws.get(i + 1).map(String::as_str);
+            let tool = matches!(next, Some("tool" | "tool's"));
+            if !tool && (github || next.is_some_and(|w| WORKFLOW_GITHUB.contains(&w))) {
+                return false;
+            }
+            let mut k = i;
+            while k > 0 && i - k < 4 && (WORKFLOW_COUNT.contains(&ws[k - 1].as_str()) || tool && WORKFLOW_TOOL.contains(&ws[k - 1].as_str()) || ws[k - 1].chars().all(|c| c.is_ascii_digit())) {
+                k -= 1;
+            }
+            k > 0 && WORKFLOW_DO.contains(&ws[k - 1].as_str()) && !ws[k.saturating_sub(4)..k - 1].iter().any(|w| WORKFLOW_NOT.contains(&w.as_str()))
+        })
+    })
 }
 
 /// The line before what a helper's job is given (helper_ahead).
@@ -746,7 +846,8 @@ pub fn ahead_more(j: &Json, k: usize) -> Option<String> {
 /// line ends into pieces of PIECE at most. Every read-ahead hook finds the same, so none waits for
 /// another.
 fn long_file(a: &Asked, me: &str) -> Option<(usize, String, Vec<String>)> {
-    let first = ROOM.saturating_sub(HEAD.len() + 1 + 200);
+    // (a workflow's card takes its room in the first hook: context)
+    let first = ROOM.saturating_sub(HEAD.len() + 1 + 200 + card_room(card_for(&a.prompt)));
     a.jobs.iter().enumerate().find_map(|(i, job)| {
         let Job::Files(files) = job else { return None };
         if files.is_empty() || files.len() > MORE_FILES || !files.iter().all(|f| a.cwd.join(f).is_file()) {
@@ -1016,6 +1117,8 @@ fn listed_end(text: &str, tag: &str, at: usize, own: bool) -> Option<usize> {
 
 /// What the jobs give, each after the command that gives it, within ROOM (with HEAD). `moved`: the
 /// job the MORE hooks give whole (long_file) and in how many pieces, named here in one line.
+/// (ahead's own: context, which leaves a workflow's card its room)
+#[cfg(test)]
 fn give(prompt: &str, jobs: &[Job], cwd: &Path, rules: &crate::perms::Rules, mode: &str, moved: Option<(usize, usize)>) -> String {
     give_in(prompt, jobs, cwd, rules, mode, moved, ROOM)
 }
@@ -3126,5 +3229,202 @@ mod tests {
         // a message whose words no line holds, or only plain ones: nothing
         assert!(pick("Run the tests: do they pass?", &cmd, &lines, view).1.is_empty());
         assert!(pick("Which port did the server use?", &cmd, &lines, view).1.is_empty());
+    }
+
+    /// Messages that ask for a workflow of Claude Code's Workflow tool (bench M2's job is read from
+    /// bench/bench.py: bench_jobs).
+    const WORKFLOW_ASKS: &[&str] = &[
+        "Use a workflow to review src/ in four parts.",
+        "Review ledger/l01.py to ledger/l20.py with the Workflow tool: four agents, five files each.",
+        "run one workflow of three agents to check the docs",
+        "Start a workflow of four agents, each on five files.",
+        "Using a workflow, have four agents read the modules and report each RATE.",
+        "Can you use Claude Code's Workflow tool to split this across agents?",
+        "Launch two workflows at once: one for docs/, one for src/.",
+        "Run 4 workflows, one per folder.",
+        "Don't edit anything. Run a workflow of four agents to list the TODOs.",
+        "Do not change any file; use a workflow of 4 agents to review the code.",
+        "With a workflow of four agents, review calc/.",
+        "Run a workflow with the Workflow tool over the .github/workflows/*.yml files and list each job's name.",
+        "Bitte: use a workflow \u{2014} four agents, five files each.",
+    ];
+
+    /// Messages that only mention a workflow (GitHub's, one there already, a file, a word), deny
+    /// one, or name none.
+    const NOT_WORKFLOW: &[&str] = &[
+        "Why does the GitHub workflow in .github/workflows/ci.yml fail on main?",
+        "Run the CI workflow again and read ledger/l04.py",
+        "Fix the workflow file .github/workflows/release.yml",
+        "gh workflow run release.yml, then read calc/pricing.py",
+        "Use a workflow to deploy on push to GitHub.",
+        "Write a workflow that runs the tests on every push.",
+        "Run the release workflow.",
+        "Use our deploy workflow.",
+        "Do not use a workflow; read ledger/l03.py and say its RATE.",
+        "Never start a workflow for this, just read calc/pricing.py.",
+        "No need to run a workflow: read calc/pricing.py.",
+        "What does the workflow-authoring skill say?",
+        "Describe our review workflow for calc/pricing.py",
+        "Which workflow runs on push in .github/workflows?",
+        "Run the tests in tests/test_workflow.py",
+        "Add a step to the workflow YAML that caches pip.",
+        "Use a workflow file to run the tests.",
+        "How do I cache pip in a workflow?",
+        "What does the Workflow tool do?",
+        "Run four helpers at once on calc/n01.py to calc/n03.py.",
+        "the workflow",
+        "",
+    ];
+
+    /// The job texts of bench/bench.py that stand on one line each (`    "ID": "TEXT",`), as (ID,
+    /// TEXT).
+    fn bench_jobs() -> Vec<(String, String)> {
+        let b = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../bench/bench.py")).expect("bench/bench.py");
+        b.lines()
+            .filter_map(|l| {
+                let (id, text) = l.strip_prefix("    \"")?.split_once("\": ")?;
+                if id.is_empty() || !id.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit()) {
+                    return None;
+                }
+                let j = crate::json::parse(text.strip_suffix(',')?.as_bytes()).ok()?;
+                Some((id.to_string(), j.str()?.to_string()))
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_message_asks_for_a_workflow_only_to_run_or_use_one() {
+        for m in WORKFLOW_ASKS {
+            assert!(workflow_asked(m), "{m}");
+        }
+        for m in NOT_WORKFLOW {
+            assert!(!workflow_asked(m), "{m}");
+        }
+        // bench.py's jobs: M2's asks for one, no other job does
+        let jobs = bench_jobs();
+        assert!(jobs.len() >= 10 && jobs.iter().any(|(id, _)| id == "M2"), "{jobs:?}");
+        for (id, text) in &jobs {
+            assert_eq!(workflow_asked(text), id == "M2", "{id}: {text}");
+        }
+    }
+
+    #[test]
+    fn the_workflow_card_is_short_and_holds_the_scripts_shape() {
+        let card = crate::ondemand::WORKFLOW_AHEAD;
+        assert!(card.len() < 1_200, "{} characters", card.len());
+        for must in [
+            "export const meta = { name, description }",
+            "a pure literal",
+            "agent(prompt, { agentType: 'fewer-worker', label }) for every agent, no schema",
+            "await parallel(",
+            "parallel([...]) for agents at the same time",
+            "return the reports",
+            "the facts it must find, its files named",
+            "Write the script now; this card is all a plain fan-out needs (for more: fewer skill workflow-authoring).",
+            "When the reports are back, answer from them; check a file yourself only where two reports disagree or one is missing.",
+        ] {
+            assert!(card.contains(must), "{must}");
+        }
+        // (the script's shape is WORKFLOW_CARD's, written once: fan_out)
+        let shape = &card[card.find("  export const meta").unwrap()..card.find("\n- The script").unwrap()];
+        assert!(crate::ondemand::WORKFLOW_CARD.contains(&format!("combine:\n{shape}\n\nFewer's way")), "{shape}");
+        assert!(shape.ends_with("return reports.filter(Boolean).join('\\n\\n')"), "{shape}");
+    }
+
+    // (files by their whole path, as a_long_file_is_given_whole_by_the_next_hooks names them)
+    #[cfg(unix)]
+    #[test]
+    fn a_message_that_asks_for_no_workflow_gets_todays_context_and_one_that_does_the_card_once() {
+        let d = project("card");
+        let at = |f: &str| d.join(f).to_string_lossy().into_owned();
+        // (twenty modules, together past the first hook's room, as bench M2's ledger)
+        std::fs::create_dir_all(d.join("ledger")).unwrap();
+        for k in 1..=20 {
+            let body: String = (0..30).map(|i| format!("def f{k}_{i}(a, b):\n    return a / b + {i}\n\n\n")).collect();
+            std::fs::write(d.join(format!("ledger/l{k:02}.py")), format!("RATE = {k}\n\n\n{body}")).unwrap();
+        }
+        // (lines unlike each other: a file past the first hook's room, and one that fits it only
+        // without the card)
+        let w = ["ledger", "entry", "batch", "fee", "total", "amount", "balance", "credit", "debit", "period", "account", "invoice", "refund", "quota", "limit", "tier", "bucket", "window", "margin", "ratio", "weight", "score", "offset", "carry", "payout", "reserve", "spread", "yield", "levy"];
+        let lines = |n: usize, last: &str| -> String {
+            (1..=n).map(|i| if i == n { format!("{last} = {i}\n") } else { format!("{}_{}_{} = {}  # {} of the {} {}\n", w[i % 29], w[(i * 7 + 3) % 29], w[(i * 11 + 5) % 29], i * 7, w[(i * 13) % 29], w[(i * 17 + 2) % 29], w[(i * 19 + 1) % 29]) }).collect()
+        };
+        std::fs::write(d.join("calc/ledger.py"), lines(220, "VALUE_LAST")).unwrap();
+        let n = 135;
+        std::fs::write(d.join("calc/mid.py"), lines(n, "MID_LAST")).unwrap();
+        let mid_last = format!("MID_LAST = {n}");
+        let first = ROOM - (HEAD.len() + 1 + 200);
+        let mid = crate::read::ahead_view(&[OsString::from(at("calc/mid.py"))], MORE * PIECE, "fewer").0.len();
+        let card = crate::ondemand::WORKFLOW_AHEAD;
+        assert!(mid > first - card_room(card) && mid <= first, "calc/mid.py's view: {mid} characters, not between {} and {first}", first - card_room(card));
+        let asked = |p: &str| Asked { prompt: p.into(), cwd: d.clone(), mode: "default".into(), jobs: jobs_of(p, &d, &d, "default"), rules: crate::perms::Rules::default() };
+        // (what ahead gave before 1.3: HEAD's line and give's text, within ROOM; nothing for a
+        // message that names nothing)
+        let today = |a: Option<&Asked>| -> Option<String> {
+            let a = a?;
+            let moved = long_file(a, &crate::savers::me());
+            let text = give(&a.prompt, &a.jobs, &a.cwd, &a.rules, &a.mode, moved.as_ref().map(|(i, _, p)| (*i, p.len())));
+            (!text.is_empty()).then(|| format!("{HEAD}\n{text}"))
+        };
+        let mut plain: Vec<String> = NOT_WORKFLOW.iter().map(|m| m.to_string()).collect();
+        plain.extend([
+            format!("What does {} set TAX to?", at("calc/pricing.py")),
+            format!("Read the modules in {}/ and list each function that divides.", at("ledger")),
+            format!("Why does the GitHub workflow fail? It reads {}.", at("calc/pricing.py")),
+            format!("Run the CI workflow again and read {}", at("ledger/l04.py")),
+            format!("Read {} whole and tell me VALUE_LAST.", at("calc/ledger.py")),
+            format!("What is MID_LAST in {}?", at("calc/mid.py")),
+            format!("Describe our review workflow for {}", at("calc/pricing.py")),
+            format!("gh workflow run release.yml, then read {}", at("calc/pricing.py")),
+        ]);
+        let mut given = 0;
+        for p in &plain {
+            let named = asked(p);
+            let a = (!named.jobs.is_empty()).then_some(&named);
+            let got = context(p, a);
+            assert_eq!(got, today(a), "{p}");
+            assert!(!got.as_deref().unwrap_or("").contains(card), "{p}");
+            given += usize::from(got.is_some());
+        }
+        assert!(given >= 8, "{given}");
+        // the border file: in the first hook without a card, given whole by the next hooks with it
+        let mid_plain = asked(&format!("What is MID_LAST in {}?", at("calc/mid.py")));
+        assert!(long_file(&mid_plain, "fewer").is_none() && context(&mid_plain.prompt, Some(&mid_plain)).unwrap().contains(&mid_last));
+        // asking for a workflow: the card once, at the end, within ROOM; alone when the message
+        // names nothing
+        let m2 = bench_jobs().into_iter().find(|(id, _)| id == "M2").expect("M2 in bench.py").1;
+        let asks = [
+            m2.replace("ledger/", &format!("{}/", at("ledger"))),
+            format!("Use a workflow to review the modules in {}/ in four parts.", at("ledger")),
+            format!("Run a workflow to read {} whole and tell me VALUE_LAST.", at("calc/ledger.py")),
+            format!("Run a workflow to say what MID_LAST is in {}.", at("calc/mid.py")),
+            "Run one workflow of four agents, each on five files.".to_string(),
+        ];
+        for p in &asks {
+            assert!(workflow_asked(p), "{p}");
+            let named = asked(p);
+            let a = (!named.jobs.is_empty()).then_some(&named);
+            let got = context(p, a).unwrap_or_else(|| panic!("nothing for {p}"));
+            assert!(got.matches(card).count() == 1 && got.ends_with(card) && got.len() <= ROOM, "{p}: {} characters\n{got}", got.len());
+            match a {
+                None => assert_eq!(got, card),
+                Some(a) => {
+                    assert!(got.starts_with(&format!("{HEAD}\n")), "{got}");
+                    // (what it names, as before but in the room the card leaves)
+                    let moved = long_file(a, &crate::savers::me());
+                    let text = give_in(&a.prompt, &a.jobs, &a.cwd, &a.rules, &a.mode, moved.as_ref().map(|(i, _, p)| (*i, p.len())), ROOM - card_room(card));
+                    assert_eq!(got, format!("{HEAD}\n{text}{card}"));
+                }
+            }
+        }
+        // (M2's: the view of its twenty modules, then the card)
+        let got = context(&asks[0], Some(&asked(&asks[0]))).unwrap();
+        assert!(got.contains("l20.py") && got.find("l20.py") < got.find(card), "{got}");
+        // (the border file with the card: named in the first hook, whole in the next ones)
+        let mid_flow = asked(&asks[3]);
+        assert!(long_file(&mid_flow, "fewer").is_some());
+        let got = context(&asks[3], Some(&mid_flow)).unwrap();
+        assert!(got.contains("(given whole with this message, in read-ahead's part") && !got.contains(&mid_last), "{got}");
+        let _ = std::fs::remove_dir_all(d);
     }
 }

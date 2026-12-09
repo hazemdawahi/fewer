@@ -291,12 +291,25 @@ pub fn cmd_skill(args: Vec<OsString>) -> i32 {
     }
 }
 
+/// The usual shape of a Workflow script, fan out and combine: WORKFLOW_CARD's, and read-ahead's
+/// card for a message that asks for a workflow (WORKFLOW_AHEAD), written once for both.
+macro_rules! fan_out {
+    () => {
+        "  export const meta = { name: 'review', description: 'Agents review parts, one list back' }
+  const parts = [['ledger/l01.py', 'ledger/l02.py'], ['ledger/l03.py', 'ledger/l04.py']]
+  const reports = await parallel(parts.map((files, i) => () => agent(
+    'Read ' + files.join(', ') + ' whole. Report only the facts asked, one line each: ...',
+    { label: 'part ' + (i + 1), agentType: 'fewer-worker' })))
+  return reports.filter(Boolean).join('\\n\\n')"
+    };
+}
+
 /// Fewer's card for Claude Code's built-in workflow-authoring guide (1.2.19): what the common job
 /// (split the work across agents, then combine) needs, in place of the whole guide that every
 /// later step of the main chat re-reads (bench M2: the main chat ~113K of ~320K tokens). `fewer
 /// skill workflow-authoring` prints it; Fewer's plugin gives it when the Skill tool loads the
 /// guide, saving the guide for `--all`.
-pub const WORKFLOW_CARD: &str = "Fewer's card for Claude Code's Workflow tool: the common job, split the work across agents, then combine. The whole guide: `fewer skill workflow-authoring --all`.
+pub const WORKFLOW_CARD: &str = concat!("Fewer's card for Claude Code's Workflow tool: the common job, split the work across agents, then combine. The whole guide: `fewer skill workflow-authoring --all`.
 
 A script is plain JavaScript (no TypeScript types), passed inline as the Workflow tool's `script`. It starts with a meta that is a pure literal (no variables, calls or template interpolation in it):
   export const meta = { name: 'review-ledger', description: 'Four agents review five modules each', phases: [{ title: 'Review' }] }
@@ -308,18 +321,31 @@ Then the body, async (await works at the top level):
 Not there: Date.now(), Math.random(), new Date() with no arguments (they break resume), files, Node.js.
 
 The usual shape, fan out and combine:
-  export const meta = { name: 'review', description: 'Agents review parts, one list back' }
-  const parts = [['ledger/l01.py', 'ledger/l02.py'], ['ledger/l03.py', 'ledger/l04.py']]
-  const reports = await parallel(parts.map((files, i) => () => agent(
-    'Read ' + files.join(', ') + ' whole. Report only the facts asked, one line each: ...',
-    { label: 'part ' + (i + 1), agentType: 'fewer-worker' })))
-  return reports.filter(Boolean).join('\\n\\n')
+", fan_out!(), "
 
 Fewer's way, fewer tokens:
 - agentType 'fewer-worker' for every agent(): a lean helper (Bash, Read, Edit, Write), so the start each of its steps re-reads is much smaller.
 - Name each agent's files in its prompt: Fewer reads them for it up front.
 - Ask each agent for a short report, only the facts asked, one line each.
-- Return one combined text from the script, then answer from it.";
+- Return one combined text from the script, then answer from it.");
+
+/// Read-ahead's card for a message that asks for a workflow (ahead.rs workflow_asked, 1.3): the
+/// shape of a plain fan-out script (WORKFLOW_CARD's), enough to write it in the first reply. Bench
+/// M2, 2026-12-08, 8 runs: in 6 Fewer's main chat first ran `fewer skill workflow-authoring`, a
+/// step of about 20K tokens (each step re-reads the whole chat), and in some it checked the
+/// agents' files itself after their reports. Under 1,200 characters: every later step of the
+/// chat re-reads it. `ahead = off` turns it off with the rest of read-ahead.
+pub const WORKFLOW_AHEAD: &str = concat!(
+    "fewer, before your first reply: your message asks for a workflow. A plain fan-out script for Claude Code's Workflow tool:\n",
+    fan_out!(),
+    "\n- The script begins with export const meta = { name, description }, a pure literal (no variables or calls).\n",
+    "- agent(prompt, { agentType: 'fewer-worker', label }) for every agent, no schema.\n",
+    "- parallel([...]) for agents at the same time.\n",
+    "- Each agent's prompt: the facts it must find, its files named (Fewer reads them for it up front).\n",
+    "- return the reports.\n",
+    "Write the script now; this card is all a plain fan-out needs (for more: fewer skill workflow-authoring).\n",
+    "When the reports are back, answer from them; check a file yourself only where two reports disagree or one is missing."
+);
 
 // ---------------------------------------------------------------------------- helpers
 
