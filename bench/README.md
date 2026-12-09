@@ -151,7 +151,9 @@ add `fewer-pick` beside `fewer-plugin`: the same with `pick = on` (it stops wher
 
 To measure the small chat while work runs (Claude Code's own `/compact` once a reply re-reads 150K
 tokens while background work still runs), add `fewer-busy` beside `fewer-plugin`: the same with
-`busy = compact` (it stops where the plugin under test does not know that line).
+`busy = compact` (it stops where the plugin under test does not know that line). `fewer-busy-fresh`
+is the other way: `busy = fresh` with `busy_at = 80000`, so from a chat of 80K tokens the next message
+goes to a fresh chat while background work still runs too (for W1, whose chat stays under 150K).
 
 To measure Claude Code's own tool descriptions sent compact (the same tools, a shorter start), add
 `fewer-compact` beside `fewer-plugin`: the same with `compact_tools = on` (it stops where a start was not sent so).
