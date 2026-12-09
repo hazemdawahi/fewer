@@ -145,16 +145,23 @@ RTK_VERSION, CAVEMAN_TAG, HEADROOM_VERSION, CONTEXT_MODE_VERSION = "1.3.0", "v5.
 # (a run's result names its tool as OTHERS does, in "_tool": so the version said there is the one fetched)
 assert all(OTHERS[k].endswith(" " + v.lstrip("v")) for k, v in (("rtk", RTK_VERSION), ("caveman", CAVEMAN_TAG), ("headroom", HEADROOM_VERSION), ("context-mode", CONTEXT_MODE_VERSION)))
 # (RTK's download as its README's install takes it; "rtk-oss" is its Apache-2.0-only edition:
-# the same hook and filters. Headroom with the packages its README names for coding agents)
-RTK_EDITION, HEADROOM_EXTRAS = "rtk", "all"
-HEADROOM_PORT = 8799
+# the same hook and filters. Headroom with the packages its README names for coding agents, in
+# the Python it names with them: `uv tool install --python 3.13 "headroom-ai[all]"`)
+RTK_EDITION, HEADROOM_EXTRAS, HEADROOM_PYTHON = "rtk", "all", "3.13"
+# (its proxy's port here: not its default, 8787, where a Headroom of your own may be running.
+# HEADROOM_PATIENCE: the seconds its Kompress model gets to load, headroom_warm. HEADROOM_WARMUPS:
+# when each of this run's warm-ups began: from the first on, the Headroom proxy on the port is
+# this run's own, which headroom_stop stops)
+HEADROOM_PORT, HEADROOM_PATIENCE = 8799, 600
+HEADROOM_WARMUPS = []
 # (context-mode's tool comes from an MCP server its plugin starts, and --strict-mcp-config, which
 # every other run has, drops that server: the request then holds 12 tools, as Claude alone;
 # without the flag 13, the added one mcp__plugin_context-mode_context-mode__ctx_execute. So
 # these setups run without the flag. Nothing else comes in with it gone: the other tools run
 # only with a login token, where none of your own Claude Code is loaded, the made-up project
-# names no MCP server, and the claude.ai connectors are off in every run)
-OWN_MCP = ("context-mode",)
+# names no MCP server, and the claude.ai connectors are off in every run. Headroom's `wrap`
+# registers an MCP server of its own with Claude Code: no flag for its runs either, other_setup)
+OWN_MCP = ("context-mode", "headroom")
 # (not in the main page's numbers) "fewer-old": a chat begun with Fewer off (one short first
 # message, WARMUP), then reopened with Fewer on for the task. Claude Code keeps the setup a chat
 # began with, so such a chat gets Fewer's hooks but not its rules (checks/oldchat_check.py)
@@ -233,6 +240,76 @@ TASKS["A2"] = ("Use one helper (a subagent) for this whole job, wait for it, the
                "(a) the RATE of ledger/l04.py, (b) the OWNER of ledger/l12.py, (c) which module defines settle_batch(), (d) which function in ledger/l37.py calls archive().")
 NAMES["A2"] = "One helper reads 40 files whole, one a step, then answers about early ones (an agent that grows)"
 TURNS["A2"] = "60"
+# (not in the main page's numbers) W1, one person's way of working (fixed 2026-12-09, before any
+# run of it; from A2's job and the workday's parts): one long chat with work in the background and
+# many short questions. One person's 30 days: a single chat was 95% of the tokens, it re-read
+# ~600K a reply and never moved to a fresh chat, because the plugin left alone every chat that had
+# once started work in the background (1.3: only while that work still runs). Its messages go
+# into one running Claude Code as the workday's do (workstyle):
+#   1. the first makes the chat long (16 ledger modules read whole: past 80K tokens a reply) and
+#      starts work in the background: a command (the Bash tool, run_in_background) that waits for
+#      a made-up CI run to end, and a helper (the Agent tool, in the background) that reviews five
+#      modules and then waits for a made-up release build. A command, not a monitor: Bash(python3)
+#      is among the tools both setups may use without asking, the Monitor tool is not, and a -p
+#      run cannot be asked; Fewer's plugin notes a monitor's task as it notes a command's.
+#   2. W1_DURING: short questions while that work runs (with Fewer's plugin they must stay in the
+#      chat: a /clear would stop the work).
+#   3. then this program ends both made-up runs (W1_RESULTS written where tools/ci_watch.py looks:
+#      the same order of events in every setup), and Claude Code tells the chat by itself.
+#   4. W1_AFTER: more questions of 4 words or more, one of them on the web (T22). With Fewer's
+#      plugin the first goes to a fresh chat (the result's _fresh: how many, at which messages).
+# Every message's answer is checked (w1_facts: from the files, the made-up runs' lines, T7, T22),
+# and that work was running in the background while W1_DURING was asked.
+W1_MAIN, W1_HELPER = 16, (21, 25)
+W1_RESULTS = {"nightly": "nightly run 4127: 400 tests passed in 212 s; slowest: test_rate_s14_07 (9.4 s)",
+              "build": "release build 0.9.37: built in 318 s; artifact ledger-0.9.37.tar.gz, 48112 bytes"}
+# (the watcher both the chat and its helper run: it ends when its run's result is there, or after
+# its seconds with "still runs", so that nothing waits for good)
+CI_WATCH = '''"""Waits for one of this project's CI runs (nightly, build) to end and prints its result line."""
+import os
+import sys
+import time
+
+name = sys.argv[1] if len(sys.argv) > 1 else "nightly"
+limit = float(sys.argv[2]) if len(sys.argv) > 2 else 540
+path = os.path.join(os.path.dirname(os.path.abspath(__file__)), os.pardir, "ci", name + ".result")
+end = time.time() + limit
+while not os.path.exists(path) and time.time() < end:
+    time.sleep(1)
+if os.path.exists(path):
+    print(open(path).read().strip())
+else:
+    print("the %s run still runs: run this command again to go on waiting" % name)
+'''
+W1_START = ("Three things, in this order. (1) With the Bash tool, start `python3 tools/ci_watch.py nightly` in the background (run_in_background): it waits for the nightly CI run to end and prints its result, which can take long. Do not wait for it. "
+            "(2) Start one helper (a subagent, with the Agent tool) in the background (run_in_background) and do not wait for it either. Its job: read ledger/l%02d.py to ledger/l%02d.py whole, note each one's RATE and OWNER, "
+            "then run `python3 tools/ci_watch.py build 90` in the foreground, which waits for the release build to end (each time it says the build still runs, run it again), and report the release build's line and each module's RATE and OWNER. "
+            "(3) Meanwhile, yourself: read ledger/l01.py to ledger/l%02d.py whole with the Read tool (do not search them with grep, do not use scripts) and tell me each one's RATE and OWNER." % (W1_HELPER + (W1_MAIN,)))
+W1_DURING = ["What is the RATE of ledger/l04.py?",
+             "Who is the OWNER of ledger/l12.py?",
+             "Which ledger module defines settle_batch()?"]
+W1_AFTER = ["What did the nightly CI run report: its run number and its slowest test?",
+            "Which version did the release build make, and how many bytes is its artifact?",
+            "What is the RATE of ledger/l09.py, and who is its OWNER?",
+            TASKS["T22"],
+            "Which function in ledger/l37.py calls archive()?",
+            "What did the helper report for ledger/l22.py: its RATE and its OWNER?",
+            TASKS["T7"],
+            "Who is the OWNER of ledger/l03.py?"]
+LONG["W1"] = [W1_START] + W1_DURING + W1_AFTER
+# (Fewer's plugin sends a message of AUTO_WORDS words or more to a fresh chat: every question is one)
+assert all(len(m.split()) >= 4 for m in LONG["W1"])
+NAMES["W1"] = "One person's way of working: a long chat, a command and a helper in the background, %d short questions (one on the web)" % (len(W1_DURING) + len(W1_AFTER))
+TURNS["W1"] = "60"
+# (the web tools allowed, as for the web tasks: W1's T22)
+WEB_TOOLS = WEB | {"W1"}
+# (seconds) no answer to the first message by then: the work was waited for, not left in the
+# background, and both made-up runs are ended so that the run ends; how long the chat must be
+# still before the next message goes in once a background task has ended (a message typed while
+# Claude works is left in the chat by the plugin); how long a task's end may take to start the
+# chat's own turn on it
+W1_PATIENCE, W1_QUIET, W1_WAKE = 900, 10, 120
+W1_ENDED = ("completed", "failed", "killed", "stopped")
 # (not in the main page's numbers) A3M: a MOCK of the repeat job with a perfect memory, to see
 # before building herd memory how far it can go: A2's review again, but 38 files come with the
 # one-line notes an A2 helper wrote (run 47485790889, the same made-up project), and only
@@ -397,7 +474,30 @@ HANDOFF_SETUPS = tuple(HANDOFF_AT)
 # "fewer-deep": deep mode, the plugin's defaults with message threads off and the main chat's old
 # tool uses cleared too (`main_memory = on`), as observation masking does
 NOTHREADS_SETUPS = ("fewer-nothreads", "fewer-deep")
+# "fewer-helpers-haiku": the plugin's defaults with Fewer's helpers and workflow agents on a cheaper
+# model than the chat's: `helper_model = haiku` in Fewer's config (off unless set, never a default),
+# so the install writes `model: haiku` into fewer-worker's file; the main chat stays on --model.
+# Claude Code takes the aliases haiku, sonnet and opus in an agent's frontmatter, so the bench names
+# no Haiku id of its own: the Haiku is the one the Claude Code under test gives the alias.
+HELPER_MODEL = {"fewer-helpers-haiku": "haiku"}
 PLUGIN_SETUPS = ("fewer-plugin",) + ELEPHANT_SETUPS + NOMEMORY_SETUPS + HANDOFF_SETUPS + NOTHREADS_SETUPS
+PLUGIN_SETUPS = PLUGIN_SETUPS + tuple(HELPER_MODEL)
+# "fewer-pick": the plugin's defaults with PICK (`pick = on` in Fewer's config; off unless set): a
+# helper that only reads gets, of its job's files, the lines that hold the job's terms, each with
+# the definition around it and the lines not shown named, where fewer-plugin's gets the files as
+# `fewer read` shows them. For the helper tasks (E1, M1, M2, A1), against fewer-plugin in the same
+# hour. Before each of its runs bench.py asks the fewer under test whether the line changes what a
+# helper gets (pick_took), and stops where it does not.
+PICK_SETUPS = ("fewer-pick",)
+PLUGIN_SETUPS = PLUGIN_SETUPS + PICK_SETUPS
+# "fewer-compact": the plugin's defaults with Claude Code's own tool descriptions sent compact
+# (`compact_tools = on`; off unless set): the same tools, a shorter start of every chat and every
+# helper. The plugin reads the line once, at its first request, so it is in the config before
+# Claude Code starts. For any task, against fewer-plugin in the same hour. bench.py stops before
+# any run where the plugin has no such start, and after a run whose plugin did not note one
+# (compact_took).
+COMPACT_SETUPS = ("fewer-compact",)
+PLUGIN_SETUPS = PLUGIN_SETUPS + COMPACT_SETUPS
 ALL_SETUPS = SETUPS + OLD_SETUPS + SHORT_SETUPS + CLEAR_SETUPS + RULES_SETUPS + NOSUB_SETUPS + AUTO_SETUPS + PLUGIN_SETUPS + OTHER_SETUPS
 # "fewer-remember": the plugin's defaults with herd memory (`remember = on`; off unless set): a
 # helper's notes on the files it read whole are kept under the person's own message, and the next
@@ -613,6 +713,21 @@ def make_long(root, facts):
         shutil.rmtree(os.path.join(root, d, "__pycache__"), ignore_errors=True)
 
 
+def w1_facts(root, facts):
+    """What a right answer to each of W1's messages holds, in their order: read from the ledger's
+    files as they were made (nothing drawn anew: the files stay the same bytes), the made-up
+    runs' lines, T7's and T22's facts."""
+    def of(i):
+        text = open(os.path.join(root, "ledger", "l%02d.py" % i)).read()
+        return re.search(r"(?m)^RATE = (\d+)$", text).group(1), re.search(r"(?m)^OWNER = '([^']+)'$", text).group(1)
+
+    start = [[of(i)[0]] for i in (1, W1_MAIN)] + [[of(W1_MAIN)[1]]]
+    during = [[[of(4)[0]]], [[of(12)[1]]], [["l07"]]]
+    after = [[["4127"], ["test_rate_s14_07"]], [["0.9.37"], ["48112"]], [[of(9)[0]], [of(9)[1]]], facts["T22"], [["close_ledger"]], [[of(22)[0]], [of(22)[1]]], facts["T7"], [[of(3)[1]]]]
+    assert len(during) == len(W1_DURING) and len(after) == len(W1_AFTER)
+    return [start] + during + after
+
+
 def make_project(root, long=False):
     """The made-up repository every run starts from (the same bytes on every computer: a fixed
     seed), and the facts a right answer holds; with `long`, the long tasks' files too (in the
@@ -772,6 +887,8 @@ class TestParse(unittest.TestCase):
     git("commit", "-q", "-am", "retry longer; lower tax on big orders")
     facts["T7"] = [["backoff"], ["60"], ["tax"], ["1000", "1,000"]]
     facts.update(WEB_FACTS)
+    if long:
+        facts["W1"] = w1_facts(root, facts)
     r = subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", "tests", "-v"], cwd=root, capture_output=True, text=True)
     if not ("FAILED (failures=1, errors=1)" in r.stderr and "test_discount_rounding" in r.stderr and "could not convert string to float" in r.stderr):
         die("the made-up project's tests do not fail as designed:\n" + r.stderr[-800:])
@@ -817,6 +934,20 @@ def score(t, res, facts):
             got = score(task, dict(result=answers.get(str(k), "")), facts) if task != "L3" else score("L1", dict(result=answers.get(str(k), "")), dict(L1=facts["L3"], L1_not=facts["L3_not"]))
             if got != "right":
                 return "task %d (%s): %s" % (k + 1, NAMES[task] if task != "L3" else "what the first tasks found", got)
+        return "right"
+    if t == "W1":
+        # (the work in the background while the short questions were asked: without it the run
+        # is not W1; then each message's answer, a chat's own turn on a task's end with it; and
+        # the web question's page read, as a web task's)
+        if not (res.get("_background") or dict()).get("during"):
+            return "no work ran in the background while the questions were asked"
+        answers = res.get("_answers") or dict()
+        for i, want in enumerate(facts["W1"]):
+            got = score("W1 message", dict(result=answers.get(str(i), "")), {"W1 message": want})
+            if got != "right":
+                return "message %d: %s" % (i + 1, got)
+        if res.get("_calls") is not None and not any(c.get("read") for c in res["_calls"]):
+            return "no page read"
         return "right"
     # (a web task asks for the web: an answer from memory is not one, whatever it says; runs made
     # without their own Claude Code folder have no record of their calls)
@@ -1223,16 +1354,19 @@ def fewer_env(dest, store, fewer):
     return env
 
 
-def prepare_fewer(dest, store, fewer, claude, web, window=None, allow=(), rules=False, nosub=False):
+def prepare_fewer(dest, store, fewer, claude, web, window=None, allow=(), rules=False, nosub=False, helper_model=None):
     """Fewer installed into the run's own folder (its .claude), as `fewer install` writes it, and
     the environment and settings of the run; with `window`, Claude Code's autoCompactWindow set to
     it in both settings files (fewer-short); `allow`: the task's tools allowed in both setups
     (ALLOW_MORE); `rules`: Fewer's agents start with the CLAUDE.md files (fewer-rules: the config
     line `subagents_claude_md = on`, so the install writes fewer-worker without omitClaudeMd);
-    `nosub`: Fewer's SubagentStart hook taken out of the installed settings (fewer-nosub)."""
+    `nosub`: Fewer's SubagentStart hook taken out of the installed settings (fewer-nosub);
+    `helper_model`: the model Fewer's helpers and workflow agents run on (HELPER_MODEL: the config
+    line `helper_model = <model>`, so the install writes fewer-worker with that `model:` line; with
+    None no line, and the file names no model)."""
     os.makedirs(store, exist_ok=True)
     with open(os.path.join(store, "config"), "w") as f:
-        f.write("dna = off\nsessions = off\n" + ("subagents_claude_md = on\n" if rules else ""))
+        f.write("dna = off\nsessions = off\n" + ("subagents_claude_md = on\n" if rules else "") + ("helper_model = %s\n" % helper_model if helper_model else ""))
     claude_dir = os.path.join(dest, ".claude")
     env = fewer_env(dest, store, fewer)
     r = subprocess.run([fewer, "install", "claude", "--yes"], cwd=dest, env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=120)
@@ -1241,6 +1375,11 @@ def prepare_fewer(dest, store, fewer, claude, web, window=None, allow=(), rules=
     worker = os.path.join(claude_dir, "agents", "fewer-worker.md")
     if os.path.exists(worker) and rules == ("omitClaudeMd: true" in open(worker).read()):
         die("Fewer's install into %s wrote fewer-worker %s the CLAUDE.md files: the setup would not measure what it says" % (dest, "without" if rules else "with"))
+    # (the worker's model: its front matter's `model:` lines, the setup's one and no other, none
+    # unless the setup names one)
+    models = re.findall(r"(?m)^model: (.*)$", open(worker).read().split("---\n")[1]) if os.path.exists(worker) else []
+    if models != ([helper_model] if helper_model else []):
+        die("Fewer's install into %s wrote fewer-worker with the model %s, not %s: the setup would not measure what it says" % (dest, ", ".join(models) or "none", helper_model or "none"))
     if nosub:
         sp = os.path.join(claude_dir, "settings.json")
         s = json.load(open(sp))
@@ -1267,6 +1406,62 @@ def prepare_fewer(dest, store, fewer, claude, web, window=None, allow=(), rules=
     if web:
         run_env["FEWER_CLAUDE_DIR"] = claude_dir
     return ["--settings", perms], run_env
+
+
+# (fewer-pick's check, pick_took) the config line; a made-up module as the long tasks' own (70
+# pieces of varied code, about 3,000 tokens) with one line that holds the job's term; and a job
+# that only reads it
+PICK_LINE = "pick = on\n"
+PICK_FILE, PICK_TERM = "ledger/probe.py", "RATE"
+PICK_JOB = "Report the %s in %s. Change nothing." % (PICK_TERM, PICK_FILE)
+
+
+def pick_took(work, store, fewer):
+    """Whether PICK_LINE in a run's config (in `store`, the run's Fewer store) changes what this
+    fewer gives a helper that only reads. `fewer hook agent-job`, the hook Claude Code runs before
+    a helper starts, is asked twice for the same job (an Explore helper's, PICK_JOB, in a made-up
+    folder of one module): with the run's config, and with that config less the line. The same
+    answer twice: this fewer does not know the line, and the setup would measure fewer-plugin
+    again. Asked in folders of its own under WORK, a new store each time, all taken away after:
+    nothing of the run's project or store is touched, and no model is asked."""
+    probe = os.path.join(work, "probe")
+    project, own = os.path.join(probe, "project"), os.path.join(probe, "store")
+    config = open(os.path.join(store, "config")).read()
+    call = json.dumps({"hook_event_name": "PreToolUse", "tool_name": "Agent", "cwd": project, "permission_mode": "default",
+                       "tool_input": {"description": "the %s of a module" % PICK_TERM, "prompt": PICK_JOB, "subagent_type": "Explore"}})
+    said = []
+    for line in (PICK_LINE, ""):
+        if os.path.exists(probe):
+            shutil.rmtree(probe)
+        rnd = random.Random(4)
+        write(project, PICK_FILE, '"""ledger.probe: a made-up batch."""\nimport math\n\n%s = 384\n' % PICK_TERM + "".join("\n\n" + varied(rnd) for _ in range(70)))
+        os.makedirs(own)
+        with open(os.path.join(own, "config"), "w") as f:
+            f.write(config.replace(PICK_LINE, line))
+        r = subprocess.run([fewer, "hook", "agent-job"], cwd=project, env=fewer_env(project, own, fewer), input=call, capture_output=True, text=True, timeout=120)
+        said.append(r.stdout)
+    shutil.rmtree(probe)
+    return said[0] != said[1]
+
+
+# (fewer-compact's check, compact_took) the words of the plugin's own note of the first request
+# it sent compact (plugin/hooks/fewer.mjs, compactStart), and the most notes its log keeps
+# (PLUGIN_LOG_MOST there: the newest)
+COMPACT_NOTE = "tool descriptions are sent compact"
+PLUGIN_LOG_MOST = 80
+
+
+def compact_took(log):
+    """Whether Fewer's plugin sent a run's start compact, by its own notes (`log`: the run's
+    plugin-log.json as read): True with its note of the first request it changed, False without
+    it, None where the log cannot say (a log at its most notes may have let that one go)."""
+    if not isinstance(log, list):
+        # (no log: the plugin noted nothing at all; a log that could not be read cannot say)
+        return None if log else False
+    notes = [n.get("what") or "" for n in log if isinstance(n, dict)]
+    if any(COMPACT_NOTE in n for n in notes):
+        return True
+    return None if len(log) >= PLUGIN_LOG_MOST else False
 
 
 def old_chat(dest, store, fewer, first_args, env):
@@ -1400,18 +1595,19 @@ def pass_said(res):
         "-" if res.get("_notes") is None else res["_notes"], count(r.get("noted")), count(res.get("_ledger_read")), count(res.get("_ledger_ahead")), count(res.get("_ledger_other")))
 
 
-def first_pass(args, dest, store, env, facts, own, out):
+def first_pass(args, dest, store, env, facts, own, out, headroom=None):
     """A3's first pass: the task's message run once in the run's folder and store (`args`: as the
     second pass runs it after this one, a chat of its own), with what a result holds (its time,
     its helpers and agents, its calls; not the suite's check, which A2's score does not read),
     what it shows of Fewer's notes (pass_facts) and its score as A2's, saved as a result of its
     own (`out`: A3_FIRST's, so the report gives it a row); then the files of A3_CHANGED changed in
     the run's folder, the same way every time: one more small function at the end of each, with
-    no division. None on your plan's usage limit."""
+    no division. `headroom`: WORK, for a run that goes through Headroom's wrap (headroom_wrap).
+    None on your plan's usage limit."""
     t0 = time.time()
-    r, cpu, mb = measured(args, dest, env, 3600)
+    r, cpu, mb = measured(headroom_wrap(headroom, args) if headroom else args, dest, env, 3600)
     try:
-        res = json.loads(r.stdout)
+        res = wrapped_json(r) if headroom else json.loads(r.stdout)
     except ValueError:
         res = {"error": "no JSON from claude", "exit": r.returncode, "stderr": r.stderr[-2000:]}
     said = (res.get("result") or "") + (res.get("stderr") or "")
@@ -1500,11 +1696,19 @@ def plugin_root(repo, name):
     return repo
 
 
+def python_version(py):
+    """A Python's version as "3.13" ("" when it does not run)."""
+    try:
+        return subprocess.run([py, "-c", "import sys; print('%d.%d' % sys.version_info[:2])"], capture_output=True, text=True, timeout=60).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
 def tools(work, only=None):
     """The other tools, in the versions pinned above, into WORK/tools (each once; `only`: just
     those setups'): RTK's release file (checked against its checksums.txt) and what its
     `rtk init -g` sets up, in a home of its own; Caveman at its tag; Headroom from PyPI in a
-    Python of its own; context-mode's npm package (checked against the registry's sha512)."""
+    Python 3.13 of its own; context-mode's npm package (checked against the registry's sha512)."""
     import base64, hashlib, platform, tarfile, zipfile
     want = [s for s in OTHERS if s != "concise" and (not only or s in only)]
     tp = tool_paths(work)
@@ -1556,7 +1760,14 @@ def tools(work, only=None):
         print("Caveman %s" % CAVEMAN_TAG, flush=True)
     venv = os.path.join(td, "headroom")
     if "headroom" in want and not os.path.exists(os.path.join(venv, "installed")):
-        subprocess.run([sys.executable, "-m", "venv", venv], check=True)
+        # (the Python its README installs it with, HEADROOM_PYTHON: the one BENCH_HEADROOM_PYTHON
+        # names, else python3.13 on PATH, else this one; never another version, whose packages
+        # would be other ones. --clear: a folder without `installed` is one left half made)
+        base = os.environ.get("BENCH_HEADROOM_PYTHON") or shutil.which("python" + HEADROOM_PYTHON) or sys.executable
+        if (have := python_version(base)) != HEADROOM_PYTHON:
+            die("Headroom's README installs it with Python %s, and %s is %s: put python%s on PATH, or name one with BENCH_HEADROOM_PYTHON" % (
+                HEADROOM_PYTHON, base, "Python " + have if have else "not a Python that runs", HEADROOM_PYTHON))
+        subprocess.run([base, "-m", "venv", "--clear", venv], check=True)
         py = os.path.join(venv, "Scripts" if os.name == "nt" else "bin", exe("python"))
         subprocess.run([py, "-m", "pip", "install", "-q", "--disable-pip-version-check", "headroom-ai[%s]==%s" % (HEADROOM_EXTRAS, HEADROOM_VERSION)], check=True)
         open(os.path.join(venv, "installed"), "w").write(HEADROOM_VERSION + "\n")
@@ -1619,7 +1830,25 @@ def other_setup(s, work, store, args, env):
     elif s == "caveman":
         args += ["--plugin-dir", plugin_root(tp["caveman"], "caveman")]
     elif s == "headroom":
-        env["ANTHROPIC_BASE_URL"] = "http://127.0.0.1:%d" % HEADROOM_PORT
+        # (its README's way for a coding agent, `headroom wrap claude`: the run's command goes
+        # through headroom_wrap. wrap writes into the person's home (~/.headroom, and its model
+        # into ~/.cache/huggingface) and registers its MCP server for the person (`claude mcp
+        # add -s user`): so Headroom's runs get a home of their own inside WORK, and a Claude
+        # Code folder in it: nothing of your real home is touched, and that server never reaches
+        # the other setups' runs. Claude Code 2.1.332 starts a person's MCP server only when it
+        # loads the person's settings, so these runs name them too (--setting-sources: without
+        # "user" the run starts with no MCP server at all); that folder holds only what wrap and
+        # Claude Code put there. Headroom's upload of anonymous usage numbers is off; PATH: the
+        # claude wrap runs is the one this benchmark runs)
+        home = os.path.join(work, "tools", "headroom-home")
+        os.makedirs(home, exist_ok=True)
+        args[args.index("--setting-sources") + 1] = "user,project,local"
+        env.update({"HOME": home, "USERPROFILE": home, "CLAUDE_CONFIG_DIR": os.path.join(home, ".claude"), "HEADROOM_BEACON": "off",
+                    "PATH": os.path.dirname(args[0]) + os.pathsep + env.get("PATH", "")})
+        # (its MCP server's tools, headroom_compress, headroom_retrieve and headroom_stats. The
+        # 13th tool of a request, headroom_retrieve under no mcp__ name, is not Claude Code's:
+        # the proxy adds it to each request and answers its calls itself, so nothing allows it)
+        return ["mcp__headroom"]
     elif s == "context-mode":
         args += ["--plugin-dir", plugin_root(tp["context-mode"], "context-mode")]
         env["CONTEXT_MODE_DATA_DIR"] = os.path.join(store, "context-mode")
@@ -1627,23 +1856,151 @@ def other_setup(s, work, store, args, env):
     return []
 
 
-def start_headroom(work):
-    """Headroom's proxy for the headroom runs, its usage counters and upload beacon off
-    (--no-telemetry, HEADROOM_BEACON=off); its log in WORK/tools."""
+def headroom_wrap(work, argv):
+    """A `claude ...` command as Headroom's README starts Claude Code: `headroom wrap claude`,
+    Claude Code's own arguments after `--` (wrap hands them on unchanged). wrap starts Headroom's
+    proxy on the port, or uses the one running there, registers its MCP server with Claude Code,
+    and runs the claude on PATH with ANTHROPIC_BASE_URL at the proxy and ENABLE_TOOL_SEARCH=true."""
+    return [tool_paths(work)["headroom"], "wrap", "claude", "--port", str(HEADROOM_PORT), "--"] + argv[1:]
+
+
+def wrapped_json(r):
+    """The result of a run through `headroom wrap claude` (r: the ended process): Claude Code's
+    JSON, the last line printed that is a JSON object, and in "_wrap" what wrap itself printed
+    before it (some 14 lines: where its proxy is, whether it started one; not the line that
+    repeats the arguments). With no such line, the "no JSON from claude" every setup's run gets,
+    wrap's own lines before Claude Code's stderr: wrap says its errors on stdout. And an error
+    too when wrap did not say it sent Claude Code to its proxy on HEADROOM_PORT: where wrap
+    cannot listen on the port it takes the next one by itself, and the run went through a proxy
+    this program did not warm up and does not stop."""
+    said = r.stdout
+    if isinstance(r.args, list) and "--" in r.args:
+        # (a task's message may be of several lines: the arguments as wrap repeats them, cut whole)
+        said = said.replace("Extra args: " + " ".join(r.args[r.args.index("--") + 1:]), "")
+    lines = [l.strip() for l in said.splitlines()]
+    for i in range(len(lines) - 1, -1, -1):
+        if lines[i].startswith("{"):
+            try:
+                res = json.loads(lines[i])
+            except ValueError:
+                continue
+            if isinstance(res, dict):
+                own = [l for l in lines[:i] if l and not l.startswith(("Extra args:", "{"))]
+                at = "ANTHROPIC_BASE_URL=http://127.0.0.1:%d" % HEADROOM_PORT
+                if not any(l == at or l.startswith(at + " ") for l in own):
+                    return {"error": "Headroom's wrap did not send Claude Code to its proxy on port %d" % HEADROOM_PORT, "exit": r.returncode, "stderr": "\n".join(own)[-2000:]}
+                res["_wrap"] = own
+                return res
+    return {"error": "no JSON from claude", "exit": r.returncode, "stderr": ("\n".join(l for l in lines if l and not l.startswith("Extra args:")) + "\n" + r.stderr)[-2000:]}
+
+
+def port_open(port):
     import socket
-    log = open(os.path.join(work, "tools", "headroom-proxy.log"), "a")
-    env = dict(os.environ, HEADROOM_TELEMETRY="off", HEADROOM_BEACON="off")
-    p = subprocess.Popen([tool_paths(work)["headroom"], "proxy", "--port", str(HEADROOM_PORT), "--no-telemetry"], stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, env=env)
-    for _ in range(600):
+    try:
+        socket.create_connection(("127.0.0.1", port), timeout=1).close()
+        return True
+    except OSError:
+        return False
+
+
+def port_free(port):
+    """Whether a program could start listening on the port now, by the test Headroom's wrap
+    makes before it starts its proxy (a plain bind): nothing listens there, and nothing stopped
+    listening there in the last minute or so (the system keeps such a port for a while)."""
+    import socket
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+            sock.bind(("127.0.0.1", port))
+        return True
+    except OSError:
+        return False
+
+
+def headroom_health():
+    """What Headroom's proxy says of itself (its /health: its checks, and its pid for a caller on
+    this computer), None when none answers on the port."""
+    import urllib.request
+    try:
+        # (no proxy of the system's between this program and 127.0.0.1)
+        with urllib.request.build_opener(urllib.request.ProxyHandler(dict())).open("http://127.0.0.1:%d/health" % HEADROOM_PORT, timeout=10) as r:
+            h = json.load(r)
+    except (OSError, ValueError):
+        return None
+    return h if isinstance(h, dict) else None
+
+
+def headroom_warm(work, args, env):
+    """Headroom's proxy up and warm before a measured run of it (args, env: the run's). One
+    `Say ok.` through `headroom wrap claude`, in a folder of its own with the run's arguments
+    and environment, starts the proxy as a person's first `headroom wrap claude` does; then the
+    wait until its Kompress model has loaded: wrap is back some 6 s after the start with the
+    model still loading (10 s more on a Mac, its download among them), and a run measured
+    meanwhile would be one partly without it. Once in a `bench.py run`, before its first
+    Headroom run with no result yet; again when the proxy has stopped since (one that wrap
+    started stops by itself 15 minutes after its last use, and wrap would start a cold one for
+    the run). The warm-up's own result is saved as WORK/tools/headroom-warmup.json, not among
+    the runs. False on your plan's usage limit."""
+    if port_open(HEADROOM_PORT):
+        if HEADROOM_WARMUPS:
+            return True
+        die("port %d is in use, and Headroom's proxy for these runs is started there by its own `wrap`: stop what listens there first (a Headroom proxy an earlier run left stops by itself 15 minutes after its last use)" % HEADROOM_PORT)
+    # (a port a proxy has just left, an earlier `run`'s: the system gives it out again within a
+    # minute or so. Waited for: wrap would not wait, and would start its proxy on the next port)
+    end = time.time() + 120
+    while not port_free(HEADROOM_PORT):
+        if time.time() > end:
+            die("port %d cannot be listened on, and Headroom's proxy for these runs is started there by its own `wrap`" % HEADROOM_PORT)
+        time.sleep(1)
+    td = os.path.join(work, "tools")
+    cwd = os.path.join(td, "headroom-warmup")
+    os.makedirs(cwd, exist_ok=True)
+    t0 = time.time()
+    HEADROOM_WARMUPS.append(t0)
+    try:
+        res = wrapped_json(subprocess.run(headroom_wrap(work, args[:1] + ["-p", WARMUP] + args[3:]), cwd=cwd, env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=1800))
+    except subprocess.TimeoutExpired:
+        die("Headroom's warm-up (`headroom wrap claude -- -p \"%s\"`) did not end in 30 minutes" % WARMUP)
+    with open(os.path.join(td, "headroom-warmup.json"), "w") as f:
+        json.dump(res, f, indent=1)
+    if res.get("error"):
+        die("Headroom's warm-up (`headroom wrap claude -- -p \"%s\"`) failed: %s (exit %s). What it printed last: %s" % (WARMUP, res["error"], res.get("exit"), " | ".join(res["stderr"].strip().splitlines()[-8:])))
+    if res.get("is_error") and any(w in (res.get("result") or "").lower() for w in LIMIT_WORDS):
+        return False
+    t1 = time.time()
+    while True:
+        h = headroom_health()
+        detail = (((h or dict()).get("checks") or dict()).get("kompress") or dict()).get("detail") if h else "no answer on port %d" % HEADROOM_PORT
+        if detail == "loaded":
+            break
+        if detail == "warm failed" or time.time() > t1 + HEADROOM_PATIENCE:
+            die("Headroom's Kompress model did not load (its proxy's /health says \"%s\", %d s after the warm-up): its runs would be measured without it. The proxy's log: %s" % (
+                detail, time.time() - t1, os.path.join(env["HOME"], ".headroom", "logs", "proxy-%d.log" % HEADROOM_PORT)))
+        time.sleep(2)
+    print("Headroom warmed up: one \"%s\" through `headroom wrap claude` (%s tokens, $%.2f, %.0f s, %s: %s), its Kompress model loaded %.0f s later" % (
+        WARMUP, "{:,}".format(tokens(res)), res.get("total_cost_usd") or 0, t1 - t0, "an error" if res.get("is_error") else "answer", (res.get("result") or "")[:200], time.time() - t1), flush=True)
+    return True
+
+
+def headroom_stop(work):
+    """After the runs: stops the Headroom proxy this run's warm-ups started, one that did not
+    come up warm too (by the pid it says at /health; it ends within 3 s of the signal), and
+    copies its log, which wrap has it write in Headroom's home, to WORK/tools/headroom-proxy.log."""
+    import signal
+    pid = ((headroom_health() or dict()).get("config") or dict()).get("pid") if HEADROOM_WARMUPS else None
+    if isinstance(pid, int):
         try:
-            socket.create_connection(("127.0.0.1", HEADROOM_PORT), timeout=1).close()
-            return p
+            os.kill(pid, signal.SIGTERM)
         except OSError:
-            if p.poll() is not None:
-                die("Headroom's proxy stopped (its log: tools/headroom-proxy.log)")
-            time.sleep(0.5)
-    p.kill()
-    die("Headroom's proxy did not start in 5 minutes")
+            pass
+        end = time.time() + 15
+        while port_open(HEADROOM_PORT) and time.time() < end:
+            time.sleep(0.2)
+    log = os.path.join(work, "tools", "headroom-home", ".headroom", "logs", "proxy-%d.log" % HEADROOM_PORT)
+    try:
+        shutil.copyfile(log, os.path.join(work, "tools", "headroom-proxy.log"))
+    except OSError:
+        # (no log: no proxy was started in this folder)
+        pass
 
 
 def run(work, argv):
@@ -1694,6 +2051,9 @@ def run(work, argv):
     fewer = os.environ.get("FEWER_BIN") or shutil.which("fewer")
     if any(s.startswith("fewer") for s in setups) and not fewer:
         die("Fewer (fewer) is not on PATH: install it, or name it with FEWER_BIN")
+    # (fewer-compact: the plugin the runs load holds the compact start, said before any run)
+    if any(s in COMPACT_SETUPS for s in setups) and COMPACT_NOTE not in open(os.path.join(PLUGIN_DIR, "hooks", "fewer.mjs"), encoding="utf-8").read():
+        die("Fewer's plugin in %s does not send the start compact (no \"%s\" in its hooks/fewer.mjs): fewer-compact would not measure what it says" % (PLUGIN_DIR, COMPACT_NOTE))
     project = os.path.join(work, "project")
     if not os.path.exists(project):
         facts = make_project(project, long)
@@ -1708,17 +2068,16 @@ def run(work, argv):
     facts = json.load(open(os.path.join(work, "facts.json")))
     if long and "L1" not in facts:
         die("the project in %s was made without the long tasks' files: use a new folder for them" % work)
-    if missing := [t for t in tasks if t in MULTI and t not in facts]:
+    if missing := [t for t in tasks if (t in MULTI or t == "W1") and t not in facts]:
         die("the project in %s was made before %s: use a new folder for them" % (work, ", ".join(missing)))
     how = setup_of(work, claude, model, claude_md)
     print("Claude Code %s, %s, %s" % (how["claude_code"], how["model"], "none of your own Claude Code loaded" if how["clean"] else "your own login and Claude Code setup (no login token given)"), flush=True)
-    # (Headroom works as a proxy between Claude Code and the API: up for the headroom runs)
-    proxy = start_headroom(work) if "headroom" in setups else None
     try:
         return run_all(work, tasks, runs, setups, model, claude, fewer, project, facts)
     finally:
-        if proxy:
-            proxy.terminate()
+        # (Headroom's proxy, which its `wrap` leaves running between its runs: headroom_warm)
+        if "headroom" in setups:
+            headroom_stop(work)
 
 
 LIMIT_WORDS = ("usage limit", "limit reached", "rate limit", "out of extra usage")
@@ -1869,9 +2228,185 @@ def workday(args, dest, env, clear):
         p.kill()
     res = dict(last)
     res.update(_messages=msgs, _per_message=True, _sessions=sessions, _answers=answers, num_turns=sum(m["steps"] or 0 for m in msgs),
-               total_cost_usd=sum(m["dollars"] for m in msgs))
+               total_cost_usd=sum(m["dollars"] for m in msgs), _fresh=sum(1 for m in msgs if m["fresh"]))
     if stop or len(msgs) < len(LONG["L3"]):
         res["error"] = stop or "stopped after %d of %d messages" % (len(msgs), len(LONG["L3"]))
+        res["stderr"] = (errs[0] if errs else "")[-2000:]
+    return res
+
+
+def workstyle(args, dest, env):
+    """W1: its messages typed one at a time into one running Claude Code, as the workday's. The
+    first starts work in the background; once W1_DURING is answered this program ends the made-up
+    runs that work waits for, lets the chat take its own turns on their ends (Claude Code tells
+    it by itself: results no message asked for, counted with the chat's tokens and dollars), and
+    asks W1_AFTER. Each message's own tokens, steps, dollars and answer, whether Fewer's plugin
+    sent it to a fresh chat, and how many tasks ran in the background when it went in; None when
+    the plan's usage limit stopped it."""
+    import queue
+    import threading
+    p = subprocess.Popen(args, cwd=dest, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace")
+    q = queue.Queue()
+
+    def pump():
+        for line in p.stdout:
+            q.put(line)
+        q.put(None)
+
+    threading.Thread(target=pump, daemon=True).start()
+    errs = []
+    threading.Thread(target=lambda: errs.append(p.stderr.read()), daemon=True).start()
+    msgs, sessions, answers, so_far, running, kinds = [], [], dict(), dict(), set(), []
+    # (the chat as its events tell it: a turn of the main chat open; when a task of its own last
+    # ended, and a turn; the tasks ended; the background starts its own tool calls asked for; the
+    # stream over; the usage limit; the made-up runs ended, and ended early; the newest answer)
+    st = dict(open=False, ended=0.0, result=0.0, tasks_ended=0, asked=0, over=False, limit=False, released=0.0, early=False, last=None)
+
+    def event(seconds):
+        """The next event within `seconds`, noted (None: none came, or the stream is over). The
+        main chat's background tasks by Claude Code's own task events (2.1.332: system,
+        task_started and task_notification; a helper's own tasks are the helper's)."""
+        if st["over"]:
+            return None
+        try:
+            line = q.get(timeout=max(0.05, seconds))
+        except queue.Empty:
+            return None
+        if line is None:
+            st["over"] = True
+            return None
+        try:
+            e = json.loads(line)
+        except ValueError:
+            return None
+        if not isinstance(e, dict):
+            return None
+        if e.get("session_id") and e["session_id"] not in sessions:
+            sessions.append(e["session_id"])
+        kind, sub = e.get("type"), e.get("subtype")
+        if kind == "system" and sub == "task_started" and not e.get("owned_by_subagent"):
+            running.add(e.get("task_id"))
+            kinds.append(e.get("task_type") or "task")
+        elif kind == "system" and sub == "task_notification" and e.get("status") in W1_ENDED and e.get("task_id") in running:
+            running.discard(e.get("task_id"))
+            st["ended"], st["tasks_ended"] = time.time(), st["tasks_ended"] + 1
+        elif kind == "assistant" and not e.get("parent_tool_use_id"):
+            st["open"] = True
+            for b in (e.get("message") or dict()).get("content") or []:
+                if isinstance(b, dict) and b.get("type") == "tool_use":
+                    asks = b.get("input") or dict()
+                    if (b.get("name") == "Bash" and asks.get("run_in_background") is True) or (b.get("name") in ("Agent", "Task") and asks.get("run_in_background") is not False):
+                        st["asked"] += 1
+        elif kind == "result":
+            st["open"], st["result"] = False, time.time()
+        return e
+
+    def own(e, i, wake, fresh, n):
+        """A result's own tokens and dollars (the rise since its chat's last one), as message i's."""
+        sid = e.get("session_id")
+        was_t, was_d = so_far.get(sid, (0, 0))
+        now_t, now_d = tokens(e), e.get("total_cost_usd") or 0
+        so_far[sid] = (now_t, now_d)
+        msgs.append(dict(tokens=now_t - was_t, dollars=now_d - was_d, so_far=now_t, session=sid, steps=e.get("num_turns"), error=e.get("is_error"), message=i + 1, wake=wake, fresh=fresh, running=n))
+
+    def limited(e):
+        said = (e.get("result") or "") + json.dumps(e.get("errors") or "")
+        st["limit"] = st["limit"] or (bool(e.get("is_error")) and any(w in said.lower() for w in LIMIT_WORDS))
+        return st["limit"]
+
+    def release():
+        """The made-up runs end: each one's result line where tools/ci_watch.py looks for it."""
+        for name, line in W1_RESULTS.items():
+            write(dest, "ci/%s.part" % name, line + "\n")
+            os.replace(os.path.join(dest, "ci", name + ".part"), os.path.join(dest, "ci", name + ".result"))
+        st["released"] = time.time()
+        if not kinds:
+            # (no task event came: the chat's turn on the ends is waited for all the same)
+            st["ended"] = st["released"]
+
+    def settle(i, texts):
+        """Waits until the chat is still: no turn of its own open, none due on a task's end (one
+        may take W1_WAKE seconds to start), W1_QUIET seconds since its last turn ended, and, once
+        the made-up runs have ended, no task of its own running. A turn the chat took by itself
+        meanwhile is counted with message i (wake), its text added to `texts`."""
+        end = time.time() + W1_PATIENCE
+        while not st["over"] and not st["limit"] and time.time() < end:
+            now = time.time()
+            due = st["ended"] > st["result"] and now < st["ended"] + W1_WAKE
+            if not st["open"] and not due and not (running and st["released"]) and now >= max(st["result"], st["ended"]) + W1_QUIET:
+                return
+            e = event(1)
+            if e and e.get("type") == "result" and not limited(e):
+                own(e, i, True, False, len(running))
+                texts.append(e.get("result") or "")
+
+    def ask(i, text):
+        """Message i in, once the chat is still; its answer's texts (None: none came). Where
+        Fewer's plugin held the message back for a fresh chat, the answer is the resent
+        message's, as in the workday. A turn the chat took by itself on a task's end while the
+        message was answered: its text counts with the answer (either may hold it)."""
+        if st["open"] or st["ended"] > st["result"]:
+            settle(i, [])
+        if st["over"] or st["limit"]:
+            return None
+        sent, n, held, texts = time.time(), len(running), False, []
+        p.stdin.write(json.dumps(dict(type="user", message=dict(role="user", content=text))) + "\n")
+        p.stdin.flush()
+        while not st["over"] and time.time() < sent + 3600:
+            if i == 0 and not st["released"] and time.time() > sent + W1_PATIENCE:
+                # (the work was waited for: ended, so that the run ends; the run is not W1)
+                release()
+                st["early"] = True
+            e = event(1)
+            if not e or e.get("type") != "result":
+                continue
+            said = e.get("result") or ""
+            if said.startswith(AUTO_DROPPED):
+                held = True
+                continue
+            if held and not said.strip() and not e.get("is_error"):
+                continue
+            if limited(e):
+                return None
+            own(e, i, False, held, n)
+            st["last"] = e
+            texts.append(said)
+            if st["ended"] > sent:
+                settle(i, texts)
+            return None if st["limit"] else texts
+        return None
+
+    stop, during = None, []
+    for i, text in enumerate(LONG["W1"]):
+        if i == 1 + len(W1_DURING) and not st["released"]:
+            # (the questions asked meanwhile are answered: the background work ends now, and the
+            # chat is left to take its own turns on that before the next message goes in)
+            release()
+            settle(i - 1, [])
+        if 1 <= i <= len(W1_DURING):
+            # (the tasks running as this question goes in; with no task event, the background
+            # starts the chat asked for: its command cannot end before the made-up run does)
+            during.append(len(running) if kinds else st["asked"])
+        texts = ask(i, text)
+        if st["limit"]:
+            p.kill()
+            return None
+        if texts is None:
+            stop = "no answer to message %d" % (i + 1)
+            break
+        answers[str(i)] = "\n".join(texts)
+    try:
+        p.stdin.close()
+        p.wait(timeout=120)
+    except (OSError, subprocess.TimeoutExpired):
+        p.kill()
+    res = dict(st["last"] or dict())
+    fresh = [m["message"] for m in msgs if m["fresh"]]
+    res.update(_messages=msgs, _per_message=True, _sessions=sessions, _answers=answers, num_turns=sum(m["steps"] or 0 for m in msgs), total_cost_usd=sum(m["dollars"] for m in msgs),
+               _fresh=len(fresh), _fresh_at=fresh,
+               _background=dict(asked=st["asked"], started=kinds, during=min(during) if len(during) == len(W1_DURING) else 0, ended=st["tasks_ended"], early=st["early"]))
+    if stop or st["early"]:
+        res["error"] = stop or "the first message waited for its background work: both made-up runs were ended after %d s so that the run ends" % W1_PATIENCE
         res["stderr"] = (errs[0] if errs else "")[-2000:]
     return res
 
@@ -1904,10 +2439,10 @@ def run_all(work, tasks, runs, setups, model, claude, fewer, project, facts):
                 args = [claude, "-p", msgs[0], "--output-format", "json", "--max-turns", TURNS.get(t, "30"), "--setting-sources", "project,local"] + ([] if s in OWN_MCP else ["--strict-mcp-config"]) + ["--model", model]
                 first = None
                 if s.startswith("fewer"):
-                    more, run_env = prepare_fewer(dest, store, fewer, claude, t in WEB, SHORT_WINDOW if s in SHORT_SETUPS else None, ALLOW_MORE.get(t, []), s in RULES_SETUPS, s in NOSUB_SETUPS)
+                    more, run_env = prepare_fewer(dest, store, fewer, claude, t in WEB_TOOLS, SHORT_WINDOW if s in SHORT_SETUPS else None, ALLOW_MORE.get(t, []), s in RULES_SETUPS, s in NOSUB_SETUPS, HELPER_MODEL.get(s))
                     args += more
                     env.update(run_env)
-                    if t == "L3":
+                    if t in ("L3", "W1"):
                         # (the chats saved, as an install does: Claude looks up what a cleared chat held)
                         cp = os.path.join(store, "config")
                         cfg = re.sub(r"(?m)^sessions\s*=.*$", "sessions = on", open(cp).read())
@@ -1927,6 +2462,15 @@ def run_all(work, tasks, runs, setups, model, claude, fewer, project, facts):
                         if s in HANDOFF_SETUPS:
                             with open(os.path.join(store, "config"), "a") as f:
                                 f.write("handoff_at = %d\n" % HANDOFF_AT[s])
+                        if s in PICK_SETUPS:
+                            with open(os.path.join(store, "config"), "a") as f:
+                                f.write(PICK_LINE)
+                            if not pick_took(work, store, fewer):
+                                die("%s: `pick = on` in Fewer's config changes nothing in what this fewer (%s) gives a helper that only reads (`fewer hook agent-job`, asked with the line and without it): fewer-pick would not measure what it says" % (name, fewer))
+                        if s in COMPACT_SETUPS:
+                            # (before Claude Code starts: the plugin reads the line once, at its first request)
+                            with open(os.path.join(store, "config"), "a") as f:
+                                f.write("compact_tools = on\n")
                         if s in NOTHREADS_SETUPS:
                             env["CLAUDE_CODE_TETHER_LIVE"] = "0"
                         if s == "fewer-deep":
@@ -1957,19 +2501,25 @@ def run_all(work, tasks, runs, setups, model, claude, fewer, project, facts):
                     # either here brings both back, while the Fewer side's allow rules in a settings
                     # file do not: until 2026-11-30 the alone side had them on Linux. Both sides now
                     # have the same tools; Windows has both on either side)
-                    allow = [a for a in ALLOWED if a not in ("Grep", "Glob")] + (["WebFetch", "WebSearch"] if t in WEB else []) + ALLOW_MORE.get(t, [])
+                    allow = [a for a in ALLOWED if a not in ("Grep", "Glob")] + (["WebFetch", "WebSearch"] if t in WEB_TOOLS else []) + ALLOW_MORE.get(t, [])
                     if s in OTHERS:
                         # (another tool, on every task Fewer runs: what its own install sets
                         # up, loaded for this run, and its own tools allowed with the others)
                         os.makedirs(store, exist_ok=True)
                         allow += other_setup(s, work, store, args, env)
                     args += ["--allowedTools", *allow]
+                # (where the run's chats are read from: the runs' own Claude Code folder; Headroom's
+                # runs have one of their own, other_setup. And Headroom's proxy, warm before its run)
+                own = env["CLAUDE_CONFIG_DIR"] if s == "headroom" else clean_claude(work).get("CLAUDE_CONFIG_DIR")
+                if s == "headroom" and not headroom_warm(work, args, env):
+                    print("%s: stopped: your plan's usage limit. Run again later: it goes on from here." % name, flush=True)
+                    return 3
                 before = None
                 if t == "A3":
                     # (the first pass, saved apart as A3_FIRST's result: the same message once in
                     # this folder and store, then two files changed. What follows is the second
                     # pass alone, the same message in a fresh chat; none after a first that failed)
-                    before = first_pass(args, dest, store, env, facts, clean_claude(work).get("CLAUDE_CONFIG_DIR"), os.path.join(work, "results", "%s-%s-%d.json" % (A3_FIRST, s, rep)))
+                    before = first_pass(args, dest, store, env, facts, own, os.path.join(work, "results", "%s-%s-%d.json" % (A3_FIRST, s, rep)), work if s == "headroom" else None)
                     if before is None:
                         print("%s: stopped: your plan's usage limit. Run again later: it goes on from here." % name, flush=True)
                         return 3
@@ -1977,10 +2527,17 @@ def run_all(work, tasks, runs, setups, model, claude, fewer, project, facts):
                         msgs = []
                 t0 = time.time()
                 parts, res, took = [], {}, dict(cpu=None, mb=None)
-                if t == "L3":
+                if t in ("L3", "W1"):
                     # (typed into one running Claude Code, as a person does; the same for every setup)
                     stream = [claude, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"] + args[5:]
-                    res = workday(stream, dest, env, s in CLEAR_SETUPS)
+                    if s == "headroom":
+                        # (through its wrap as its other runs: wrap hands Claude Code its own stdin
+                        # and stdout, and the lines wrap prints first are no events)
+                        stream = headroom_wrap(work, stream)
+                    if t == "W1":
+                        # (the watcher its background work runs: in the run's copy, every setup's)
+                        write(dest, "tools/ci_watch.py", CI_WATCH)
+                    res = workday(stream, dest, env, s in CLEAR_SETUPS) if t == "L3" else workstyle(stream, dest, env)
                     if res is None:
                         print("%s: stopped: your plan's usage limit. Run again later: it goes on from here." % name, flush=True)
                         return 3
@@ -1990,12 +2547,12 @@ def run_all(work, tasks, runs, setups, model, claude, fewer, project, facts):
                     a[2] = msg
                     if k:
                         a += ["--resume", res.get("session_id") or "none"]
-                    r, cpu, mb = measured(a, dest, env, 3600)
+                    r, cpu, mb = measured(headroom_wrap(work, a) if s == "headroom" else a, dest, env, 3600)
                     # (a chat of many messages: the CPU seconds added up, the most memory of any)
                     took["cpu"] = None if cpu is None else (took["cpu"] or 0) + cpu
                     took["mb"] = None if mb is None else max(took["mb"] or 0, mb)
                     try:
-                        res = json.loads(r.stdout)
+                        res = wrapped_json(r) if s == "headroom" else json.loads(r.stdout)
                     except ValueError:
                         res = {"error": "no JSON from claude", "exit": r.returncode, "stderr": r.stderr[-2000:]}
                     said = (res.get("result") or "") + (res.get("stderr") or "")
@@ -2031,8 +2588,7 @@ def run_all(work, tasks, runs, setups, model, claude, fewer, project, facts):
                     names = sorted(n for n in os.listdir(os.path.join(project, "svc_tests")) if n.endswith(".py"))
                     res["_tests_unchanged"] = names == sorted(n for n in os.listdir(os.path.join(dest, "svc_tests")) if n.endswith(".py")) and all(
                         open(os.path.join(dest, "svc_tests", n), "rb").read() == open(os.path.join(project, "svc_tests", n), "rb").read() for n in names)
-                # (compactions in the run, from its chat in the runs' own Claude Code folder)
-                own = clean_claude(work).get("CLAUDE_CONFIG_DIR")
+                # (compactions in the run, from its chat in the runs' own Claude Code folder: `own`)
                 sids = res.get("_sessions") or [res.get("session_id")]
                 comp = [c for c in (compactions_of(dict(session_id=x), own) for x in sids) if c]
                 res["_compactions"] = dict(n=sum(c["n"] for c in comp), min_gap=min((c["min_gap"] for c in comp if c["min_gap"] is not None), default=None),
@@ -2051,6 +2607,10 @@ def run_all(work, tasks, runs, setups, model, claude, fewer, project, facts):
                     res["_plugin_log"] = json.load(open(pl)) if os.path.exists(pl) else None
                 except ValueError:
                     res["_plugin_log"] = "unreadable"
+                # (fewer-compact: a run that went through, and whose plugin noted no compact start,
+                # did not measure the setup: no result of it is kept)
+                if s in COMPACT_SETUPS and not (res.get("error") or res.get("is_error")) and compact_took(res["_plugin_log"]) is False:
+                    die("%s: Fewer's plugin noted no compact start in this run (no \"%s\" in %s): `compact_tools = on` did not take, and fewer-compact would not measure what it says" % (name, COMPACT_NOTE, pl))
                 if t in MULTI + LONG_AGENTS + HELPER_KINDS:
                     # (every helper and agent of the run, both setups alike; and the main chat's
                     # replies, for an answer given before its last one: score_multi)
@@ -2090,6 +2650,7 @@ def cost(res):
 
 # (where load's tuples hold the three numbers the report says of every row)
 TOKENS, DOLLARS, SECONDS = 0, 2, 6
+FRESH = 9
 
 
 def load(work):
@@ -2116,8 +2677,9 @@ def load(work):
             # duration_ms: that leaves out its start and exit (0.5 to 1.6 s of each committed
             # run), and a chat of many messages keeps only its last message's result.
             # Then what the run took of the computer: CPU seconds, the most memory in MB)
+            # (and how many fresh chats Fewer's plugin started in a chat of typed messages, at FRESH)
             got.setdefault((t, s), []).append((tokens(res), right, cost(res), checked, res.get("_compactions"), res.get("_agents"),
-                                              res.get("_seconds"), res.get("_cpu_seconds"), res.get("_peak_mb")))
+                                              res.get("_seconds"), res.get("_cpu_seconds"), res.get("_peak_mb"), res.get("_fresh")))
     return got
 
 
@@ -2197,7 +2759,7 @@ def long_chats(got):
     ts = [t for t in LONG if any(got.get((t, s)) for s in have)]
     if not ts:
         return
-    print("\nThe long tasks (the workday, L3, is the main page's long chat); fewer-short: Fewer with Claude Code's autoCompactWindow at %s; fewer-clear: Fewer, with /clear typed before each new task of the workday; fewer-auto: Fewer's plugin clears long chats itself, nothing typed; each cell: tokens; dollars; time (medians of the task's runs); right answers; compactions:\n" % "{:,}".format(SHORT_WINDOW))
+    print("\nThe long tasks (the workday, L3, is the main page's long chat; W1 is one person's way of working: short questions while a command and a helper run in the background); fewer-short: Fewer with Claude Code's autoCompactWindow at %s; fewer-clear: Fewer, with /clear typed before each new task of the workday; fewer-auto: Fewer's plugin clears long chats itself, nothing typed; each cell: tokens; dollars; time (medians of the task's runs); right answers; compactions; the fresh chats Fewer's plugin started by itself, where the runs say:\n" % "{:,}".format(SHORT_WINDOW))
     print("| Task | %s |" % " | ".join(have))
     print("|---|%s" % ("--:|" * len(have)))
     for t in ts:
@@ -2216,6 +2778,9 @@ def long_chats(got):
                                                ", THRASHING" if any(c.get("thrash") or (c.get("min_gap") is not None and c["min_gap"] < 5) for c in comp) else "") if comp else "compactions unknown"
             # (the dollars and the time beside Claude Code alone's, as the tokens are)
             alone = lambda i: median_of(base, i) if base and s != "claude" else None
+            # (the fresh chats Fewer's plugin started by itself, where the runs' results say)
+            fresh = median_of(v, FRESH)
+            said += "" if fresh is None else "; fresh chats: %g" % fresh
             cells.append("%s%s; %s; %s; %d of %d right; %s" % ("{:,}".format(int(m)), "" if s == "claude" or not mb else " (**%d%%** fewer)" % round(100 * (1 - m / mb)),
                                                                cell(usd, median_of(v, DOLLARS), alone(DOLLARS)), cell(secs, median_of(v, SECONDS), alone(SECONDS)),
                                                                sum(x[1] for x in v), len(v), said))

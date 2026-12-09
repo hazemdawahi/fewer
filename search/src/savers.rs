@@ -553,7 +553,7 @@ mod tests {
         // (every file change through Edit and Write: rewind and the permission rules cover it)
         assert!(main.contains("Change files only with Edit and Write, never with python3 or the shell"), "{main}");
         assert!(main.contains("ToolSearch loads them") && !main.contains("not with fewer on"), "{main}");
-        let worker = worker_agent_text("fewer", false);
+        let worker = worker_agent_text("fewer", false, None);
         assert!(worker.contains("\ntools: Bash, Read, Edit, Write\nomitClaudeMd: true\n---\n"), "{worker}");
         assert!(workflow_agent_text("fewer").contains("\ntools: Bash, Read, Edit, Write, Workflow, Skill\n---\n"));
         // (the split rule, 1.3: one sentence between the agents' types and the handoff, once, the
@@ -622,7 +622,7 @@ mod tests {
         assert!(main.replacen(words, "", 1).contains("then every agent lean: the Agent tool's") && words.len() == 47, "{main}");
         // the worker: without the CLAUDE.md files unless the switch is on (no omitClaudeMd: the
         // agents get the files their session loaded); nothing else changes
-        let (worker_off, worker_on) = (worker_agent_text("fewer", false), worker_agent_text("fewer", true));
+        let (worker_off, worker_on) = (worker_agent_text("fewer", false, None), worker_agent_text("fewer", true, None));
         assert!(worker_off.contains("\ntools: Bash, Read, Edit, Write\nomitClaudeMd: true\n---\n"), "{worker_off}");
         assert!(worker_on.contains("\ntools: Bash, Read, Edit, Write\n---\n") && !worker_on.contains("omitClaudeMd"), "{worker_on}");
         assert_eq!(worker_off.replacen("omitClaudeMd: true\n", "", 1), worker_on);
@@ -631,14 +631,109 @@ mod tests {
         let d = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target").join("test-tmp").join(format!("{}-claude-md", std::process::id()));
         let _ = fs::remove_dir_all(&d);
         for md in [false, true] {
-            write_lean_agent(&d, "fewer", md, &[]).unwrap();
-            assert!(agents_there(&d, "fewer", md, &[]) && !agents_there(&d, "fewer", !md, &[]), "{md}");
-            assert_eq!(fs::read_to_string(worker_agent_file(&d)).unwrap(), worker_agent_text("fewer", md));
+            write_lean_agent(&d, "fewer", md, None, &[]).unwrap();
+            assert!(agents_there(&d, "fewer", md, None, &[]) && !agents_there(&d, "fewer", !md, None, &[]), "{md}");
+            assert_eq!(fs::read_to_string(worker_agent_file(&d)).unwrap(), worker_agent_text("fewer", md, None));
             assert_eq!(fs::read_to_string(lean_agent_file(&d)).unwrap(), main);
             assert_eq!(fs::read_to_string(workflow_agent_file(&d)).unwrap(), workflow_agent_text("fewer"));
-            write_lean_agent(&d, "fewer", !md, &[]).unwrap();
-            assert!(agents_there(&d, "fewer", !md, &[]) && !agents_there(&d, "fewer", md, &[]), "{md}");
-            write_lean_agent(&d, "fewer", md, &[]).unwrap();
+            write_lean_agent(&d, "fewer", !md, None, &[]).unwrap();
+            assert!(agents_there(&d, "fewer", !md, None, &[]) && !agents_there(&d, "fewer", md, None, &[]), "{md}");
+            write_lean_agent(&d, "fewer", md, None, &[]).unwrap();
+            assert!(remove_lean_agent(&d) && !lean_agent_file(&d).exists() && !workflow_agent_file(&d).exists() && !worker_agent_file(&d).exists(), "{md}");
+        }
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn the_helper_model_line_names_the_workers_model() {
+        // `helper_model = <model>` in the store's config: the model fewer's helpers and workflow
+        // agents run on, as it is written (an alias, or a model's id), a `# comment` after it
+        // allowed, the first line counting (a switch's word only as the whole value)
+        for (text, model) in [
+            ("helper_model = haiku\n", "haiku"),
+            ("  helper_model=sonnet  \r\n", "sonnet"),
+            ("helper_model = haiku    # the cheaper one\n", "haiku"),
+            ("helper_model = opus#mine\n", "opus"),
+            ("dna = off\nhelper_model = claude-haiku-4-5-20251001\n", "claude-haiku-4-5-20251001"),
+            ("helper_model = us.anthropic.claude-haiku-4-5-20251001-v1\n", "us.anthropic.claude-haiku-4-5-20251001-v1"),
+            ("helper_model = Haiku\nhelper_model = opus\n", "Haiku"),
+            ("helper_model = inherit\n", "inherit"),
+            ("helper_model = offline\n", "offline"),
+        ] {
+            assert_eq!(worker_model(text).as_deref(), Some(model), "{text:?}");
+        }
+        // never a default, and no model of fewer's own: none with no line, or nothing after its
+        // `=`; none for a word a switch is turned on or off with (a person will write
+        // `helper_model = off`, and `model: off` would break every helper); none for anything but
+        // letters, digits, dots and dashes after a first letter, which goes into an agent's front
+        // matter as it is; none for a key that is not it, or a line the config's readers skip
+        for none in [
+            "",
+            "dna = off\n",
+            "helper_model =\n",
+            "helper_model = # haiku\n",
+            "# helper_model = haiku\n",
+            "helper_model = off\n",
+            "helper_model = OFF # later\n",
+            "helper_model = on\n",
+            "helper_model = yes\n",
+            "helper_model = No\n",
+            "helper_model = true\n",
+            "helper_model = False\n",
+            "helper_model = none\n",
+            "helper_model = NULL\n",
+            "helper_model = off\nhelper_model = haiku\n",
+            "helper_model = claude haiku\n",
+            "helper_model = \"haiku\"\n",
+            "helper_model = 'haiku'\n",
+            "helper_model = haiku: x\n",
+            "helper_model = haiku:latest\n",
+            "helper_model = sonnet[1m]\n",
+            "helper_model = haiku_4\n",
+            "helper_model = a/b\n",
+            "helper_model = hàiku\n",
+            "helper_model = 4-5\n",
+            "helper_model = -haiku\n",
+            "helper_model = .haiku\n",
+            "helper_model = --model\n",
+            "Helper_Model = haiku\n",
+            "helper_model.x = haiku\n",
+            "helper-model = haiku\n",
+            "helper_model: haiku\n",
+            "helper_model haiku\n",
+        ] {
+            assert_eq!(worker_model(none), None, "{none:?}");
+        }
+        // the worker's file: the line the last of its front matter, with the CLAUDE.md switch on
+        // or off, and nothing else changes; without a model no line, so the file is byte for byte
+        // what it was before the switch
+        let front = |t: &str| t.split("---\n").nth(1).unwrap_or_default().to_string();
+        for md in [false, true] {
+            let (plain, haiku) = (worker_agent_text("fewer", md, None), worker_agent_text("fewer", md, Some("haiku")));
+            let before = if md { "" } else { "omitClaudeMd: true\n" };
+            assert!(haiku.contains(&format!("\ntools: Bash, Read, Edit, Write\n{before}model: haiku\n---\n")), "{haiku}");
+            assert!(plain.contains(&format!("\ntools: Bash, Read, Edit, Write\n{before}---\n")) && !front(&plain).contains("model"), "{plain}");
+            assert_eq!(haiku.replacen("model: haiku\n", "", 1), plain);
+        }
+        // only the worker: the main chat's agent and a workflow session's own name no model (a
+        // workflow's agents are workers, so they get the line)
+        let (main, workflow) = (lean_agent_text("fewer", &[]), workflow_agent_text("fewer"));
+        assert!(!front(&main).contains("model") && !front(&workflow).contains("model"), "{main}\n{workflow}");
+        // the files follow the model: there as written only for the same one (the worker's file
+        // alone differs); written back without it; taken out whichever text they have
+        let d = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target").join("test-tmp").join(format!("{}-helper-model", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        for md in [false, true] {
+            write_lean_agent(&d, "fewer", md, Some("haiku"), &[]).unwrap();
+            assert!(agents_there(&d, "fewer", md, Some("haiku"), &[]), "{md}");
+            assert!(!agents_there(&d, "fewer", md, None, &[]) && !agents_there(&d, "fewer", md, Some("sonnet"), &[]) && !agents_there(&d, "fewer", !md, Some("haiku"), &[]), "{md}");
+            assert_eq!(fs::read_to_string(worker_agent_file(&d)).unwrap(), worker_agent_text("fewer", md, Some("haiku")));
+            assert_eq!(fs::read_to_string(lean_agent_file(&d)).unwrap(), main);
+            assert_eq!(fs::read_to_string(workflow_agent_file(&d)).unwrap(), workflow);
+            write_lean_agent(&d, "fewer", md, None, &[]).unwrap();
+            assert!(agents_there(&d, "fewer", md, None, &[]) && !agents_there(&d, "fewer", md, Some("haiku"), &[]), "{md}");
+            assert_eq!(fs::read_to_string(worker_agent_file(&d)).unwrap(), worker_agent_text("fewer", md, None));
+            write_lean_agent(&d, "fewer", md, Some("haiku"), &[]).unwrap();
             assert!(remove_lean_agent(&d) && !lean_agent_file(&d).exists() && !workflow_agent_file(&d).exists() && !worker_agent_file(&d).exists(), "{md}");
         }
         let _ = fs::remove_dir_all(&d);
@@ -1411,6 +1506,29 @@ pub const CLAUDE_MD_SWITCH: &str = "subagents_claude_md";
 /// The command that sets CLAUDE_MD_SWITCH (then " on" or " off"; alone: which it is), as fewer's
 /// screens name it (install.rs, cmd_subagents).
 pub const CLAUDE_MD_COMMAND: &str = "fewer subagents claude-md";
+/// The config line that names the model fewer's helpers and workflow agents run on (1.3):
+/// `helper_model = haiku` in the store's config, written by hand. Never a default: with no line
+/// (or a value worker_model does not take) fewer-worker's file names no model, as before the
+/// switch, and its agents run on the model Claude Code gives them; fewer names no model of its
+/// own. With it, `fewer on`, install and update write fewer-worker's file with a `model:` line
+/// (worker_agent_text). Only that file: the main chat's agent (fewer-lean) and a workflow
+/// session's own (fewer-lean-workflow, whose agents are workers) stay on the chat's model.
+pub const HELPER_MODEL_SWITCH: &str = "helper_model";
+
+/// The model HELPER_MODEL_SWITCH names in the store's config (its text, `config`), as it is
+/// written: its first line's value, a `# comment` after it allowed, as the other switches read
+/// theirs. Taken only when it starts with a letter and holds only ASCII letters, digits, dots and
+/// dashes (an alias such as haiku, or a model's id), since it goes into an agent's front matter as
+/// it is; and never one of the words a switch is turned on or off with (on, off, yes, no, true,
+/// false, none, null, in any case): a person will write `helper_model = off`, and `model: off`
+/// would break every helper. Anything else names no model (None): no line in the file.
+pub fn worker_model(config: &str) -> Option<String> {
+    let settings = crate::store::read_settings(config);
+    let v = crate::config::get(&settings, HELPER_MODEL_SWITCH)?.split('#').next().unwrap_or_default().trim();
+    let named = v.starts_with(|c: char| c.is_ascii_alphabetic()) && v.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-'));
+    let a_switch_word = ["on", "off", "yes", "no", "true", "false", "none", "null"].iter().any(|w| v.eq_ignore_ascii_case(w));
+    (named && !a_switch_word).then(|| v.to_string())
+}
 
 /// Whether the store's config (its text, `config`) turns CLAUDE_MD_SWITCH on (claude_md_switch).
 pub fn claude_md_on(config: &str) -> bool {
@@ -1803,8 +1921,12 @@ pub fn workflow_agent_text(c: &str) -> String {
 /// only for an agent started as a subagent; it does nothing for a session's main agent, such as a
 /// helper's). A subfolder's CLAUDE.md, which Claude Code adds when an agent reads a file there,
 /// comes either way: omitClaudeMd does not stop it (only CLAUDE_CODE_DISABLE_CLAUDE_MDS does).
-pub fn worker_agent_text(c: &str, claude_md: bool) -> String {
-    agent_text(WORKER_AGENT, "fewer: one job", &format!("tools: {WORKER_TOOLS}\n"), if claude_md { "" } else { "omitClaudeMd: true\n" }, &core_rules(c, WORKER_WHO))
+/// With `model` (HELPER_MODEL_SWITCH's, as worker_model takes it) a `model:` line, the last of the
+/// front matter: the model Claude Code runs the agent on. Without one no line, and the file is
+/// byte for byte what it is without the switch.
+pub fn worker_agent_text(c: &str, claude_md: bool, model: Option<&str>) -> String {
+    let more = format!("{}{}", if claude_md { "" } else { "omitClaudeMd: true\n" }, model.map(|m| format!("model: {m}\n")).unwrap_or_default());
+    agent_text(WORKER_AGENT, "fewer: one job", &format!("tools: {WORKER_TOOLS}\n"), &more, &core_rules(c, WORKER_WHO))
 }
 
 /// The lean agent's file in Claude Code's folder.
@@ -1822,22 +1944,24 @@ pub fn worker_agent_file(claude_dir: &Path) -> PathBuf {
     claude_dir.join("agents").join(format!("{WORKER_AGENT}.md"))
 }
 
-/// Each agent's file and its text as this version writes it (`claude_md`: CLAUDE_MD_SWITCH on,
-/// which only the worker's file follows; `left`: the tools the lean agent leaves out, RARE_TOOLS).
-fn agent_files(claude_dir: &Path, c: &str, claude_md: bool, left: &[String]) -> [(PathBuf, String); 3] {
-    [(lean_agent_file(claude_dir), lean_agent_text(c, left)), (workflow_agent_file(claude_dir), workflow_agent_text(c)), (worker_agent_file(claude_dir), worker_agent_text(c, claude_md))]
+/// Each agent's file and its text as this version writes it (`claude_md`: CLAUDE_MD_SWITCH on, and
+/// `model`: the model HELPER_MODEL_SWITCH names, which only the worker's file follows; `left`: the
+/// tools the lean agent leaves out, RARE_TOOLS).
+fn agent_files(claude_dir: &Path, c: &str, claude_md: bool, model: Option<&str>, left: &[String]) -> [(PathBuf, String); 3] {
+    [(lean_agent_file(claude_dir), lean_agent_text(c, left)), (workflow_agent_file(claude_dir), workflow_agent_text(c)), (worker_agent_file(claude_dir), worker_agent_text(c, claude_md, model))]
 }
 
 /// Whether every agent's file is there as this version writes it, with CLAUDE_MD_SWITCH as
-/// `claude_md` says and `left` the tools left out.
-pub fn agents_there(claude_dir: &Path, c: &str, claude_md: bool, left: &[String]) -> bool {
-    agent_files(claude_dir, c, claude_md, left).iter().all(|(p, t)| fs::read_to_string(p).is_ok_and(|a| a == *t))
+/// `claude_md` says, the worker's model as `model` says (HELPER_MODEL_SWITCH) and `left` the tools
+/// left out.
+pub fn agents_there(claude_dir: &Path, c: &str, claude_md: bool, model: Option<&str>, left: &[String]) -> bool {
+    agent_files(claude_dir, c, claude_md, model, left).iter().all(|(p, t)| fs::read_to_string(p).is_ok_and(|a| a == *t))
 }
 
 /// Write the agents' files (a file there that is not fewer's is left alone: an error, and
 /// nothing is written).
-pub fn write_lean_agent(claude_dir: &Path, c: &str, claude_md: bool, left: &[String]) -> Result<(), String> {
-    let files = agent_files(claude_dir, c, claude_md, left);
+pub fn write_lean_agent(claude_dir: &Path, c: &str, claude_md: bool, model: Option<&str>, left: &[String]) -> Result<(), String> {
+    let files = agent_files(claude_dir, c, claude_md, model, left);
     for (p, _) in &files {
         if let Ok(old) = fs::read_to_string(p)
             && !old.contains(LEAN_MARK)
@@ -2245,7 +2369,7 @@ mod lean_tests {
         let d = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target").join("test-tmp").join(format!("{}-lean", std::process::id()));
         let _ = fs::remove_dir_all(&d);
         // the agents' files: written, rewritten, removed; someone else's is left alone
-        write_lean_agent(&d, "fewer", false, &[]).unwrap();
+        write_lean_agent(&d, "fewer", false, None, &[]).unwrap();
         let text = fs::read_to_string(lean_agent_file(&d)).unwrap();
         // (tests through `fewer test`, the same in Bash and PowerShell; ` 2>&1 || true` is Bash's
         // ending for builds and lints, 2026-11-28)
@@ -2256,12 +2380,12 @@ mod lean_tests {
         let wk = fs::read_to_string(worker_agent_file(&d)).unwrap();
         assert!(wk.starts_with("---\nname: fewer-worker\n") && wk.contains("tools: Bash, Read, Edit, Write\nomitClaudeMd: true\n---\n") && wk.contains("You are a helper of Claude Code doing one job") && !wk.contains("mcp ask") && wk.contains("`fewer changes [REV]`") && wk.contains("`fewer read FILE...`") && wk.contains("never write a { with a quote before its } ({'a': 1}, f\"{', '.join(x)}\"): Claude Code asks about such a command") && wk.contains("keep quotes out of an f-string's braces (sep = ', ' then f\"{sep.join(x)}\")") && wk.contains("no $(...) in a command"), "{wk}");
         assert!(wf.contains("tell the agent to read all of them with one `fewer read FILE...`"), "{wf}");
-        assert!(agents_there(&d, "fewer", false, &[]) && !agents_there(&d, "/opt/x/fewer", false, &[]));
-        write_lean_agent(&d, "'/opt/my tools/fewer'", false, &[]).unwrap();
+        assert!(agents_there(&d, "fewer", false, None, &[]) && !agents_there(&d, "/opt/x/fewer", false, None, &[]));
+        write_lean_agent(&d, "'/opt/my tools/fewer'", false, None, &[]).unwrap();
         assert!(fs::read_to_string(lean_agent_file(&d)).unwrap().contains("`'/opt/my tools/fewer' changes [REV]`"));
         assert!(remove_lean_agent(&d) && !lean_agent_file(&d).exists() && !workflow_agent_file(&d).exists() && !worker_agent_file(&d).exists());
         fs::write(lean_agent_file(&d), "---\nname: fewer-lean\n---\nmine\n").unwrap();
-        assert!(write_lean_agent(&d, "fewer", false, &[]).unwrap_err().contains("someone else's agent"));
+        assert!(write_lean_agent(&d, "fewer", false, None, &[]).unwrap_err().contains("someone else's agent"));
         assert!(!workflow_agent_file(&d).exists(), "nothing written when one file is someone else's");
         assert!(!remove_lean_agent(&d) && lean_agent_file(&d).exists());
         // how the rules name fewer: its name when PATH finds this one, else its path

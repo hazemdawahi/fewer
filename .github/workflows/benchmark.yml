@@ -69,6 +69,15 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      # (Headroom's own Python: its README installs it with Python 3.13. update-environment
+      # false: PATH and python3 stay the 3.12 above, the benchmark's and the tasks'; the tools
+      # step below is told where this one is, and builds Headroom's venv from it)
+      - uses: actions/setup-python@v5
+        id: headroom_python
+        if: contains(inputs.setups, 'headroom')
+        with:
+          python-version: "3.13"
+          update-environment: false
       # (the other tools' own needs: Caveman Node.js 22.13 or later, context-mode 24.15 or later;
       # bench.py stops before any run when the node on PATH is older)
       - uses: actions/setup-node@v4
@@ -117,6 +126,8 @@ jobs:
         if: contains(inputs.setups, 'rtk') || contains(inputs.setups, 'caveman') || contains(inputs.setups, 'headroom') || contains(inputs.setups, 'context-mode')
         env:
           BENCH_SETUPS: ${{ inputs.setups }}
+          # (empty without the headroom setup, whose step above is then skipped)
+          BENCH_HEADROOM_PYTHON: ${{ steps.headroom_python.outputs.python-path }}
         run: python3 bench/bench.py tools "$RUNNER_TEMP/bench" "$BENCH_SETUPS"
       - name: Versions
         run: |

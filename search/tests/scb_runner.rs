@@ -1,0 +1,395 @@
+//! The SCBench runner (bench/scb and its workflow, .github/workflows/scbench.yml), as far as it
+//! can be tried without the benchmark itself: no Docker, no harness, no Claude Code, no login.
+//! The starter that runs Claude Code with Fewer in the container, with made-up `fewer` and
+//! `claude` programs (each setup's switches, Claude Code's exit, the plugin's log moved to where
+//! the harness copies it out); what run.sh refuses before it removes or fetches anything; its
+//! Python parts and the workflow's, which cuts the login token out of the results, on made-up
+//! results (the system's python3); and what the files say to each other.
+//!
+//! Everything is made in the target folder's tmp/ (CARGO_TARGET_TMPDIR); each program gets an
+//! environment built from nothing, with HOME a folder there.
+//!
+//! (Mac and Linux: shell scripts, which GitHub's Linux machines run.)
+#![cfg(unix)]
+
+use std::fs;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output, Stdio};
+
+const SYSTEM_PATH: &str = "/usr/bin:/bin";
+// the runner's files, each by its path from the repository's root
+const WORKFLOW: &str = ".github/workflows/scbench.yml";
+const RUN_SH: &str = "bench/scb/run.sh";
+const STARTER: &str = "bench/scb/base/claude-fewer";
+const DOCKERFILE: &str = "bench/scb/base/Dockerfile";
+const AGENT_ALONE: &str = "bench/scb/agents/claude-alone.yaml";
+const AGENT_FEWER: &str = "bench/scb/agents/claude-fewer.yaml";
+const ENVIRONMENT: &str = "bench/scb/environments/scb-base.yaml";
+const MODEL: &str = "bench/scb/models/opus-5.5.yaml";
+/// Where the image keeps the name of its setup, as the starter reads it.
+const SETUP_FILE: &str = "/opt/fewer-setup";
+/// Claude Code's arguments as the harness gives them (its task last, here with two spaces in it).
+const ARGS: [&str; 12] = ["--output-format", "stream-json", "--verbose", "--model", "claude-opus-5-5", "--max-turns", "100", "--permission-mode", "bypassPermissions", "--print", "--", "a task of  two spaces"];
+/// A made-up login (no token of anyone's).
+const LOGIN: &str = "made-up-login-of-this-test-0123";
+
+fn repo(path: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join(path)
+}
+
+fn read(path: &str) -> String {
+    fs::read_to_string(repo(path)).unwrap_or_else(|e| panic!("{path}: {e}"))
+}
+
+fn text(b: &[u8]) -> String {
+    String::from_utf8_lossy(b).into_owned()
+}
+
+/// A new folder of one test's own in the target folder's tmp/.
+fn scratch(name: &str) -> PathBuf {
+    let base = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("scb-{}-{name}", std::process::id()));
+    let _ = fs::remove_dir_all(&base);
+    fs::create_dir_all(&base).unwrap();
+    base
+}
+
+fn put(path: &Path, content: &[u8], mode: u32) {
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, content).unwrap();
+    fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
+}
+
+/// A folder's names, in order.
+fn names(folder: &Path) -> Vec<String> {
+    let mut v: Vec<String> = fs::read_dir(folder).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+    v.sort();
+    v
+}
+
+/// The Python parts of a script: the text between each `<<'EOF'` and its `EOF`.
+fn heredocs(script: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut rest = script;
+    while let Some(i) = rest.find("<<'EOF'\n") {
+        let body = &rest[i + "<<'EOF'\n".len()..];
+        let end = body.find("\nEOF\n").expect("a part's end");
+        out.push(format!("{}\n", &body[..end]));
+        rest = &body[end..];
+    }
+    out
+}
+
+const MADE_UP_FEWER: &str = "#!/bin/sh\necho \"made-up fewer: $*\"\necho \"fewer $*\" >>\"$RECORD\"\n";
+/// A made-up Claude Code: it notes how it was started, answers its last argument (the task) and,
+/// started with a plugin, leaves a plugin's log in Fewer's store as Fewer's plugin does.
+const MADE_UP_CLAUDE: &str = r#"#!/bin/sh
+echo "claude threads=${CLAUDE_CODE_TETHER_LIVE-unset} args: $*" >>"$RECORD"
+for a in "$@"; do last=$a; done
+echo "answer to: $last"
+case "$*" in *--plugin-dir*) printf '[{"at": %s}]' "$NOTE" >"$HOME/.fewer/plugin-log.json" ;; esac
+exit "${CLAUDE_EXIT:-0}"
+"#;
+
+/// A made-up container: the two made-up programs, and the homes the starter is run in.
+struct Container {
+    base: PathBuf,
+}
+
+impl Container {
+    fn new(name: &str) -> Container {
+        let base = scratch(name);
+        put(&base.join("bin").join("fewer"), MADE_UP_FEWER.as_bytes(), 0o755);
+        put(&base.join("bin").join("claude"), MADE_UP_CLAUDE.as_bytes(), 0o755);
+        Container { base }
+    }
+
+    /// One run of the starter in the made-up home `home`, the image's setup file saying `setup`
+    /// (None: no such file), the made-up Claude Code noting `note` and ending with `exit`: what
+    /// the starter gave back, and what the two programs noted in this run. (The starter is run
+    /// from a copy whose only change is where that file is: /opt is the image's.)
+    fn start(&self, setup: Option<&str>, home: &str, note: u32, exit: i32) -> (Output, Vec<String>) {
+        let starter = read(STARTER);
+        assert!(starter.contains(&format!("[ -r {SETUP_FILE} ] && read -r setup <{SETUP_FILE}\n")), "the starter reads {SETUP_FILE}");
+        let file = self.base.join(format!("setup-of-{home}"));
+        let _ = fs::remove_file(&file);
+        if let Some(s) = setup {
+            fs::write(&file, format!("{s}\n")).unwrap();
+        }
+        let copy = self.base.join(format!("claude-fewer-{home}"));
+        fs::write(&copy, starter.replace(SETUP_FILE, &format!("'{}'", file.display()))).unwrap();
+        let home = self.base.join(home);
+        fs::create_dir_all(&home).unwrap();
+        let record = home.join("record");
+        let _ = fs::remove_file(&record);
+        let o = Command::new("/bin/sh")
+            .arg(&copy)
+            .args(ARGS)
+            .env_clear()
+            .env("PATH", format!("{}:{SYSTEM_PATH}", self.base.join("bin").display()))
+            .env("HOME", &home)
+            .env("RECORD", &record)
+            .env("NOTE", note.to_string())
+            .env("CLAUDE_EXIT", exit.to_string())
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        let noted = fs::read_to_string(&record).map(|t| t.lines().map(str::to_string).collect()).unwrap_or_default();
+        (o, noted)
+    }
+}
+
+#[test]
+fn the_starter_runs_the_setup_the_image_was_built_for() {
+    let c = Container::new("starter");
+    let asked = ARGS.join(" ");
+    let answer = "answer to: a task of  two spaces\n".to_string();
+    // default: Fewer turned on, then Claude Code with the harness's own arguments and nothing
+    // more; its output and its exit pass through; no plugin, so no log and nothing moved
+    let (o, noted) = c.start(Some("default"), "default", 1, 0);
+    assert_eq!(noted, ["fewer on".to_string(), format!("claude threads=unset args: {asked}")]);
+    assert_eq!((o.status.code(), text(&o.stdout), text(&o.stderr)), (Some(0), answer.clone(), String::new()));
+    let home = c.base.join("default");
+    assert_eq!(fs::read_to_string(home.join(".fewer").join("scb-on.log")).unwrap(), "made-up fewer: on\n");
+    assert!(!home.join(".fewer").join("config").exists() && !home.join(".claude").exists());
+    let (o, _) = c.start(Some("default"), "default", 1, 7);
+    assert_eq!(o.status.code(), Some(7));
+    // deep: `main_memory = on` in Fewer's config, message threads off, the plugin before the
+    // harness's arguments; the plugin's log moved out of the store, into Claude Code's own
+    // folder for /workspace (the one folder the harness copies out after a checkpoint)
+    let (o, noted) = c.start(Some("deep"), "deep", 1, 0);
+    assert_eq!(noted, ["fewer on".to_string(), format!("claude threads=0 args: --plugin-dir /opt/fewer-plugin {asked}")]);
+    assert_eq!((o.status.code(), text(&o.stdout), text(&o.stderr)), (Some(0), answer.clone(), String::new()));
+    let home = c.base.join("deep");
+    assert_eq!(fs::read_to_string(home.join(".fewer").join("config")).unwrap(), "main_memory = on\n");
+    let logs = home.join(".claude").join("projects").join("-workspace").join("fewer-plugin-log");
+    assert!(!home.join(".fewer").join("plugin-log.json").exists());
+    assert_eq!(names(&logs), ["plugin-log-1.json"]);
+    // the next run of Claude Code (the next checkpoint, or the harness's retry): its own log
+    // under the next number, the first one as it was; a failing exit passes through
+    let (o, _) = c.start(Some("deep"), "deep", 2, 3);
+    assert_eq!((o.status.code(), text(&o.stdout)), (Some(3), answer));
+    assert_eq!(names(&logs), ["plugin-log-1.json", "plugin-log-2.json"]);
+    assert_eq!(fs::read_to_string(logs.join("plugin-log-1.json")).unwrap(), "[{\"at\": 1}]");
+    assert_eq!(fs::read_to_string(logs.join("plugin-log-2.json")).unwrap(), "[{\"at\": 2}]");
+    // no setup named, an empty name, a name it does not know: refused, with nothing started
+    // (never the default in place of what was asked for)
+    for (i, setup) in [None, Some(""), Some("plugin")].into_iter().enumerate() {
+        let home = format!("refused-{i}");
+        let (o, noted) = c.start(setup, &home, 1, 0);
+        assert_eq!((o.status.code(), noted.len(), text(&o.stdout)), (Some(2), 0, String::new()), "{setup:?}");
+        assert!(text(&o.stderr).contains("must say default or deep") && !c.base.join(&home).join(".fewer").exists(), "{setup:?}: {}", text(&o.stderr));
+    }
+    let _ = fs::remove_dir_all(&c.base);
+}
+
+#[test]
+fn run_sh_refuses_before_it_removes_or_fetches_anything() {
+    let base = scratch("refusals");
+    // (run.sh empties its work folder when it starts: this one must stay as it is)
+    let work = base.join("work");
+    put(&work.join("stays"), b"x", 0o644);
+    let run = |args: &[&str], more: &[(&str, &str)]| {
+        let mut c = Command::new("/bin/bash");
+        c.arg(repo(RUN_SH)).args(args).env_clear().env("PATH", SYSTEM_PATH).env("HOME", base.join("home")).env("WORK", &work).stdin(Stdio::null());
+        for (k, v) in more {
+            c.env(k, v);
+        }
+        c.output().unwrap()
+    };
+    let refused = |o: &Output, said: &str| !o.status.success() && o.stdout.is_empty() && text(&o.stderr).contains(said) && names(&work) == ["stays"];
+    let cases: [(&[&str], &str); 7] = [
+        (&[], "alone or fewer"),
+        (&["both"], "side: alone or fewer"),
+        (&["fewer", "0"], "checkpoints: 1 to 8"),
+        (&["fewer", "9"], "checkpoints: 1 to 8"),
+        (&["fewer", "12"], "checkpoints: 1 to 8"),
+        (&["fewer", "all"], "checkpoints: 1 to 8"),
+        (&["fewer", "8", "plugin"], "setup: default or deep"),
+    ];
+    for (args, said) in cases {
+        let o = run(args, &[]);
+        assert!(refused(&o, said), "{args:?}: {:?} {}", o.status, text(&o.stderr));
+    }
+    // what it could run, but without Fewer's programs, then without a login: stopped at each
+    // (the two are never given together here: with both it would go on to fetch the harness)
+    let o = run(&["fewer", "8", "deep"], &[]);
+    assert!(refused(&o, "FEWER_BIN"), "{:?} {}", o.status, text(&o.stderr));
+    let o = run(&["alone", "8", "default"], &[("FEWER_BIN", base.to_str().unwrap())]);
+    assert!(refused(&o, "CLAUDE_CODE_OAUTH_TOKEN"), "{:?} {}", o.status, text(&o.stderr));
+    let _ = fs::remove_dir_all(&base);
+}
+
+#[test]
+fn the_files_agree_with_each_other() {
+    let (run_sh, docker) = (read(RUN_SH), read(DOCKERFILE));
+    // the image's folder: what run.sh puts there is what the Dockerfile copies (and itself)
+    let mut given: Vec<String> = Vec::new();
+    for line in run_sh.lines().filter(|l| !l.starts_with('#')) {
+        if let Some(sources) = line.strip_suffix(" ctx/") {
+            given.extend(sources.split(' ').skip(1).map(|p| p.trim_matches('"').rsplit('/').next().unwrap().to_string()));
+        } else if let Some((_, name)) = line.split_once("ctx/") {
+            given.push(name.to_string());
+        }
+    }
+    given.sort();
+    let mut copied: Vec<String> = docker.lines().filter_map(|l| l.strip_prefix("COPY ")).flat_map(|l| l.rsplit_once(' ').unwrap().0.split(' ').map(str::to_string).collect::<Vec<_>>()).collect();
+    copied.push("Dockerfile".to_string());
+    copied.sort();
+    assert_eq!(given, copied);
+    assert_eq!(given, ["Dockerfile", "claude-fewer", "fewer", "fewer-pack", "fewer-plugin", "fewer-setup"]);
+    // the starter finds the setup's name and the plugin where the image has them
+    let starter = read(STARTER);
+    assert!(docker.contains(&format!("\nCOPY fewer-setup {SETUP_FILE}\n")) && docker.contains("\nCOPY fewer-plugin /opt/fewer-plugin\n") && starter.contains("set -- --plugin-dir /opt/fewer-plugin \"$@\"\n"));
+    assert!(run_sh.contains("printf '%s\\n' \"$setup\" >ctx/fewer-setup\n") && run_sh.contains("case \"$setup\" in default | deep) ;;") && starter.contains("\ndefault | deep) ;;\n"));
+    // the two sides: one agent file each, alike but for the program that starts Claude Code
+    let settings = |path: &str| -> Vec<String> { read(path).lines().filter(|l| !l.trim_start().starts_with('#') && !l.starts_with("binary: ")).map(str::to_string).collect() };
+    assert_eq!(settings(AGENT_ALONE), settings(AGENT_FEWER));
+    assert!(read(AGENT_ALONE).contains("\nbinary: claude\n") && read(AGENT_FEWER).contains("\nbinary: claude-fewer\n"));
+    assert!(read(AGENT_ALONE).contains("\nversion: 2.1.332\n") && read(AGENT_ALONE).contains("\n  net_cost_limit: 7\n"));
+    assert!(run_sh.contains("--agent \"$here/agents/claude-$side.yaml\"") && run_sh.contains("case \"$side\" in alone | fewer) ;;"));
+    // the image run.sh builds is the environment's; the model it names is the model file's
+    assert!(run_sh.contains("\ndocker build -q -t scb-base:local ctx\n") && read(ENVIRONMENT).contains("\n  image: scb-base:local\n") && run_sh.contains("--environment \"$here/environments/scb-base.yaml\""));
+    assert!(run_sh.contains("--model claude_code_oauth/opus-5.5 ") && read(MODEL).contains("\n  - opus-5.5\n") && run_sh.contains("cp \"$here/models/opus-5.5.yaml\" slop-code-bench/configs/models/\n"));
+    // the harness and the problems: each at a commit, never a branch that moves
+    for name in ["harness_commit", "problems_commit"] {
+        let value = run_sh.lines().find_map(|l| l.strip_prefix(&format!("{name}="))).unwrap_or_else(|| panic!("{name}"));
+        assert!(value.len() >= 7 && value.chars().all(|c| c.is_ascii_digit() || ('a'..='f').contains(&c)), "{name}={value}");
+        assert!(run_sh.contains(&format!("checkout -q \"${name}\"\n")), "{name}");
+    }
+}
+
+#[test]
+fn the_workflow_runs_by_hand_and_uploads_only_checked_results() {
+    let flow = read(WORKFLOW);
+    // by hand only: nothing pushed to the repository starts a run that spends
+    let on: Vec<&str> = flow.lines().skip_while(|l| *l != "on:").skip(1).take_while(|l| l.starts_with(' ')).filter(|l| !l.starts_with("   ")).collect();
+    assert_eq!(on, ["  workflow_dispatch:"]);
+    // its two inputs; the setups are the starter's two
+    let head = flow.split("\npermissions:\n").next().unwrap();
+    let inputs: Vec<&str> = head.lines().filter(|l| l.starts_with("      ") && !l.starts_with("       ") && l.ends_with(':')).map(str::trim).collect();
+    assert_eq!(inputs, ["setup:", "checkpoints:"]);
+    assert!(head.contains("\n        type: choice\n        options:\n          - default\n          - deep\n        default: default\n") && head.ends_with("\n        default: \"8\""));
+    // both sides, at the same hour
+    assert!(flow.contains("\n        side: [alone, fewer]\n"));
+    // the login: in three steps' own settings (its check, the run, the clean step), never the
+    // whole job's or the workflow's
+    let login: Vec<&str> = flow.lines().filter(|l| l.contains("secrets.")).collect();
+    assert_eq!(login, ["          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}"; 3]);
+    assert!(!flow.lines().any(|l| l == "env:" || l == "    env:"));
+    // nothing GitHub fills in is written into a script: each such value is a step's variable,
+    // a step's name or the upload's
+    for line in flow.lines().filter(|l| l.contains("${{")) {
+        let l = line.trim_start();
+        assert!(["CLAUDE_CODE_OAUTH_TOKEN: ", "SCB_SETUP: ", "SCB_CHECKPOINTS: ", "SCB_SIDE: ", "FEWER_BIN: ", "- name: ", "name: ", "path: "].iter().any(|p| l.starts_with(p)), "{line}");
+    }
+    assert!(flow.contains("\n        run: bash bench/scb/run.sh \"$SCB_SIDE\" \"$SCB_CHECKPOINTS\" \"$SCB_SETUP\"\n"));
+    // one upload, after the clean step and only when that step went through (also after a run
+    // that failed or was stopped)
+    let at = |what: &str| flow.find(what).unwrap_or_else(|| panic!("{what}"));
+    let (run_at, clean_at, upload_at) = (at("bash bench/scb/run.sh"), at("\n        id: clean\n        if: always()\n"), at("\n      - uses: actions/upload-artifact@v4\n        if: always() && steps.clean.outcome == 'success'\n"));
+    assert!(run_at < clean_at && clean_at < upload_at);
+    assert_eq!((flow.matches("upload-artifact").count(), flow.matches("id: clean").count()), (1, 1));
+    // the folder run.sh writes is the one the clean step reads and the upload takes
+    assert!(read(RUN_SH).contains("\nwork=${WORK:-${RUNNER_TEMP:-/tmp}/scb}\n") && flow.contains("python3 - \"$RUNNER_TEMP/scb/out\" <<'EOF'\n") && flow.contains("\n          path: ${{ runner.temp }}/scb/out\n"));
+}
+
+fn python3() -> Option<&'static str> {
+    ["/usr/bin/python3", "/bin/python3"].into_iter().find(|p| Path::new(p).exists())
+}
+
+/// A Python part run as its script runs it (the login only where `login` gives one).
+fn python(part: &Path, args: &[&str], login: Option<&str>) -> Output {
+    let mut c = Command::new(python3().unwrap());
+    c.arg("-I").arg(part).args(args).env_clear().env("PATH", SYSTEM_PATH).stdin(Stdio::null());
+    if let Some(l) = login {
+        c.env("CLAUDE_CODE_OAUTH_TOKEN", l);
+    }
+    c.output().unwrap()
+}
+
+#[test]
+fn the_python_parts_cut_the_problem_gather_the_logs_and_clean_the_results() {
+    if python3().is_none() {
+        eprintln!("no python3 in /usr/bin or /bin: the SCBench runner's Python parts not run");
+        return;
+    }
+    let base = scratch("python");
+    let of_run_sh = heredocs(&read(RUN_SH));
+    // (the workflow's step is a block of its file, ten spaces in)
+    let flow: String = read(WORKFLOW).lines().map(|l| format!("{}\n", l.strip_prefix("          ").unwrap_or(l))).collect();
+    let of_flow = heredocs(&flow);
+    assert_eq!((of_run_sh.len(), of_flow.len()), (2, 1));
+    let (cut, gather, clean) = (base.join("cut.py"), base.join("gather.py"), base.join("clean.py"));
+    for (file, part) in [(&cut, &of_run_sh[0]), (&gather, &of_run_sh[1]), (&clean, &of_flow[0])] {
+        fs::write(file, part).unwrap();
+    }
+
+    // run.sh's cut: the problem's first checkpoints kept (a made-up file laid out as circuit_eval's)
+    let config = |n: u32| "version: 1\nname: made_up\ncheckpoints:\n".to_string() + &(1..=n).map(|i| format!("  checkpoint_{i}:\n    order: {i}\n")).collect::<String>();
+    for keep in 1..=8 {
+        let file = base.join("config.yaml");
+        fs::write(&file, config(8)).unwrap();
+        let o = python(&cut, &[file.to_str().unwrap(), &keep.to_string()], None);
+        assert!(o.status.success(), "{keep}: {}", text(&o.stderr));
+        assert_eq!(fs::read_to_string(&file).unwrap(), config(keep), "{keep}");
+    }
+
+    // run.sh's gather: each run's plugin log, from where the harness put it with its checkpoint's
+    // files, into out/plugin-log under its checkpoint's name
+    let out = base.join("scb").join("out");
+    let run = out.join("outputs").join("opus-5.5").join("claude_code-just-solve_none_20261209T1500").join("circuit_eval");
+    let logs_of = |checkpoint: &str| run.join(checkpoint).join("agent").join("workspace").join("projects").join("-workspace").join("fewer-plugin-log");
+    put(&logs_of("checkpoint_1").join("plugin-log-1.json"), b"[1]", 0o644);
+    put(&logs_of("checkpoint_2").join("plugin-log-2.json"), b"[2]", 0o644);
+    put(&logs_of("checkpoint_2").join("plugin-log-3.json"), b"[3]", 0o644);
+    put(&run.join("checkpoint_3").join("agent").join("stdout.jsonl"), b"{}\n", 0o644);
+    let gathered = |where_: &Path, side: &str, setup: &str, status: &str| python(&gather, &[where_.to_str().unwrap(), side, setup, status], None);
+    let o = gathered(&out, "fewer", "deep", "0");
+    assert_eq!((o.status.code(), text(&o.stdout), text(&o.stderr)), (Some(0), "plugin logs saved: 3\n".to_string(), String::new()));
+    assert_eq!(names(&out.join("plugin-log")), ["checkpoint_1-plugin-log-1.json", "checkpoint_2-plugin-log-2.json", "checkpoint_2-plugin-log-3.json"]);
+    assert_eq!(fs::read(out.join("plugin-log").join("checkpoint_2-plugin-log-3.json")).unwrap(), b"[3]");
+    // no log anywhere: a deep run that went through fails (nothing shows deep mode was on); a
+    // run that failed by itself, the default setup and Claude Code alone are not judged by it
+    let none = base.join("none").join("out");
+    put(&none.join("outputs").join("x").join("circuit_eval").join("checkpoint_1").join("agent").join("stdout.jsonl"), b"{}\n", 0o644);
+    for (side, setup, status, code) in [("fewer", "deep", "0", 1), ("fewer", "deep", "1", 0), ("fewer", "default", "0", 0), ("alone", "deep", "0", 0)] {
+        let o = gathered(&none, side, setup, status);
+        assert_eq!((o.status.code(), text(&o.stdout)), (Some(code), "plugin logs saved: 0\n".to_string()), "{side} {setup} {status}");
+        assert_eq!(text(&o.stderr).contains("nothing shows that deep mode was on"), code == 1, "{side} {setup} {status}");
+    }
+    assert!(!none.join("plugin-log").exists());
+
+    // the workflow's clean step: the login cut out of every file of the results, as text or as
+    // bytes; a link that points outside them taken away (the upload would follow it)
+    let twice = format!("the end of the log: {LOGIN} and {LOGIN}\n");
+    put(&out.join("run.log"), twice.as_bytes(), 0o644);
+    put(&out.join("run.txt"), b"side: fewer\n", 0o644);
+    put(&out.join("bytes.bin"), &[&[0u8, 255][..], LOGIN.as_bytes(), &[254u8, 0][..]].concat(), 0o644);
+    put(&run.join("checkpoint_3").join("agent").join("stdout.jsonl"), format!("{{\"env\":\"CLAUDE_CODE_OAUTH_TOKEN={LOGIN}\"}}\n").as_bytes(), 0o644);
+    let outside = base.join("outside.txt");
+    put(&outside, format!("not a result: {LOGIN}\n").as_bytes(), 0o644);
+    put(&base.join("outside").join("file"), b"x", 0o644);
+    std::os::unix::fs::symlink(&outside, out.join("link-out")).unwrap();
+    std::os::unix::fs::symlink(base.join("outside"), out.join("link-folder-out")).unwrap();
+    std::os::unix::fs::symlink(out.join("run.txt"), out.join("link-in")).unwrap();
+    std::os::unix::fs::symlink(out.join("nothing-here"), out.join("link-to-nothing")).unwrap();
+    let o = python(&clean, &[out.to_str().unwrap()], Some(LOGIN));
+    let said = text(&o.stdout);
+    assert!(o.status.success(), "{}", text(&o.stderr));
+    assert!(said.contains("::warning::the login token was in 3 of the results' files") && said.contains("::warning::2 of the results' files could not be checked") && !said.contains(LOGIN) && !text(&o.stderr).contains(LOGIN), "{said}");
+    assert_eq!(fs::read_to_string(out.join("run.log")).unwrap(), "the end of the log: (the login token) and (the login token)\n");
+    assert_eq!(fs::read(out.join("bytes.bin")).unwrap(), [&[0u8, 255][..], &b"(the login token)"[..], &[254u8, 0][..]].concat());
+    assert_eq!(fs::read_to_string(run.join("checkpoint_3").join("agent").join("stdout.jsonl")).unwrap(), "{\"env\":\"CLAUDE_CODE_OAUTH_TOKEN=(the login token)\"}\n");
+    assert_eq!(names(&out), ["bytes.bin", "link-in", "link-to-nothing", "outputs", "plugin-log", "run.log", "run.txt"]);
+    // (what the links pointed at outside is as it was, and so is a file without the login)
+    assert!(fs::read_to_string(&outside).unwrap().contains(LOGIN) && base.join("outside").join("file").exists());
+    assert_eq!(fs::read(out.join("plugin-log").join("checkpoint_1-plugin-log-1.json")).unwrap(), b"[1]");
+    // a second pass finds nothing left; no results folder at all (run.sh never started) and no
+    // login set both pass
+    for (folder, login) in [(out.clone(), Some(LOGIN)), (base.join("no-such-folder"), Some(LOGIN)), (out.clone(), None)] {
+        let o = python(&clean, &[folder.to_str().unwrap()], login);
+        assert!(o.status.success() && !text(&o.stdout).contains("::warning::"), "{}: {} {}", folder.display(), text(&o.stdout), text(&o.stderr));
+    }
+    let _ = fs::remove_dir_all(&base);
+}
