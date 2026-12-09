@@ -96,6 +96,17 @@
 // program is run with the same fixed words and what it printed is shown to the person alone, with
 // no request and no turn. What is typed after the name runs nothing, as in the files. Where
 // Fewer's program or its store is not found, the command goes on as its file runs it.
+//
+// Web answers in short (1.3; on with Fewer, `web_short = off` in Fewer's config turns it off):
+// `fewer web` reads nothing in a session a program drives (the VS Code extension, the Agent SDK:
+// their own permission callback it cannot see), so Claude uses WebFetch and WebSearch there and
+// re-reads their whole answers at every later reply. This runs inside Claude Code, after its own
+// permission check: the call goes on first (next), so a rule, the person or a hook refuses it as
+// always and nothing is fetched here; then a long answer of the main chat's call is given as the
+// parts that match the call's question (`fewer hook web-short`, as `fewer web` chooses them),
+// the whole kept in Fewer's store with the command that reads on. A search's links all stay.
+// Only when that is at most half of what Claude would have read; a refused or failed call, a
+// short answer, a form not known here and a helper's call go as they came.
 
 const SH_URL = 'https://github.com/hazemdawahi/fewer/releases/latest/download/install.sh'
 const PS1_URL = 'https://github.com/hazemdawahi/fewer/releases/latest/download/install.ps1'
@@ -314,6 +325,14 @@ export function register(on) {
     // (a helper's own background work ends with the helper)
     if (!e.agentId) backgroundCall(e, answer)
     return answer
+  })
+
+  // Web answers in short: a WebFetch or WebSearch call of the main chat, once Claude Code has
+  // checked and run it as always (next), its long answer given in short (webShort). A helper's
+  // call goes as it came: not every helper has a tool that reads the kept file
+  on('tool.call', { tool: WEB_TOOLS }, async ($, e, next) => {
+    const answer = await next(e)
+    return e.agentId ? answer : webShort($, e, answer)
   })
 
   // Fresh helpers: each helper the main chat starts, its job noted (a fresh one's: its first
@@ -1577,6 +1596,88 @@ function absolute(p) {
 function join(dir, ...names) {
   const sep = dir.includes('\\') && !dir.includes('/') ? '\\' : '/'
   return [dir.replace(/[\\/]+$/, ''), ...names].join(sep)
+}
+
+// ------------------------------------------------------------------ web answers in short
+
+// The tools; from how many characters an answer is long (SHOW_ALL in search/src/web.rs); how long
+// Fewer's program may take; how Claude Code's own note in a WebFetch answer starts (the answer
+// covers a part of the page, or comes from a stored copy)
+const WEB_TOOLS = ['WebFetch', 'WebSearch']
+const WEB_LONG = 6000
+const WEB_MS = 10000
+const WEB_NOTE = '[WebFetch note:'
+
+// A WebFetch or WebSearch call as Claude Code answered it (`answer`: what next(e) resolved to,
+// after its permission check and the tool's own run): a long answer as Fewer's short version of
+// it (`fewer hook web-short`: the parts that match the call's question, between marks the web
+// cannot know, the whole kept in Fewer's store with the command that reads on). As it came: a
+// call refused or failed, an answer that is not long or in a form not known here (one that can
+// be cited, an artifact's, a later part of a page, one with Claude Code's own note), one Fewer's
+// program gives no short version of, and a short version that is not at most half of what the
+// model would have read (a search's links, which all stay, counted); and every answer with Fewer
+// off, `web_short = off` or no program found. Nothing is fetched or searched here
+async function webShort($, e, answer) {
+  try {
+    if (!answer || answer.deny !== undefined || answer.isError || typeof answer.text !== 'string' || answer.text.length < WEB_LONG) return answer
+    const r = answer.result
+    if (!r || typeof r !== 'object') return answer
+    const fetched = e.tool === 'WebFetch' && typeof r.result === 'string' && !r.citable && !r.artifactRead && !e.offset && !r.result.includes(WEB_NOTE)
+    const search = e.tool === 'WebSearch' ? searchParts(r) : null
+    if (!fetched && !search) return answer
+    const text = fetched ? r.result : search.text
+    if (text.length < WEB_LONG || !(await webShortOn($))) return answer
+    const bin = await fewerBin($)
+    if (!bin) return answer
+    const call = { tool: e.tool, question: String((fetched ? e.prompt : e.query) ?? ''), url: fetched ? String(e.url ?? '') : '', text }
+    const ran = await $.process.run([bin, 'hook', 'web-short'], { stdin: JSON.stringify(call), timeoutMs: WEB_MS })
+    const short = ran.exitCode === 0 && ran.stdout?.trim() ? JSON.parse(ran.stdout)?.text : ''
+    const now = Math.max(0, answer.text.length - text.length) + (typeof short === 'string' ? short.length : 0)
+    if (typeof short !== 'string' || !short || now * 2 > answer.text.length) return answer
+    await logNote($, `web answers in short: ${e.tool}, ${answer.text.length} characters given as ${now}`)
+    const result = fetched ? { ...r, result: short } : { ...r, results: [...search.links, short] }
+    return answer.context ? { result, context: answer.context } : { result }
+  } catch {
+    return answer
+  }
+}
+
+// Whether web answers are given in short: with Fewer set up and on, unless its config says
+// `web_short = off` (a # note after the word left out)
+async function webShortOn($) {
+  try {
+    const dir = await store($)
+    const file = dir ? join(dir, 'config') : ''
+    if (!file || !(await $.fs.exists(file))) return false
+    const cfg = await $.fs.read(file)
+    return stateOf(cfg) === 'on' && setting(cfg, 'web_short').split('#')[0].trim().toLowerCase() !== 'off'
+  } catch {
+    return false
+  }
+}
+
+// A WebSearch result in two: its links (every hit's title and address, as they came, without the
+// hits' page texts) and its texts, in their order (what the search wrote; each hit's page text
+// under its title and address). null for a result in a form not known here, and for one whose
+// hits Claude Code may give as search results to cite (page texts, with no plainPageText)
+function searchParts(r) {
+  if (!Array.isArray(r.results)) return null
+  const links = []
+  const texts = []
+  for (const part of r.results) {
+    if (typeof part === 'string') {
+      texts.push(part)
+      continue
+    }
+    if (!part || typeof part !== 'object' || !Array.isArray(part.content)) return null
+    links.push({ ...part, content: part.content.map(({ snippet, ...hit }) => hit) })
+    for (const hit of part.content) {
+      if (typeof hit.snippet !== 'string' || !hit.snippet) continue
+      if (!r.plainPageText) return null
+      texts.push(`${hit.title ?? ''} (${hit.url ?? ''})\n${hit.snippet}`)
+    }
+  }
+  return { links, text: texts.join('\n\n') }
 }
 
 // ------------------------------------------------------------------ Fewer's own slash commands

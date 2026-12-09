@@ -39,6 +39,8 @@
 //!   helper with it. Only a helper the main chat started; outside one it ends at once.
 //! - `fewer hook agent-done` (PostToolUse, the Agent tool): a helper's result that is a handoff
 //!   (its first line) gets fewer's own note to the main chat: start the fresh helper.
+//! - `fewer hook web-short` (run by Fewer's Claude Code plugin, no hook of the settings): a long
+//!   WebFetch or WebSearch answer in short, the whole kept in the store (web::web_short).
 
 use std::ffi::OsString;
 use std::io::Read;
@@ -67,6 +69,7 @@ pub fn cmd_hook(args: Vec<OsString>) -> i32 {
         "agent-size" => agent_size(&input),
         "agent-done" => agent_done(&input),
         "agent-job" => agent_job(&input),
+        "web-short" => crate::web::web_short(&input),
         "start" => start(&input),
         "precompact" => precompact(&input),
         "ahead" => ahead(&input),
@@ -76,7 +79,7 @@ pub fn cmd_hook(args: Vec<OsString>) -> i32 {
             ahead_more(&input, w["ahead-".len()..].parse().unwrap_or(0))
         }
         _ => {
-            eprintln!("usage: fewer hook post-bash|start|precompact|ahead|ahead-2..ahead-5|end|subagent-start|agent-size|agent-done|agent-job  (the hook's JSON on stdin)");
+            eprintln!("usage: fewer hook post-bash|start|precompact|ahead|ahead-2..ahead-5|end|subagent-start|agent-size|agent-done|agent-job|web-short  (the hook's JSON on stdin)");
             return 2;
         }
     };
