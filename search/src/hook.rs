@@ -33,9 +33,10 @@
 //!   get nothing.
 //! - `fewer hook agent-size` (PostToolUse, every tool): a helper's handoff. Claude Code does not
 //!   compact a helper's chat while it works (2.1.332), and every step re-reads all of it; past
-//!   HANDOFF_AT tokens, once, the helper is asked to end its job with a handoff note that tells the
-//!   main chat to start a fresh helper with it. Only a helper the main chat started; outside one
-//!   it ends at once.
+//!   its handoff point (HANDOFF_AT tokens, or HANDOFF_ROOM past its own start where that is more;
+//!   `handoff_at` in fewer's config: a number of tokens for every helper, or off), once, the
+//!   helper is asked to end its job with a handoff note that tells the main chat to start a fresh
+//!   helper with it. Only a helper the main chat started; outside one it ends at once.
 //! - `fewer hook agent-done` (PostToolUse, the Agent tool): a helper's result that is a handoff
 //!   (its first line) gets fewer's own note to the main chat: start the fresh helper.
 
@@ -615,22 +616,55 @@ fn subagent_start(b: &[u8]) -> Option<String> {
     Some(Json::o(vec![("hookSpecificOutput", Json::o(vec![("hookEventName", "SubagentStart".into()), ("additionalContext", lines.into())]))]).to_string())
 }
 
-/// A helper's chat size (tokens) past which it is asked for a handoff: each step re-reads the
-/// whole chat, and one person's workflow agents read a median of 219K a step over 62 steps.
-const HANDOFF_AT: u64 = 100_000;
+/// A helper's chat size (tokens) past which it is asked for a handoff, where its own start does
+/// not move the point (handoff_rule): each step re-reads the whole chat, and one person's workflow
+/// agents read a median of 219K a step over 62 steps. 100,000 before 1.3: one long helper (bench
+/// task A2, twice each, all 12 facts found in every run) read 1.63M and 1.80M tokens at 60K
+/// ($2.21, $2.07) against 2.52M and 2.50M at 100K ($2.09 twice).
+const HANDOFF_AT: u64 = 60_000;
 
-/// The handoff point in use: `handoff_at` in the store's config (tokens, HANDOFF_MIN or more: a
-/// lower one would hand off before a helper does any work), else HANDOFF_AT. `store`: the store's
-/// folder.
-fn handoff_at(store: &std::path::Path) -> u64 {
-    crate::config::get(&crate::config::read(store), "handoff_at")
-        .and_then(|v| v.split('#').next()?.trim().replace(['_', ','], "").parse::<u64>().ok())
-        .filter(|&n| n >= HANDOFF_MIN)
-        .unwrap_or(HANDOFF_AT)
+/// The room a helper has past its own start before its handoff, where that is more than
+/// HANDOFF_AT (tokens): a helper that starts big (many tools, a long job) is not stopped before it
+/// has done any work, to have a fresh one, starting as big, redo it (bench task A1: a fresh
+/// helper redoing work cost 770,142 tokens against 166,709).
+const HANDOFF_ROOM: u64 = 40_000;
+
+/// The lowest handoff point `handoff_at` may set (tokens): a lower one would hand off before a
+/// helper does any work.
+const HANDOFF_MIN: u64 = 30_000;
+
+/// What `handoff_at` in fewer's config says of the handoff point.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum HandoffAt {
+    /// `off`: no helper is asked for a handoff.
+    Off,
+    /// A number of HANDOFF_MIN or more: that many tokens for every helper, whatever its start
+    /// (`handoff_at = 100000`: as before 1.3).
+    Tokens(u64),
+    /// Not set, or anything else: fewer's rule (handoff_rule).
+    Rule,
 }
 
-/// The lowest handoff point `handoff_at` may set (tokens).
-const HANDOFF_MIN: u64 = 30_000;
+/// `handoff_at` in the store's config, read. `store`: the store's folder.
+fn handoff_at(store: &std::path::Path) -> HandoffAt {
+    let settings = crate::config::read(store);
+    let Some(v) = crate::config::get(&settings, "handoff_at").map(|v| v.split('#').next().unwrap_or("").trim()) else {
+        return HandoffAt::Rule;
+    };
+    if v.eq_ignore_ascii_case("off") {
+        return HandoffAt::Off;
+    }
+    match v.replace(['_', ','], "").parse::<u64>() {
+        Ok(n) if n >= HANDOFF_MIN => HandoffAt::Tokens(n),
+        _ => HandoffAt::Rule,
+    }
+}
+
+/// fewer's rule for a helper whose chat started at `start` tokens: its handoff point is
+/// HANDOFF_AT, or HANDOFF_ROOM past its start where that is more.
+fn handoff_rule(start: u64) -> u64 {
+    HANDOFF_AT.max(start.saturating_add(HANDOFF_ROOM))
+}
 
 /// A helper's own chat file: `<the main chat's file, without .jsonl>/subagents/agent-<id>.jsonl`
 /// (Claude Code 2.1.332); a workflow's agent lives under `subagents/workflows/<run>/` instead and
@@ -657,15 +691,8 @@ fn last_size(file: &std::path::Path) -> Option<u64> {
         f.by_ref().take(tail).read_to_end(&mut b).ok()?;
         // (a line cut by the tail's start is not read)
         let body = if from > 0 { &b[b.iter().position(|&c| c == b'\n').map_or(b.len(), |p| p + 1)..] } else { &b[..] };
-        for line in body.split(|&c| c == b'\n').rev() {
-            if !line.windows(7).any(|w| w == b"\"usage\"") {
-                continue;
-            }
-            let Ok(j) = json::parse(line) else { continue };
-            if let Some(u) = j.get("message").and_then(|m| m.get("usage")) {
-                let n = |k: &str| u.get(k).and_then(Json::int).unwrap_or(0).max(0) as u64;
-                return Some(n("input_tokens") + n("cache_read_input_tokens") + n("cache_creation_input_tokens"));
-            }
+        if let Some(n) = body.split(|&c| c == b'\n').rev().find_map(reply_size) {
+            return Some(n);
         }
         if from == 0 {
             break;
@@ -674,8 +701,42 @@ fn last_size(file: &std::path::Path) -> Option<u64> {
     None
 }
 
-/// The note a helper past HANDOFF_AT gets, once: end the job with a handoff the main chat acts on
-/// (the line for it is in the note itself, so the main chat's rules need none).
+/// The size of a chat (tokens) as the reply on one line of its file read it: that reply's input,
+/// cache read and cache written tokens. A line that is no reply: none.
+fn reply_size(line: &[u8]) -> Option<u64> {
+    if !line.windows(7).any(|w| w == b"\"usage\"") {
+        return None;
+    }
+    let j = json::parse(line).ok()?;
+    let u = j.get("message")?.get("usage")?;
+    let n = |k: &str| u.get(k).and_then(Json::int).unwrap_or(0).max(0) as u64;
+    Some(n("input_tokens") + n("cache_read_input_tokens") + n("cache_creation_input_tokens"))
+}
+
+/// A chat's start (tokens): its size as its first reply read it (a helper's rules, its tools and
+/// its job), from the file's head (read in growing heads, a long job being the line before that
+/// reply). A reply that read nothing (an error written in a reply's place) is not the first.
+fn first_size(file: &std::path::Path) -> Option<u64> {
+    let mut f = std::fs::File::open(file).ok()?;
+    let mut b = Vec::new();
+    for head in [64u64 << 10, 1 << 20, 16 << 20] {
+        // (each head goes on from the one before it)
+        let more = head - b.len() as u64;
+        let whole = (f.by_ref().take(more).read_to_end(&mut b).ok()? as u64) < more;
+        // (a line cut by the head's end is not read)
+        let end = if whole { b.len() } else { b.iter().rposition(|&c| c == b'\n').map_or(0, |p| p + 1) };
+        if let Some(n) = b[..end].split(|&c| c == b'\n').find_map(|line| reply_size(line).filter(|&n| n > 0)) {
+            return Some(n);
+        }
+        if whole {
+            break;
+        }
+    }
+    None
+}
+
+/// The note a helper past its handoff point gets, once: end the job with a handoff the main chat
+/// acts on (the line for it is in the note itself, so the main chat's rules need none).
 fn handoff_note(size: u64, kind: &str) -> String {
     format!(
         "fewer: this helper's chat is now about {}K tokens, and every step re-reads all of it. Finish the step you are on, then end your job at once with a handoff note, \
@@ -685,8 +746,9 @@ Then DONE: what is finished, with every file you changed and how; OPEN: what is 
     )
 }
 
-/// `fewer hook agent-size`: a helper past HANDOFF_AT asked, once, for its handoff (its mark kept in
-/// the store's handoffs/ folder). Outside a helper, in a workflow's agent, or under the size: nothing.
+/// `fewer hook agent-size`: a helper past its handoff point asked, once, for its handoff (its mark
+/// kept in the store's handoffs/ folder). Outside a helper, in a workflow's agent, under the
+/// point, or with `handoff_at = off` in fewer's config: nothing.
 fn agent_size(b: &[u8]) -> Option<String> {
     // (the main chat's tool calls run this too: out before any parsing there)
     if !b.windows(10).any(|w| w == b"\"agent_id\"") {
@@ -783,8 +845,15 @@ fn handoff(b: &[u8], marks: &std::path::Path) -> Option<String> {
     let j = json::parse(b).ok()?;
     let id = j.get("agent_id").and_then(Json::str)?;
     let file = helper_chat(j.get("transcript_path").and_then(Json::str)?, id)?;
+    let at = match marks.parent().map_or(HandoffAt::Rule, handoff_at) {
+        HandoffAt::Off => return None,
+        HandoffAt::Tokens(n) => Some(n),
+        HandoffAt::Rule => None,
+    };
     let size = last_size(&file)?;
-    if size < marks.parent().map_or(HANDOFF_AT, handoff_at) {
+    // (by the rule no helper is due under HANDOFF_AT, whatever its start: the file's head is read
+    // only past it)
+    if size < at.unwrap_or(HANDOFF_AT) || (at.is_none() && size < handoff_rule(first_size(&file).unwrap_or(0))) {
         return None;
     }
     let mark = marks.join(id);
@@ -924,21 +993,144 @@ mod tests {
         std::fs::write(helpers.join("agent-big2.jsonl"), chat(130_000)).unwrap();
         assert!(handoff(input("big2").as_bytes(), &marks).is_some());
         assert!(!old.exists() && marks.join("big").exists() && marks.join("big2").exists());
-        // the store's config moves the point: at 60,000 a 70K helper is asked, a 50K one not; a
-        // point under HANDOFF_MIN, or not a number, is not taken
+        // the store's config moves the point: at 100,000 (as before 1.3) a 70K helper is not
+        // asked; by fewer's rule (these helpers start at 1.2K: at 60K) it is, a 50K one not
         std::fs::write(helpers.join("agent-mid.jsonl"), chat(70_000)).unwrap();
+        std::fs::write(d.join("store").join("config"), "handoff_at = 100_000 # mine\n").unwrap();
+        assert_eq!(handoff_at(&d.join("store")), HandoffAt::Tokens(100_000));
         assert_eq!(handoff(input("mid").as_bytes(), &marks), None);
-        std::fs::write(d.join("store").join("config"), "handoff_at = 60_000 # mine\n").unwrap();
-        assert_eq!(handoff_at(&d.join("store")), 60_000);
+        std::fs::remove_file(d.join("store").join("config")).unwrap();
+        assert_eq!(handoff_at(&d.join("store")), HandoffAt::Rule);
         assert_eq!(handoff(input("small").as_bytes(), &marks), None);
         assert!(handoff(input("mid").as_bytes(), &marks).unwrap().contains("about 70K tokens"));
-        for bad in ["handoff_at = 5000\n", "handoff_at = lots\n"] {
-            std::fs::write(d.join("store").join("config"), bad).unwrap();
-            assert_eq!(handoff_at(&d.join("store")), HANDOFF_AT, "{bad}");
-        }
         // the main chat's own tool calls: out before parsing
         assert_eq!(agent_size(br#"{"tool_name":"Read","transcript_path":"/x/s.jsonl"}"#), None);
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// A made-up main chat, its helpers' chats under it and a store beside it, for the handoff.
+    struct HandoffCase(std::path::PathBuf);
+
+    impl HandoffCase {
+        fn new(name: &str) -> HandoffCase {
+            let d = std::path::PathBuf::from("target").join("test-tmp").join(format!("{name}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&d);
+            std::fs::create_dir_all(d.join("proj").join("s1").join("subagents")).unwrap();
+            std::fs::create_dir_all(d.join("store")).unwrap();
+            std::fs::write(d.join("proj").join("s1.jsonl"), "{}\n").unwrap();
+            HandoffCase(d)
+        }
+
+        /// The chat file of the helper `id`.
+        fn chat(&self, id: &str) -> std::path::PathBuf {
+            self.0.join("proj").join("s1").join("subagents").join(format!("agent-{id}.jsonl"))
+        }
+
+        /// The helper `id`'s next tool call, its chat being `lines` and a long tool result after
+        /// them: what the handoff says.
+        fn step(&self, id: &str, lines: &[String]) -> Option<String> {
+            std::fs::write(self.chat(id), format!("{}\n{}\n", lines.join("\n"), user_line(200_000))).unwrap();
+            let main = self.0.join("proj").join("s1.jsonl").to_string_lossy().replace('\\', "\\\\");
+            let input = format!(r#"{{"agent_id":"{id}","agent_type":"Explore","tool_name":"Read","transcript_path":"{main}"}}"#);
+            handoff(input.as_bytes(), &self.0.join("store").join("handoffs"))
+        }
+
+        /// What `handoff_at` says with `text` as fewer's config in the store.
+        fn config(&self, text: &str) -> HandoffAt {
+            std::fs::write(self.0.join("store").join("config"), text).unwrap();
+            handoff_at(&self.0.join("store"))
+        }
+    }
+
+    impl Drop for HandoffCase {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    /// A chat's line of a reply that read `size` tokens in all.
+    fn reply_line(size: u64) -> String {
+        format!(r#"{{"type":"assistant","message":{{"id":"m","usage":{{"input_tokens":3,"cache_read_input_tokens":{},"cache_creation_input_tokens":200,"output_tokens":9}}}}}}"#, size - 203)
+    }
+
+    /// A chat's line of the user's side (a job, a tool's result), its text `len` characters long.
+    fn user_line(len: usize) -> String {
+        format!("{{\"type\":\"user\",\"message\":{{\"content\":\"{}\"}}}}", "x".repeat(len))
+    }
+
+    #[test]
+    fn a_helpers_handoff_point_is_60k_or_40k_past_its_own_start() {
+        assert_eq!((HANDOFF_AT, HANDOFF_ROOM), (60_000, 40_000));
+        for (start, at) in [(0, 60_000), (19_999, 60_000), (20_000, 60_000), (20_001, 60_001), (85_000, 125_000), (u64::MAX, u64::MAX)] {
+            assert_eq!(handoff_rule(start), at, "{start}");
+        }
+        let h = HandoffCase::new("handoff-rule");
+        let chat = |start: u64, now: u64| [user_line(500), reply_line(start), reply_line(now)];
+        // a small start (about 20K on GitHub's clean machine): asked at 60K, not under it
+        assert_eq!(h.step("clean59", &chat(20_000, 59_999)), None);
+        assert!(h.step("clean60", &chat(20_000, 60_000)).unwrap().contains("about 60K tokens"));
+        assert_eq!(first_size(&h.chat("clean60")), Some(20_000));
+        // a big start (85K: many tools, a long job): not at its first tool call, and not at 100K,
+        // 15K of work in, where it was asked before 1.3; at 40K past its start
+        assert_eq!(h.step("first", &[user_line(500), reply_line(85_000)]), None);
+        assert_eq!((first_size(&h.chat("first")), last_size(&h.chat("first"))), (Some(85_000), Some(85_000)));
+        assert_eq!(h.step("big100", &chat(85_000, 100_000)), None);
+        assert_eq!(h.step("big124", &chat(85_000, 124_999)), None);
+        assert!(h.step("big125", &chat(85_000, 125_000)).unwrap().contains("about 125K tokens"));
+        // the start is the first reply's, from the file's head: after a job longer than the first
+        // head read, when that head cuts the reply's line, and after a reply that read nothing
+        // (an error written in a reply's place)
+        assert!(user_line(65_450).len() < 64 << 10 && user_line(65_450).len() + reply_line(85_000).len() > 64 << 10);
+        for (id, job) in [("job300k", 300_000), ("cut", 65_450), ("job2m", 2_000_000)] {
+            assert_eq!(h.step(id, &[user_line(job), reply_line(85_000), reply_line(110_000)]), None, "{id}");
+            assert_eq!(first_size(&h.chat(id)), Some(85_000), "{id}");
+        }
+        let nothing = r#"{"type":"assistant","message":{"id":"e","usage":{"input_tokens":0,"output_tokens":0}}}"#.to_string();
+        assert_eq!(h.step("error", &[user_line(500), nothing, reply_line(85_000), reply_line(110_000)]), None);
+        assert_eq!(first_size(&h.chat("error")), Some(85_000));
+        // no reply in the chat yet: no start, no size, nobody asked
+        assert_eq!(h.step("new", &[user_line(500)]), None);
+        assert_eq!((first_size(&h.chat("new")), last_size(&h.chat("new"))), (None, None));
+        assert_eq!(first_size(&h.chat("none")), None);
+    }
+
+    #[test]
+    fn handoff_at_off_in_the_config_turns_the_handoff_off() {
+        let h = HandoffCase::new("handoff-off");
+        let long = [user_line(500), reply_line(20_000), reply_line(900_000)];
+        for off in ["handoff_at = off\n", "handoff_at = OFF  # no handoffs here\n", "ahead = on\nhandoff_at = off\n"] {
+            assert_eq!(h.config(off), HandoffAt::Off, "{off}");
+            assert_eq!(h.step("long", &long), None, "{off}");
+        }
+        // (no mark is left: with the switch taken out the helper is asked, by the rule)
+        assert!(!h.0.join("store").join("handoffs").exists());
+        assert_eq!(h.config(""), HandoffAt::Rule);
+        assert!(h.step("long", &long).unwrap().contains("about 900K tokens"));
+    }
+
+    #[test]
+    fn a_number_in_handoff_at_is_taken_as_it_is() {
+        let h = HandoffCase::new("handoff-number");
+        let chat = |start: u64, now: u64| [user_line(500), reply_line(start), reply_line(now)];
+        // as before 1.3: 100,000 for every helper, whatever its start (the rule would ask the
+        // first of these at 60K and the second at 125K)
+        assert_eq!(h.config("handoff_at = 100000\n"), HandoffAt::Tokens(100_000));
+        assert_eq!(h.step("small99", &chat(20_000, 99_999)), None);
+        assert!(h.step("small100", &chat(20_000, 100_000)).unwrap().contains("about 100K tokens"));
+        assert_eq!(h.step("big99", &chat(85_000, 99_999)), None);
+        assert!(h.step("big100", &chat(85_000, 100_000)).is_some());
+        // written with _ or , and a comment after it; HANDOFF_MIN the lowest taken
+        for (text, n) in [("handoff_at = 100_000 # as before\n", 100_000), ("handoff_at = 250,000\n", 250_000), ("handoff_at = 30000\n", HANDOFF_MIN)] {
+            assert_eq!(h.config(text), HandoffAt::Tokens(n), "{text}");
+        }
+        assert_eq!(h.step("min29", &chat(20_000, 29_999)), None);
+        assert!(h.step("min30", &chat(20_000, 30_000)).unwrap().contains("about 30K tokens"));
+        // anything else is not taken: fewer's rule
+        for bad in ["handoff_at = 29999\n", "handoff_at = 5000\n", "handoff_at = 0\n", "handoff_at = -60000\n", "handoff_at = 60K\n", "handoff_at = lots\n", "handoff_at = on\n", "other = 1\n", ""] {
+            assert_eq!(h.config(bad), HandoffAt::Rule, "{bad}");
+        }
+        assert_eq!(h.step("rule59", &chat(20_000, 59_999)), None);
+        assert!(h.step("rule60", &chat(20_000, 60_000)).is_some());
     }
 
     #[test]
