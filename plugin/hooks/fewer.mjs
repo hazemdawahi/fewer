@@ -88,6 +88,14 @@
 // the same command as Fewer's README. Then it says what the install left: Fewer installed and on
 // (open a new chat), or what to run. With Fewer there already it says so and names fewer update.
 // To find Fewer it runs `fewer --version` and reads Fewer's config file in its store.
+//
+// Fewer's own slash commands (1.3): /fewer-tokens, /fewer-analyze, /fewer-memory, /fewer-on,
+// /fewer-off and /fewer-subagents-claude-md[-on|-off] are files `fewer install` puts in Claude
+// Code's commands folder; each runs `fewer WORDS` and then has Claude show what it said, a reply
+// that re-reads the whole chat. With this plugin the command's run is answered here: Fewer's
+// program is run with the same fixed words and what it printed is shown to the person alone, with
+// no request and no turn. What is typed after the name runs nothing, as in the files. Where
+// Fewer's program or its store is not found, the command goes on as its file runs it.
 
 const SH_URL = 'https://github.com/hazemdawahi/fewer/releases/latest/download/install.sh'
 const PS1_URL = 'https://github.com/hazemdawahi/fewer/releases/latest/download/install.ps1'
@@ -472,6 +480,17 @@ export function register(on) {
     const text = await install($)
     await refresh($)
     // Printed for the person only: Claude does not read it, and no turn starts
+    return { text, isTextDisplayOnly: true }
+  })
+
+  // Fewer's own slash commands (the names of SLASH): answered here with no model request
+  // (slashRun); where Fewer's program cannot answer, the command goes on as its file in Claude
+  // Code's commands folder runs it
+  on('command.run', { command: /^fewer-(tokens|analyze|off|on|memory|subagents-claude-md(-on|-off)?)$/ }, async ($, e, next) => {
+    const text = await slashRun($, e.command)
+    if (text === null) return next(e)
+    // (fewer on, off and tokens write the line anew)
+    await refresh($)
     return { text, isTextDisplayOnly: true }
   })
 }
@@ -1558,6 +1577,43 @@ function absolute(p) {
 function join(dir, ...names) {
   const sep = dir.includes('\\') && !dir.includes('/') ? '\\' : '/'
   return [dir.replace(/[\\/]+$/, ''), ...names].join(sep)
+}
+
+// ------------------------------------------------------------------ Fewer's own slash commands
+
+// Each command's fixed words after `fewer`, as its file in Claude Code's commands folder runs
+// them (SLASH in search/src/savers.rs); how long the program may take (the token card counts
+// every chat the first time)
+const SLASH = {
+  'fewer-tokens': ['tokens'],
+  'fewer-analyze': ['analyze', '--no-open'],
+  'fewer-off': ['off'],
+  'fewer-on': ['on'],
+  'fewer-memory': ['memory', '--total'],
+  'fewer-subagents-claude-md': ['subagents', 'claude-md'],
+  'fewer-subagents-claude-md-on': ['subagents', 'claude-md', 'on'],
+  'fewer-subagents-claude-md-off': ['subagents', 'claude-md', 'off'],
+}
+const SLASH_MS = 120000
+
+// What `fewer WORDS` printed for a slash command, for the person alone; null where the plugin
+// cannot answer for the command: no such command, Fewer's program not found, no store with a
+// config where the plugin looks (a store given to the install alone is named in the command's
+// own file, not here), or the program could not be run
+async function slashRun($, name) {
+  const words = SLASH[name]
+  if (!words) return null
+  try {
+    const dir = await store($)
+    if (!dir || !(await $.fs.exists(join(dir, 'config')))) return null
+    const bin = await fewerBin($)
+    if (!bin) return null
+    const r = await $.process.run([bin, ...words], { timeoutMs: SLASH_MS })
+    const said = [r.stdout, r.stderr].map((s) => (s ?? '').trimEnd()).filter(Boolean).join('\n')
+    return said || `fewer ${words.join(' ')} printed nothing (exit ${r.exitCode})`
+  } catch {
+    return null
+  }
 }
 
 // ------------------------------------------------------------------ /fewer-install
