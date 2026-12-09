@@ -98,7 +98,12 @@ stand-in on PATH, which prints a stand-in install script (or fails as curl does 
   carries the clearing edit carries the old-thinking edit first (clear_thinking_20251015, keep 1
   thinking turn), none without it, the job finishes right, the plugin's line says the thinking
   turns kept and, once, that the API took the edit; with `main_thinking = two`, the clearing edit
-  alone and one plain note in the plugin's log.
+  alone and one plain note in the plugin's log;
+- whole files in one step (1.3), with `claude -p`: a workflow's agent (agentType 'fewer-worker')
+  whose job asks for its five files whole, together past one output, gets in its first request
+  the parts of them and after them the `fewer read` commands that read them all whole, sent
+  together in one message: every file once, in the job's order, each command's output whole
+  within 28,000 characters; with `ahead = off` neither.
 It prints the Claude Code version it ran.
 """
 import calendar, fcntl, http.server, importlib.util, json, os, queue, re, shlex, shutil, socketserver, ssl, subprocess, sys, threading, time
@@ -281,6 +286,32 @@ def deep_reply(req, headers, size):
     return dict(type="text", text="ok"), "end_turn", usage
 
 
+# (whole files in one step, 1.3: the made-up model of the chats that say WHOLE_MARK. The main chat
+# starts one workflow agent (agentType 'fewer-worker') with WHOLE_JOB, which asks for the
+# WHOLE_FILES files whole and changes none; the agent answers at once. What each request of the
+# agent held: WHOLE_SEEN, the text of its user messages)
+WHOLE_MARK = "PLUGIN-CHECK-WHOLE"
+WHOLE_FILES = ["wl/m%02d.py" % k for k in range(1, 6)]
+WHOLE_JOB = WHOLE_MARK + "-JOB Read " + ", ".join(WHOLE_FILES) + " whole (not with grep) and report the RATE of each. Change no files."
+WHOLE_SEEN = []
+
+
+def whole_reply(req, agent):
+    """The made-up model's reply to a request of WHOLE_MARK's chats: (block, stop)."""
+    msgs = req.get("messages") or []
+    names = [x.get("name") for x in req.get("tools") or []]
+    if agent:
+        blocks = [c for m in msgs if m.get("role") == "user" for c in (m.get("content") if isinstance(m.get("content"), list) else [dict(text=m.get("content") or "")])]
+        WHOLE_SEEN.append(dict(agent=agent, text="\n".join(c.get("text") or "" for c in blocks if isinstance(c, dict))))
+        return dict(type="text", text="WHOLE-REPORT done"), "end_turn"
+    if any(m.get("role") == "assistant" for m in msgs):
+        return dict(type="text", text="ok"), "end_turn"
+    if "WHOLE-WF" in json.dumps(msgs) and "Workflow" in names:
+        script = "export const meta = { name: 'whole', description: 'one agent reads its files whole' }\nconst r = await agent(%s, { agentType: 'fewer-worker', label: 'one' })\nreturn r\n" % json.dumps(WHOLE_JOB)
+        return dict(type="tool_use", id="toolu_01WholeCheckWorkflowCall00001", name="Workflow", input=dict(script=script)), "tool_use"
+    return dict(type="text", text="ok"), "end_turn"
+
+
 # (the made-up commands the API has asked for, each once: ("wait" or "hold", the gate's name))
 BG_SENT = set()
 # (the small chat while work runs: its chat's mark, and the mark of the summary the made-up API
@@ -353,6 +384,16 @@ class Api(http.server.BaseHTTPRequestHandler):
         if DEEP_MARK in body and req.get("messages"):
             block, stop, usage = deep_reply(req, self.headers, len(body))
             mid = "msg_01DeepCheck%06d" % len(DEEP_SEEN)
+            if req.get("stream"):
+                return self.answer(200, "text/event-stream", sse(model, block, stop, usage).replace(b'"id": "msg_plugin"', ('"id": "%s"' % mid).encode()))
+            msg = dict(id=mid, type="message", role="assistant", model=model, content=[block], stop_reason=stop, stop_sequence=None, usage=usage)
+            return self.answer(200, "application/json", json.dumps(msg).encode())
+        # (whole files in one step: its chats answered by whole_reply alone, each reply with an id
+        # of its own)
+        if WHOLE_MARK in body and req.get("messages"):
+            block, stop = whole_reply(req, self.headers.get("x-claude-code-agent-id"))
+            usage = dict(input_tokens=1, output_tokens=1)
+            mid = "msg_01WholeCheck%06d" % len(REQS)
             if req.get("stream"):
                 return self.answer(200, "text/event-stream", sse(model, block, stop, usage).replace(b'"id": "msg_plugin"', ('"id": "%s"' % mid).encode()))
             msg = dict(id=mid, type="message", role="assistant", model=model, content=[block], stop_reason=stop, stop_sequence=None, usage=usage)
@@ -1639,6 +1680,55 @@ ok(code == 0 and reads == list(range(1, DEEP_FILES + 1)) and len(carrying) >= 2 
    and said == ["elephant memory: main_thinking in Fewer's config is not a whole number from 1, so the main chat's old thinking is not cleared"],
    "deep mode's old thinking, main_thinking = two: the clearing edit alone, and one plain note (exit %d, reads %s, edits %s, notes %r)" % (code, reads, [s["kinds"] for s in main], said))
 proxy.shutdown()
+
+# ---------------------------------------------------------------------------- whole files in one step
+# (1.3) A workflow's agent (agentType 'fewer-worker') whose job asks for its five files whole,
+# together past one output (28,000 characters), and changes none, as in bench M2: its first
+# request holds the parts of its files and after them the `fewer read` commands that read them all
+# whole, sent together in one message: every file once, in the job's order, each command's output
+# (run here) whole within 28,000 characters. With `ahead = off` neither is there. Bench M2,
+# 2026-12-08: such an agent read about two of its files with one `fewer read --max 28000` and the
+# rest in a step of its own.
+WHOLE_HEAD = "fewer, before you started: the files your job names are more than the 28,000 characters one output shows; to read them all whole in one step,"
+os.makedirs(os.path.join(proj, "wl"), exist_ok=True)
+for k, name in enumerate(WHOLE_FILES, 1):
+    x, body = k, []
+    for _ in range(300):
+        x = (x * 6364136223846793005 + 1442695040888963407) % 2 ** 64
+        a, b = (x >> 33) % 9973, (x >> 20) % 97
+        body.append(["    net_%d = base + %d\n" % (a, b), "    if seen_%d > %d:\n        seen_%d -= 1\n" % (b, a, b), '    label_%d = "tier %d"\n' % (a, b), "    total = total * %d - %d\n" % (b, a),
+                     '    rows.append(("%d", %d))\n' % (a, b), "    while step_%d < %d:\n        step_%d += 2\n" % (b, a, b)][(x >> 50) % 6])
+    with open(os.path.join(proj, name), "w") as f:
+        f.write("RATE = 0.%d7\n\n\ndef close_%d(rows):\n    return archive(rows)\n\n\ndef fill_%d(base, rows, total):\n%s    return total\n" % (k, k, k, "".join(body)))
+# (autoclear on, as `fewer autoclear` leaves it by default: the plugin reads a workflow agent's job
+# ahead only then, plugin/hooks/fewer.mjs autoOn; and the folder of Fewer's program recorded as
+# an install's, where the plugin finds it, findFewer)
+whole_bin = os.path.join(WORK, "whole-bin")
+os.makedirs(whole_bin)
+try:
+    os.link(SEARCH, os.path.join(whole_bin, "fewer"))
+except OSError:
+    shutil.copy2(SEARCH, os.path.join(whole_bin, "fewer"))
+whole_line = "autoclear = on\ninstall.bin = %s\n" % whole_bin
+for line, given in ((whole_line, True), (whole_line + "ahead = off\n", False)):
+    n = len(WHOLE_SEEN)
+    on_code, _, code, _, _ = window_run("WHOLE-WF " + WHOLE_MARK + " run the workflow", line)
+    text = WHOLE_SEEN[n]["text"] if len(WHOLE_SEEN) > n else ""
+    # (Claude Code's workflow harness indents each line of the agent's job)
+    said = [s.strip() for s in text.splitlines() if s.strip().startswith(WHOLE_HEAD)]
+    parts = text.find("fewer, before you started: the parts of the files your job names")
+    if not given:
+        ok(on_code == 0 and code == 0 and WHOLE_JOB in text and not said and parts < 0, "whole files in one step, ahead = off: the agent's first request holds neither the commands nor the parts (exit %d, %d requests of the agent)" % (code, len(WHOLE_SEEN) - n))
+        continue
+    cmds = re.findall(r"`([^`]*)`", said[0]) if said else []
+    groups = [shlex.split(c.split(" read ", 1)[1].replace("--max 28000 ", "", 1)) for c in cmds if " read " in c]
+    outs = [subprocess.run([SEARCH, "read", "--max", "28000", *g], cwd=proj, env=wenv, capture_output=True, text=True, timeout=120).stdout for g in groups]
+    ok(on_code == 0 and code == 0 and len(said) == 1 and "sent together in one message" in said[0] and 0 <= parts < text.find(said[0]),
+       "whole files in one step: the agent's first request holds the parts, then the commands (exit %d, %d requests of the agent): %r" % (code, len(WHOLE_SEEN) - n, said[:1] or text[-600:]))
+    ok(len(groups) >= 2 and sum(groups, []) == WHOLE_FILES, "whole files in one step: the commands read every file once, in the job's order: %r" % groups)
+    ok(outs and all(len(o) <= 28000 and "read on:" not in o and "did not fit" not in o and all(("== %s (" % f) in o for f in g) for o, g in zip(outs, groups)),
+       "whole files in one step: each command's output shows its files whole within 28,000 characters: %r" % [len(o) for o in outs])
+    print("whole files in one step: %d commands, outputs of %s characters" % (len(groups), [len(o) for o in outs]))
 
 srv.shutdown()
 print("plugin_check: Claude Code %s; claude plugin test: %s; the plugin directory's profile: %s" % (version, tests, directory))
