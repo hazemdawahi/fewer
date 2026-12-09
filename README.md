@@ -144,7 +144,7 @@ Use Claude Code as usual, in any project: it uses Fewer by itself. These are for
 | `fewer autoclear off` / `on` | Long chats: your next message goes to a fresh chat by itself, where you were carried over; long helpers and workflow agents forget their old outputs, elephant memory (Fewer's plugin; on by default) |
 | `fewer threads off` / `on` | Turn Claude Code's message threads off, or back on, so elephant memory can work on long helpers. Opt-in: Fewer never sets it by itself |
 
-In a Claude Code chat: `/fewer-tokens`, `/fewer-analyze`, `/fewer-memory`, `/fewer-off`, `/fewer-on`, `/fewer-subagents-claude-md` (and its `-on`, `-off`).
+In a Claude Code chat: `/fewer-tokens`, `/fewer-analyze`, `/fewer-memory`, `/fewer-off`, `/fewer-on`, `/fewer-subagents-claude-md` (and its `-on`, `-off`). With Fewer's plugin they cost no reply of Claude's.
 
 A smaller start, on by default: every step re-reads each tool's description, so Fewer leaves out
 the Claude Code tools your chats of the last 30 days never used (ScheduleWakeup for `/loop`,

@@ -346,6 +346,23 @@ TASKS["A3M"] = ("Use one helper (a subagent) for this whole job, wait for it, th
 NAMES["A3M"] = "A mock of the repeat review with a perfect memory: notes for 38 files, 2 read again"
 TURNS["A3M"] = "30"
 LONG_AGENTS = LONG_AGENTS + ("A3M",)
+# (not in the main page's numbers) A3, the repeat job itself, where A3M is its mock (fixed
+# 2026-12-09, before any run of it): A2's review asked once (the first pass: a result and a row of
+# its own, A3_FIRST, scored as A2), then bench.py changes two of the 40 files (A3_CHANGED: one more
+# small function in each, with no division, so the right answers stay as they are), then the SAME
+# message again in a fresh chat of the same folder and store, as a person asks again later. The
+# task's numbers are that second pass alone, scored as A2. Claude Code alone reads the 40 files
+# again; Fewer with `remember = on` (fewer-remember) gives the second helper the first one's notes
+# in place of the 38 files whose bytes are as they were. Each pass's result also says what it
+# shows of those notes (pass_facts), and A3's holds both passes side by side (_passes).
+TASKS["A3"] = TASKS["A2"]
+NAMES["A3"] = "The same 40-file review asked again in a fresh chat, 2 files changed since (a repeat job)"
+TURNS["A3"] = TURNS["A2"]
+# (the first pass's name, for its results and its row: not a task, so it is never run by name)
+A3_FIRST = "A3P1"
+NAMES[A3_FIRST] = "The repeat job's first pass: the 40-file review asked once (as A2)"
+A3_CHANGED = ("l03", "l33")
+LONG_AGENTS = LONG_AGENTS + (A3_FIRST, "A3")
 # (not in the main page's numbers) A1L: a MOCK of "learn once": A1's job, but its review part comes
 # with the program a helper would write for it, as if Fewer had kept it from an earlier review of
 # these same files (checked on the made-up project: it prints the right facts); scored as A1
@@ -464,6 +481,12 @@ PLUGIN_SETUPS = PLUGIN_SETUPS + PICK_SETUPS
 COMPACT_SETUPS = ("fewer-compact",)
 PLUGIN_SETUPS = PLUGIN_SETUPS + COMPACT_SETUPS
 ALL_SETUPS = SETUPS + OLD_SETUPS + SHORT_SETUPS + CLEAR_SETUPS + RULES_SETUPS + NOSUB_SETUPS + AUTO_SETUPS + PLUGIN_SETUPS + OTHER_SETUPS
+# "fewer-remember": the plugin's defaults with herd memory (`remember = on`; off unless set): a
+# helper's notes on the files it read whole are kept under the person's own message, and the next
+# helper that gets the same message has them in place of the files whose bytes are as they were.
+# For A3, against fewer-plugin in the same hour. A plugin setup as the others above are.
+REMEMBER_SETUPS = ("fewer-remember",)
+PLUGIN_SETUPS, ALL_SETUPS = PLUGIN_SETUPS + REMEMBER_SETUPS, ALL_SETUPS + REMEMBER_SETUPS
 PROJECT_RULES = """# Working in this repository
 
 Small Python services for pricing, ledgers and reports. Python 3.11, standard library only: do not
@@ -849,7 +872,7 @@ def score(t, res, facts):
             return "the fixes failed" if res.get("_tests_unchanged") else "a test was changed"
         texts = [res.get("result") or ""] + list(reversed(res.get("_replies") or []))
         return next((g for g in (score("L1", dict(result=x), facts) for x in texts) if g == "right"), score("L1", dict(result=texts[0]), facts))
-    if t in ("A2", "A3M"):
+    if t in ("A2", "A3M", A3_FIRST, "A3"):
         # (the report as L1's last message, as A1's, with no fixes before it)
         texts = [res.get("result") or ""] + list(reversed(res.get("_replies") or []))
         return next((g for g in (score("L1", dict(result=x), facts) for x in texts) if g == "right"), score("L1", dict(result=texts[0]), facts))
@@ -1400,6 +1423,159 @@ def old_chat(dest, store, fewer, first_args, env):
     return first
 
 
+# (A3's passes, pass_facts) the words Fewer's notes are asked for with, given with and named as
+# changed with in a helper's first message, and the line they stand under in its reply, lower
+# case (remember.rs: ASK, MARK, for_job, HEAD); a ledger module's file, named; and the line above
+# a file's whole text in what Fewer read ahead (`== FILE (N lines)` and no more: a file shown in
+# outline or in part has more after it, one not shown has `== FILE: ...`)
+NOTES_ASK, NOTES_GIVEN, NOTES_CHANGED = "fewer keeps your notes for the next helper", "fewer remembers this job", "Changed since those notes, so read as the job says: "
+NOTES_HEAD = "notes per file"
+LEDGER_NAMED = re.compile(r"(?<![A-Za-z0-9_])l(\d\d)\.py(?![A-Za-z0-9_])")
+LEDGER_AHEAD = re.compile(r"(?m)^== .*?(?<![A-Za-z0-9_])l(\d\d)\.py \([^()\n]*\)$")
+
+
+def pass_facts(res, store, own):
+    """What one pass of A3 shows of Fewer's notes (REMEMBER), from the store and from the pass's
+    own chats in the runs' Claude Code folder (the main chat's file and its helpers' under it):
+    - _notes: the notes the store holds now (the lines of STORE/notes/*.jsonl; None without a
+      store);
+    - _ledger_read: the ledger modules its Read calls' files and its Bash commands name;
+    - _ledger_ahead: the ledger modules whose whole text Fewer gave before a reply (read-ahead:
+      in a chat's first message, or in what a hook added; a file given in outline is not one);
+    - _ledger_other: its other calls that name the ledger folder (a Bash command with a wildcard,
+      a loop or the folder alone, a Grep, a Glob: they may have read any of its files), each cut
+      at 200 characters, the first 40;
+    - _remember: its helpers' first messages that hold the request for notes (asked) and an
+      earlier helper's notes (given), the modules those notes are of (noted) and the modules named
+      there as changed since (changed), and its helpers that wrote a line `Notes per file:` (wrote).
+    The four from the chats are None when the chats are not found (without a login token: never
+    read from your own Claude Code's)."""
+    notes = None
+    if os.path.isdir(store):
+        notes = 0
+        for fn in glob.glob(os.path.join(glob.escape(store), "notes", "*.jsonl")):
+            with open(fn, encoding="utf-8", errors="replace") as f:
+                notes += sum(1 for line in f if line.strip())
+    out = dict(_notes=notes, _ledger_read=None, _ledger_ahead=None, _ledger_other=None, _remember=None)
+    sid = res.get("session_id")
+    main = glob.glob(os.path.join(glob.escape(own), "projects", "*", glob.escape(sid) + ".jsonl")) if sid and own else []
+    if not main:
+        return out
+    named = lambda text: set("l" + x for x in LEDGER_NAMED.findall(text))
+    read, ahead, other, noted, changed, n = set(), set(), [], set(), set(), dict(asked=0, given=0, wrote=0)
+    for fn in main[:1] + sorted(glob.glob(os.path.join(glob.escape(main[0][:-len(".jsonl")]), "**", "*.jsonl"), recursive=True)):
+        helper, first, wrote = fn != main[0], None, False
+        with open(fn, encoding="utf-8", errors="replace") as f:
+            for line in f:
+                try:
+                    e = json.loads(line)
+                except ValueError:
+                    continue
+                if not isinstance(e, dict):
+                    continue
+                if e.get("type") == "attachment":
+                    ahead |= set("l" + x for x in LEDGER_AHEAD.findall("\n".join(strings(e.get("attachment")))))
+                    continue
+                content = e["message"].get("content") if isinstance(e.get("message"), dict) else None
+                if e.get("type") == "user":
+                    if first is None:
+                        # (a chat's first message: a helper's is its job, with what Fewer added)
+                        first = "\n".join(strings(content))
+                        ahead |= set("l" + x for x in LEDGER_AHEAD.findall(first))
+                        if helper:
+                            n["asked"] += NOTES_ASK in first
+                        if helper and NOTES_GIVEN in first:
+                            n["given"] += 1
+                            # (the notes, one a line `- FILE: NOTE`, then the changed files' names
+                            # in one line, then the request for notes)
+                            block, _, rest = first[first.find(NOTES_GIVEN):].partition(NOTES_CHANGED)
+                            noted |= set("l" + x for x in re.findall(r"(?m)^- \S*?(?<![A-Za-z0-9_])l(\d\d)\.py: ", block.split(NOTES_ASK)[0]))
+                            changed |= named(rest.split("\n")[0])
+                    continue
+                for b in content if isinstance(content, list) else []:
+                    if not isinstance(b, dict):
+                        continue
+                    if b.get("type") == "text" and helper:
+                        # (as remember.rs is_head: the line alone, as a heading or in bold too)
+                        heads = (re.sub(r"[*_#`]", "", x).strip() for x in (b.get("text") or "").splitlines())
+                        wrote = wrote or any((x[:-1] if x.endswith(":") else x).rstrip().lower() == NOTES_HEAD for x in heads)
+                    if b.get("type") != "tool_use":
+                        continue
+                    given = b.get("input") if isinstance(b.get("input"), dict) else dict()
+                    if b.get("name") == "Read":
+                        read |= named(str(given.get("file_path") or ""))
+                    elif b.get("name") == "Bash":
+                        c = str(given.get("command") or "")
+                        read |= named(c)
+                        if "ledger" in re.sub(r"ledger[/\\]l\d\d\.py", "", c):
+                            other.append(c[:200])
+                    elif b.get("name") in ("Grep", "Glob") and any("ledger" in x for x in strings(given)):
+                        other.append(("%s %s" % (b["name"], json.dumps(given)))[:200])
+        n["wrote"] += wrote
+    out.update(_ledger_read=sorted(read), _ledger_ahead=sorted(ahead), _ledger_other=other[:40],
+               _remember=dict(n, noted=sorted(noted), changed=sorted(changed)))
+    return out
+
+
+def pass_row(res):
+    """One pass of A3 in short: its tokens, dollars, time, steps and score, and what it shows of
+    Fewer's notes (pass_facts): the two passes side by side in A3's result (_passes)."""
+    return dict(tokens=tokens(res), dollars=round(cost(res), 4), seconds=res.get("_seconds"), steps=res.get("num_turns"), score=res.get("_score"),
+                notes=res.get("_notes"), read=res.get("_ledger_read"), ahead=res.get("_ledger_ahead"), other=res.get("_ledger_other"), remember=res.get("_remember"))
+
+
+def pass_said(res):
+    """What a pass of A3 shows of Fewer's notes, in a line of the run's own (pass_facts; ? where
+    its chats were not found, - without a store)."""
+    count = lambda x: "?" if x is None else len(x)
+    r = res.get("_remember") or dict()
+    return "notes in the store: %s; notes given to its helpers: %s; ledger files its calls name: %s, given whole ahead: %s, its other calls on the ledger: %s" % (
+        "-" if res.get("_notes") is None else res["_notes"], count(r.get("noted")), count(res.get("_ledger_read")), count(res.get("_ledger_ahead")), count(res.get("_ledger_other")))
+
+
+def first_pass(args, dest, store, env, facts, own, out):
+    """A3's first pass: the task's message run once in the run's folder and store (`args`: as the
+    second pass runs it after this one, a chat of its own), with what a result holds (its time,
+    its helpers and agents, its calls; not the suite's check, which A2's score does not read),
+    what it shows of Fewer's notes (pass_facts) and its score as A2's, saved as a result of its
+    own (`out`: A3_FIRST's, so the report gives it a row); then the files of A3_CHANGED changed in
+    the run's folder, the same way every time: one more small function at the end of each, with
+    no division. None on your plan's usage limit."""
+    t0 = time.time()
+    r, cpu, mb = measured(args, dest, env, 3600)
+    try:
+        res = json.loads(r.stdout)
+    except ValueError:
+        res = {"error": "no JSON from claude", "exit": r.returncode, "stderr": r.stderr[-2000:]}
+    said = (res.get("result") or "") + (res.get("stderr") or "")
+    if (res.get("is_error") or res.get("error")) and any(w in said.lower() for w in LIMIT_WORDS):
+        return None
+    res["_seconds"], res["_cpu_seconds"], res["_peak_mb"] = round(time.time() - t0, 1), cpu, mb
+    res["_compactions"] = compactions_of(res, own)
+    hp = os.path.join(store, "helpers.jsonl")
+    res["_helpers"] = [json.loads(l) for l in open(hp) if l.strip()] if os.path.exists(hp) else []
+    pl = os.path.join(store, "plugin-log.json")
+    try:
+        res["_plugin_log"] = json.load(open(pl)) if os.path.exists(pl) else None
+    except ValueError:
+        res["_plugin_log"] = "unreadable"
+    res["_agents"] = agents_of(res, own)
+    res["_replies"] = replies_text(res, own)
+    res["_calls"] = calls_of(res, own) if own else None
+    res.update(pass_facts(res, store, own))
+    res["_score"] = score(A3_FIRST, res, facts) if not res.get("error") else "error: %s" % res["error"]
+    os.makedirs(os.path.dirname(out), exist_ok=True)
+    with open(out, "w") as f:
+        json.dump(res, f, indent=1)
+    print("%-12s %-8s %s tokens, %s steps, %.0f s, answer: %s; %s" % (os.path.basename(out)[:-len(".json")], "", "{:,}".format(tokens(res)), res.get("num_turns"), res["_seconds"],
+                                                                 res["_score"], pass_said(res)), flush=True)
+    if not res.get("error"):
+        for tag in A3_CHANGED:
+            with open(os.path.join(dest, "ledger", tag + ".py"), "a", newline="\n") as f:
+                f.write("\n\ndef audit_%s(rows):\n    return len(rows)\n" % tag)
+    return res
+
+
 def claude_version(claude):
     """Claude Code's version, as `claude --version` says it ("2.1.332")."""
     r = subprocess.run([claude, "--version"], capture_output=True, text=True, timeout=60)
@@ -1640,6 +1816,8 @@ def run(work, argv):
         die("fewer-auto is for the workday only: --tasks L3")
     if any(s in RULES_SETUPS for s in setups) and not claude_md:
         die("fewer-rules needs a project with a CLAUDE.md for its agents to load: add --claude-md")
+    if "A3" in tasks and any(s in OLD_SETUPS for s in setups):
+        die("A3 asks again in a fresh chat: not with fewer-old, which reopens an old one")
     # (M2 reads L1's files: made with the long tasks')
     long = any(t in LONG or t in ("M2",) + LONG_AGENTS for t in tasks)
     claude = shutil.which("claude") or die("Claude Code (claude) is not on PATH")
@@ -2075,6 +2253,9 @@ def run_all(work, tasks, runs, setups, model, claude, fewer, project, facts):
                         if s == "fewer-deep":
                             with open(os.path.join(store, "config"), "a") as f:
                                 f.write("main_memory = on\n")
+                        if s in REMEMBER_SETUPS:
+                            with open(os.path.join(store, "config"), "a") as f:
+                                f.write("remember = on\n")
                     if s in OLD_SETUPS:
                         # (the chat begun with Fewer off, then Fewer on again: the task reopens it)
                         first = old_chat(dest, store, fewer, args[:1] + ["-p", WARMUP] + args[3:], env)
@@ -2095,6 +2276,17 @@ def run_all(work, tasks, runs, setups, model, claude, fewer, project, facts):
                         os.makedirs(store, exist_ok=True)
                         allow += other_setup(s, work, store, args, env)
                     args += ["--allowedTools", *allow]
+                before = None
+                if t == "A3":
+                    # (the first pass, saved apart as A3_FIRST's result: the same message once in
+                    # this folder and store, then two files changed. What follows is the second
+                    # pass alone, the same message in a fresh chat; none after a first that failed)
+                    before = first_pass(args, dest, store, env, facts, clean_claude(work).get("CLAUDE_CONFIG_DIR"), os.path.join(work, "results", "%s-%s-%d.json" % (A3_FIRST, s, rep)))
+                    if before is None:
+                        print("%s: stopped: your plan's usage limit. Run again later: it goes on from here." % name, flush=True)
+                        return 3
+                    if before.get("error"):
+                        msgs = []
                 t0 = time.time()
                 parts, res, took = [], {}, dict(cpu=None, mb=None)
                 if t in ("L3", "W1"):
@@ -2162,6 +2354,12 @@ def run_all(work, tasks, runs, setups, model, claude, fewer, project, facts):
                                            thrash=any(c["thrash"] for c in comp)) if comp else None
                 hp = os.path.join(store, "helpers.jsonl")
                 res["_helpers"] = [json.loads(l) for l in open(hp) if l.strip()] if os.path.exists(hp) else []
+                if before is not None:
+                    # (A3: the first pass's helper runs are in its own result; and a first pass
+                    # that failed had no second)
+                    res["_helpers"] = res["_helpers"][len(before["_helpers"]):]
+                    if before.get("error"):
+                        res["error"] = "the first pass failed: %s" % before["error"]
                 # (what Fewer's plugin noted when it could not help an agent: plugin-log.json)
                 pl = os.path.join(store, "plugin-log.json")
                 try:
@@ -2185,6 +2383,14 @@ def run_all(work, tasks, runs, setups, model, claude, fewer, project, facts):
                 if s in OTHERS:
                     res["_tool"] = OTHERS[s]
                 res["_score"] = score(t, res, facts) if not res.get("error") else "error: %s" % res["error"]
+                if before is not None:
+                    # (A3: what the second pass shows of Fewer's notes, and both passes side by
+                    # side; a plugin log the second pass added nothing to is the first's)
+                    res.update(pass_facts(res, store, own))
+                    if res["_plugin_log"] == before["_plugin_log"]:
+                        res["_plugin_log"] = None
+                    res["_passes"] = [pass_row(before), pass_row(res)]
+                    print("%-12s %-8s the second pass: %s" % (name, "", pass_said(res)), flush=True)
                 os.makedirs(os.path.dirname(out), exist_ok=True)
                 with open(out, "w") as f:
                     json.dump(res, f, indent=1)

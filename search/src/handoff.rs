@@ -130,7 +130,7 @@ fn fewer_reads(command: &str) -> Vec<String> {
 }
 
 /// The last `max` bytes of a file, from its first whole line.
-fn end_of_file(path: &Path, max: u64) -> Option<Vec<u8>> {
+pub(crate) fn end_of_file(path: &Path, max: u64) -> Option<Vec<u8>> {
     let mut f = std::fs::File::open(path).ok()?;
     let len = f.metadata().ok()?.len();
     let start = len.saturating_sub(max);
@@ -186,18 +186,26 @@ pub fn tail_of(path: &Path) -> Option<Tail> {
 
 /// tail_of for a transcript's text.
 pub fn tail_in(text: &[u8]) -> Option<Tail> {
-    tail(text, false)
+    tail(text, false, (FILES, READS))
 }
 
 /// What the end of a helper's own chat says (its file under the main chat's subagents/ folder,
 /// every line of it off the main thread), the files it read too.
 pub fn helper_tail(path: &Path) -> Option<Tail> {
-    tail(&end_of_file(path, TAIL_BYTES)?, true)
+    tail(&end_of_file(path, TAIL_BYTES)?, true, (FILES, READS))
+}
+
+/// helper_tail with bounds of the caller's: the newest `files` files it changed and the newest
+/// `reads` it read (remember.rs: every file of a long review is checked against what its helper
+/// read and changed, where a card or a record shows only the newest few).
+pub fn helper_tail_within(path: &Path, files: usize, reads: usize) -> Option<Tail> {
+    tail(&end_of_file(path, TAIL_BYTES)?, true, (files, reads))
 }
 
 /// tail_in's work; with `helper` the text is a helper's own chat (helper_tail): its lines, all off
-/// the main thread, are read, and the files it read are kept too.
-fn tail(text: &[u8], helper: bool) -> Option<Tail> {
+/// the main thread, are read, and the files it read are kept too. `most`: the files changed and
+/// the files read that are kept, the newest.
+fn tail(text: &[u8], helper: bool, most: (usize, usize)) -> Option<Tail> {
     let mut t = Tail::default();
     for l in text.split(|&c| c == b'\n') {
         let Ok(s) = std::str::from_utf8(l) else { continue };
@@ -273,9 +281,9 @@ fn tail(text: &[u8], helper: bool) -> Option<Tail> {
         }
     };
     keep(&mut t.said, SAID);
-    keep(&mut t.files, FILES);
+    keep(&mut t.files, most.0);
     keep(&mut t.commands, COMMANDS);
-    keep(&mut t.reads, READS);
+    keep(&mut t.reads, most.1);
     Some(t)
 }
 

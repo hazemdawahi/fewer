@@ -92,6 +92,16 @@ Explore and Plan helpers, which never edit, read files with `fewer read` (one ca
 file, nothing lost) instead of reading them whole with Read, and a helper whose job names files
 gets the parts of them its job asks about first.
 
+## Fewer's slash commands with no reply of Claude's
+
+`/fewer-tokens`, `/fewer-analyze`, `/fewer-memory`, `/fewer-on`, `/fewer-off` and
+`/fewer-subagents-claude-md` (with its `-on` and `-off`) are commands Fewer's install adds to
+Claude Code. Without the plugin each one runs Fewer and then has Claude show what it said, which
+is a reply that re-reads the whole chat. With the plugin, Fewer's own program answers: what it
+printed is shown to you alone, no request goes to the model and no turn starts. Words typed
+after the command's name run nothing. Where Fewer's program or its folder is not found, the
+command runs as before.
+
 ## What `/fewer-install` runs
 
 It shows the command first, asks yes or no, and runs it only after your yes. On Mac and Linux:
@@ -155,6 +165,9 @@ looks for an organization's managed settings first, and where they are, it adds 
 `/fewer-install` looks for Fewer first: it runs `fewer --version` from your PATH and from where
 Fewer is usually put, and reads Fewer's settings file (`config` in Fewer's folder) to see whether
 Fewer is on. It runs the install only after your yes.
+
+For Fewer's slash commands it runs Fewer's program with that command's own fixed words
+(`fewer tokens`, `fewer on` and so on), found the same way, and shows what it printed.
 
 The plugin sends nothing anywhere: it makes no network call and collects nothing. Only
 `/fewer-install`, after your yes, downloads Fewer from GitHub. The plugin itself changes none of

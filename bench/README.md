@@ -78,6 +78,12 @@ one at a time and answers questions on them, its own chat growing for some 60 st
 `--tasks A1` in a new folder. It is checked like the bug fixes (the whole suite passes, no test
 changed) and like the 40-file review (every module and answer).
 
+To measure a repeat job (A3: the 40-file review asked once, then `bench.py` changes two of the files
+and the same message is asked again in a fresh chat; each pass has its own row), add `--tasks A3` in
+a new folder. `fewer-remember` is Fewer's plugin with `remember = on` (a helper's notes on the files
+it read are kept, and the next helper with the same job gets them in place of the unchanged files):
+`--setups claude,fewer-plugin,fewer-remember`.
+
 To see what rules in every agent cost, give the project a CLAUDE.md (`--claude-md`, about 3 KB,
 every setup alike) and add `fewer-rules` (Fewer with `subagents_claude_md = on`: its agents load the
 CLAUDE.md too, as Claude Code's own agents always do):

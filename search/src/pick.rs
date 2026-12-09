@@ -1,8 +1,10 @@
-//! PICK (1.3, step 2 of the elephant's loop; part one: not given to a helper's job yet). Of a
-//! file a helper still has to read, a program marks the lines that matter for the helper's job
-//! and only those go in: each with its number and the definition around it, the lines not shown
-//! named by their range, with the definitions in them (the file's outline) and the command that
-//! shows them. Exact rules, no model, no network; the same job and text give the same bytes.
+//! PICK (1.3, step 2 of the elephant's loop). Of a file a helper still has to read, a program
+//! marks the lines that matter for the helper's job and only those go in: each with its number
+//! and the definition around it, the lines not shown named by their range, with the first
+//! definitions in them (the file's outline) and the command that shows them. Exact rules, no
+//! model, no network; the same job and text give the same bytes. Read-ahead gives a helper that
+//! only reads the files of its job this way (ahead.rs pick_ahead) when Fewer's config says
+//! `pick = on`; without that line a helper's job gets what it got before PICK.
 //!
 //! What matters is what the job's own words name (parts::terms_of): its names (RATE,
 //! settle_batch, archive()) as whole words, and the code its plain words stand for (divide: `/`,
@@ -12,7 +14,6 @@
 //! cannot tell what matters the file goes in whole, as today (Picked::Whole): a job with no
 //! term, a job that asks about the file as a whole (summarize, explain, refactor), a file with
 //! no definition or heading to go by, a short file, a file most of whose lines would be shown.
-#![allow(dead_code)] // (until part two gives a helper's job its picks)
 
 use crate::outline::Kind;
 
@@ -26,8 +27,8 @@ pub enum Picked {
     Lines { view: String, shown: usize, total: usize },
 }
 
-/// The line before the picked files of a helper's job (once a job, for part two).
-pub const HEAD: &str = "fewer, before you started: of the files your job names, the lines that hold its terms, exact and current, each numbered, with the definition around each. A line in brackets names lines not shown (none of them holds a term), the definitions in them with their lines, and the command that shows them. Use these as your own reads.";
+/// The line before the picked files of a helper's job (once a job: ahead.rs pick_ahead).
+pub const HEAD: &str = "fewer, before you started: of the files your job names, the lines that hold its terms, exact and current (secrets hidden), each numbered, with the definition around each. A line in brackets names lines not shown (none of them holds a term), the first definitions in them with their lines, and the command that shows them; a file with no such line is whole, unless its own line says otherwise. Use these as your own reads.";
 
 /// The lines of `text` (the file `name`, as the view names it) that matter for `job`.
 pub fn pick(job: &str, name: &str, text: &str) -> Picked {
@@ -122,19 +123,28 @@ pub fn pick(job: &str, name: &str, text: &str) -> Picked {
         while i < n && !keep[i] {
             i += 1;
         }
-        // (lines a + 1 to i are not shown: the definitions that start in them, by their lines)
+        // (lines a + 1 to i are not shown: the definitions that start in them, by their lines,
+        // the first NAMED of them by name and the rest counted)
         let defs: Vec<String> = items.iter().filter(|it| it.depth <= 1 && it.line as usize > a && it.line as usize <= i).map(|it| format!("{} {}-{}", name_of(&it.text, kind), it.line, it.end)).collect();
         view.push_str(&format!("({}-{} not shown: fewer read --from {} {file}", a + 1, i, a + 1));
         if !defs.is_empty() {
             view.push_str("; ");
-            view.push_str(&defs.join(", "));
+            view.push_str(&defs[..defs.len().min(NAMED)].join(", "));
+            if defs.len() > NAMED {
+                view.push_str(&format!(", and {} more", defs.len() - NAMED));
+            }
         }
         view.push_str(")\n");
     }
     Picked::Lines { view, shown, total: n }
 }
 
-/// The job's terms as a view names them (once a job, for part two).
+/// The most definitions a line in brackets names of the lines it does not show: the first ones,
+/// then how many more there are (read's outline of many files names as many of a file's, read.rs
+/// OUTLINE_NAMES).
+const NAMED: usize = 6;
+
+/// The job's terms as a view names them (once a job, before its picked files).
 pub fn terms_said(job: &str) -> String {
     let m = marks_of(job);
     m.names.iter().map(String::as_str).chain(m.code.iter().copied()).collect::<Vec<_>>().join(", ")
@@ -292,6 +302,12 @@ fn quote(name: &str) -> String {
     } else {
         format!("'{}'", name.replace('\'', "'\\''"))
     }
+}
+
+/// The line of a file that a view of picked files does not show (its lines do not fit the room
+/// left), with the command that shows it.
+pub fn not_shown(name: &str) -> String {
+    format!("== {name}: not shown, past this view's room (fewer read {})\n", quote(name))
 }
 
 #[cfg(test)]
@@ -495,5 +511,47 @@ mod tests {
         assert!(include_str!("read.rs").contains("usage: fewer read [--from LINE]"));
         let Picked::Lines { view, .. } = pick(T9, "my calc/n05.py", &text) else { panic!("not picked") };
         assert!(view.contains(" not shown: fewer read --from ") && view.contains(" 'my calc/n05.py'"), "{view}");
+    }
+
+    #[test]
+    fn a_line_in_brackets_names_the_first_definitions_and_counts_the_rest() {
+        // (one line with a term, then 60 pieces of plain code: the lines not shown hold far more
+        // definitions than one line names)
+        let name = "calc/n08.py";
+        let text = module("MAX_BATCH = 384\n", 60, 2);
+        let (view, _) = picked(T9, name, &text);
+        let items = crate::outline::outline(text.as_bytes(), crate::outline::kind_of(name));
+        let mut counted = 0;
+        for l in view.lines().filter(|l| l.starts_with('(')) {
+            let (a, b) = l[1..].split(' ').next().unwrap().split_once('-').unwrap();
+            let (a, b): (u64, u64) = (a.parse().unwrap(), b.parse().unwrap());
+            // the definitions that start in the lines not shown, by this test's own count
+            let inside: Vec<&crate::outline::Item> = items.iter().filter(|it| it.depth <= 1 && it.line >= a && it.line <= b).collect();
+            let said = l.strip_suffix(')').unwrap().split_once("; ").map_or("", |(_, s)| s);
+            let (named, more) = match said.rsplit_once(", and ") {
+                Some((named, more)) => (named, more.strip_suffix(" more").unwrap().parse::<usize>().unwrap()),
+                None => (said, 0),
+            };
+            let named: Vec<&str> = named.split(", ").filter(|s| !s.is_empty()).collect();
+            // (the first NAMED of them, each with its own lines, then the count of the rest: the
+            // names and that count are all of them)
+            assert_eq!(named.len(), inside.len().min(NAMED), "{l}");
+            assert_eq!(named.len() + more, inside.len(), "{l}");
+            for (said, it) in named.iter().zip(&inside) {
+                assert!(said.ends_with(&format!(" {}-{}", it.line, it.end)), "{said}: {l}");
+            }
+            if more > 0 {
+                assert_eq!(named.len(), NAMED, "{l}");
+                counted += 1;
+            }
+        }
+        assert!(counted > 0, "{view}");
+        assert_eq!(NAMED, 6);
+    }
+
+    #[test]
+    fn a_file_not_shown_is_named_with_the_command_that_shows_it() {
+        assert_eq!(not_shown("calc/n05.py"), "== calc/n05.py: not shown, past this view's room (fewer read calc/n05.py)\n");
+        assert_eq!(not_shown("my calc/n05.py"), "== my calc/n05.py: not shown, past this view's room (fewer read 'my calc/n05.py')\n");
     }
 }

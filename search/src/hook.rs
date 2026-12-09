@@ -669,7 +669,7 @@ fn handoff_rule(start: u64) -> u64 {
 /// A helper's own chat file: `<the main chat's file, without .jsonl>/subagents/agent-<id>.jsonl`
 /// (Claude Code 2.1.332); a workflow's agent lives under `subagents/workflows/<run>/` instead and
 /// has none here.
-fn helper_chat(main: &str, id: &str) -> Option<std::path::PathBuf> {
+pub(crate) fn helper_chat(main: &str, id: &str) -> Option<std::path::PathBuf> {
     if id.is_empty() || !id.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_') {
         return None;
     }
@@ -761,6 +761,14 @@ fn agent_size(b: &[u8]) -> Option<String> {
 /// gets fewer's note to the main chat (handed_off); any other result: nothing, before parsing.
 fn agent_done(b: &[u8]) -> Option<String> {
     if !b.windows(HANDOFF_LINE.len()).any(|w| w == HANDOFF_LINE.as_bytes()) {
+        // (REMEMBER, only with `remember = on` in fewer's config: the notes of a helper's reply
+        // kept for the same message asked again, remember.rs keep_reply; nothing is said)
+        if let Ok(home) = crate::store::home()
+            && crate::remember::on(&home)
+            && let Ok(j) = json::parse(b)
+        {
+            crate::remember::keep_reply(&j, &home, crate::times::now_ms());
+        }
         return None;
     }
     handed_off(b)
@@ -797,10 +805,14 @@ fn agent_job(b: &[u8]) -> Option<String> {
 fn job_for(j: &Json, store: Option<&std::path::Path>, ahead: impl FnOnce(&str, &str, &str) -> Option<String>) -> Option<String> {
     with_recipe(j, |job, mode, kind| {
         let earlier = store.and_then(|s| earlier_helper(j, job, s));
-        match (earlier, ahead(job, mode, kind)) {
-            (Some(e), Some(a)) => Some(format!("{e}\n\n{a}")),
-            (e, a) => e.or(a),
-        }
+        // (REMEMBER, only with `remember = on` in fewer's config: an earlier helper's notes on the
+        // job's files in place of the files, before read-ahead's view, which leaves those files out)
+        let (notes, view) = match store.and_then(|s| crate::remember::for_helper(j, job, s)) {
+            Some((text, noted)) => (Some(text), crate::remember::with_noted(noted, || ahead(job, mode, kind))),
+            None => (None, ahead(job, mode, kind)),
+        };
+        let parts: Vec<String> = [earlier, notes, view].into_iter().flatten().collect();
+        (!parts.is_empty()).then(|| parts.join("\n\n"))
     })
 }
 
@@ -899,6 +911,18 @@ fn with_recipe(j: &Json, ahead: impl FnOnce(&str, &str, &str) -> Option<String>)
     Some(Json::o(vec![("hookSpecificOutput", Json::o(vec![("hookEventName", "PreToolUse".into()), ("updatedInput", Json::Obj(fields))]))]).to_string())
 }
 
+/// The text of a helper's result (`resp`: the Agent tool's tool_response in PostToolUse's input).
+pub(crate) fn result_text(resp: &Json) -> String {
+    match resp {
+        Json::Str(s) => s.clone(),
+        _ => match resp.get("content") {
+            Some(Json::Arr(parts)) => parts.iter().filter_map(|p| p.get("text").and_then(Json::str)).collect::<Vec<_>>().join("\n"),
+            Some(c) => c.str().unwrap_or("").to_string(),
+            None => String::new(),
+        },
+    }
+}
+
 /// The main chat, as a helper's result comes back as a handoff: told by fewer itself (a hook's
 /// context, not the helper's own words, which Claude Code may hand on as a finding) to start the
 /// fresh helper the note asks for.
@@ -909,15 +933,7 @@ fn handed_off(b: &[u8]) -> Option<String> {
     }
     // (a handoff only when the result starts with its line: a helper working on fewer's own text
     // may quote it anywhere else)
-    let resp = j.get("tool_response")?;
-    let text = match resp {
-        Json::Str(s) => s.clone(),
-        _ => match resp.get("content") {
-            Some(Json::Arr(parts)) => parts.iter().filter_map(|p| p.get("text").and_then(Json::str)).collect::<Vec<_>>().join("\n"),
-            Some(c) => c.str().unwrap_or("").to_string(),
-            None => String::new(),
-        },
-    };
+    let text = result_text(j.get("tool_response")?);
     if !text.lines().map(str::trim).find(|l| !l.is_empty()).is_some_and(|l| l.starts_with(HANDOFF_LINE)) {
         return None;
     }
@@ -1255,6 +1271,40 @@ mod tests {
 
     fn call_line(name: &str, key: &str, value: &str) -> String {
         helper_line(Json::o(vec![("type", "tool_use".into()), ("id", "t1".into()), ("name", name.into()), ("input", Json::o(vec![(key, value.into())]))]))
+    }
+
+    #[test]
+    fn remember_is_off_unless_set_and_then_asks_a_helper_for_its_notes() {
+        let d = std::env::temp_dir().join(format!("fewer-hook-remember-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        for sub in ["proj/.git", "store"] {
+            std::fs::create_dir_all(d.join(sub)).unwrap();
+        }
+        for f in ["a.py", "b.py"] {
+            std::fs::write(d.join("proj").join(f), "RATE = 1\n").unwrap();
+        }
+        let said = Json::o(vec![("type", "user".into()), ("message", Json::o(vec![("role", "user".into()), ("content", "Have a helper review a.py and b.py.".into())]))]);
+        std::fs::write(d.join("main.jsonl"), said.to_string() + "\n").unwrap();
+        let path = |p: &str| -> Json { d.join(p).to_string_lossy().as_ref().into() };
+        let job = vec![("prompt", "Review a.py and b.py.".into()), ("subagent_type", "Explore".into())];
+        let j = Json::o(vec![("tool_name", "Agent".into()), ("transcript_path", path("main.jsonl")), ("cwd", path("proj")), ("tool_input", Json::o(job))]);
+        let store = d.join("store");
+        let made = |view: Option<&str>| job_for(&j, Some(&store), |_, _, _| view.map(str::to_string));
+        // off unless set: a helper's job byte for byte as without REMEMBER, and no notes folder
+        for off in ["", "remember = off\n"] {
+            std::fs::write(store.join("config"), off).unwrap();
+            for view in [None, Some("fewer, before you started: ...")] {
+                assert_eq!(made(view), with_recipe(&j, |_, _, _| view.map(str::to_string)), "{off:?}");
+            }
+        }
+        assert!(!store.join(crate::remember::DIR).exists());
+        // on: the ask after the recipe and before read-ahead's view; the same input, the same bytes
+        std::fs::write(store.join("config"), "remember = on\n").unwrap();
+        let out = made(Some("VIEW")).unwrap();
+        let (recipe, ask, view) = (out.find(RECIPE_MARK).unwrap(), out.find(crate::remember::ASK).unwrap(), out.find("VIEW").unwrap());
+        assert!(recipe < ask && ask < view, "{out}");
+        assert_eq!(made(Some("VIEW")).unwrap(), out);
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]
