@@ -1184,6 +1184,76 @@ test('the history librarian waits for background work too, and cuts once it has 
   expect(commands).toEqual(['compact'])
 })
 
+// Fewer's own slash commands (1.3). Claude Code beneath the plugin: the commands' own run, as
+// their files in the commands folder run them (recorded: a model reply follows it there), and
+// Fewer's program at `bin`, which answers --version and prints the words it was run with
+function slashes(on: any, bin: string | null) {
+  const ran: string[][] = []
+  const files: string[] = []
+  on('command.run', ($: unknown, e: any) => {
+    files.push(e.command)
+    return { text: `the file of /${e.command} ran` }
+  })
+  on('process.run', ($: unknown, e: any) => {
+    if (e.argv[0] !== bin) return { deny: 'spawn failed: ENOENT' }
+    if (e.argv[1] === '--version') return { value: { exitCode: 0, stdout: 'fewer 1.3.0\n', stderr: '' } }
+    ran.push(e.argv.slice(1))
+    return { value: { exitCode: 0, stdout: `fewer ${e.argv.slice(1).join(' ')}: said\n`, stderr: '' } }
+  })
+  return { ran, files }
+}
+const SLASH_WORDS: Record<string, string[]> = {
+  'fewer-tokens': ['tokens'],
+  'fewer-analyze': ['analyze', '--no-open'],
+  'fewer-off': ['off'],
+  'fewer-on': ['on'],
+  'fewer-memory': ['memory', '--total'],
+  'fewer-subagents-claude-md': ['subagents', 'claude-md'],
+  'fewer-subagents-claude-md-on': ['subagents', 'claude-md', 'on'],
+  'fewer-subagents-claude-md-off': ['subagents', 'claude-md', 'off'],
+}
+
+test("Fewer's slash commands are answered by Fewer's program with no model request, each with its fixed words; what is typed after the name runs nothing", async ($, on) => {
+  mock.clock(on)
+  machine(on, { '/home/u/.fewer': '', '/home/u/.fewer/config': 'savers.on = 2026-12-04\n' }, { HOME: '/home/u' })
+  const t = slashes(on, '/home/u/.local/bin/fewer')
+  await start($)
+  for (const [name, words] of Object.entries(SLASH_WORDS)) {
+    const answer = await $.command.run({ command: name, args: 'on; rm -rf /tmp/x --all' })
+    expect(answer.text).toBe(`fewer ${words.join(' ')}: said`)
+    expect(answer.isTextDisplayOnly).toBe(true)
+  }
+  expect(t.ran).toEqual(Object.values(SLASH_WORDS))
+  // (the commands' own files never ran: no reply of Claude's followed)
+  expect(t.files).toEqual([])
+  // another command of the person's is not the plugin's to answer
+  expect((await $.command.run({ command: 'fewer-tokens-mine', args: '' })).text).toBe('the file of /fewer-tokens-mine ran')
+  expect(t.ran).toHaveLength(8)
+})
+
+test("Fewer's slash commands go on as their files run them where Fewer's program or its store is not found", async ($, on) => {
+  mock.clock(on)
+  // no program anywhere
+  const files: Files = { '/home/u/.fewer': '', '/home/u/.fewer/config': 'savers.on = 2026-12-04\n' }
+  machine(on, files, { HOME: '/home/u' })
+  const t = slashes(on, null)
+  await start($)
+  const answer = await $.command.run({ command: 'fewer-tokens', args: '' })
+  expect(answer.text).toBe('the file of /fewer-tokens ran')
+  expect(answer.isTextDisplayOnly).toBeUndefined()
+  expect(t.files).toEqual(['fewer-tokens'])
+})
+
+test("Fewer's slash commands with a program but no store where the plugin looks: the files run them", async ($, on) => {
+  mock.clock(on)
+  machine(on, {}, { HOME: '/home/u' })
+  const t = slashes(on, '/home/u/.local/bin/fewer')
+  await start($)
+  expect((await $.command.run({ command: 'fewer-on', args: '' })).text).toBe('the file of /fewer-on ran')
+  expect(t.ran).toEqual([])
+  expect(t.files).toEqual(['fewer-on'])
+})
+
 // The answer to /fewer-install's question (null: dismissed), the Fewer programs on the machine
 // (path -> what --version prints) and what the install does; `home` the home folder
 function installer(on: any, answer: string | null, files: Files, versions: Record<string, string> = {}, outcome: Outcome = 'ok', home = '/home/u') {

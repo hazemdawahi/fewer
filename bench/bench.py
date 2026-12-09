@@ -7,6 +7,11 @@ and checks the answer; a web task's answer counts only when the run read the web
 WebSearch or `fewer web`), not one given from memory. The only difference between the two setups
 is Fewer.
 
+The report says three numbers of every row, beside Claude Code alone's on the same tasks: tokens,
+dollars (at Claude Code's list prices) and time: the wait, by this program's own clock from
+starting Claude Code with the task until it exits with the answer. Each is the median of a
+task's runs; a row of several tasks adds the tasks' medians.
+
   python3 bench/bench.py run WORK [--tasks T1,T3] [--runs 3] [--setups claude,fewer] [--model M]
                                   [--claude-code VERSION]
   python3 bench/bench.py report WORK [WORK...]   (several of one Claude Code version: their runs
@@ -217,6 +222,76 @@ TASKS["A2"] = ("Use one helper (a subagent) for this whole job, wait for it, the
                "(a) the RATE of ledger/l04.py, (b) the OWNER of ledger/l12.py, (c) which module defines settle_batch(), (d) which function in ledger/l37.py calls archive().")
 NAMES["A2"] = "One helper reads 40 files whole, one a step, then answers about early ones (an agent that grows)"
 TURNS["A2"] = "60"
+# (not in the main page's numbers) W1, one person's way of working (fixed 2026-12-09, before any
+# run of it; from A2's job and the workday's parts): one long chat with work in the background and
+# many short questions. One person's 30 days: a single chat was 95% of the tokens, it re-read
+# ~600K a reply and never moved to a fresh chat, because the plugin left alone every chat that had
+# once started work in the background (1.3: only while that work still runs). Its messages go
+# into one running Claude Code as the workday's do (workstyle):
+#   1. the first makes the chat long (16 ledger modules read whole: past 80K tokens a reply) and
+#      starts work in the background: a command (the Bash tool, run_in_background) that waits for
+#      a made-up CI run to end, and a helper (the Agent tool, in the background) that reviews five
+#      modules and then waits for a made-up release build. A command, not a monitor: Bash(python3)
+#      is among the tools both setups may use without asking, the Monitor tool is not, and a -p
+#      run cannot be asked; Fewer's plugin notes a monitor's task as it notes a command's.
+#   2. W1_DURING: short questions while that work runs (with Fewer's plugin they must stay in the
+#      chat: a /clear would stop the work).
+#   3. then this program ends both made-up runs (W1_RESULTS written where tools/ci_watch.py looks:
+#      the same order of events in every setup), and Claude Code tells the chat by itself.
+#   4. W1_AFTER: more questions of 4 words or more, one of them on the web (T22). With Fewer's
+#      plugin the first goes to a fresh chat (the result's _fresh: how many, at which messages).
+# Every message's answer is checked (w1_facts: from the files, the made-up runs' lines, T7, T22),
+# and that work was running in the background while W1_DURING was asked.
+W1_MAIN, W1_HELPER = 16, (21, 25)
+W1_RESULTS = {"nightly": "nightly run 4127: 400 tests passed in 212 s; slowest: test_rate_s14_07 (9.4 s)",
+              "build": "release build 0.9.37: built in 318 s; artifact ledger-0.9.37.tar.gz, 48112 bytes"}
+# (the watcher both the chat and its helper run: it ends when its run's result is there, or after
+# its seconds with "still runs", so that nothing waits for good)
+CI_WATCH = '''"""Waits for one of this project's CI runs (nightly, build) to end and prints its result line."""
+import os
+import sys
+import time
+
+name = sys.argv[1] if len(sys.argv) > 1 else "nightly"
+limit = float(sys.argv[2]) if len(sys.argv) > 2 else 540
+path = os.path.join(os.path.dirname(os.path.abspath(__file__)), os.pardir, "ci", name + ".result")
+end = time.time() + limit
+while not os.path.exists(path) and time.time() < end:
+    time.sleep(1)
+if os.path.exists(path):
+    print(open(path).read().strip())
+else:
+    print("the %s run still runs: run this command again to go on waiting" % name)
+'''
+W1_START = ("Three things, in this order. (1) With the Bash tool, start `python3 tools/ci_watch.py nightly` in the background (run_in_background): it waits for the nightly CI run to end and prints its result, which can take long. Do not wait for it. "
+            "(2) Start one helper (a subagent, with the Agent tool) in the background (run_in_background) and do not wait for it either. Its job: read ledger/l%02d.py to ledger/l%02d.py whole, note each one's RATE and OWNER, "
+            "then run `python3 tools/ci_watch.py build 90` in the foreground, which waits for the release build to end (each time it says the build still runs, run it again), and report the release build's line and each module's RATE and OWNER. "
+            "(3) Meanwhile, yourself: read ledger/l01.py to ledger/l%02d.py whole with the Read tool (do not search them with grep, do not use scripts) and tell me each one's RATE and OWNER." % (W1_HELPER + (W1_MAIN,)))
+W1_DURING = ["What is the RATE of ledger/l04.py?",
+             "Who is the OWNER of ledger/l12.py?",
+             "Which ledger module defines settle_batch()?"]
+W1_AFTER = ["What did the nightly CI run report: its run number and its slowest test?",
+            "Which version did the release build make, and how many bytes is its artifact?",
+            "What is the RATE of ledger/l09.py, and who is its OWNER?",
+            TASKS["T22"],
+            "Which function in ledger/l37.py calls archive()?",
+            "What did the helper report for ledger/l22.py: its RATE and its OWNER?",
+            TASKS["T7"],
+            "Who is the OWNER of ledger/l03.py?"]
+LONG["W1"] = [W1_START] + W1_DURING + W1_AFTER
+# (Fewer's plugin sends a message of AUTO_WORDS words or more to a fresh chat: every question is one)
+assert all(len(m.split()) >= 4 for m in LONG["W1"])
+NAMES["W1"] = "One person's way of working: a long chat, a command and a helper in the background, %d short questions (one on the web)" % (len(W1_DURING) + len(W1_AFTER))
+TURNS["W1"] = "60"
+# (the web tools allowed, as for the web tasks: W1's T22)
+WEB_TOOLS = WEB | {"W1"}
+# (seconds) no answer to the first message by then: the work was waited for, not left in the
+# background, and both made-up runs are ended so that the run ends; how long the chat must be
+# still before the next message goes in once a background task has ended (a message typed while
+# Claude works is left in the chat by the plugin); how long a task's end may take to start the
+# chat's own turn on it
+W1_PATIENCE, W1_QUIET, W1_WAKE = 900, 10, 120
+W1_ENDED = ("completed", "failed", "killed", "stopped")
 # (not in the main page's numbers) A3M: a MOCK of the repeat job with a perfect memory, to see
 # before building herd memory how far it can go: A2's review again, but 38 files come with the
 # one-line notes an A2 helper wrote (run 47485790889, the same made-up project), and only
@@ -547,6 +622,21 @@ def make_long(root, facts):
         shutil.rmtree(os.path.join(root, d, "__pycache__"), ignore_errors=True)
 
 
+def w1_facts(root, facts):
+    """What a right answer to each of W1's messages holds, in their order: read from the ledger's
+    files as they were made (nothing drawn anew: the files stay the same bytes), the made-up
+    runs' lines, T7's and T22's facts."""
+    def of(i):
+        text = open(os.path.join(root, "ledger", "l%02d.py" % i)).read()
+        return re.search(r"(?m)^RATE = (\d+)$", text).group(1), re.search(r"(?m)^OWNER = '([^']+)'$", text).group(1)
+
+    start = [[of(i)[0]] for i in (1, W1_MAIN)] + [[of(W1_MAIN)[1]]]
+    during = [[[of(4)[0]]], [[of(12)[1]]], [["l07"]]]
+    after = [[["4127"], ["test_rate_s14_07"]], [["0.9.37"], ["48112"]], [[of(9)[0]], [of(9)[1]]], facts["T22"], [["close_ledger"]], [[of(22)[0]], [of(22)[1]]], facts["T7"], [[of(3)[1]]]]
+    assert len(during) == len(W1_DURING) and len(after) == len(W1_AFTER)
+    return [start] + during + after
+
+
 def make_project(root, long=False):
     """The made-up repository every run starts from (the same bytes on every computer: a fixed
     seed), and the facts a right answer holds; with `long`, the long tasks' files too (in the
@@ -706,6 +796,8 @@ class TestParse(unittest.TestCase):
     git("commit", "-q", "-am", "retry longer; lower tax on big orders")
     facts["T7"] = [["backoff"], ["60"], ["tax"], ["1000", "1,000"]]
     facts.update(WEB_FACTS)
+    if long:
+        facts["W1"] = w1_facts(root, facts)
     r = subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", "tests", "-v"], cwd=root, capture_output=True, text=True)
     if not ("FAILED (failures=1, errors=1)" in r.stderr and "test_discount_rounding" in r.stderr and "could not convert string to float" in r.stderr):
         die("the made-up project's tests do not fail as designed:\n" + r.stderr[-800:])
@@ -751,6 +843,20 @@ def score(t, res, facts):
             got = score(task, dict(result=answers.get(str(k), "")), facts) if task != "L3" else score("L1", dict(result=answers.get(str(k), "")), dict(L1=facts["L3"], L1_not=facts["L3_not"]))
             if got != "right":
                 return "task %d (%s): %s" % (k + 1, NAMES[task] if task != "L3" else "what the first tasks found", got)
+        return "right"
+    if t == "W1":
+        # (the work in the background while the short questions were asked: without it the run
+        # is not W1; then each message's answer, a chat's own turn on a task's end with it; and
+        # the web question's page read, as a web task's)
+        if not (res.get("_background") or dict()).get("during"):
+            return "no work ran in the background while the questions were asked"
+        answers = res.get("_answers") or dict()
+        for i, want in enumerate(facts["W1"]):
+            got = score("W1 message", dict(result=answers.get(str(i), "")), {"W1 message": want})
+            if got != "right":
+                return "message %d: %s" % (i + 1, got)
+        if res.get("_calls") is not None and not any(c.get("read") for c in res["_calls"]):
+            return "no page read"
         return "right"
     # (a web task asks for the web: an answer from memory is not one, whatever it says; runs made
     # without their own Claude Code folder have no record of their calls)
@@ -1470,7 +1576,7 @@ def run(work, argv):
     facts = json.load(open(os.path.join(work, "facts.json")))
     if long and "L1" not in facts:
         die("the project in %s was made without the long tasks' files: use a new folder for them" % work)
-    if missing := [t for t in tasks if t in MULTI and t not in facts]:
+    if missing := [t for t in tasks if (t in MULTI or t == "W1") and t not in facts]:
         die("the project in %s was made before %s: use a new folder for them" % (work, ", ".join(missing)))
     how = setup_of(work, claude, model, claude_md)
     print("Claude Code %s, %s, %s" % (how["claude_code"], how["model"], "none of your own Claude Code loaded" if how["clean"] else "your own login and Claude Code setup (no login token given)"), flush=True)
@@ -1631,9 +1737,185 @@ def workday(args, dest, env, clear):
         p.kill()
     res = dict(last)
     res.update(_messages=msgs, _per_message=True, _sessions=sessions, _answers=answers, num_turns=sum(m["steps"] or 0 for m in msgs),
-               total_cost_usd=sum(m["dollars"] for m in msgs))
+               total_cost_usd=sum(m["dollars"] for m in msgs), _fresh=sum(1 for m in msgs if m["fresh"]))
     if stop or len(msgs) < len(LONG["L3"]):
         res["error"] = stop or "stopped after %d of %d messages" % (len(msgs), len(LONG["L3"]))
+        res["stderr"] = (errs[0] if errs else "")[-2000:]
+    return res
+
+
+def workstyle(args, dest, env):
+    """W1: its messages typed one at a time into one running Claude Code, as the workday's. The
+    first starts work in the background; once W1_DURING is answered this program ends the made-up
+    runs that work waits for, lets the chat take its own turns on their ends (Claude Code tells
+    it by itself: results no message asked for, counted with the chat's tokens and dollars), and
+    asks W1_AFTER. Each message's own tokens, steps, dollars and answer, whether Fewer's plugin
+    sent it to a fresh chat, and how many tasks ran in the background when it went in; None when
+    the plan's usage limit stopped it."""
+    import queue
+    import threading
+    p = subprocess.Popen(args, cwd=dest, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace")
+    q = queue.Queue()
+
+    def pump():
+        for line in p.stdout:
+            q.put(line)
+        q.put(None)
+
+    threading.Thread(target=pump, daemon=True).start()
+    errs = []
+    threading.Thread(target=lambda: errs.append(p.stderr.read()), daemon=True).start()
+    msgs, sessions, answers, so_far, running, kinds = [], [], dict(), dict(), set(), []
+    # (the chat as its events tell it: a turn of the main chat open; when a task of its own last
+    # ended, and a turn; the tasks ended; the background starts its own tool calls asked for; the
+    # stream over; the usage limit; the made-up runs ended, and ended early; the newest answer)
+    st = dict(open=False, ended=0.0, result=0.0, tasks_ended=0, asked=0, over=False, limit=False, released=0.0, early=False, last=None)
+
+    def event(seconds):
+        """The next event within `seconds`, noted (None: none came, or the stream is over). The
+        main chat's background tasks by Claude Code's own task events (2.1.332: system,
+        task_started and task_notification; a helper's own tasks are the helper's)."""
+        if st["over"]:
+            return None
+        try:
+            line = q.get(timeout=max(0.05, seconds))
+        except queue.Empty:
+            return None
+        if line is None:
+            st["over"] = True
+            return None
+        try:
+            e = json.loads(line)
+        except ValueError:
+            return None
+        if not isinstance(e, dict):
+            return None
+        if e.get("session_id") and e["session_id"] not in sessions:
+            sessions.append(e["session_id"])
+        kind, sub = e.get("type"), e.get("subtype")
+        if kind == "system" and sub == "task_started" and not e.get("owned_by_subagent"):
+            running.add(e.get("task_id"))
+            kinds.append(e.get("task_type") or "task")
+        elif kind == "system" and sub == "task_notification" and e.get("status") in W1_ENDED and e.get("task_id") in running:
+            running.discard(e.get("task_id"))
+            st["ended"], st["tasks_ended"] = time.time(), st["tasks_ended"] + 1
+        elif kind == "assistant" and not e.get("parent_tool_use_id"):
+            st["open"] = True
+            for b in (e.get("message") or dict()).get("content") or []:
+                if isinstance(b, dict) and b.get("type") == "tool_use":
+                    asks = b.get("input") or dict()
+                    if (b.get("name") == "Bash" and asks.get("run_in_background") is True) or (b.get("name") in ("Agent", "Task") and asks.get("run_in_background") is not False):
+                        st["asked"] += 1
+        elif kind == "result":
+            st["open"], st["result"] = False, time.time()
+        return e
+
+    def own(e, i, wake, fresh, n):
+        """A result's own tokens and dollars (the rise since its chat's last one), as message i's."""
+        sid = e.get("session_id")
+        was_t, was_d = so_far.get(sid, (0, 0))
+        now_t, now_d = tokens(e), e.get("total_cost_usd") or 0
+        so_far[sid] = (now_t, now_d)
+        msgs.append(dict(tokens=now_t - was_t, dollars=now_d - was_d, so_far=now_t, session=sid, steps=e.get("num_turns"), error=e.get("is_error"), message=i + 1, wake=wake, fresh=fresh, running=n))
+
+    def limited(e):
+        said = (e.get("result") or "") + json.dumps(e.get("errors") or "")
+        st["limit"] = st["limit"] or (bool(e.get("is_error")) and any(w in said.lower() for w in LIMIT_WORDS))
+        return st["limit"]
+
+    def release():
+        """The made-up runs end: each one's result line where tools/ci_watch.py looks for it."""
+        for name, line in W1_RESULTS.items():
+            write(dest, "ci/%s.part" % name, line + "\n")
+            os.replace(os.path.join(dest, "ci", name + ".part"), os.path.join(dest, "ci", name + ".result"))
+        st["released"] = time.time()
+        if not kinds:
+            # (no task event came: the chat's turn on the ends is waited for all the same)
+            st["ended"] = st["released"]
+
+    def settle(i, texts):
+        """Waits until the chat is still: no turn of its own open, none due on a task's end (one
+        may take W1_WAKE seconds to start), W1_QUIET seconds since its last turn ended, and, once
+        the made-up runs have ended, no task of its own running. A turn the chat took by itself
+        meanwhile is counted with message i (wake), its text added to `texts`."""
+        end = time.time() + W1_PATIENCE
+        while not st["over"] and not st["limit"] and time.time() < end:
+            now = time.time()
+            due = st["ended"] > st["result"] and now < st["ended"] + W1_WAKE
+            if not st["open"] and not due and not (running and st["released"]) and now >= max(st["result"], st["ended"]) + W1_QUIET:
+                return
+            e = event(1)
+            if e and e.get("type") == "result" and not limited(e):
+                own(e, i, True, False, len(running))
+                texts.append(e.get("result") or "")
+
+    def ask(i, text):
+        """Message i in, once the chat is still; its answer's texts (None: none came). Where
+        Fewer's plugin held the message back for a fresh chat, the answer is the resent
+        message's, as in the workday. A turn the chat took by itself on a task's end while the
+        message was answered: its text counts with the answer (either may hold it)."""
+        if st["open"] or st["ended"] > st["result"]:
+            settle(i, [])
+        if st["over"] or st["limit"]:
+            return None
+        sent, n, held, texts = time.time(), len(running), False, []
+        p.stdin.write(json.dumps(dict(type="user", message=dict(role="user", content=text))) + "\n")
+        p.stdin.flush()
+        while not st["over"] and time.time() < sent + 3600:
+            if i == 0 and not st["released"] and time.time() > sent + W1_PATIENCE:
+                # (the work was waited for: ended, so that the run ends; the run is not W1)
+                release()
+                st["early"] = True
+            e = event(1)
+            if not e or e.get("type") != "result":
+                continue
+            said = e.get("result") or ""
+            if said.startswith(AUTO_DROPPED):
+                held = True
+                continue
+            if held and not said.strip() and not e.get("is_error"):
+                continue
+            if limited(e):
+                return None
+            own(e, i, False, held, n)
+            st["last"] = e
+            texts.append(said)
+            if st["ended"] > sent:
+                settle(i, texts)
+            return None if st["limit"] else texts
+        return None
+
+    stop, during = None, []
+    for i, text in enumerate(LONG["W1"]):
+        if i == 1 + len(W1_DURING) and not st["released"]:
+            # (the questions asked meanwhile are answered: the background work ends now, and the
+            # chat is left to take its own turns on that before the next message goes in)
+            release()
+            settle(i - 1, [])
+        if 1 <= i <= len(W1_DURING):
+            # (the tasks running as this question goes in; with no task event, the background
+            # starts the chat asked for: its command cannot end before the made-up run does)
+            during.append(len(running) if kinds else st["asked"])
+        texts = ask(i, text)
+        if st["limit"]:
+            p.kill()
+            return None
+        if texts is None:
+            stop = "no answer to message %d" % (i + 1)
+            break
+        answers[str(i)] = "\n".join(texts)
+    try:
+        p.stdin.close()
+        p.wait(timeout=120)
+    except (OSError, subprocess.TimeoutExpired):
+        p.kill()
+    res = dict(st["last"] or dict())
+    fresh = [m["message"] for m in msgs if m["fresh"]]
+    res.update(_messages=msgs, _per_message=True, _sessions=sessions, _answers=answers, num_turns=sum(m["steps"] or 0 for m in msgs), total_cost_usd=sum(m["dollars"] for m in msgs),
+               _fresh=len(fresh), _fresh_at=fresh,
+               _background=dict(asked=st["asked"], started=kinds, during=min(during) if len(during) == len(W1_DURING) else 0, ended=st["tasks_ended"], early=st["early"]))
+    if stop or st["early"]:
+        res["error"] = stop or "the first message waited for its background work: both made-up runs were ended after %d s so that the run ends" % W1_PATIENCE
         res["stderr"] = (errs[0] if errs else "")[-2000:]
     return res
 
@@ -1666,10 +1948,10 @@ def run_all(work, tasks, runs, setups, model, claude, fewer, project, facts):
                 args = [claude, "-p", msgs[0], "--output-format", "json", "--max-turns", TURNS.get(t, "30"), "--setting-sources", "project,local"] + ([] if s in OWN_MCP else ["--strict-mcp-config"]) + ["--model", model]
                 first = None
                 if s.startswith("fewer"):
-                    more, run_env = prepare_fewer(dest, store, fewer, claude, t in WEB, SHORT_WINDOW if s in SHORT_SETUPS else None, ALLOW_MORE.get(t, []), s in RULES_SETUPS, s in NOSUB_SETUPS)
+                    more, run_env = prepare_fewer(dest, store, fewer, claude, t in WEB_TOOLS, SHORT_WINDOW if s in SHORT_SETUPS else None, ALLOW_MORE.get(t, []), s in RULES_SETUPS, s in NOSUB_SETUPS)
                     args += more
                     env.update(run_env)
-                    if t == "L3":
+                    if t in ("L3", "W1"):
                         # (the chats saved, as an install does: Claude looks up what a cleared chat held)
                         cp = os.path.join(store, "config")
                         cfg = re.sub(r"(?m)^sessions\s*=.*$", "sessions = on", open(cp).read())
@@ -1707,7 +1989,7 @@ def run_all(work, tasks, runs, setups, model, claude, fewer, project, facts):
                     # either here brings both back, while the Fewer side's allow rules in a settings
                     # file do not: until 2026-11-30 the alone side had them on Linux. Both sides now
                     # have the same tools; Windows has both on either side)
-                    allow = [a for a in ALLOWED if a not in ("Grep", "Glob")] + (["WebFetch", "WebSearch"] if t in WEB else []) + ALLOW_MORE.get(t, [])
+                    allow = [a for a in ALLOWED if a not in ("Grep", "Glob")] + (["WebFetch", "WebSearch"] if t in WEB_TOOLS else []) + ALLOW_MORE.get(t, [])
                     if s in OTHERS:
                         # (another tool, on every task Fewer runs: what its own install sets
                         # up, loaded for this run, and its own tools allowed with the others)
@@ -1716,10 +1998,13 @@ def run_all(work, tasks, runs, setups, model, claude, fewer, project, facts):
                     args += ["--allowedTools", *allow]
                 t0 = time.time()
                 parts, res, took = [], {}, dict(cpu=None, mb=None)
-                if t == "L3":
+                if t in ("L3", "W1"):
                     # (typed into one running Claude Code, as a person does; the same for every setup)
                     stream = [claude, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"] + args[5:]
-                    res = workday(stream, dest, env, s in CLEAR_SETUPS)
+                    if t == "W1":
+                        # (the watcher its background work runs: in the run's copy, every setup's)
+                        write(dest, "tools/ci_watch.py", CI_WATCH)
+                    res = workday(stream, dest, env, s in CLEAR_SETUPS) if t == "L3" else workstyle(stream, dest, env)
                     if res is None:
                         print("%s: stopped: your plan's usage limit. Run again later: it goes on from here." % name, flush=True)
                         return 3
@@ -1813,9 +2098,15 @@ def cost(res):
     return (res.get("total_cost_usd") or 0) + sum(h.get("cost_usd") or 0 for h in res.get("_helpers") or [])
 
 
+# (where load's tuples hold the three numbers the report says of every row)
+TOKENS, DOLLARS, SECONDS = 0, 2, 6
+FRESH = 9
+
+
 def load(work):
-    """WORK's runs: (task, setup) -> [(tokens, right, dollars)], every answer checked again here
-    against the project's facts (a fix to the check counts for runs made before it)."""
+    """WORK's runs: (task, setup) -> [(tokens, right, dollars, ...)], every answer checked again
+    here against the project's facts (a fix to the check counts for runs made before it). A run's
+    tokens, dollars and time are at TOKENS, DOLLARS and SECONDS."""
     rd = os.path.join(work, "results")
     if not os.path.isdir(rd):
         die("no results in %s yet: run first" % work)
@@ -1830,47 +2121,95 @@ def load(work):
             right = not res.get("error") and score(t, res, facts) == "right"
             # (whether a web task's run has the record of its calls the web check reads)
             checked = t not in WEB or res.get("_calls") is not None
-            # (and what the run took of the computer: seconds, CPU seconds, the most memory in MB)
+            # (and its time, the wait: _seconds, this program's clock from starting Claude Code with
+            # the task until it exits with the answer, every message of a chat of many, a fewer-old
+            # chat's first message not; None in a result without it. Not Claude Code's own
+            # duration_ms: that leaves out its start and exit (0.5 to 1.6 s of each committed
+            # run), and a chat of many messages keeps only its last message's result.
+            # Then what the run took of the computer: CPU seconds, the most memory in MB)
+            # (and how many fresh chats Fewer's plugin started in a chat of typed messages, at FRESH)
             got.setdefault((t, s), []).append((tokens(res), right, cost(res), checked, res.get("_compactions"), res.get("_agents"),
-                                              res.get("_seconds"), res.get("_cpu_seconds"), res.get("_peak_mb")))
+                                              res.get("_seconds"), res.get("_cpu_seconds"), res.get("_peak_mb"), res.get("_fresh")))
     return got
 
 
-def totals(got, x, field=0):
-    """The sums of each task's medians (field 0: tokens, 2: dollars) with Claude Code alone and
+def median_of(v, field=TOKENS):
+    """The median of one number (TOKENS, DOLLARS, SECONDS) over a row's runs: of the runs that
+    have it (a result without its time has None there), None when none has."""
+    xs = [x[field] for x in v if len(x) > field and x[field] is not None]
+    return statistics.median(xs) if xs else None
+
+
+def summed(got, ts, s, field=TOKENS):
+    """Setup s's medians of one number added up over the tasks ts: None when a task's runs have
+    no such number."""
+    ms = [median_of(got[(t, s)], field) for t in ts]
+    return None if None in ms else sum(ms)
+
+
+def totals(got, x, field=TOKENS):
+    """The sums of each task's medians (TOKENS, DOLLARS or SECONDS) with Claude Code alone and
     with setup x, over the main page's tasks both ran."""
     ts = [t for t in MAIN if got.get((t, x)) and got.get((t, "claude"))]
-    alone = sum(statistics.median(v[field] for v in got[(t, "claude")]) for t in ts)
-    mine = sum(statistics.median(v[field] for v in got[(t, x)]) for t in ts)
-    return alone, mine
+    return summed(got, ts, "claude", field), summed(got, ts, x, field)
+
+
+def usd(x):
+    """Dollars as the report says them: to the cent, a smaller amount to its next digits (a short
+    task on a cheap model costs under a cent); "-" when not known."""
+    return "-" if x is None else "$%.2f" % x if x >= 1 else "$%.3f" % x if x >= 0.01 else "$%.4f" % x
+
+
+def secs(x):
+    """Seconds as the report says them; "-" for runs whose results have no time."""
+    return "-" if x is None else "{:,.0f} s".format(x) if x >= 100 else "%.1f s" % x
+
+
+def less(mine, alone, mark="**"):
+    """How much less than Claude Code alone's a number is, in words ("**43%** less"; more is said
+    as more, not as a negative less); "" when either is not known."""
+    if mine is None or not alone:
+        return ""
+    if mine <= alone:
+        return "%s%d%%%s less" % (mark, round(100 * (1 - mine / alone)), mark)
+    return "%s%d%%%s more" % (mark, round(100 * (mine / alone - 1)), mark)
+
+
+def cell(say, mine, alone=None, bold=False):
+    """A setup's dollars or time (say: usd or secs) and, given Claude Code alone's on the same
+    tasks, how much less it is: "$0.45 (**83%** less)"."""
+    vs = less(mine, alone)
+    return ("**%s**" % say(mine) if bold else say(mine)) + (" (%s)" % vs if vs else "")
 
 
 def old_chats(got):
-    """With old-chat runs: each task's median tokens in each setup there, and the right answers
-    (the task's part of the run: the reopened chat's)."""
+    """With old-chat runs: each task's median tokens, dollars and time in each setup there, and
+    the right answers (the task's part of the run: the reopened chat's)."""
     have = [s for s in SETUPS + OLD_SETUPS if any(s == k[1] for k in got)]
     if not any(s in OLD_SETUPS for s in have):
         return
-    print("\nfewer-old: a chat begun before Fewer was on, reopened with it for the task (it keeps Claude Code's own setup and gets Fewer's hooks):\n")
+    print("\nfewer-old: a chat begun before Fewer was on, reopened with it for the task (it keeps Claude Code's own setup and gets Fewer's hooks); each cell: tokens; dollars; time (medians of the task's runs):\n")
     print("| Task | %s |" % " | ".join(have))
     print("|---|%s" % ("--:|" * len(have)))
     both = [t for t in TASKS if all(got.get((t, s)) for s in have)]
+    three = lambda n, d, w, mark="": "%s%s%s; %s; %s" % (mark, "{:,}".format(int(n)), mark, usd(d), secs(w))
     for t in TASKS:
         if any(got.get((t, s)) for s in have):
-            print("| %s | %s |" % (NAMES[t], " | ".join("{:,}".format(int(statistics.median(x[0] for x in got[(t, s)]))) if got.get((t, s)) else "-" for s in have)))
+            print("| %s | %s |" % (NAMES[t], " | ".join(three(*[median_of(got[(t, s)], i) for i in (TOKENS, DOLLARS, SECONDS)]) if got.get((t, s)) else "-" for s in have)))
     if both:
-        print("| **Tasks every setup ran (%d)** | %s |" % (len(both)," | ".join("**{:,}**".format(int(sum(statistics.median(x[0] for x in got[(t, s)]) for t in both))) for s in have)))
+        print("| **Tasks every setup ran (%d)** | %s |" % (len(both), " | ".join(three(*[summed(got, both, s, i) for i in (TOKENS, DOLLARS, SECONDS)], mark="**") for s in have)))
     print("\nRight answers: %s." % ", ".join("%s %d of %d" % (s, sum(x[1] for t in TASKS for x in got.get((t, s), [])), sum(len(got.get((t, s), [])) for t in TASKS)) for s in have))
 
 
 def long_chats(got):
-    """With long-task runs: each long task's median tokens in each setup, how much fewer than
-    Claude Code alone, the right answers and the median compactions of its runs."""
+    """With long-task runs: each long task's median tokens, dollars and time in each setup, how
+    much less each is than Claude Code alone's, the right answers and the median compactions of
+    its runs."""
     have = [s for s in SETUPS + SHORT_SETUPS + CLEAR_SETUPS + AUTO_SETUPS + PLUGIN_SETUPS if any(k[1] == s and k[0] in LONG for k in got)]
     ts = [t for t in LONG if any(got.get((t, s)) for s in have)]
     if not ts:
         return
-    print("\nThe long tasks (the workday, L3, is the main page's long chat); fewer-short: Fewer with Claude Code's autoCompactWindow at %s; fewer-clear: Fewer, with /clear typed before each new task of the workday; fewer-auto: Fewer's plugin clears long chats itself, nothing typed:\n" % "{:,}".format(SHORT_WINDOW))
+    print("\nThe long tasks (the workday, L3, is the main page's long chat; W1 is one person's way of working: short questions while a command and a helper run in the background); fewer-short: Fewer with Claude Code's autoCompactWindow at %s; fewer-clear: Fewer, with /clear typed before each new task of the workday; fewer-auto: Fewer's plugin clears long chats itself, nothing typed; each cell: tokens; dollars; time (medians of the task's runs); right answers; compactions; the fresh chats Fewer's plugin started by itself, where the runs say:\n" % "{:,}".format(SHORT_WINDOW))
     print("| Task | %s |" % " | ".join(have))
     print("|---|%s" % ("--:|" * len(have)))
     for t in ts:
@@ -1887,23 +2226,29 @@ def long_chats(got):
             gaps = [c["min_gap"] for c in comp if c.get("min_gap") is not None]
             said = "compacted %g times%s%s" % (statistics.median(c["n"] for c in comp), ", at least %d replies apart" % min(gaps) if gaps else "",
                                                ", THRASHING" if any(c.get("thrash") or (c.get("min_gap") is not None and c["min_gap"] < 5) for c in comp) else "") if comp else "compactions unknown"
-            cells.append("%s%s; %d of %d right; %s" % ("{:,}".format(int(m)), "" if s == "claude" or not mb else " (**%d%%** fewer)" % round(100 * (1 - m / mb)),
-                                                       sum(x[1] for x in v), len(v), said))
+            # (the dollars and the time beside Claude Code alone's, as the tokens are)
+            alone = lambda i: median_of(base, i) if base and s != "claude" else None
+            # (the fresh chats Fewer's plugin started by itself, where the runs' results say)
+            fresh = median_of(v, FRESH)
+            said += "" if fresh is None else "; fresh chats: %g" % fresh
+            cells.append("%s%s; %s; %s; %d of %d right; %s" % ("{:,}".format(int(m)), "" if s == "claude" or not mb else " (**%d%%** fewer)" % round(100 * (1 - m / mb)),
+                                                               cell(usd, median_of(v, DOLLARS), alone(DOLLARS)), cell(secs, median_of(v, SECONDS), alone(SECONDS)),
+                                                               sum(x[1] for x in v), len(v), said))
         print("| %s | %s |" % (NAMES[t], " | ".join(cells)))
 
 
 def many_helpers(got):
-    """With M1 or M2 runs: each setup's median tokens (every helper's and agent's in them) and how
-    much fewer than Claude Code alone, the helpers' share of them, how many agents ran and the
+    """With M1 or M2 runs: each setup's median tokens (every helper's and agent's in them), dollars
+    and time, and how much less each is than Claude Code alone's, the helpers' share of the tokens, how many agents ran and the
     most at once (medians of the runs: ? when the runs' chats were not found), the right answers,
     M2's runs that ran no workflow (a Claude Code without the Workflow tool, or it not used) and
     the runs of either that ran no helpers at all (Claude did the work itself)."""
     ts = [t for t in MULTI + LONG_AGENTS + HELPER_KINDS if any(k[0] == t for k in got)]
     if not ts:
         return
-    print("\nMany helpers at once (not in the main page's numbers): each helper's and agent's tokens are in the task's; helpers' share: theirs of those; agents: subagents, workflow agents (Fewer's workflow runs' too) and Fewer's own helper runs:\n")
-    print("| Task | Setup | Tokens | Helpers' share | Agents | Most at once | Right | Time | CPU | Most memory |")
-    print("|---|---|--:|--:|--:|--:|--:|--:|--:|--:|")
+    print("\nMany helpers at once (not in the main page's numbers): each helper's and agent's tokens are in the task's; helpers' share: theirs of those; agents: subagents, workflow agents (Fewer's workflow runs' too) and Fewer's own helper runs; tokens, dollars and time: medians of the task's runs:\n")
+    print("| Task | Setup | Tokens | Dollars | Helpers' share | Agents | Most at once | Right | Time | CPU | Most memory |")
+    print("|---|---|--:|--:|--:|--:|--:|--:|--:|--:|--:|")
     med = lambda xs: "?" if not xs else "%g" % statistics.median(xs)
     # (what the runs took of the computer, medians: "-" for runs made before it was recorded, and
     # on a system that has no such count: CPU on Windows, memory off Linux)
@@ -1922,18 +2267,20 @@ def many_helpers(got):
             said = ("; %d ran no workflow" % bare if bare else "") + ("; %d ran no helpers" % alone if alone else "")
             # (more than alone: said as more, not as negative fewer)
             vs = "" if s == "claude" or not mb else " (**%d%%** fewer)" % round(100 * (1 - m / mb)) if m <= mb else " (**%d%%** more)" % round(100 * (m / mb - 1))
-            print("| %s | %s | %s%s | %s | %s | %s | %d of %d%s | %s | %s | %s |" % (NAMES[t], s, "{:,}".format(int(m)), vs,
+            # (the dollars and the time beside Claude Code alone's, as the tokens are)
+            alone_of = lambda i: median_of(base, i) if base and s != "claude" else None
+            print("| %s | %s | %s%s | %s | %s | %s | %s | %d of %d%s | %s | %s | %s |" % (NAMES[t], s, "{:,}".format(int(m)), vs, cell(usd, median_of(v, DOLLARS), alone_of(DOLLARS)),
                                                              share + ("%" if share != "?" else ""), med([a["n"] for a in ags]),
                                                              med([a["most_at_once"] for a in ags if a.get("most_at_once") is not None]),
-                                                             sum(x[1] for x in v), len(v), said, took(v, 6, " s"), took(v, 7, " s"), took(v, 8, " MB")))
+                                                             sum(x[1] for x in v), len(v), said, cell(secs, median_of(v, SECONDS), alone_of(SECONDS)), took(v, 7, " s"), took(v, 8, " MB")))
     unc = sum(1 for k, v in got.items() if k[0] in MULTI for x in v if isinstance(x[5], dict) and x[5].get("uncounted"))
     if unc:
         print("\n%d runs had agents' replies their result's modelUsage left out: added to their tokens." % unc)
 
 
 def report(*works):
-    """Each task's median tokens with Claude Code alone and with Fewer, the dollars, and how many
-    answers were right; given several WORK folders (rounds, systems), all their runs together,
+    """Each task's median tokens, dollars and time with Claude Code alone and with Fewer, and how
+    many answers were right; given several WORK folders (rounds, systems), all their runs together,
     and each folder's own result (the range). Folders made with different Claude Code versions
     are not added together: each version's runs are reported on their own (a folder from before
     setup.json named it, bench.py before 1.1.0, is of a version not known: not added to another's)."""
@@ -1951,8 +2298,8 @@ def report(*works):
         for k, v in g.items():
             got.setdefault(k, []).extend(v)
     if any(got.get((t, "claude")) and got.get((t, "fewer")) for t in MAIN):
-        print("\n| Task | Claude Code alone | With Fewer | Fewer tokens |")
-        print("|---|--:|--:|--:|")
+        print("\n| Task | Claude Code alone | With Fewer | Fewer tokens | Dollars alone | With Fewer | Time alone | With Fewer |")
+        print("|---|--:|--:|--:|--:|--:|--:|--:|")
     right = [0, 0]
     count = [0, 0]
     for t in MAIN:
@@ -1963,38 +2310,51 @@ def report(*works):
         for i, side in enumerate((a, f)):
             right[i] += sum(x[1] for x in side)
             count[i] += len(side)
-        print("| %s | %s | %s | **%d%%** |" % (NAMES[t], "{:,}".format(int(ma)), "{:,}".format(int(mf)), round(100 * (1 - mf / ma))))
+        da, sa = median_of(a, DOLLARS), median_of(a, SECONDS)
+        print("| %s | %s | %s | **%d%%** | %s | %s | %s | %s |" % (NAMES[t], "{:,}".format(int(ma)), "{:,}".format(int(mf)), round(100 * (1 - mf / ma)),
+                                                               usd(da), cell(usd, median_of(f, DOLLARS), da), secs(sa), cell(secs, median_of(f, SECONDS), sa)))
     ta, tf = totals(got, "fewer")
     if ta:
-        print("| **All tasks** | **%s** | **%s** | **%d%%** |" % ("{:,}".format(int(ta)), "{:,}".format(int(tf)), round(100 * (1 - tf / ta))))
-        da, df = totals(got, "fewer", 2)
+        da, df = totals(got, "fewer", DOLLARS)
+        sa, sf = totals(got, "fewer", SECONDS)
+        print("| **All tasks** | **%s** | **%s** | **%d%%** | **%s** | %s | **%s** | %s |" % ("{:,}".format(int(ta)), "{:,}".format(int(tf)), round(100 * (1 - tf / ta)),
+                                                                                usd(da), cell(usd, df, da, True), secs(sa), cell(secs, sf, sa, True)))
         runs = max(count[0], count[1]) // max(1, len([t for t in MAIN if got.get((t, "fewer")) and got.get((t, "claude"))]))
-        print("\nMedians of each task's %d runs. Right answers: %d of %d with Claude Code alone, %d of %d with Fewer." % (runs, right[0], count[0], right[1], count[1]))
+        print("\nMedians of each task's %d runs: its tokens, its dollars and its time, each on its own; All tasks adds the tasks' medians. Right answers: %d of %d with Claude Code alone, %d of %d with Fewer." % (runs, right[0], count[0], right[1], count[1]))
         blind = sum(1 for (t, s), v in got.items() if s in ("claude", "fewer") for x in v if not x[3])
         if blind:
             print("%d web runs have no record of their calls (made without a login token, or before the record): whether they read the web is not checked." % blind)
         if da:
             print("Dollars at Claude Code's list prices, all tasks: $%.2f alone, $%.2f with Fewer (%d%% less)." % (da, df, round(100 * (1 - df / da))))
+        if sa and sf:
+            print("Time, all tasks: %s alone, %s with Fewer (%s): the wait, by bench.py's own clock from starting Claude Code with the task until it exits with the answer." % (secs(sa), secs(sf), less(sf, sa, "")))
+        else:
+            print("Time: not in these runs' results.")
         if len(each) > 1:
             parts = []
             for w, g in each:
                 a1, f1 = totals(g, "fewer")
                 if a1:
-                    parts.append("%s %d%%" % (os.path.basename(os.path.normpath(w)), round(100 * (1 - f1 / a1))))
-            print("Each folder on its own: %s." % ", ".join(parts))
+                    # (and its dollars and time: the time is a machine's, so each folder's says most)
+                    more = ", ".join("%s %s" % (word, less(*reversed(totals(g, "fewer", i)), "")) for word, i in (("dollars", DOLLARS), ("time", SECONDS)) if less(*reversed(totals(g, "fewer", i))))
+                    parts.append("%s %d%%%s" % (os.path.basename(os.path.normpath(w)), round(100 * (1 - f1 / a1)), " (%s)" % more if more else ""))
+            print("Each folder on its own, fewer tokens: %s." % ", ".join(parts))
     # (with runs of the other tools: each setup against Claude Code alone on the tasks both ran)
     compared = [x for x in ("fewer",) + OTHER_SETUPS if any(got.get((t, x)) and got.get((t, "claude")) for t in MAIN)]
     if any(x in OTHERS for x in compared):
-        print("\n| Setup | Tokens | Claude Code alone, same tasks | Fewer tokens | Dollars | Alone, same tasks | Right answers |")
-        print("|---|--:|--:|--:|--:|--:|--:|")
+        print("\n| Setup | Tokens | Claude Code alone, same tasks | Fewer tokens | Dollars | Alone, same tasks | Time | Alone, same tasks | Right answers |")
+        print("|---|--:|--:|--:|--:|--:|--:|--:|--:|")
         for x in compared:
             alone, mine = totals(got, x)
-            da, dx = totals(got, x, 2)
+            da, dx = totals(got, x, DOLLARS)
+            sa, sx = totals(got, x, SECONDS)
             ts = [t for t in MAIN if got.get((t, x)) and got.get((t, "claude"))]
             ok, n = sum(sum(v[1] for v in got[(t, x)]) for t in ts), sum(len(got[(t, x)]) for t in ts)
-            print("| %s | %s | %s | **%d%%** | $%.2f | $%.2f | %d of %d |" % ("Fewer" if x == "fewer" else OTHERS[x], "{:,}".format(int(mine)), "{:,}".format(int(alone)),
-                                                                        round(100 * (1 - mine / alone)) if alone else 0, dx, da, ok, n))
-        print("\nSums of each task's medians, over the tasks each setup ran; each tool on its defaults, loaded for its runs only.")
+            # (more tokens than alone: said as more, as the dollars and the time are, not as a negative fewer)
+            fewer_tokens = "**0%**" if not alone else "**%d%%**" % round(100 * (1 - mine / alone)) if mine <= alone else "**%d%%** more" % round(100 * (mine / alone - 1))
+            print("| %s | %s | %s | %s | %s | %s | %s | %s | %d of %d |" % ("Fewer" if x == "fewer" else OTHERS[x], "{:,}".format(int(mine)), "{:,}".format(int(alone)),
+                                                                     fewer_tokens, cell(usd, dx, da), usd(da), cell(secs, sx, sa), secs(sa), ok, n))
+        print("\nSums of each task's medians (tokens, dollars and time, each on its own), over the tasks each setup ran; each tool on its defaults, loaded for its runs only.")
     old_chats(got)
     long_chats(got)
     many_helpers(got)

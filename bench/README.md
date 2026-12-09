@@ -3,8 +3,8 @@
 The numbers on the main page come from this benchmark. You can run it yourself.
 
 It makes a small made-up project and gives Claude Code the same 9 tasks twice: once alone, once
-with Fewer. It counts the tokens Claude Code reads in each run (input and cache) and checks each
-answer.
+with Fewer. It counts the tokens Claude Code reads in each run (input and cache), its dollars and
+its time, and checks each answer.
 
 ## Run it
 
@@ -64,6 +64,10 @@ and a real `/clear` before each new task), use a new folder:
 python3 bench/bench.py run ~/fewer-bench-workday --tasks L3 --setups claude,fewer,fewer-clear --runs 1
 ```
 
+To measure one person's way of working (W1: one chat of 12 messages: a command and a helper started
+in the background, then 11 short questions, three of them while that work runs and one on the web;
+its row also says the fresh chats Fewer started), add `--tasks W1 --setups claude,fewer-plugin` in a new folder.
+
 To measure many helpers working at once (M1: four helpers at the same time; M2: one workflow of four
 agents; each reviews 20 files, every helper's tokens counted), add `--tasks M1,M2` in a new folder.
 The report also says what the runs took of the computer: time, CPU seconds and the most memory
@@ -85,6 +89,27 @@ python3 bench/bench.py run ~/fewer-bench-rules --tasks M1,M2 --setups claude,few
 If it hits your usage limit, it stops. Run the same command later and it picks up where it left off.
 
 Claude answers a little differently every time, so expect numbers close to ours, not the same.
+
+## What the report says
+
+`run` ends with the report, and `report` prints it again. Every row says three numbers, beside
+Claude Code alone's on the same tasks:
+
+- **Tokens**: what Claude Code read (input and cache), every model's, helpers' and agents' too.
+- **Dollars**: at Claude Code's own list prices (the run's `total_cost_usd`), helpers' too.
+- **Time**: the wait, in seconds: `bench.py`'s own clock from starting Claude Code with the task
+  until it exits with the answer (`_seconds` in a run's result). A chat of many messages counts
+  every message. Making the project and setting a setup up are not in it. It is not Claude Code's
+  own `duration_ms`, which leaves out Claude Code's start and exit (0.5 to 1.6 seconds of each of
+  our runs).
+
+Each is the median of a task's runs, each number on its own. A row of several tasks (All tasks,
+another tool's row) adds the tasks' medians. A number higher than Claude Code alone's is said as
+"more". A result with no time in it shows `-`.
+
+Time depends on the machine and the hour, so compare times within one report only: its setups
+ran one after another on one machine, taking turns going first. With several folders, the report
+also says each folder's own result.
 
 ## Other tools
 
