@@ -8,9 +8,10 @@
   API to leave its oldest tool outputs and the texts its tool calls wrote out of what Claude reads
   (the newest 3 kept, in batches so the cache holds). Every tool call stays in the chat, so the
   agent runs or reads again what it needs; Claude Code's own copy stays whole; the main chat is
-  never changed. On a long helper job: about 60% fewer tokens than 1.2.18, 93% fewer than Claude
-  Code alone, every answer right in 12 runs. `fewer autoclear off` or `agent_memory = off` turns
-  it off.
+  never changed. `fewer autoclear off` or `agent_memory = off` turns it off. (Corrected after the
+  release: this entry first said a long helper job used about 60% fewer tokens with it; that job's
+  helper never grew past 60K, so elephant memory was not used there. Its savings on long agents
+  are being measured.)
 - `fewer tokens` leads with what Fewer saved, as a part of what your tokens would have been
   without it, and how many agents you run for the price of one ("Fewer saved about 23% of your
   tokens in the last 7 days", "so you run 1.3 agents for the price of 1; your helpers and
