@@ -122,6 +122,14 @@ CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS=1), the plugin adds it to the main chat's
 carry the edit, on Anthropic's own API (api.anthropic.com) alone: Bedrock, Vertex, a gateway or
 a proxy get nothing added. `main_memory = off`, or no line, turns it off.
 
+Old thinking, `main_thinking = N` in Fewer's config (new, off unless set): with deep mode on, each
+request that leaves out the main chat's old tool outputs also asks the API to leave out its old
+thinking, all but the N newest thinking turns (a whole number from 1; any other value: nothing,
+and one note in the plugin's log). Not proven yet: whether the API takes it in the middle of one
+long turn, and whether Claude's later work stays right without its earlier thinking. If the API
+refuses it, the thinking stays for the rest of the session and old tool outputs are still left
+out. No line turns it off.
+
 Explore and Plan helpers, which never edit, read files with `fewer read` (one call for every
 file, nothing lost) instead of reading them whole with Read, and a helper whose job names files
 gets the parts of them its job asks about first.

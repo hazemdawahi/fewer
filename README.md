@@ -183,6 +183,7 @@ Each one is a line you add to Fewer's config, `~/.fewer/config`.
 | `helper_model = haiku` | Fewer's helpers and workflow agents run on the model you name (an alias, or a model's id), from your next `fewer on` | Off |
 | `handoff_at = off` | A long helper hands its job to a fresh one at 60K tokens, or 40K past its own start where that is more. `off` stops that; a number (30000 or more) sets the point for every helper | On, at that point |
 | `main_memory = on` | Deep mode (Fewer's plugin): in one long turn, the main chat's old tool outputs are left out of what Claude reads, as a helper's are, once its chat reads 40,000 tokens; `main_memory_at = N` sets that point (20000 to 900000). Only where Claude Code sends the whole chat (`fewer threads off`). Where Claude Code sends no context-management beta, the plugin adds it on Anthropic's own API (api.anthropic.com) alone; if the API refuses it once, none for the rest of the session | Off |
+| `main_thinking = N` | New, off unless set, and not proven yet: with deep mode on, each request that leaves out the main chat's old tool outputs also asks the API to leave out its old thinking, all but the N newest thinking turns (a whole number from 1). Whether the API takes that in the middle of one long turn, and whether Claude's later work stays right without its earlier thinking, is not measured yet. If the API refuses it once, the thinking stays for the rest of the session (old tool outputs are still left out); no line, or any other value, turns it off | Off |
 
 </details>
 

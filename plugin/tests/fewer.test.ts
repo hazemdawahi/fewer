@@ -2386,6 +2386,114 @@ test('deep mode: a request the API refuses with the beta and the edit goes again
   expect(net.got.at(-1)).toBe(e)
 })
 
+import { mainThinkingTurns } from '../hooks/fewer.mjs'
+
+const THINK_EDIT = 'clear_thinking_20251015'
+const CLEAR_20 = { type: CLEAR_EDIT, trigger: { type: 'tool_uses', value: 19 }, keep: { type: 'tool_uses', value: 3 }, clear_tool_inputs: true }
+// (the main chat's request as Claude Code makes it with no context-management beta: no edits of
+// its own, thinking asked for)
+function bareRequest(rounds: number) {
+  const { context_management, ...body } = agentRequest(rounds)
+  return body
+}
+const editsOf = (sent: string) => JSON.parse(sent).context_management.edits
+const typesOf = (sent: string) => editsOf(sent).map((x: any) => x.type)
+
+test("deep mode's old thinking: main_thinking, a whole number from 1; no line: 0 (off); anything else: -1 (off)", () => {
+  expect(mainThinkingTurns('')).toBe(0)
+  expect(mainThinkingTurns('savers.on = yes\nmain_memory = on\n')).toBe(0)
+  expect(mainThinkingTurns('main_thinking = 1 # mine\n')).toBe(1)
+  expect(mainThinkingTurns('savers.on = yes\nmain_thinking = 3\n')).toBe(3)
+  for (const v of ['0', '-1', '1.5', '1e2', 'off', 'on', 'two', '99999999999999999999']) expect(mainThinkingTurns(`main_thinking = ${v}\n`)).toBe(-1)
+})
+
+test("deep mode's old thinking: with main_thinking = N the main chat's request that carries the clearing edit gets the thinking edit first, keep N; the rest byte for byte; a line each time, and one when the API took it", async () => {
+  const net = wire()
+  const notes: string[] = []
+  const at = held({ main: true, thinking: 2, notes, seen: new Set() })
+  const e = await through(at, net, bareRequest(20), MAIN_NO_BETA)
+  const sent = net.got.at(-1)
+  expect(sent.init.headers['anthropic-beta']).toBe(WITH_BETA)
+  expect(editsOf(sent.init.body)).toEqual([{ type: THINK_EDIT, keep: { type: 'thinking_turns', value: 2 } }, CLEAR_20])
+  // (less the edits and the cache mark: Claude Code's own request)
+  const j = JSON.parse(sent.init.body)
+  delete j.context_management
+  delete j.messages[1].content[1].cache_control
+  expect(JSON.stringify(j)).toBe(e.init.body)
+  expect(notes.filter((n) => n.includes('the main chat: the edit added'))).toEqual([
+    `elephant memory: the main chat: the edit added (~${Math.round(e.init.body.length / 4)} tokens, point 40000, keep 3 of 20, beta added: yes, thinking turns kept: 2)`,
+  ])
+  expect(notes.filter((n) => n.includes('old-thinking'))).toEqual(['elephant memory: the main chat: the API took the old-thinking edit (status 200)'])
+  // the next request: first again; "took" said once a session
+  await through(at, net, bareRequest(21), MAIN_NO_BETA)
+  expect(typesOf(net.got.at(-1).init.body)).toEqual([THINK_EDIT, CLEAR_EDIT])
+  expect(notes.filter((n) => n.includes('old-thinking'))).toHaveLength(1)
+  // (under the point, before any batch: as it came)
+  const under = await through(held({ main: true, thinking: 1 }), net, bareRequest(10), MAIN_NO_BETA)
+  expect(net.got.at(-1)).toBe(under)
+  // (Claude Code's own thinking edit, keep 'all', with its own beta: its keep set, no second one)
+  const own = await through(held({ main: true, thinking: 1 }), net, agentRequest(20), MAIN_HEADERS)
+  expect(net.got.at(-1).init.headers).toBe(own.init.headers)
+  expect(editsOf(net.got.at(-1).init.body)).toEqual([{ type: THINK_EDIT, keep: { type: 'thinking_turns', value: 1 } }, CLEAR_20])
+  // (a request that does not ask for thinking: the clearing edit alone, and why, said once)
+  const { thinking: _off, ...plain } = bareRequest(20)
+  const told: string[] = []
+  await through(held({ main: true, thinking: 1, notes: told, seen: new Set() }), net, plain, MAIN_NO_BETA)
+  expect(typesOf(net.got.at(-1).init.body)).toEqual([CLEAR_EDIT])
+  expect(told).toContain('elephant memory: the main chat: old thinking kept: its requests do not ask for thinking (thinking: none)')
+  expect(told.filter((n) => n.includes('the edit added'))[0]).toMatch(/beta added: yes\)$/)
+  // (a helper's and a workflow agent's requests: as without it, byte for byte)
+  const before = wire()
+  await through(held(), before, agentRequest(30), AGENT_HEADERS)
+  await through(held({ main: true, thinking: 1 }), net, agentRequest(30), AGENT_HEADERS)
+  expect(net.got.at(-1).init.body).toBe(before.got[0].init.body)
+})
+
+test("deep mode's old thinking: without main_thinking (no line, or a value that is not a whole number from 1), or refused before, every request is byte for byte as without it", async () => {
+  for (const body of [bareRequest(20), bareRequest(30), agentRequest(20), bareRequest(10)])
+    for (const headers of [MAIN_NO_BETA, MAIN_HEADERS, AGENT_HEADERS]) {
+      const was = wire()
+      await through(held({ main: true }), was, body, headers)
+      for (const over of [{ thinking: 0 }, { thinking: -1 }, { thinking: 2, thinkingRefused: true }]) {
+        const now = wire()
+        await through(held({ main: true, ...over }), now, body, headers)
+        expect(now.got[0].init.body).toBe(was.got[0].init.body)
+        expect(now.got[0].init.headers).toEqual(was.got[0].init.headers)
+        expect(now.got[0].url).toBe(was.got[0].url)
+      }
+    }
+})
+
+test("deep mode's old thinking: refused by the API (400), the request goes again as Claude Code made it, and from then on the clearing edit goes alone", async () => {
+  const net = wire((body) => (body.includes(THINK_EDIT) ? 400 : 200))
+  const notes: string[] = []
+  const at = held({ main: true, thinking: 1, notes, seen: new Set() })
+  at.refuseThinking = () => (at.thinkingRefused = true)
+  let e = await through(at, net, bareRequest(20), MAIN_NO_BETA)
+  expect(net.got).toHaveLength(2)
+  expect(typesOf(net.got[0].init.body)).toEqual([THINK_EDIT, CLEAR_EDIT])
+  expect(net.got[1]).toBe(e)
+  expect([at.thinkingRefused, at.refused]).toEqual([true, false])
+  expect(notes.filter((n) => n.includes('refused'))).toEqual([expect.stringMatching(/^elephant memory: the API refused the old-thinking edit \(400\), the main chat's thinking kept from now on this session: /)])
+  e = await through(at, net, bareRequest(21), MAIN_NO_BETA)
+  expect(net.got).toHaveLength(3)
+  expect(typesOf(net.got.at(-1).init.body)).toEqual([CLEAR_EDIT])
+  expect(notes.some((n) => n.includes('took the old-thinking edit'))).toBe(false)
+})
+
+test("deep mode's old thinking: a main_thinking that is not a whole number from 1: nothing added, and one plain note in the plugin's log", async ($, on) => {
+  mock.clock(on)
+  let log = '[]'
+  on('fs.write', ($x: unknown, e: { path: string; text: string }) => {
+    if (e.path === '/home/u/.fewer/plugin-log.json') log = e.text
+    return { value: undefined }
+  })
+  machine(on, { '/home/u/.fewer': '', '/home/u/.fewer/config': 'savers.on = 2026-12-09\nmain_memory = on\nmain_thinking = two\n' }, { HOME: '/home/u' })
+  await start($)
+  const said = () => JSON.parse(log).map((n: { what: string }) => n.what).filter((w: string) => w.includes('main_thinking'))
+  expect(said()).toEqual(["elephant memory: main_thinking in Fewer's config is not a whole number from 1, so the main chat's old thinking is not cleared"])
+})
+
 test("elephant memory: the main chat's requests, an agent under 60K or with under 20K of old tool uses, and anything off or guarded go as they came", async () => {
   const net = network()
   // (the main chat: fresh chats and the history librarian keep it small)

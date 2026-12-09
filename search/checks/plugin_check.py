@@ -92,7 +92,13 @@ stand-in on PATH, which prints a stand-in install script (or fails as curl does 
   the connection fails and nothing is sent. Each request past 30,000 tokens with 20,000 of old
   tool uses carries the beta and the clearing edit, none carries the beta without the edit, the
   job finishes right, and the plugin's log has one line each time, numbers only; with
-  `main_memory` not on, or against the made-up API's own address (as a gateway), nothing is added.
+  `main_memory` not on, or against the made-up API's own address (as a gateway), nothing is added;
+  with no `main_thinking` line, no old-thinking edit;
+- deep mode's old thinking (1.3), the same run with `main_thinking = 1` too: each request that
+  carries the clearing edit carries the old-thinking edit first (clear_thinking_20251015, keep 1
+  thinking turn), none without it, the job finishes right, the plugin's line says the thinking
+  turns kept and, once, that the API took the edit; with `main_thinking = two`, the clearing edit
+  alone and one plain note in the plugin's log.
 It prints the Claude Code version it ran.
 """
 import calendar, fcntl, http.server, importlib.util, json, os, queue, re, shlex, shutil, socketserver, ssl, subprocess, sys, threading, time
@@ -261,7 +267,10 @@ def deep_reply(req, headers, size):
     edits = (req.get("context_management") or dict()).get("edits") or []
     clear = [x for x in edits if isinstance(x, dict) and x.get("type") == "clear_tool_uses_20250919"]
     betas = [b.strip() for b in (headers.get("anthropic-beta") or "").split(",")]
-    DEEP_SEEN.append(dict(agent=headers.get("x-claude-code-agent-id"), tokens=size // 4, beta=DEEP_BETA in betas, clear=clear, thread=bool(req.get("thread"))))
+    # (deep mode's old thinking: the thinking edits, every edit's kind in order, the thinking asked for)
+    think = [x for x in edits if isinstance(x, dict) and x.get("type") == "clear_thinking_20251015"]
+    DEEP_SEEN.append(dict(agent=headers.get("x-claude-code-agent-id"), tokens=size // 4, beta=DEEP_BETA in betas, clear=clear, thread=bool(req.get("thread")),
+                          think=think, kinds=[x.get("type") if isinstance(x, dict) else "?" for x in edits], thinking=(req.get("thinking") or dict()).get("type")))
     usage = dict(input_tokens=1, cache_creation_input_tokens=1000, cache_read_input_tokens=max(0, size // 4 - 1001), output_tokens=1)
     if "Read" in [x.get("name") for x in req.get("tools") or []]:
         for n in range(1, DEEP_FILES + 1):
@@ -1576,7 +1585,12 @@ def deep_run(lines, **env):
     code, out, err, _ = run_claude(["-p", DEEP_ASK, "--output-format", "json", "--allowedTools", "Read"] + PLUG,
                                    env=cenv(CLAUDE_CONFIG_DIR=dclaude, FEWER_HOME=dstore, CLAUDE_CODE_TETHER_LIVE="0", CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS="1", **env), timeout=300)
     notes = [str(x.get("what", "")) for x in json.load(open(log))] if os.path.exists(log) else []
+    DEEP_NOTES[:] = notes
     return code, out + err[-300:], [s for s in DEEP_SEEN[n:] if not s["agent"]], [x for x in notes if "the main chat: the edit added" in x], sorted(set(DEEP_CONNECTS[c:]))
+
+
+# (every line of the plugin's log of the last deep_run)
+DEEP_NOTES = []
 
 
 code, out, main, lines, hosts = deep_run("main_memory = on\nmain_memory_at = 30000\n", **THROUGH)
@@ -1594,11 +1608,36 @@ ok(edit.get("trigger", dict()).get("type") == "tool_uses" and edit.get("keep", d
    "deep mode's clearing: the edit clears the old tool uses, their inputs too, the newest kept: %r" % edit)
 ok(len(lines) == len(carrying) and all(re.fullmatch(r"elephant memory: the main chat: the edit added \(~\d+ tokens, point 30000, keep \d+ of \d+, beta added: yes\)", x) for x in lines),
    "deep mode's clearing: the plugin's log has one line each time the edit was added, numbers only: %r" % lines)
+ok(not any(s["think"] for s in main) and all(s["kinds"] == ["clear_tool_uses_20250919"] for s in carrying) and not any("old-thinking" in x or "main_thinking" in x for x in DEEP_NOTES),
+   "deep mode's clearing, no main_thinking line: no old-thinking edit, the clearing edit alone: %s" % [s["kinds"] for s in main])
 for how, cfg, env in (("main_memory not on", "main_memory_at = 30000\n", THROUGH), ("the made-up API's own address (a gateway)", "main_memory = on\nmain_memory_at = 30000\n", dict())):
     code, out, main, lines, hosts = deep_run(cfg, **env)
     reads = [s["read"] for s in main if "read" in s]
     ok(code == 0 and reads == list(range(1, DEEP_FILES + 1)) and main and not any(s["beta"] or s["clear"] for s in main) and not lines,
        "deep mode's clearing, %s: nothing added, every request as Claude Code made it (exit %d, reads %s, the largest %d tokens, %d with the beta or the edit, %d lines)" % (how, code, reads, max([s["tokens"] for s in main] or [0]), sum(1 for s in main if s["beta"] or s["clear"]), len(lines)))
+# (1.3, deep mode's old thinking: `main_thinking = 1` too. Each request that carries the clearing
+# edit carries the old-thinking edit first, keep 1 thinking turn, and the plugin's line says so;
+# the made-up API takes it, and the log says that once. Claude Code's requests ask for thinking)
+THINK_LINE = r"elephant memory: the main chat: the edit added \(~\d+ tokens, point 30000, keep \d+ of \d+, beta added: yes, thinking turns kept: 1\)"
+code, out, main, lines, hosts = deep_run("main_memory = on\nmain_memory_at = 30000\nmain_thinking = 1\n", **THROUGH)
+reads = [s["read"] for s in main if "read" in s]
+carrying = [s for s in main if s["clear"]]
+print("deep mode's old thinking: %d requests of the main chat, thinking asked: %s; the edits of each: %s" % (len(main), sorted(set(str(s["thinking"]) for s in main)), [s["kinds"] for s in main]))
+ok(code == 0 and reads == list(range(1, DEEP_FILES + 1)) and "DEEP-REPORT " + deep_key(1) in out and hosts == ["api.anthropic.com:%d" % DEEP_PORT],
+   "deep mode's old thinking, through the made-up proxy for api.anthropic.com: the main chat reads each file once, in order, and reports (exit %d, reads %s, hosts %s): %r" % (code, reads, hosts, out[-300:]))
+ok(len(carrying) >= 2 and all(s["beta"] and s["tokens"] >= 30000 and s["kinds"] == ["clear_thinking_20251015", "clear_tool_uses_20250919"] for s in carrying)
+   and all(s["think"] == [dict(type="clear_thinking_20251015", keep=dict(type="thinking_turns", value=1))] for s in carrying) and not any(s["think"] or s["beta"] for s in main if not s["clear"]),
+   "deep mode's old thinking: each request that carries the clearing edit carries the old-thinking edit first, keep 1, with the beta; none without it: %s" % [(s["tokens"], s["beta"], s["kinds"], s["think"]) for s in main])
+ok(len(lines) == len(carrying) and all(re.fullmatch(THINK_LINE, x) for x in lines) and [x for x in DEEP_NOTES if "old-thinking" in x] == ["elephant memory: the main chat: the API took the old-thinking edit (status 200)"],
+   "deep mode's old thinking: the plugin's log has one line each time, with the thinking turns kept, and once that the API took it: %r" % ([x for x in DEEP_NOTES if "the main chat" in x or "old-thinking" in x],))
+# (a value that is not a whole number from 1: the clearing edit alone, and one plain note)
+code, out, main, lines, hosts = deep_run("main_memory = on\nmain_memory_at = 30000\nmain_thinking = two\n", **THROUGH)
+reads = [s["read"] for s in main if "read" in s]
+carrying = [s for s in main if s["clear"]]
+said = [x for x in DEEP_NOTES if "main_thinking" in x or "old-thinking" in x]
+ok(code == 0 and reads == list(range(1, DEEP_FILES + 1)) and len(carrying) >= 2 and all(s["kinds"] == ["clear_tool_uses_20250919"] for s in carrying) and not any(s["think"] for s in main)
+   and said == ["elephant memory: main_thinking in Fewer's config is not a whole number from 1, so the main chat's old thinking is not cleared"],
+   "deep mode's old thinking, main_thinking = two: the clearing edit alone, and one plain note (exit %d, reads %s, edits %s, notes %r)" % (code, reads, [s["kinds"] for s in main], said))
 proxy.shutdown()
 
 srv.shutdown()
