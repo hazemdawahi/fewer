@@ -1618,16 +1618,22 @@ async function freshReport($, e, next) {
 
 // Helpers together: a background helper's report, `result` as the hooks beneath answered it. While
 // others the same turn started still run, it is held (consumed: the main chat is not woken for
-// it); the last one's carries every report held, so the main chat reads them all in one turn
+// it); the last one's carries every report held, so the main chat reads them all in one turn. A
+// report with no text (its text not a string, or a hook beneath consumed it: Claude Code 2.1.332
+// takes no other answer without one) counts as an empty text: it closes its place in the batch
+// all the same, and is never held (it goes on as it came), so the reports held for the others
+// still reach the main chat
 function together(e, result) {
   const at = batchOf.get(e.agentId)
-  if (!at || result?.consumed !== undefined || typeof result?.text !== 'string') return result
+  if (!at) return result
   batchOf.delete(e.agentId)
   const batch = batches.get(at.turn)
   if (!batch) return result
   batch.open.delete(e.agentId)
-  const mine = { description: at.description, text: result.text }
+  const texted = result?.consumed === undefined && typeof result?.text === 'string'
+  const mine = { description: at.description, text: texted ? result.text : '' }
   if (batch.open.size > 0) {
+    if (!texted) return result
     batch.held.push(mine)
     return { consumed: 'Fewer holds this report until the other helpers started with it are done: they reach the main chat in one message' }
   }
@@ -1635,7 +1641,9 @@ function together(e, result) {
   if (batch.held.length === 0) return result
   const all = [...batch.held, mine]
   const parts = all.map((h) => `[the helper "${h.description}"]\n${h.text}`)
-  return { ...result, text: `Fewer held the reports of the ${all.length} helpers started together, so they reach you in one message. Each report, as its helper wrote it:\n\n${parts.join('\n\n')}` }
+  // (the last one with no text: the main chat is woken for the reports held all the same)
+  const base = texted ? result : Object.fromEntries(Object.entries(result ?? {}).filter(([k]) => k !== 'consumed'))
+  return { ...base, text: `Fewer held the reports of the ${all.length} helpers started together, so they reach you in one message. Each report, as its helper wrote it:\n\n${parts.join('\n\n')}` }
 }
 
 // ------------------------------------------------------------------ the smaller main chat
