@@ -44,6 +44,15 @@ on:
           - key
           - token
         default: key
+  # (TEMPORARY, taken out again in the next commit: the free oracle step started by a push of
+  # rel13-j's marker file, since a run by hand needs the file on the default branch first; a run
+  # started so is the oracle and nothing else: the trial job, the one a login can reach, runs by
+  # hand only)
+  push:
+    branches:
+      - rel13-j
+    paths:
+      - bench/skb/oracle.trigger
 permissions:
   contents: read
 jobs:
@@ -56,14 +65,14 @@ jobs:
       - name: The inputs and the trials
         id: plan
         env:
-          SKB_STEP: ${{ inputs.step }}
-          SKB_EFFORT: ${{ inputs.effort }}
-          SKB_MODEL: ${{ inputs.model }}
+          SKB_STEP: ${{ github.event_name == 'workflow_dispatch' && inputs.step || 'oracle' }}
+          SKB_EFFORT: ${{ inputs.effort || 'low' }}
+          SKB_MODEL: ${{ inputs.model || 'claude-sonnet-5' }}
           SKB_TASKS: ${{ inputs.tasks }}
-          SKB_LOGIN: ${{ inputs.login }}
+          SKB_LOGIN: ${{ inputs.login || 'key' }}
         run: python3 bench/skb/plan.py >>"$GITHUB_OUTPUT"
       - name: Build Fewer (Linux, static, as the release builds it)
-        if: inputs.step != 'oracle'
+        if: github.event_name == 'workflow_dispatch' && inputs.step != 'oracle'
         run: |
           sudo apt-get update && sudo apt-get install -y musl-tools
           rustup target add x86_64-unknown-linux-musl
@@ -73,12 +82,39 @@ jobs:
           cp target/x86_64-unknown-linux-musl/release/fewer-pack search/target/x86_64-unknown-linux-musl/release/fewer "$RUNNER_TEMP/fewer-bin/"
           "$RUNNER_TEMP/fewer-bin/fewer" --version
       - uses: actions/upload-artifact@v4
-        if: inputs.step != 'oracle'
+        if: github.event_name == 'workflow_dispatch' && inputs.step != 'oracle'
         with:
           name: fewer-bin
           path: ${{ runner.temp }}/fewer-bin
+  oracle-by-push:
+    # (TEMPORARY, with the push above: the oracle's trials, no login named anywhere in the job)
+    needs: plan
+    if: github.event_name == 'push'
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    name: ${{ matrix.task }} ${{ matrix.side }} ${{ matrix.run }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+      - name: uv
+        run: |
+          curl -LsSf https://astral.sh/uv/install.sh | sh
+          echo "$HOME/.local/bin" >>"$GITHUB_PATH"
+      - name: SkillsBench, ${{ matrix.task }}, the oracle
+        env:
+          SKB_TASK: ${{ matrix.task }}
+          SKB_STEP: oracle
+        run: bash bench/skb/run.sh oracle "$SKB_TASK" 1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: skb-${{ matrix.task }}-oracle-1
+          path: ${{ runner.temp }}/skb/out
   trial:
     needs: plan
+    if: github.event_name == 'workflow_dispatch'
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
@@ -159,7 +195,7 @@ jobs:
           name: skb-${{ matrix.task }}-${{ matrix.side }}-${{ matrix.run }}
           path: ${{ runner.temp }}/skb/out
   report:
-    needs: [plan, trial]
+    needs: [plan, oracle-by-push, trial]
     if: always() && needs.plan.result == 'success'
     runs-on: ubuntu-24.04
     steps:
