@@ -136,6 +136,7 @@ mod outline; // a file's definitions or headings with their line ranges (2026-11
 mod parts; // `fewer parts`: the parts of files a job asks about, the librarian (1.2.19)
 mod hook; // Claude Code hooks: long Bash output shortened, the start card (2026-11-23)
 mod handoff; // the chat before a compaction or a /clear carried over in the start card (1.2.8)
+mod remember; // herd memory: a helper's notes on files, kept by each file's bytes and the job, for the same job again (1.3)
 mod ahead; // read-ahead: what a message names, read and run before Claude's first reply (2026-11-26)
 mod savers; // the token savers in Claude Code's settings.json, added and removed (2026-11-23)
 mod tokens; // how many tokens Claude Code spent, from the saved sessions (2026-11-23)
