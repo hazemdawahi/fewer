@@ -169,36 +169,59 @@ const HELPER_FILES: u64 = 6_000;
 /// what it names, read and run as for a message, within ROOM, under the session's rules
 /// (`mode`: its permission mode), with HELPER_HEAD before it; but no web read (the main chat would
 /// wait for it) and no files past HELPER_FILES bytes in all. None when it names nothing of that,
-/// or read-ahead is off (`ahead = off`).
+/// or read-ahead is off (`ahead = off`). With `pick = on` in Fewer's config (1.3; off without
+/// that line) a helper that only reads gets the files of its job as PICK gives them (pick_ahead).
 pub fn helper_ahead(prompt: &str, mode: &str, kind: &str) -> Option<String> {
     let home = crate::store::home().ok()?;
-    if crate::config::get(&crate::config::read(&home), "ahead") == Some("off") {
+    let config = crate::config::read(&home);
+    if crate::config::get(&config, "ahead") == Some("off") {
         return None;
     }
+    let pick = crate::config::get(&config, "pick") == Some("on");
     let cwd = std::env::current_dir().ok()?;
     let named = jobs_of(prompt, &cwd, &crate::store::project_root(&cwd), mode);
-    // (every file the job names when read-ahead shows them all whole: files that fold well, a
-    // repeated block once, fit where their bytes would not (1.2.19: a workflow agent's five
-    // modules, 110K bytes, 6.5K characters); else HELPER_FILES bytes)
-    let whole = files_fit_whole(&named);
     // (a job that names nothing: nothing to give, and no rules to load for it)
     if named.is_empty() {
         return None;
     }
     let rules = crate::perms::Rules::load_session(&cwd);
+    helper_ahead_in(prompt, mode, kind, named, &cwd, &rules, pick)
+}
+
+/// helper_ahead for what the job names (`named`), in `cwd` under `rules`; `pick`: PICK is on.
+fn helper_ahead_in(prompt: &str, mode: &str, kind: &str, named: Vec<Job>, cwd: &Path, rules: &crate::perms::Rules, pick: bool) -> Option<String> {
+    // (PICK, for a helper that changes nothing: Claude Code's read-only kinds, and any kind when
+    // its job asks for no change. Of its job's files the lines that hold the job's terms; then
+    // the job's other reads and runs as without PICK, in the room left. A job that asks for a
+    // change, or one PICK has no lines for, gets what it got)
+    if pick
+        && (READ_ONLY_KINDS.contains(&kind) || !asks_change(prompt))
+        && let Some(mut picks) = pick_ahead(&named, prompt, cwd, rules)
+    {
+        let others: Vec<Job> = named.into_iter().filter(|j| !matches!(j, Job::Files(_) | Job::Web)).collect();
+        let text = give_in(prompt, &others, cwd, rules, mode, None, ROOM.min(HELPER_ROOM.saturating_sub(picks.len())));
+        if !text.is_empty() {
+            picks.push_str(&format!("{HELPER_HEAD}\n{text}"));
+        }
+        return Some(picks);
+    }
+    // (every file the job names when read-ahead shows them all whole: files that fold well, a
+    // repeated block once, fit where their bytes would not (1.2.19: a workflow agent's five
+    // modules, 110K bytes, 6.5K characters); else HELPER_FILES bytes)
+    let whole = files_fit_whole(&named);
     // (a helper that changes nothing, its files past the room whole: the parts of them with its
     // job's terms, the librarian, when they all fit)
     if !whole
         && reads_only(kind, prompt)
-        && let Some(parts) = parts_ahead(&named, prompt, &cwd, &rules)
+        && let Some(parts) = parts_ahead(&named, prompt, cwd, rules)
     {
         return Some(parts);
     }
-    let jobs = if whole { named.into_iter().filter(|j| !matches!(j, Job::Web)).collect() } else { helper_jobs(named, &cwd) };
+    let jobs = if whole { named.into_iter().filter(|j| !matches!(j, Job::Web)).collect() } else { helper_jobs(named, cwd) };
     if jobs.is_empty() {
         return None;
     }
-    let text = give_in(prompt, &jobs, &cwd, &rules, mode, None, if whole { HELPER_ROOM } else { ROOM });
+    let text = give_in(prompt, &jobs, cwd, rules, mode, None, if whole { HELPER_ROOM } else { ROOM });
     (!text.is_empty()).then(|| format!("{HELPER_HEAD}\n{text}"))
 }
 
@@ -220,11 +243,17 @@ const READ_ONLY_KINDS: [&str; 2] = ["Explore", "Plan"];
 /// Words of a job that asks for changes (a workflow agent's job without them only reads).
 const CHANGE_WORDS: [&str; 16] = ["fix", "edit", "change", "write", "implement", "refactor", "rename", "update", "add", "remove", "delete", "create", "replace", "migrate", "patch", "apply"];
 
+/// Whether a job's words ask for a change: one of CHANGE_WORDS, also as "fixes", "fixed" and
+/// "fixing" (the librarian's gate for a workflow's agent, and PICK's for a helper of any kind
+/// but Claude Code's read-only ones).
+fn asks_change(prompt: &str) -> bool {
+    prompt.to_lowercase().split(|c: char| !c.is_alphanumeric()).any(|w| CHANGE_WORDS.iter().any(|c| w == *c || w.strip_suffix('s') == Some(c) || w.strip_suffix("ed") == Some(c) || w.strip_suffix("ing") == Some(c)))
+}
+
 /// Whether a helper of `kind` with this job only reads: Claude Code's read-only kinds, or a
 /// workflow's agent whose job asks for no change.
 fn reads_only(kind: &str, prompt: &str) -> bool {
-    READ_ONLY_KINDS.contains(&kind)
-        || kind == "workflow-subagent" && !prompt.to_lowercase().split(|c: char| !c.is_alphanumeric()).any(|w| CHANGE_WORDS.iter().any(|c| w == *c || w.strip_suffix('s') == Some(c) || w.strip_suffix("ed") == Some(c) || w.strip_suffix("ing") == Some(c)))
+    READ_ONLY_KINDS.contains(&kind) || kind == "workflow-subagent" && !asks_change(prompt)
 }
 
 /// The librarian's read-ahead: the parts of the files `jobs` name with the job's terms, within
@@ -251,6 +280,84 @@ fn parts_ahead(jobs: &[Job], prompt: &str, cwd: &Path, rules: &crate::perms::Rul
     let (view, all) = crate::parts::parts_view(&files, prompt, HELPER_ROOM.saturating_sub(PARTS_HEAD.len() + 1 + notes.len()));
     let left = view.lines().filter(|l| l.starts_with("== ") && l.contains(": not shown, past this view's room")).count();
     (all || left < files.len()).then(|| format!("{PARTS_HEAD}\n{notes}{view}"))
+}
+
+/// The largest file PICK is run on (bytes): a file past it is named with the command that shows
+/// it.
+const PICK_BYTES: u64 = 1_000_000;
+
+/// PICK's read-ahead (1.3, with `pick = on`): the files `jobs` name, in the job's order, each as
+/// PICK gives it for the job (pick.rs: the lines that hold the job's terms, the definition around
+/// each, the lines not shown named), within HELPER_ROOM, with pick::HEAD and the job's terms
+/// before them. A file PICK gives whole (a short one, one with no definition to go by) goes in
+/// as `fewer read` shows it when that fits; a file the Read rules deny or ask about is not read
+/// and is named with its rule, as in give_in; a file whose lines do not fit is named with the
+/// command that shows it. A file's room is what is left once every later file has such a line,
+/// so the whole never passes HELPER_ROOM. None when they name no file, the job names no term,
+/// not even every file's line fits, or no file's lines were picked (short files only: the job
+/// gets them as without PICK).
+fn pick_ahead(jobs: &[Job], prompt: &str, cwd: &Path, rules: &crate::perms::Rules) -> Option<String> {
+    let files: Vec<&str> = jobs.iter().filter_map(|j| if let Job::Files(fs) = j { Some(fs) } else { None }).flatten().map(String::as_str).collect();
+    let terms = crate::pick::terms_said(prompt);
+    if files.is_empty() || terms.is_empty() {
+        return None;
+    }
+    // (each file's line when it is not shown, and whether the Read rules refuse it)
+    let left: Vec<(bool, String)> = files
+        .iter()
+        .map(|f| match crate::perms::refused_read(f, &rules.read(Path::new(f), cwd)) {
+            Some(line) => (true, format!("== {line}\n")),
+            None => (false, crate::pick::not_shown(f)),
+        })
+        .collect();
+    let mut out = format!("{}\nthe job's terms: {terms}\n", crate::pick::HEAD);
+    let mut later: usize = left.iter().map(|(_, l)| l.len()).sum();
+    if out.len() + later > HELPER_ROOM {
+        return None;
+    }
+    let extras = crate::secrets::store_extras();
+    let me = crate::savers::me();
+    let mut picked = false;
+    for (f, (refused, line)) in files.iter().zip(&left) {
+        later -= line.len();
+        let room = HELPER_ROOM.saturating_sub(out.len() + later);
+        let view = if *refused { None } else { pick_view(prompt, f, cwd, room, &extras, &me) };
+        match view {
+            Some((view, by_lines)) => {
+                picked |= by_lines;
+                out.push_str(&view);
+            }
+            None => out.push_str(line),
+        }
+    }
+    picked.then_some(out)
+}
+
+/// One file of pick_ahead within `room` characters: its picked lines (true), or the file whole
+/// as `fewer read` shows it (false) when PICK gives it whole or is not run on it (not a regular
+/// file, past PICK_BYTES, not UTF-8) and that fits. None when what there is of it does not fit.
+fn pick_view(prompt: &str, file: &str, cwd: &Path, room: usize, extras: &[crate::secrets::Extra], me: &str) -> Option<(String, bool)> {
+    let path = cwd.join(file);
+    let text = std::fs::metadata(&path)
+        .ok()
+        .filter(|m| m.is_file() && m.len() <= PICK_BYTES)
+        .and_then(|_| std::fs::read(&path).ok())
+        .filter(|b| std::str::from_utf8(b).is_ok())
+        // (secrets hidden line by line, every line kept: the numbers stay the file's)
+        .and_then(|b| String::from_utf8(crate::read::hide_keeping_lines(&b, extras).0).ok());
+    if let Some(text) = text
+        && let crate::pick::Picked::Lines { view, .. } = crate::pick::pick(prompt, file, &text)
+    {
+        return (view.len() <= room).then_some((view, true));
+    }
+    // (`fewer read FILE` names the file and numbers its lines: a whole file says so itself.
+    // With under 400 characters left no file is tried, as in give_in)
+    if room < 400 {
+        return None;
+    }
+    let (view, whole) = crate::read::ahead_view(&[OsString::from(file)], room, me);
+    let view = with_end(view);
+    (whole && !view.is_empty() && view.len() <= room).then_some((view, false))
 }
 
 /// Whether read-ahead shows every file `jobs` name whole within a helper's room (HELPER_ROOM less
@@ -1421,6 +1528,226 @@ mod tests {
         }
         assert!(!reads_only("general-purpose", "Read these files"));
         assert!(!reads_only("fewer-worker", "Read these files"));
+    }
+
+    /// PICK's tests: a job that asks for no change and names two terms (RATE, archive()).
+    const PICK_JOB: &str = "Read the modules whole and report (a) the RATE of each, (b) which function calls archive().";
+
+    /// A module for PICK's tests: `head`, then `n` plain functions of five lines (the k-th is
+    /// tally_{k * 7 + salt}; none holds a term of PICK_JOB).
+    fn pick_module(head: &str, n: usize, salt: usize) -> String {
+        let mut s = String::from(head);
+        for k in 0..n {
+            let a = k * 7 + salt;
+            s.push_str(&format!("\n\ndef tally_{a}(amount, fee_in):\n    net = amount * {a} + fee_in\n    if net > {a}:\n        return net - 3\n    return net\n"));
+        }
+        s
+    }
+
+    /// Three modules of 89 lines in `d`, named by their whole paths as every file of PICK's tests
+    /// (read-ahead reads a file as the job names it, from the folder the program runs in):
+    /// led/m1.py to led/m3.py, the k-th with `RATE = 0.k7` on line 1, close_k(), which calls
+    /// archive(), on lines 4 and 5, and 12 plain functions.
+    fn pick_ledger(d: &Path) -> Vec<String> {
+        std::fs::create_dir_all(d.join("led")).unwrap();
+        (1..=3)
+            .map(|k| {
+                let name = d.join(format!("led/m{k}.py")).to_string_lossy().into_owned();
+                std::fs::write(&name, pick_module(&format!("RATE = 0.{k}7\n\n\ndef close_{k}(rows):\n    return archive(rows)\n"), 12, k)).unwrap();
+                name
+            })
+            .collect()
+    }
+
+    #[test]
+    fn with_pick_on_a_helper_that_only_reads_gets_the_lines_with_its_jobs_terms() {
+        // (1.3, `pick = on`: a helper of any kind whose job asks for no change gets, of the files
+        // its job names, the lines that hold the job's terms, each under its own number, in the
+        // job's order, with PICK's line and the terms before them, within a helper's room)
+        let d = project("pick-on");
+        let names = pick_ledger(&d);
+        let jobs = vec![Job::Files(names.clone())];
+        let rules = crate::perms::Rules::default();
+        for kind in ["general-purpose", "workflow-subagent", "fewer-worker", "Explore"] {
+            let got = helper_ahead_in(PICK_JOB, "default", kind, jobs.clone(), &d, &rules, true).expect("picks");
+            assert!(got.starts_with(&format!("{}\nthe job's terms: {}\n== {} (", crate::pick::HEAD, crate::pick::terms_said(PICK_JOB), names[0])), "{kind}: {got}");
+            // (nothing else in the job to read or run: no second head)
+            assert!(got.len() <= HELPER_ROOM && !got.contains(HELPER_HEAD), "{kind}: {}", got.len());
+            let at: Vec<usize> = names.iter().map(|n| got.find(&format!("== {n} (")).expect("each file's view")).collect();
+            assert!(at[0] < at[1] && at[1] < at[2], "{kind}: {at:?}");
+            for k in 1..=3 {
+                for line in [format!("\n1 RATE = 0.{k}7\n"), format!("\n4 def close_{k}(rows):\n"), "\n5     return archive(rows)\n".to_string()] {
+                    assert!(got.contains(&line), "{kind}: {line:?} in {got}");
+                }
+                // (a plain function far below them: its lines are not shown)
+                assert!(!got.contains(&format!("net = amount * {} + fee_in", 77 + k)), "{kind}: {got}");
+            }
+            // (the lines not shown are named, with the command that shows them)
+            assert!(got.contains(&format!(" not shown: fewer read --from 6 {}", names[0])), "{kind}: {got}");
+        }
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn without_pick_a_helpers_job_gets_what_it_got() {
+        // (PICK is off unless Fewer's config says `pick = on`: a helper's read-ahead is then put
+        // together as before 1.3, whatever its kind and its job; here the job's three files
+        // whole, within a helper's room)
+        let d = project("pick-off");
+        let names = pick_ledger(&d);
+        let jobs = vec![Job::Files(names.clone())];
+        let rules = crate::perms::Rules::default();
+        assert!(files_fit_whole(&jobs));
+        let whole = format!("{HELPER_HEAD}\n{}", give_in(PICK_JOB, &jobs, &d, &rules, "default", None, HELPER_ROOM));
+        assert!(whole.contains(&format!("== {} (89 lines)\n1 RATE = 0.37\n", names[2])), "{whole}");
+        assert!(!whole.contains(crate::pick::HEAD) && !whole.contains("the job's terms:"), "{whole}");
+        for kind in ["general-purpose", "workflow-subagent", "fewer-worker", "Explore", "Plan"] {
+            assert_eq!(helper_ahead_in(PICK_JOB, "default", kind, jobs.clone(), &d, &rules, false).as_deref(), Some(whole.as_str()), "{kind}");
+        }
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_job_that_asks_for_a_change_gets_no_picks() {
+        assert!(!asks_change(PICK_JOB));
+        for job in ["Fix the bug in calc.py", "Edit the README", "write tests for it", "updates the docs", "Added a check"] {
+            assert!(asks_change(job), "{job}");
+        }
+        // (a word that only holds one of them asks for none)
+        assert!(!asks_change("Report the address and the prefix of each row."));
+        let d = project("pick-change");
+        let names = pick_ledger(&d);
+        let jobs = vec![Job::Files(names.clone())];
+        let rules = crate::perms::Rules::default();
+        let fix = "Fix the RATE of each module so that the function that calls archive() uses it.";
+        // (a helper that may change files, its job asking for a change: the same with PICK on
+        // and off, the files whole)
+        for kind in ["general-purpose", "workflow-subagent", "fewer-worker"] {
+            let on = helper_ahead_in(fix, "default", kind, jobs.clone(), &d, &rules, true).expect("the files whole");
+            assert!(on.starts_with(HELPER_HEAD) && !on.contains(crate::pick::HEAD), "{kind}: {on}");
+            assert_eq!(Some(on), helper_ahead_in(fix, "default", kind, jobs.clone(), &d, &rules, false), "{kind}");
+        }
+        // (Claude Code's read-only kinds change no file, whatever the job's words: picks)
+        for kind in READ_ONLY_KINDS {
+            let on = helper_ahead_in(fix, "default", kind, jobs.clone(), &d, &rules, true).expect("picks");
+            assert!(on.starts_with(crate::pick::HEAD) && on.contains("\n1 RATE = 0.17\n"), "{kind}: {on}");
+        }
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_file_the_read_rules_refuse_is_named_and_not_picked() {
+        // (PICK reads under the session's Read rules, as every other read-ahead does: a deny rule
+        // on the second file, an ask rule on the third: the first one's lines, the other two
+        // named with their rules, in their places, and none of their lines)
+        let d = project("pick-rules");
+        let names = pick_ledger(&d);
+        let jobs = vec![Job::Files(names.clone())];
+        let rules = crate::perms::Rules::of(&["Read(./led/m2.py)"], &["Read(./led/m3.py)"], &d);
+        let got = helper_ahead_in(PICK_JOB, "default", "Explore", jobs.clone(), &d, &rules, true).expect("the first file's lines");
+        assert!(got.starts_with(crate::pick::HEAD) && got.contains("\n1 RATE = 0.17\n") && got.len() <= HELPER_ROOM, "{got}");
+        let mut at = got.find(&format!("== {} (", names[0])).expect("the first file's view");
+        for (name, how) in [(&names[1], "denies reading it"), (&names[2], "says Claude Code asks you first")] {
+            let line = crate::perms::refused_read(name, &rules.read(Path::new(name), &d)).expect("refused");
+            let here = got.find(&format!("== {line}\n")).expect("named with its rule");
+            assert!(line.contains(how) && here > at, "{got}");
+            at = here;
+            // (neither as a picked file nor as one past the room)
+            assert!(!got.contains(&format!("== {name} (")) && !got.contains(&crate::pick::not_shown(name)), "{got}");
+        }
+        for theirs in ["RATE = 0.27", "RATE = 0.37", "close_2", "close_3", "tally_2 ", "tally_3 "] {
+            assert!(!got.contains(theirs), "{theirs}: {got}");
+        }
+        // (every file refused: nothing is picked, and the job gets what it got without PICK,
+        // none of their lines)
+        let all = crate::perms::Rules::of(&["Read(./led/**)"], &[], &d);
+        let on = helper_ahead_in(PICK_JOB, "default", "Explore", jobs.clone(), &d, &all, true);
+        assert_eq!(on, helper_ahead_in(PICK_JOB, "default", "Explore", jobs, &d, &all, false));
+        assert!(!on.unwrap_or_default().contains("RATE = 0."));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_short_file_goes_in_whole_among_the_picked_ones() {
+        // (PICK gives a short file whole: it goes in as `fewer read` shows it, its name and its
+        // numbered lines, in its place in the job's order, with no line in brackets)
+        let d = project("pick-short");
+        let mut names = pick_ledger(&d);
+        let short = d.join("calc/n01.py").to_string_lossy().into_owned();
+        names.insert(1, short.clone());
+        let rules = crate::perms::Rules::default();
+        let got = helper_ahead_in(PICK_JOB, "default", "general-purpose", vec![Job::Files(names.clone())], &d, &rules, true).expect("picks");
+        let (whole, all) = crate::read::ahead_view(&[OsString::from(&short)], 2_000, &crate::savers::me());
+        assert!(all && whole.starts_with(&format!("== {short} (")) && whole.contains("def a():") && got.contains(&whole), "{whole}\n{got}");
+        let at: Vec<usize> = names.iter().map(|n| got.find(&format!("== {n} (")).expect("each file's view")).collect();
+        assert!(at.windows(2).all(|w| w[0] < w[1]), "{at:?}");
+        assert!(!got[at[1]..at[2]].contains("not shown") && got.len() <= HELPER_ROOM, "{got}");
+        // (only short files: nothing to pick, so the job gets them as without PICK)
+        let small = vec![Job::Files(["calc/n01.py", "calc/n02.py", "calc/pricing.py"].iter().map(|f| d.join(f).to_string_lossy().into_owned()).collect())];
+        assert!(pick_ahead(&small, PICK_JOB, &d, &rules).is_none());
+        let off = helper_ahead_in(PICK_JOB, "default", "general-purpose", small.clone(), &d, &rules, false);
+        assert!(off.as_deref().is_some_and(|t| t.starts_with(HELPER_HEAD) && t.contains("TAX = 0.08")), "{off:?}");
+        assert_eq!(off, helper_ahead_in(PICK_JOB, "default", "general-purpose", small, &d, &rules, true));
+        // (a job that names no term: the same)
+        let plain = "Read the modules and tell me about them.";
+        let jobs = vec![Job::Files(names)];
+        assert!(crate::pick::terms_said(plain).is_empty() && pick_ahead(&jobs, plain, &d, &rules).is_none());
+        let off = helper_ahead_in(plain, "default", "Explore", jobs.clone(), &d, &rules, false);
+        assert!(off.is_some() && off == helper_ahead_in(plain, "default", "Explore", jobs, &d, &rules, true));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn picks_stay_within_a_helpers_room_and_the_files_past_it_are_named() {
+        // (more files than a helper's room holds the picked lines of: the first ones' lines, the
+        // rest named with the command that shows each, every file once and in the job's order,
+        // the whole within the room and the room used)
+        let d = project("pick-room");
+        std::fs::create_dir_all(d.join("led")).unwrap();
+        let name = |k: usize| d.join(format!("led/w{k:03}.py")).to_string_lossy().into_owned();
+        // (as many files as take four fifths of the room by their names alone)
+        let count = HELPER_ROOM * 4 / 5 / crate::pick::not_shown(&name(0)).len();
+        let names: Vec<String> = (0..count).map(name).collect();
+        for (k, n) in names.iter().enumerate() {
+            std::fs::write(n, pick_module(&format!("RATE = {k}\n\n\ndef close_{k}(rows):\n    return archive(rows)\n"), 12, k)).unwrap();
+        }
+        let rules = crate::perms::Rules::default();
+        let got = pick_ahead(&[Job::Files(names.clone())], PICK_JOB, &d, &rules).expect("the first files' lines");
+        assert!(got.len() <= HELPER_ROOM && got.len() > HELPER_ROOM - 1_000, "{}", got.len());
+        let heads: Vec<&str> = got.lines().filter(|l| l.starts_with("== ")).collect();
+        assert_eq!(heads.len(), names.len());
+        let mut shown = 0;
+        for (k, (h, n)) in heads.iter().zip(&names).enumerate() {
+            if h.starts_with(&format!("== {n} (")) {
+                shown += 1;
+                assert!(got.contains(&format!("{h}\n1 RATE = {k}\n")), "{h}");
+            } else {
+                assert_eq!(format!("{h}\n"), crate::pick::not_shown(n));
+            }
+        }
+        assert!(shown >= 1 && shown < names.len() && heads[0].starts_with(&format!("== {} (", names[0])), "{shown} of {}", names.len());
+        // (not even every file's name fits the room: no picks, and the job gets what it got)
+        let many: Vec<String> = (0..count * 2).map(name).collect();
+        assert!(pick_ahead(&[Job::Files(many)], PICK_JOB, &d, &rules).is_none());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_picked_line_shows_no_secret() {
+        // (PICK's line says "secrets hidden": a file is picked from its text with its secrets
+        // hidden, as every view shows it, so a line with a term and a token comes with the token
+        // hidden, under its own number)
+        let d = project("pick-secret");
+        std::fs::create_dir_all(d.join("led")).unwrap();
+        let token = format!("ghp_{}", "a1B2c3D4e5F6g7H8i9".repeat(2));
+        let line = format!("    return archive(rows, token=\"{token}\")");
+        let hidden = String::from_utf8(crate::read::hide_keeping_lines(format!("{line}\n").as_bytes(), &[]).0).unwrap();
+        assert!(!hidden.contains(&token) && hidden.contains("archive(rows") && hidden.ends_with('\n'), "{hidden}");
+        let name = d.join("led/keys.py").to_string_lossy().into_owned();
+        std::fs::write(&name, pick_module(&format!("RATE = 0.5\n\n\ndef close_5(rows):\n{line}\n"), 12, 5)).unwrap();
+        let got = pick_ahead(&[Job::Files(vec![name])], PICK_JOB, &d, &crate::perms::Rules::default()).expect("picks");
+        assert!(got.contains(&format!("\n5 {hidden}")) && !got.contains(&token), "{got}");
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]
