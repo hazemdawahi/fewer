@@ -416,7 +416,8 @@ for k in want:
 SAMPLE = json.load(open(os.path.join(HERE, "map_page", "sample.json")))
 # (then the three reports' block, which the page does not show: section 11 checks it against Python's own count of these
 # replies: chat A's and chat B's on Opus 5.5, the helpers' naming no model)
-ok(list(got) == list(SAMPLE) + ["reports"] and list(SAMPLE) == ["v", "made", "days", "tokens", "chats", "messages", "replies", "fewerSince", "activities", "switches", "estimate", "agents"], "the data's keys: %r" % list(got))
+ok(list(got) == list(SAMPLE) + ["reports"] and list(SAMPLE) == ["v", "made", "days", "tokens", "chats", "messages", "replies", "fewerSince", "activities", "switches", "estimate", "agents", "observe"], "the data's keys: %r" % list(got))
+OBSERVE = got.get("observe")
 BASE_REPORTS = got.get("reports")
 BASE_REPLIES = [(r["model"], r["u"], 0) for ch in (a, b) for r in ch.replies if r["t"] >= when(30, z=False)] + [(None, u, 0) for _, reps in helpers for _, u in reps]
 ag = got.get("agents") or {}
@@ -429,6 +430,57 @@ ok(sum(k["tokens"] for k in ag.get("kinds", [])) == got.get("tokens") and sum(k[
 kinds = dict((k["id"], (k["tokens"], k["count"])) for k in ag.get("kinds", []))
 ok(ag.get("peak") == 2 and kinds.get("main", (0, 0))[1] == 1 and kinds.get("explore", (0, 0))[1] == 1 and kinds.get("workflow", (0, 0))[1] == 1 and kinds.get("fewer", (0, 0))[1] == 4, "the agents: %r" % ag)
 print("the data: %s" % json.dumps(got))
+
+# 1b. where the tokens go (observe), against Python's own count of chat A's replies and its two
+# agents' (chat B is a fewer run's own session and chat C is past the window: neither is the
+# person's chat here)
+def observe_expected():
+    since = when(30, z=False)
+    mine = [r for r in a.replies if r["t"] >= since]
+    agents = [(kind, t, u) for kind, reps in helpers for t, u in reps if t >= since]
+    rows = [("chat", r["t"], r["u"]) for r in mine] + [("workflow" if kind == "workflow" else "helper", t, u) for kind, t, u in agents]
+    ctx = lambda u: u[0] + u[1] + u[2]
+    band = lambda c: sum(c >= x for x in (60000, 200000, 500000))
+    days = {}
+    for who, t, u in rows:
+        days.setdefault(t[:10], {}).setdefault(who, [0, 0, 0, 0])
+        days[t[:10]][who] = [x + y for x, y in zip(days[t[:10]][who], u)]
+    day_list = [(NOW - datetime.timedelta(days=i)).strftime("%Y-%m-%d") for i in range(29, -1, -1)]
+    zero = [0, 0, 0, 0]
+    want = {"kinds": ["input", "write", "read", "output"], "tokens": sum(sum(u) for _, _, u in rows), "chats": 1,
+            "days": [{"d": d, "chat": days.get(d, {}).get("chat", zero), "helper": days.get(d, {}).get("helper", zero), "workflow": days.get(d, {}).get("workflow", zero)} for d in day_list],
+            "who": [{"id": w, "replies": sum(1 for x in rows if x[0] == w), "tokens": sum(sum(u) for x, _, u in rows if x == w)} for w in ("chat", "helper", "workflow")],
+            "bands": [{"id": i, "upto": up, "replies": sum(1 for _, _, u in rows if band(ctx(u)) == n), "tokens": sum(sum(u) for _, _, u in rows if band(ctx(u)) == n)}
+                      for n, (i, up) in enumerate([("under60k", 60000), ("60to200k", 200000), ("200to500k", 500000), ("over500k", None)])]}
+    cs = sorted(ctx(r["u"]) for r in mine)
+    own_tokens = sum(sum(r["u"]) for r in mine)
+    agent_tokens = sum(sum(u) for _, _, u in agents)
+    top = {"name": "proj", "first": a.lines[0]["timestamp"][:10], "id": SID_A[:6], "replies": len(mine), "tokens": own_tokens,
+           "helperReplies": len(agents), "helperTokens": agent_tokens, "small": {"code": 0, "person": 0, "fewer": 0},
+           "told": 0, "toldTokens": 0, "busy": 0, "busyTokens": 0, "median": cs[len(cs) // 2], "max": cs[-1]}
+    want["top"] = [top]
+    want["curves"] = [{"chat": 0, "replies": len(mine), "points": [[i + 1, ctx(r["u"])] for i, r in enumerate(mine)], "marks": []}]
+    kinds = []
+    ex = [x for x in agents if x[0] == "explore"]
+    kinds.append({"id": "main", "count": 1, "replies": len(mine), "tokens": own_tokens, "median": cs[len(cs) // 2]})
+    wf = [x for x in agents if x[0] == "workflow"]
+    for name, grp in (("workflow", wf), ("explore", ex)):
+        if grp:
+            m = sorted(ctx(u) for _, _, u in grp)
+            kinds.append({"id": name, "count": 1, "replies": len(grp), "tokens": sum(sum(u) for _, _, u in grp), "median": m[len(m) // 2]})
+    want["agents"] = kinds
+    allctx = sorted(ctx(u) for _, _, u in agents)
+    want.update({"replies": len(mine), "told": 0, "busy": 0, "chatTokens": own_tokens, "toldTokens": 0, "busyTokens": 0, "small": {"code": 0, "person": 0, "fewer": 0},
+                 "chatMax": cs[-1], "chatMedian": cs[len(cs) // 2], "agentMedian": allctx[len(allctx) // 2]})
+    return want
+
+
+WANT_OBS = observe_expected()
+ok(isinstance(OBSERVE, dict), "observe is in the data: %r" % (OBSERVE,))
+for k in WANT_OBS:
+    ok((OBSERVE or {}).get(k) == WANT_OBS[k], "observe.%s: %r, want %r" % (k, (OBSERVE or {}).get(k), WANT_OBS[k]))
+ok(list(OBSERVE or {}) == list(SAMPLE["observe"]), "observe's keys are the page's sample's, in its order: %r" % list(OBSERVE or {}))
+ok("fewer-" + "x" not in json.dumps(OBSERVE), "numbers and ids only")
 
 # 2. the summary: fewer than 10 chats, what was saved, what could save more, the page
 code, out, err = run("--no-open")

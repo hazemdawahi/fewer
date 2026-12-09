@@ -143,6 +143,7 @@ mod ahead; // read-ahead: what a message names, read and run before Claude's fir
 mod savers; // the token savers in Claude Code's settings.json, added and removed (2026-11-23)
 mod tokens; // how many tokens Claude Code spent, from the saved sessions (2026-11-23)
 mod analyze; // `analyze`: the Fewer map, where a person's tokens go and what saves more (2026-12-01)
+mod observe; // the map's "where your tokens go": who, how large a re-read, how a chat climbs (1.3)
 mod web; // `web "QUESTION"`: a page or a web question, the part that answers it (2026-11-25)
 mod ondemand; // `skill`, `helper` and `workflow`: fewer's features on demand (2026-11-24)
 mod changes; // `changes [REV]`: what a commit changed, in one call (2026-11-24)
