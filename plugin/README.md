@@ -27,7 +27,8 @@ says what `fewer tokens` says, for example:
 
 - `Fewer: 94% fewer tokens per message, about 12.6M saved`, once Fewer can compare at least 10
   chats from before it with 10 since, each message you send with yours from before Fewer at the
-  same point in a chat
+  same point in a chat, and only where that comparison is fair (`fewer tokens` says why when it
+  is not: one chat with half of the messages compared, for one)
 - `Fewer: on; it compares after 10 chats (3 so far)` before that
 - `Fewer is not installed: /fewer-install` when Fewer is not on this computer
 

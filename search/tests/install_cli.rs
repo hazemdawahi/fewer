@@ -619,7 +619,8 @@ fn threads_by_its_command() {
 fn badge_by_its_command() {
     // `fewer badge` (1.3, opt-in): a README badge with the person's own saving, the token card's
     // percent. Where the card has no saving to say (Fewer never on; Claude Code's chats not
-    // saved; on, with no chat yet) it says why on stderr, prints no badge and writes no file; a
+    // saved; on, with no chat yet; chats whose comparison shows no saving, a message with fewer
+    // costing more than before) it says why on stderr, prints no badge and writes no file; a
     // fewer-badge.svg that fewer did not write is left as it is, and so is an older badge of
     // fewer's when there is no saving now; a wrong word: the usage, exit 2; listed in fewer
     // --help. (A saving and the card's rounding, on made-up counts: the unit test in
@@ -647,6 +648,31 @@ fn badge_by_its_command() {
     none("your Claude Code chats are not being saved now (fewer memory sessions on)");
     // (on, its chats saved, none yet: the card has no saving to say)
     fs::write(&config, "sessions = on\nsavers.on = 2026-11-23T18:00:00\n").unwrap();
+    none("the token card has no saving to say for the last 7 days");
+    assert_eq!(fs::read_dir(&repo).unwrap().count(), 0);
+    // (chats now, 10 before fewer and 10 with it, and a message with fewer costs more than before
+    // at the same point in a chat: the card says so, and that no saving shows in the comparison,
+    // never "about 0 tokens saved"; and there is no badge then)
+    let chats = claude.join("projects").join("-made-up");
+    fs::create_dir_all(&chats).unwrap();
+    for (side, day, each) in [(1u32, "2026-11-20", 20_000u32), (2, "2026-11-25", 30_000)] {
+        for chat in 0..10u32 {
+            let id = format!("{side:08x}-0000-4000-8000-{chat:012x}");
+            let lines: String = (0..4u32)
+                .map(|k| {
+                    format!(
+                        "{{\"type\":\"user\",\"timestamp\":\"{day}T09:{k:02}:00Z\",\"sessionId\":\"{id}\",\"message\":{{\"role\":\"user\",\"content\":\"go\"}}}}\n{{\"type\":\"assistant\",\"timestamp\":\"{day}T09:{k:02}:05Z\",\"isSidechain\":false,\"sessionId\":\"{id}\",\"message\":{{\"id\":\"m{side}-{chat}-{k}\",\"content\":[{{\"type\":\"text\",\"text\":\"ok\"}}],\"usage\":{{\"input_tokens\":0,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":{each},\"output_tokens\":1}}}}}}\n"
+                    )
+                })
+                .collect();
+            fs::write(chats.join(format!("{id}.jsonl")), lines).unwrap();
+        }
+    }
+    let card = ok(&c.cmd(&["tokens"]).env("FEWER_CLAUDE_DIR", &claude).env("FEWER_TEST_NO_PACK", "1").current_dir(&repo).output().unwrap());
+    assert!(
+        card.contains("\n  50% more tokens per message you send since ") && card.contains(": 30,000 now, 20,000 before\n") && card.contains("\n  no saving shows in this comparison, of 40 messages\n") && !card.contains("about 0") && !card.contains("tokens saved"),
+        "{card}"
+    );
     none("the token card has no saving to say for the last 7 days");
     assert_eq!(fs::read_dir(&repo).unwrap().count(), 0);
     // (a file of that name that fewer did not write is the person's)

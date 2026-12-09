@@ -23,6 +23,23 @@
 //! HEAVY tokens or more each, and Fewer's fresh chats are on now (fresh_chats_on).
 //! Tokens: input + cache writes + cache reads; each reply once, by its message id.
 //!
+//! What the card stands behind (1.3, after the founder's own card said "10% more" from a chat
+//! that never ran with Fewer). A session's `agent-setting` line that has no time takes its time
+//! from the next timed line of its OWN file (Chat::file): one that ends a transcript switches
+//! nothing. A session a program ran (`claude -p`: every line of its main thread that names an
+//! entry point names `sdk-cli`; the VS Code extension's chats name `claude-vscode`, a terminal's
+//! `cli`) is no chat of the person's: it is said in a line of its own and is in none of the
+//! counts (Programs). The comparison is said only when it is fair (fair): no one chat holds
+//! ONE_CHAT percent of a side's compared messages, the two sides' shares of replies that answer
+//! one of Claude Code's notices (a background task's notification, another session's message),
+//! not a message the person sent, are within TOLD_APART points, and the percent holds when the
+//! compared messages are drawn again (redraw). Else the card says why in one line, and where the
+//! tokens with fewer are, each a count (where_lines): the chats themselves and their helpers
+//! (their share, and what a reply re-reads), and the share read while work the chat had started
+//! in the background was running (from the tool's result that names the task until its
+//! notification says how it ended). When the side with fewer is not lower, the card says that no
+//! saving shows: never "about 0 tokens saved".
+//!
 //! Where the counts come from (1.2.7): each chat from Claude Code's own files (its transcript,
 //! then its helpers': sessions::claude_chats) while its chats are being saved (`sessions = on`),
 //! so every message has its true place in its chat however much of it fewer saved or forgot;
@@ -86,6 +103,59 @@ pub struct Totals {
     /// longer: the same whatever the order they are added in). The card says its share when it
     /// is half of the side's tokens or more (one_chat_line)
     pub top: Top,
+    /// what the chats' own threads did (1.3): the card says where the tokens with fewer are from
+    /// it, and tests its comparison with it (fair)
+    pub own: Own,
+    /// each chat's messages on this side (1.3): the spot and the tokens of each, a list a chat;
+    /// the card tests its comparison with them (fair). From counts kept before 1.3: each spot's
+    /// messages at their mean there (spread)
+    pub each: Vec<Vec<(u8, u64)>>,
+    /// the sessions a program ran (1.3; Chat::program): no chats of the person's, so in none of
+    /// the counts above
+    pub programs: Programs,
+}
+
+/// What the chats' own threads (their main conversations) did on a side, of the chats whose counts
+/// hold it (counted by 1.3 or later: counts kept before have none, and their chats are in none of
+/// these): their replies and those replies' tokens; of them, those that answer one of Claude
+/// Code's notices (a background task's notification, another session's message: Said::Notice),
+/// not a message the person sent; and those made while work the chat had started in the
+/// background was running (Ev::Task until Ev::Ended).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Own {
+    pub replies: u64,
+    pub tokens: u64,
+    pub told: u64,
+    pub told_tokens: u64,
+    pub busy: u64,
+    pub busy_tokens: u64,
+}
+
+impl Own {
+    fn add(&mut self, o: &Own) {
+        self.replies += o.replies;
+        self.tokens += o.tokens;
+        self.told += o.told;
+        self.told_tokens += o.told_tokens;
+        self.busy += o.busy;
+        self.busy_tokens += o.busy_tokens;
+    }
+}
+
+/// The sessions a program ran on a side: how many, their replies (their helpers' too) and tokens.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Programs {
+    pub sessions: u64,
+    pub replies: u64,
+    pub tokens: u64,
+}
+
+impl Programs {
+    fn add(&mut self, o: &Programs) {
+        self.sessions += o.sessions;
+        self.replies += o.replies;
+        self.tokens += o.tokens;
+    }
 }
 
 /// One chat's part of a side, as the card's line about one chat needs it: numbers only.
@@ -120,6 +190,41 @@ const LONG_CHAT: u64 = 100;
 
 /// The card names the heaviest chat with fewer when it re-reads this many tokens a reply or more.
 const HEAVY: u64 = 200_000;
+
+/// The comparison is one chat's, not fewer's, when one chat holds this percent or more of a
+/// side's compared messages (the founder's: one chat held 79% of them with fewer).
+const ONE_CHAT: u64 = 50;
+
+/// How far apart, in percentage points, the two sides' shares of replies that answer a notice
+/// may be for a message to be the same work on both. The founder's sides were 26 points apart
+/// (43% with fewer, 17% before); moving his one wrongly sided chat between them moved the shares
+/// by 2 and 4 points: 10 is over twice what one chat moves and under half of what made his sides
+/// different work.
+const TOLD_APART: u64 = 10;
+
+/// The redraw (fair): the compared messages drawn again DRAWS times (fewer when they are many:
+/// SAMPLES draws of a message in all at most, never under DRAWS_LEAST), from SEED, the same on
+/// every run. The percent holds when the middle nine tenths of the redrawn percents (the 5th to
+/// the 95th of a hundred) lie on one side of zero and no more than SPREAD points apart: the card
+/// says a whole percent, and one that moves by more than 10 points either way when the same
+/// messages are drawn again says nothing (the founder's ran from 14% to 54% fewer: 40 points).
+const DRAWS: usize = 2_000;
+const DRAWS_LEAST: usize = 200;
+const SAMPLES: usize = 40_000_000;
+const SEED: u64 = 0x9E37_79B9_7F4A_7C15;
+const SPREAD: f64 = 20.0;
+
+/// The entry point Claude Code names in the lines of a session a program ran (`claude -p`).
+const PROGRAM_ENTRY: &str = "sdk-cli";
+
+/// A background task's notification, as Claude Code names it in a line's `origin` and in a
+/// queued command's `commandMode`; and how one says its task ended (any other word, or none: a
+/// monitor's line, the task still runs).
+const NOTIFICATION: &str = "task-notification";
+const ENDED: [&str; 4] = ["completed", "failed", "killed", "stopped"];
+
+/// The tools that stop a background task (their call names it: `task_id`, or `shell_id`).
+const STOP_TOOLS: [&str; 3] = ["TaskStop", "KillShell", "KillBash"];
 
 /// The benchmark's result (README.md, bench/): the same tasks with and without fewer.
 const BENCH_LINE: &str = "same tasks with and without fewer, on clean machines: 86% fewer (github.com/hazemdawahi/fewer#benchmark)";
@@ -159,6 +264,9 @@ impl Totals {
             *self.models.entry(m.clone()).or_default() += n;
         }
         self.top = self.top.max(o.top);
+        self.own.add(&o.own);
+        self.each.extend(o.each.iter().cloned());
+        self.programs.add(&o.programs);
     }
 
     /// A message at spot `k`, of `tokens` tokens and `replies` main-thread replies.
@@ -228,6 +336,124 @@ impl Same {
 /// The card's comparison (and the line's): only when each side has MIN_CHATS chats.
 fn comparison(before: &Totals, after: &Totals) -> Option<Same> {
     if before.sessions >= MIN_CHATS && after.sessions >= MIN_CHATS { same_spots(before, after) } else { None }
+}
+
+/// Why a comparison is not said though each side has the chats for one: it would not be fair.
+#[derive(Clone, Debug, PartialEq)]
+enum Unfair {
+    /// one chat holds this percent of a side's compared messages (true: of the side with fewer)
+    OneChat(bool, u64),
+    /// the percent of the chats' own replies that answer a notice, with fewer and before
+    Told(u64, u64),
+    /// the percent drawn again: its 5th and its 95th of a hundred (percent fewer; negative: more)
+    Unstable(f64, f64),
+}
+
+impl Unfair {
+    /// Why, in plain words, each number a count.
+    fn why(&self) -> String {
+        let pct = |p: f64| if p < 0.0 { format!("{:.0}% more", -p) } else { format!("{p:.0}% fewer") };
+        match self {
+            Unfair::OneChat(with, p) => format!("one chat holds {p}% of the messages compared {}, so the percent would be that chat's, not fewer's", if *with { "with fewer" } else { "before fewer" }),
+            Unfair::Told(now, was) => format!("{now}% of your chats' own replies with fewer answer a background task's notice or another session, not a message you sent ({was}% before), so a message is not the same work on both sides"),
+            Unfair::Unstable(low, high) => format!("it does not hold when the same messages are drawn again: from {} to {}", pct(*low), pct(*high)),
+        }
+    }
+}
+
+/// What the card's comparison comes to: none (too few chats on a side, or too few of fewer's
+/// messages where before has some), one that is fair and said, or one that is not said, and why.
+#[derive(Debug)]
+enum Compared {
+    None,
+    Fair(Same),
+    Unfair(Unfair),
+}
+
+fn compared(before: &Totals, after: &Totals) -> Compared {
+    match comparison(before, after) {
+        None => Compared::None,
+        Some(s) => fair(before, after).map_or(Compared::Fair(s), Compared::Unfair),
+    }
+}
+
+/// Whether the two sides are comparable, message for message: None when they are, else the first
+/// reason they are not. (1) One chat holds ONE_CHAT percent or more of a side's compared messages
+/// (those at the spots same_spots compares): the percent would say what that chat did. (2) The
+/// share of the chats' own replies that answer one of Claude Code's notices, not a message the
+/// person sent, differs between the sides by more than TOLD_APART points (where both sides have
+/// chats whose counts say it): a message is then not the same work on both. (3) The percent does
+/// not hold when the compared messages are drawn again (redraw).
+fn fair(before: &Totals, after: &Totals) -> Option<Unfair> {
+    let spots: Vec<bool> = (0..AT_SPOTS).map(|k| after.at.get(k).is_some_and(|x| x.0 > 0) && before.at.get(k).is_some_and(|x| x.0 >= MIN_AT)).collect();
+    for (with, t) in [(true, after), (false, before)] {
+        let per: Vec<u64> = t.each.iter().map(|chat| chat.iter().filter(|m| spots[m.0 as usize % AT_SPOTS]).count() as u64).collect();
+        let (all, most) = (per.iter().sum::<u64>(), per.iter().copied().max().unwrap_or(0));
+        if all > 0 && most * 100 >= all * ONE_CHAT {
+            return Some(Unfair::OneChat(with, most * 100 / all));
+        }
+    }
+    let (a, b) = (&after.own, &before.own);
+    if a.replies > 0 && b.replies > 0 {
+        let (x, y) = (a.told as u128 * b.replies as u128, b.told as u128 * a.replies as u128);
+        if x.abs_diff(y) * 100 > TOLD_APART as u128 * a.replies as u128 * b.replies as u128 {
+            let pct = |o: &Own| (o.told * 100 + o.replies / 2) / o.replies;
+            return Some(Unfair::Told(pct(a), pct(b)));
+        }
+    }
+    // (on one side of zero: as the card would say them, in whole percent, so that two sides alike
+    // to the token, whose redrawn percents fall a fraction of a point either way, hold)
+    let (low, high) = redraw(before, after, &spots)?;
+    ((low.round() < 0.0 && high.round() > 0.0) || high - low > SPREAD).then_some(Unfair::Unstable(low, high))
+}
+
+/// The comparison's percent when its messages are drawn again: fewer's compared messages drawn
+/// anew from themselves, as many as they are (any of them may come twice or not at all), and at
+/// each spot before's messages from themselves, as many as there are; the percent worked out as
+/// same_spots does; and so DRAWS times, from SEED (whole numbers until the last division: the
+/// same on every computer). Its 5th and 95th of a hundred, in percent fewer (negative: more).
+/// None when the sides' messages are not known one by one (counts made by hand in a test).
+fn redraw(before: &Totals, after: &Totals, spots: &[bool]) -> Option<(f64, f64)> {
+    let at = |k: u8| spots.get(k as usize).copied().unwrap_or(false);
+    let now: Vec<(u8, u64)> = after.each.iter().flatten().filter(|m| at(m.0)).copied().collect();
+    let mut was: Vec<Vec<u64>> = vec![Vec::new(); AT_SPOTS];
+    for m in before.each.iter().flatten().filter(|m| at(m.0)) {
+        was[m.0 as usize].push(m.1);
+    }
+    if now.is_empty() || now.iter().any(|m| was[m.0 as usize].is_empty()) {
+        return None;
+    }
+    let all = now.len() + was.iter().map(Vec::len).sum::<usize>();
+    let draws = (SAMPLES / all).clamp(DRAWS_LEAST, DRAWS);
+    // (xorshift64*: a number below `n`, by its high bits)
+    let mut x = SEED;
+    let mut below = move |n: usize| {
+        x ^= x >> 12;
+        x ^= x << 25;
+        x ^= x >> 27;
+        ((x.wrapping_mul(0x2545_F491_4F6C_DD1D) as u128 * n as u128) >> 64) as usize
+    };
+    let mut got = Vec::with_capacity(draws);
+    for _ in 0..draws {
+        let mut n = [0u64; AT_SPOTS];
+        let mut a = 0u128;
+        for _ in 0..now.len() {
+            let (k, t) = now[below(now.len())];
+            n[k as usize] += 1;
+            a += t as u128;
+        }
+        let mut b = 0f64;
+        for (k, list) in was.iter().enumerate().filter(|(k, _)| n[*k] > 0) {
+            let sum: u128 = (0..list.len()).map(|_| list[below(list.len())] as u128).sum();
+            b += n[k] as f64 * sum as f64 / list.len() as f64;
+        }
+        if b > 0.0 {
+            got.push(100.0 * (1.0 - a as f64 / b));
+        }
+    }
+    got.sort_by(f64::total_cmp);
+    let of = |part: usize| got.get((got.len() * part / 100).min(got.len().saturating_sub(1))).copied();
+    of(5).zip(of(95))
 }
 
 /// The card's day (and the line's): when fewer first went on (`when`), or fewer's first message
@@ -378,26 +604,68 @@ const NOT_SENT: [&str; 4] = ["<local-command-stdout>", "<local-command-stderr>",
 /// interruption) and has their own words (past Claude Code's notices and reminders), a picture or
 /// a document.
 pub(crate) fn sent(o: &Json) -> bool {
+    said(o) == Said::Sent
+}
+
+/// What a main-thread user line is to the replies after it: a message the person sent (`sent`);
+/// one of Claude Code's notices, which starts a turn the person did not (a background task's
+/// notification, another session's message, a scheduled task: ahead::is_notice, or a line whose
+/// `origin` names a task's notification); or neither (a tool's result, a command's output, an
+/// interruption's mark, a compaction's summary, reminders alone, a helper's prompt).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Said {
+    Sent,
+    Notice,
+    Other,
+}
+
+pub(crate) fn said(o: &Json) -> Said {
     if o.get("type").and_then(Json::str) != Some("user") || ["isMeta", "isCompactSummary", "isSidechain"].iter().any(|k| o.get(k).and_then(Json::bool) == Some(true)) {
-        return false;
+        return Said::Other;
     }
-    let words = |t: &str| {
+    let of = |t: &str| {
         let t = t.trim_start();
-        !NOT_SENT.iter().any(|h| t.starts_with(h)) && !crate::ahead::own_words(t).trim().is_empty()
+        if NOT_SENT.iter().any(|h| t.starts_with(h)) {
+            Said::Other
+        } else if !crate::ahead::own_words(t).trim().is_empty() {
+            Said::Sent
+        } else if crate::ahead::is_notice(t) {
+            Said::Notice
+        } else {
+            Said::Other
+        }
     };
-    match o.get("message").and_then(|m| m.get("content")) {
-        Some(Json::Str(t)) => words(t),
+    let got = match o.get("message").and_then(|m| m.get("content")) {
+        Some(Json::Str(t)) => of(t),
         Some(Json::Arr(parts)) => {
             fn kind(p: &Json) -> Option<&str> {
                 p.get("type").and_then(Json::str)
             }
             let texts: Vec<&str> = parts.iter().filter(|p| kind(p) == Some("text")).filter_map(|p| p.get("text").and_then(Json::str)).collect();
             if parts.iter().any(|p| kind(p) == Some("tool_result")) || texts.first().is_some_and(|t| NOT_SENT.iter().any(|h| t.trim_start().starts_with(h))) {
-                return false;
+                return Said::Other;
             }
-            parts.iter().any(|p| matches!(kind(p), Some("image" | "document"))) || texts.iter().any(|t| words(t))
+            let each: Vec<Said> = texts.iter().map(|t| of(t)).collect();
+            if parts.iter().any(|p| matches!(kind(p), Some("image" | "document"))) || each.contains(&Said::Sent) {
+                Said::Sent
+            } else if each.contains(&Said::Notice) {
+                Said::Notice
+            } else {
+                Said::Other
+            }
         }
-        _ => false,
+        _ => Said::Other,
+    };
+    // (a line Claude Code itself marks as a task's notification, whatever its text)
+    if got == Said::Other && o.get("origin").and_then(|x| x.get("kind")).and_then(Json::str) == Some(NOTIFICATION) { Said::Notice } else { got }
+}
+
+/// A user line's texts: its message's, when that is text, or its text parts.
+fn texts(o: &Json) -> Vec<&str> {
+    match o.get("message").and_then(|m| m.get("content")) {
+        Some(Json::Str(t)) => vec![t.as_str()],
+        Some(Json::Arr(parts)) => parts.iter().filter(|p| p.get("type").and_then(Json::str) == Some("text")).filter_map(|p| p.get("text").and_then(Json::str)).collect(),
+        _ => Vec::new(),
     }
 }
 
@@ -409,10 +677,22 @@ struct Chat {
     start: Option<String>,
     cwd: Option<String>,
     switches: Vec<(String, bool)>,
+    /// an `agent-setting` line of the file being read that has no time: it switches the session
+    /// from the next line of that file that has one (none: it switches nothing)
     pending: Option<bool>,
+    /// the file being read (Chat::file), and the other files' settings still waiting for a timed
+    /// line of their own
+    file: String,
+    waiting: HashMap<String, bool>,
     main: Vec<Ev>,
     /// helpers' replies: time, message id, (input, cache writes, cache reads, output)
     helpers: Vec<(String, String, [u64; 4])>,
+    /// whether a line of the main thread named the entry point of `claude -p` (PROGRAM_ENTRY),
+    /// and whether one named another (a terminal's, the VS Code extension's, ...)
+    entries: [bool; 2],
+    /// the main thread's calls that stop a background task, not answered yet: the call's id, and
+    /// the task it names
+    stops: HashMap<String, Option<String>>,
 }
 
 /// What happened in a chat's main thread, at a time.
@@ -424,6 +704,17 @@ enum Ev {
     Reply(String, String, [u64; 4], Option<String>),
     /// work started in the background (starts_background), after the reply that started it
     Background(String),
+    /// one of Claude Code's notices came (Said::Notice; or given to Claude while it worked, as a
+    /// queued command): the replies after it answer it, until the person's next message
+    Notice,
+    /// a message the person sent while Claude worked, given to it as a queued command (no line of
+    /// its own, so no message of the card's): the replies after it answer the person again
+    Typed,
+    /// work started in the background, as its tool's result names it: the task's id, and when it
+    /// is over at the latest (a monitor's own time limit; seconds since 1970)
+    Task(String, Option<i64>),
+    /// a background task ended, as its notification says (ENDED), or a call that stopped it
+    Ended(String),
 }
 
 /// Whether a part of a main-thread reply started work in the background, as Fewer's plugin saw it
@@ -443,17 +734,103 @@ fn starts_background(p: &Json) -> bool {
 }
 
 impl Chat {
+    /// The lines that follow are of the file `name` (a chat's own transcript, a helper's; a saved
+    /// piece's source). A setting that waits for a timed line waits in its own file only: it is
+    /// put aside with the file it is of, and taken up again when more of that file follows (the
+    /// store's pieces of a chat's files come mixed).
+    fn file(&mut self, name: &str) {
+        if self.file == name {
+            return;
+        }
+        if let Some(lean) = self.pending.take() {
+            self.waiting.insert(std::mem::take(&mut self.file), lean);
+        }
+        self.pending = self.waiting.remove(name);
+        self.file = name.to_string();
+    }
+
+    /// Whether a program ran this session (`claude -p`): every line of its main thread that names
+    /// an entry point names PROGRAM_ENTRY. (The VS Code extension runs Claude Code as a program
+    /// too, and its lines name `claude-vscode`; a terminal's name `cli`; a session whose lines
+    /// name none, an older Claude Code's, is a chat. One begun with `-p` and gone on in a
+    /// terminal is a chat too.)
+    fn program(&self) -> bool {
+        self.entries[0] && !self.entries[1]
+    }
+
+    /// The tasks a text's notifications say have ended, each an Ev::Ended: one envelope a task
+    /// (several may come in one message), its <task-id> with a <status> of ENDED.
+    fn ended(&mut self, text: &str) {
+        for part in text.split("<task-notification>").skip(1) {
+            let part = part.split("</task-notification>").next().unwrap_or(part);
+            let field = |tag: &str| {
+                let (open, close) = (format!("<{tag}>"), format!("</{tag}>"));
+                let a = part.find(&open)? + open.len();
+                Some(part[a..a + part[a..].find(&close)?].trim())
+            };
+            if let (Some(id), Some(how)) = (field("task-id"), field("status"))
+                && !id.is_empty()
+                && ENDED.iter().any(|e| how.eq_ignore_ascii_case(e))
+            {
+                self.main.push(Ev::Ended(id.to_string()));
+            }
+        }
+    }
+
+    /// A tool's result in the main thread (at `ts`) that names work started in the background, as
+    /// Claude Code 2.1.332 writes it in the line's `toolUseResult`: a command's `backgroundTaskId`
+    /// (asked to run in the background, or moved there), a monitor's or a workflow's `taskId` (a
+    /// monitor's with its time limit, `timeoutMs`, unless `persistent`), a helper's `agentId`
+    /// with the status `async_launched`. Or that answers a call to stop a task (STOP_TOOLS)
+    /// without an error: that task is over, as the result names it (`task_id`), else as the call did.
+    fn task(&mut self, o: &Json, ts: &str) {
+        let r = o.get("toolUseResult");
+        let named = |k: &str| r.and_then(|r| r.get(k)).and_then(Json::str).filter(|v| !v.is_empty());
+        if let Some(Json::Arr(parts)) = o.get("message").and_then(|m| m.get("content")) {
+            for p in parts.iter().filter(|p| p.get("type").and_then(Json::str) == Some("tool_result")) {
+                if let Some(asked) = p.get("tool_use_id").and_then(Json::str).and_then(|call| self.stops.remove(call)) {
+                    if p.get("is_error").and_then(Json::bool) != Some(true)
+                        && let Some(id) = named("task_id").map(str::to_string).or(asked)
+                    {
+                        self.main.push(Ev::Ended(id));
+                    }
+                    return;
+                }
+            }
+        }
+        if let Some(id) = named("backgroundTaskId") {
+            self.main.push(Ev::Task(id.to_string(), None));
+        } else if let Some(id) = named("taskId") {
+            let persistent = r.and_then(|r| r.get("persistent")).and_then(Json::bool) == Some(true);
+            let limit = r.and_then(|r| r.get("timeoutMs")).and_then(Json::int).filter(|&ms| ms > 0 && !persistent);
+            let over = limit.and_then(|ms| Some(crate::analyze::seconds(ts)? + (ms + 999) / 1000));
+            self.main.push(Ev::Task(id.to_string(), over));
+        } else if named("status") == Some("async_launched")
+            && let Some(id) = named("agentId")
+        {
+            self.main.push(Ev::Task(id.to_string(), None));
+        }
+    }
+
     /// One line (its '\n' or not). Only a line that can matter is parsed: a reply (with usage),
-    /// a user line that is no tool's result, an agent's setting, the first with a time or a
+    /// a user line that is no tool's result, a tool's result that names a background task, a
+    /// queued command or a queued notification, an agent's setting, the first with a time or a
     /// folder.
     fn line(&mut self, l: &[u8]) {
         let Ok(s) = std::str::from_utf8(l) else { return };
         let reply = s.contains("\"usage\"");
-        let user = s.contains("\"type\":\"user\"") && !s.contains("\"type\":\"tool_result\"");
+        let user_line = s.contains("\"type\":\"user\"");
+        let result = user_line && s.contains("\"type\":\"tool_result\"");
+        let user = user_line && !result;
+        // (a tool's result that names work started in the background, or answers a call to stop
+        // some; a notice or a message given to Claude while it worked, and a notification as it
+        // was queued)
+        let task = result && (s.contains("askId\"") || s.contains("\"async_launched\"") || self.stops.keys().any(|id| s.contains(id.as_str())));
+        let queued = s.contains("\"queue") && (s.contains("\"queued_command\"") || (s.contains("\"queue-operation\"") && s.contains("<task-notification>")));
         let setting = s.contains("agent-setting");
         let first = self.start.is_none() && s.contains("\"timestamp\"");
         let folder = self.cwd.is_none() && s.contains("\"cwd\"");
-        if !(reply || user || setting || first || folder) {
+        if !(reply || user || task || queued || setting || first || folder) {
             return;
         }
         let Ok(o) = json::parse(l.trim_ascii()) else { return };
@@ -476,11 +853,51 @@ impl Chat {
                 self.switches.push((ts.clone(), lean));
             }
         }
+        let helper = o.get("isSidechain").and_then(Json::bool) == Some(true);
+        // (how the session was started, as the lines of its main thread name it)
+        if !helper
+            && matches!(kind, Some("user" | "assistant"))
+            && let Some(e) = o.get("entrypoint").and_then(Json::str)
+        {
+            self.entries[usize::from(e != PROGRAM_ENTRY)] = true;
+        }
         match kind {
+            // (a notification as Claude Code queued it, at the time its task ended)
+            Some("queue-operation") => {
+                if o.get("operation").and_then(Json::str) == Some("enqueue")
+                    && let Some(c) = o.get("content").and_then(Json::str)
+                {
+                    self.ended(c);
+                }
+            }
+            // (given to Claude while it worked: a notice, or a message the person sent)
+            Some("attachment") if !helper => {
+                let Some(a) = o.get("attachment").filter(|a| a.get("type").and_then(Json::str) == Some("queued_command")) else { return };
+                let text = match a.get("prompt") {
+                    Some(Json::Str(t)) => t.as_str(),
+                    Some(Json::Arr(parts)) => parts.iter().find_map(|p| p.get("text").and_then(Json::str)).unwrap_or(""),
+                    _ => "",
+                };
+                let notice = a.get("commandMode").and_then(Json::str) == Some(NOTIFICATION) || a.get("origin").and_then(|x| x.get("kind")).and_then(Json::str) == Some(NOTIFICATION) || crate::ahead::is_notice(text);
+                self.ended(text);
+                self.main.push(if notice { Ev::Notice } else { Ev::Typed });
+            }
             Some("user") if o.get("isCompactSummary").and_then(Json::bool) == Some(true) => self.main.push(Ev::Compaction(ts)),
-            Some("user") if sent(&o) => self.main.push(Ev::Sent(ts)),
+            Some("user") if result => {
+                if !helper {
+                    self.task(&o, &ts);
+                }
+            }
+            Some("user") => {
+                let what = said(&o);
+                if what != Said::Other {
+                    for t in texts(&o) {
+                        self.ended(t);
+                    }
+                    self.main.push(if what == Said::Sent { Ev::Sent(ts) } else { Ev::Notice });
+                }
+            }
             Some("assistant") => {
-                let helper = o.get("isSidechain").and_then(Json::bool) == Some(true);
                 let Some(m) = o.get("message") else { return };
                 let mut background = false;
                 if !helper && let Some(Json::Arr(content)) = m.get("content") {
@@ -489,6 +906,13 @@ impl Chat {
                         self.main.push(Ev::Workflows(ts.clone(), n));
                     }
                     background = content.iter().any(starts_background);
+                    // (a call to stop a background task, and the task it names)
+                    for p in content.iter().filter(|p| p.get("type").and_then(Json::str) == Some("tool_use") && p.get("name").and_then(Json::str).is_some_and(|n| STOP_TOOLS.contains(&n))) {
+                        if let Some(call) = p.get("id").and_then(Json::str) {
+                            let names = p.get("input").and_then(|i| i.get("task_id").or_else(|| i.get("shell_id"))).and_then(Json::str).map(str::to_string);
+                            self.stops.insert(call.to_string(), names);
+                        }
+                    }
                 }
                 let (Some(id), Some(u)) = (m.get("id").and_then(Json::str), m.get("usage")) else {
                     if background {
@@ -516,7 +940,21 @@ impl Chat {
     /// The chat's counts added to `before` (without fewer) or `after` (with it), `by_mode` (by
     /// how it ran: its Mode) or else each by its time; `runs`: fewer's own runs it started. Its
     /// Mode, returned.
+    /// A session a program ran (Chat::program) is no chat of the person's: its sessions, replies
+    /// and tokens go to each side's `programs`, and to none of its other counts.
     fn count(self, periods: &[(String, Option<String>)], by_mode: bool, runs: &[Run], before: &mut Totals, after: &mut Totals) -> Mode {
+        if !self.program() {
+            return self.count_chat(periods, by_mode, runs, before, after);
+        }
+        let (mut b, mut a) = (Totals::default(), Totals::default());
+        let mode = self.count_chat(periods, by_mode, runs, &mut b, &mut a);
+        for (t, own) in [(before, b), (after, a)] {
+            t.programs.add(&Programs { sessions: own.sessions, replies: own.replies, tokens: own.tokens() });
+        }
+        mode
+    }
+
+    fn count_chat(self, periods: &[(String, Option<String>)], by_mode: bool, runs: &[Run], before: &mut Totals, after: &mut Totals) -> Mode {
         let mut switches = self.switches;
         switches.sort();
         let mode = if !by_mode {
@@ -546,9 +984,29 @@ impl Chat {
         let was = [before.tokens(), after.tokens()];
         let mut began = [false; 2];
         let mut held = [(0u64, 0u64); 2];
+        // (whether the replies answer one of Claude Code's notices, not a message the person
+        // sent; the tasks started in the background that have not ended, each with when it is
+        // over at the latest. Only a task whose end the chat's records show, by a notification
+        // or a stop, or that has a time limit of its own: of one with neither, nothing says it
+        // still ran at a later reply (a command Claude Code stopped when the session closed
+        // leaves no line), so it counts as running at none)
+        let mut told = false;
+        let mut running: HashMap<String, Option<i64>> = HashMap::new();
+        let ends: HashSet<String> = self.main.iter().filter_map(|e| if let Ev::Ended(id) = e { Some(id.clone()) } else { None }).collect();
         for ev in self.main {
             match ev {
+                Ev::Notice => told = true,
+                Ev::Typed => told = false,
+                Ev::Task(id, over) => {
+                    if over.is_some() || ends.contains(&id) {
+                        running.insert(id, over);
+                    }
+                }
+                Ev::Ended(id) => {
+                    running.remove(&id);
+                }
                 Ev::Sent(ts) => {
+                    told = false;
                     n += 1;
                     let late = mode.with_at(&ts, periods);
                     msgs.push(Msg { at: ts, late, spot: spot(n), tokens: 0, replies: 0 });
@@ -589,6 +1047,11 @@ impl Chat {
                         started = true;
                         t.starts.push(tok);
                     }
+                    // (what this reply of the chat's own thread answers, and whether work it
+                    // started in the background was running: until its end, or its time limit)
+                    let at = crate::analyze::seconds(&ts);
+                    let busy = running.values().any(|over| over.zip(at).is_none_or(|(end, now)| now < end));
+                    t.own.add(&Own { replies: 1, tokens: tok, told: u64::from(told), told_tokens: if told { tok } else { 0 }, busy: u64::from(busy), busy_tokens: if busy { tok } else { 0 } });
                     main[usize::from(late)].0 += 1;
                     main[usize::from(late)].1 += tok;
                     if began[usize::from(late)] {
@@ -640,14 +1103,21 @@ impl Chat {
             msgs[k].tokens += tok;
         }
         // (a message nothing answered, a local command's: no request)
+        let mut each: [Vec<(u8, u64)>; 2] = [Vec::new(), Vec::new()];
         for m in msgs.iter().filter(|m| m.tokens > 0 || m.replies > 0) {
             let t = side(m.late, before, after);
             t.messages += 1;
             t.add_at(m.spot, m.tokens, m.replies);
+            each[usize::from(m.late)].push((m.spot as u8, m.tokens));
             if !m.at.is_empty() && (t.since.is_empty() || m.at < t.since) {
                 t.since = m.at.clone();
             }
             used[usize::from(m.late)] = true;
+        }
+        for (late, list) in [false, true].into_iter().zip(each) {
+            if !list.is_empty() {
+                side(late, before, after).each.push(list);
+            }
         }
         before.sessions += u64::from(used[0]);
         after.sessions += u64::from(used[1]);
@@ -691,6 +1161,8 @@ fn read_chat(files: &[PathBuf]) -> Option<Chat> {
             }
             continue;
         };
+        // (what waits for a line of one file never takes one of the next: Chat::file)
+        c.file(&p.to_string_lossy());
         let len = f.metadata().map(|m| m.len()).unwrap_or(0);
         match crate::sessions::each_line(&mut f, len, &mut |l| {
             c.line(l);
@@ -776,9 +1248,12 @@ fn models_line(before: &Totals, after: &Totals) -> Option<String> {
     (a != b).then(|| format!("  your chats' model changed too: {a} now ({ap}% of their own replies' tokens), {b} before ({bp}%); some of the difference is the model's, not fewer's\n"))
 }
 
-/// Why a long chat that had started work in the background never moved to a fresh one (1.3: Fewer's
-/// plugin moves it once that work has ended; up to 1.2.20 it never did).
-const HELD_WHY: &str = "it never moved to a fresh chat because it had started work in the background; from Fewer 1.3 such a chat moves once that work has ended";
+/// Why a long chat that had started work in the background never moved to a fresh one (up to
+/// 1.2.20 Fewer's plugin never moved such a chat). The card promises no more: 1.3's plugin moves
+/// it once it has heard the end of every task the chat started, and as built it does not hear the
+/// end of a monitor's, a workflow's or a stopped task's (CARD_FIX.md part E), so for chats like
+/// the founder's it would not move either.
+const HELD_WHY: &str = "it never moved to a fresh chat because it had started work in the background";
 
 /// Whether a chat was held back long: after it first started work in the background, its main
 /// thread went on for LONG_CHAT replies or more that re-read HEAVY tokens each or more, far past
@@ -821,6 +1296,40 @@ fn one_chat_line(after: &Totals) -> Option<String> {
 #[cfg(test)]
 pub fn card(scope: &str, periods: &[(String, Option<String>)], before: &Totals, after: &Totals, saving: bool) -> String {
     card_with(scope, periods, before, after, saving, None)
+}
+
+/// Where the tokens with fewer are, said in place of a comparison that would not be fair, each
+/// line a count: all of them since `day`, in how many chats and messages; the chats themselves
+/// (their main threads' replies) and their helpers and workflow agents (fewer's own runs among
+/// them), each with its share and what a reply of it re-reads; the share of the chats' own tokens
+/// read while work they had started in the background was running (of the chats whose counts say
+/// it: Own); and what would save the most in the chats themselves: a fresh chat once that work
+/// has ended, with what the longest chats re-read every reply when that is HEAVY or more. (Advice
+/// to the person, and no word on what Fewer's plugin does then: its fresh chats start only when
+/// it has heard every task's end, which the founder's records show it often does not. Nor on the
+/// helpers' part: what keeps a helper's chat small is off unless set.)
+fn where_lines(day: &str, after: &Totals) -> String {
+    let all = after.tokens();
+    if all == 0 {
+        return String::new();
+    }
+    let mut out = format!("  with fewer since {day}: {} tokens in {}, {}\n", human(all), chats_word(after.sessions), messages_word(after.messages));
+    let helpers = after.helper_tokens.min(all);
+    let (main, main_replies) = (all - helpers, after.replies.saturating_sub(after.helper_replies));
+    let share = ((main as u128 * 100 + all as u128 / 2) / all as u128) as u64;
+    if let Some(each) = main.checked_div(main_replies) {
+        out.push_str(&format!("  your chats themselves: {share}% of them, about {} re-read every reply\n", human(each)));
+    }
+    if let Some(each) = helpers.checked_div(after.helper_replies) {
+        out.push_str(&format!("  their helpers and workflow agents: {}%, about {} every reply\n", 100 - share, human(each)));
+    }
+    if after.own.busy_tokens > 0 {
+        let busy = (after.own.busy_tokens as u128 * 100 + after.own.tokens as u128 / 2) / after.own.tokens.max(1) as u128;
+        out.push_str(&format!("  {busy}% of your chats' own tokens were read while work ran in the background\n"));
+    }
+    let longest = if after.heaviest >= HEAVY { format!(" (your longest chats re-read about {} tokens every reply)", human(after.heaviest)) } else { String::new() };
+    out.push_str(&format!("  what would save the most in your chats themselves: a fresh chat once background work has ended{longest}\n"));
+    out
 }
 
 /// What the map says of the last `days` days (analyze::Map::card_saved): the tokens Claude read
@@ -871,45 +1380,82 @@ fn and_words(v: &[String]) -> String {
     }
 }
 
+/// What the map says Fewer saved when it leads the card and the line: a whole percent or more of
+/// what the tokens would have been (under it, "about 0%" would say nothing).
+fn led(saved: Option<&Saved>) -> Option<&Saved> {
+    saved.filter(|m| m.saved > 0 && m.pct(m.saved) > 0)
+}
+
 /// The card, with what the map says Fewer saved (`saved`) when it saved some: then that leads, as
 /// a part of what the tokens would have been without Fewer, what more could save, and the
 /// benchmark's result (the per-message comparison is left out: a chat's length moves it more
 /// than Fewer does).
+///
+/// What the map counts is what Fewer's own records show (the outputs it shortened), so it leads
+/// only when that is a whole percent or more (led); under it, the card goes on to its comparison.
+/// The comparison is said only when it is fair (compared): else one line says why it is not, and
+/// where_lines say where the tokens with fewer are. When the side with fewer is not lower, the
+/// card says that no saving shows in the comparison: never "about 0 tokens saved".
 pub fn card_with(scope: &str, periods: &[(String, Option<String>)], before: &Totals, after: &Totals, saving: bool, saved: Option<&Saved>) -> String {
     let mut out = format!("fewer: your Claude Code tokens, {scope}\n");
     match periods.first().map(|(s, _)| s.as_str()) {
         Some(when) => {
             // (since fewer's first message when it came before this period: an earlier install's)
             let day = first_day(when, after);
-            if let Some(m) = saved.filter(|m| m.saved > 0) {
+            // (said in place of the comparison: what the longest chats re-read is in its lines)
+            let mut placed = false;
+            if let Some(m) = led(saved) {
                 out.push_str(&format!("  Fewer saved about {}% of your tokens in {}: about {} of {}\n", m.pct(m.saved), m.days_words(), human(m.saved), human(m.used + m.saved)));
-                // (as agents: how many run for the price of one; the helpers' and workflows' own)
-                let agents = if m.agents_used > 0 { format!("; your helpers and workflows alone: {}", per_price(m.agents_used, m.agents_saved)) } else { String::new() };
-                out.push_str(&format!("  so you run {} agents for the price of 1{agents}\n", per_price(m.used, m.saved)));
+                // (as agents: how many run for the price of one, when that is more than one; the
+                // helpers' and workflows' own)
+                let x = per_price(m.used, m.saved);
+                if x != "1" {
+                    let agents = if m.agents_used > 0 { format!("; your helpers and workflows alone: {}", per_price(m.agents_used, m.agents_saved)) } else { String::new() };
+                    out.push_str(&format!("  so you run {x} agents for the price of 1{agents}\n"));
+                }
                 let more = m.more_total();
                 if more > 0 {
                     let names: Vec<String> = m.more.iter().map(|(n, _)| n.clone()).collect();
                     out.push_str(&format!("  about {} more ({}% in all) with {}\n", human(more), m.pct(m.saved + more), and_words(&names)));
                 }
                 out.push_str(&format!("  {BENCH_LINE}\n"));
-            } else if let Some(s) = comparison(before, after) {
-                out.push_str(&format!("  {} tokens per message you send since {day}, at the same point in a chat: {} now, {} before\n", percent_fewer(s.b, s.a), group(s.a.round() as u64), group(s.b.round() as u64)));
-                out.push_str(&format!("  Claude answers a message in {:.1} replies now, {:.1} before\n", s.ar, s.br));
-                out.push_str(&format!("  about {} tokens saved, in {}\n", human(s.saved()), messages_word(s.m)));
             } else {
-                let why = if before.sessions < MIN_CHATS {
-                    format!("too few chats before {day} to compare yet ({}; it needs {MIN_CHATS})", group(before.sessions))
-                } else if after.sessions < MIN_CHATS {
-                    format!("too few chats since {day} to compare yet ({}; it needs {MIN_CHATS})", group(after.sessions))
-                } else {
-                    format!("too few chats before {day} as long as yours now to compare yet")
-                };
-                out.push_str(&format!("  {why}\n"));
-                if after.messages > 0 || after.replies > 0 {
-                    let start = median(&after.starts).map(|s| format!("; a new chat starts at {} tokens", group(s))).unwrap_or_default();
-                    out.push_str(&format!("  since {day}: {}, {}{start}\n", chats_word(after.sessions), messages_word(after.messages)));
+                match compared(before, after) {
+                    Compared::Fair(s) => {
+                        out.push_str(&format!("  {} tokens per message you send since {day}, at the same point in a chat: {} now, {} before\n", percent_fewer(s.b, s.a), group(s.a.round() as u64), group(s.b.round() as u64)));
+                        out.push_str(&format!("  Claude answers a message in {:.1} replies now, {:.1} before\n", s.ar, s.br));
+                        match s.saved() {
+                            saved if s.a < s.b && saved > 0 => out.push_str(&format!("  about {} tokens saved, in {}\n", human(saved), messages_word(s.m))),
+                            _ => out.push_str(&format!("  no saving shows in this comparison, of {}\n", messages_word(s.m))),
+                        }
+                    }
+                    Compared::Unfair(why) => {
+                        out.push_str(&format!("  no before-and-after percent: {}\n", why.why()));
+                        out.push_str(&where_lines(&day, after));
+                        out.push_str(&format!("  {BENCH_LINE}\n"));
+                        placed = true;
+                    }
+                    Compared::None => {
+                        let why = if before.sessions < MIN_CHATS {
+                            format!("too few chats before {day} to compare yet ({}; it needs {MIN_CHATS})", group(before.sessions))
+                        } else if after.sessions < MIN_CHATS {
+                            format!("too few chats since {day} to compare yet ({}; it needs {MIN_CHATS})", group(after.sessions))
+                        } else {
+                            format!("too few chats before {day} as long as yours now to compare yet")
+                        };
+                        out.push_str(&format!("  {why}\n"));
+                        if after.messages > 0 || after.replies > 0 {
+                            let start = median(&after.starts).map(|s| format!("; a new chat starts at {} tokens", group(s))).unwrap_or_default();
+                            out.push_str(&format!("  since {day}: {}, {}{start}\n", chats_word(after.sessions), messages_word(after.messages)));
+                        }
+                        out.push_str(&format!("  {BENCH_LINE}\n"));
+                    }
                 }
-                out.push_str(&format!("  {BENCH_LINE}\n"));
+                // (what Fewer's own records count, when it is under a whole percent: said as the
+                // count it is, in no percent)
+                if let Some(m) = saved.filter(|m| m.saved > 0) {
+                    out.push_str(&format!("  by Fewer's own records, the outputs it shortened kept about {} tokens out of your chats in {}\n", human(m.saved), m.days_words()));
+                }
             }
             if let Some(l) = models_line(before, after) {
                 out.push_str(&l);
@@ -917,7 +1463,7 @@ pub fn card_with(scope: &str, periods: &[(String, Option<String>)], before: &Tot
             if let Some(l) = one_chat_line(after) {
                 out.push_str(&l);
             }
-            if after.heaviest >= HEAVY {
+            if after.heaviest >= HEAVY && !placed {
                 out.push_str(&format!("  your longest chats re-read about {} tokens every reply: a new chat for each new task saves the most\n", human(after.heaviest)));
             }
         }
@@ -970,17 +1516,28 @@ pub fn line_with(periods: &[(String, Option<String>)], before: &Totals, after: &
     let (Some((when, _)), Some((on, None))) = (periods.first(), periods.last()) else { return String::new() };
     // (the first that fits)
     let mut tries = Vec::new();
-    if let Some(m) = saved.filter(|m| m.saved > 0) {
+    // (the card's comparison, when it says one: a fair one only)
+    let same = match led(saved) {
+        Some(_) => None,
+        None => match compared(before, after) {
+            Compared::Fair(s) => Some(s),
+            _ => None,
+        },
+    };
+    if let Some(m) = led(saved) {
         let (pct, x) = (m.pct(m.saved), per_price(m.used, m.saved));
         let days = if m.days == 1 { "a day".to_string() } else { format!("{} days", m.days) };
-        tries.push(format!("Fewer: saved {pct}% in {days}, {x} agents for the price of 1"));
-        tries.push(format!("Fewer: saved {pct}%, {x} agents for the price of 1"));
+        // (as agents only when that is more than one)
+        if x != "1" {
+            tries.push(format!("Fewer: saved {pct}% in {days}, {x} agents for the price of 1"));
+            tries.push(format!("Fewer: saved {pct}%, {x} agents for the price of 1"));
+        }
         tries.push(format!("Fewer: saved about {pct}% of your tokens"));
-    } else if let Some(s) = comparison(before, after) {
+    } else if let Some(s) = same {
         let pct = percent_fewer(s.b, s.a);
         match s.saved() {
-            0 => tries.push(format!("Fewer: {pct} tokens per message since {}", first_day(when, after))),
-            saved => tries.push(format!("Fewer: {pct} tokens per message, about {} saved", human(saved))),
+            saved if s.a < s.b && saved > 0 => tries.push(format!("Fewer: {pct} tokens per message, about {} saved", human(saved))),
+            _ => tries.push(format!("Fewer: {pct} tokens per message since {}", first_day(when, after))),
         }
         tries.push(format!("Fewer: {pct} tokens per message"));
     } else if !saving {
@@ -1115,6 +1672,12 @@ pub fn report(split: Option<&str>, by_fewer: bool, before: &Totals, after: &Tota
         }
         out.push('\n');
     }
+    // (the sessions a program ran, on either side: no chats of the person's, so apart)
+    let mut programs = before.programs;
+    programs.add(&after.programs);
+    if programs.sessions > 0 {
+        out.push_str(&format!("and {} that programs ran ({}, {} tokens): in none of the counts above\n", sessions_word(programs.sessions), replies_word(programs.replies), human(programs.tokens)));
+    }
     out.push_str("\nCounted on this computer, from your own Claude Code chats.\n");
     out
 }
@@ -1160,6 +1723,10 @@ fn messages_word(n: u64) -> String {
     if n == 1 { "1 message".into() } else { format!("{} messages", group(n)) }
 }
 
+fn sessions_word(n: u64) -> String {
+    if n == 1 { "1 session".into() } else { format!("{} sessions", group(n)) }
+}
+
 /// The middle one of some counts (the upper of the two middle ones), None when there are none.
 fn median(v: &[u64]) -> Option<u64> {
     let mut v = v.to_vec();
@@ -1188,6 +1755,11 @@ pub const BEFORE: &str = "tokens-before.jsonl";
 /// thread re-read after it started work in the background (Top::held; a line kept before 1.3 has
 /// none: it loads with its other counts as they are, and its chat is counted again, while its
 /// files are there, only when it can have been held back long with fewer: may_be_held).
+/// And whether they hold what 1.3's card stands behind (`fair`: what the chat's own thread did,
+/// each message's tokens, whether a program ran it; a line kept before has none of these: it
+/// loads with its other counts as they are, its messages at each spot's mean (spread), and its
+/// chat is counted again while its files are there, which also puts a chat that an untimed
+/// `agent-setting` line had sided by another file's time back on its own side).
 #[derive(Clone, Debug, PartialEq)]
 struct Kept {
     sig: String,
@@ -1197,14 +1769,66 @@ struct Kept {
     mode: Mode,
     models: bool,
     held: bool,
+    fair: bool,
 }
 
 impl Kept {
     /// Whether these counts hold all the card reads from this chat: while they do and its sources
     /// are as they were, it is not read again.
     fn whole(&self) -> bool {
-        self.models && (self.held || !may_be_held(&self.after))
+        self.models && self.fair && (self.held || !may_be_held(&self.after))
     }
+}
+
+/// A side's `own` as kept: [replies, tokens, told, its tokens, busy, its tokens]. (Beside the
+/// counts, as the models are.)
+fn own_json(o: &Own) -> Json {
+    Json::Arr([o.replies, o.tokens, o.told, o.told_tokens, o.busy, o.busy_tokens].iter().map(|&x| Json::from(x)).collect())
+}
+
+fn own_of(j: &Json) -> Option<Own> {
+    let n = |x: &Json| x.int().filter(|&i| i >= 0).map(|i| i as u64);
+    let [replies, tokens, told, told_tokens, busy, busy_tokens] = j.arr()? else { return None };
+    Some(Own { replies: n(replies)?, tokens: n(tokens)?, told: n(told)?, told_tokens: n(told_tokens)?, busy: n(busy)?, busy_tokens: n(busy_tokens)? })
+}
+
+/// A side's sessions that a program ran, as kept: [sessions, replies, tokens].
+fn programs_json(p: &Programs) -> Json {
+    Json::Arr([p.sessions, p.replies, p.tokens].iter().map(|&x| Json::from(x)).collect())
+}
+
+fn programs_of(j: &Json) -> Option<Programs> {
+    let n = |x: &Json| x.int().filter(|&i| i >= 0).map(|i| i as u64);
+    let [sessions, replies, tokens] = j.arr()? else { return None };
+    Some(Programs { sessions: n(sessions)?, replies: n(replies)?, tokens: n(tokens)? })
+}
+
+/// A chat's messages on a side, as kept: [spot, tokens, spot, tokens, ...], in their order.
+fn each_json(e: &[Vec<(u8, u64)>]) -> Json {
+    Json::Arr(e.iter().flatten().flat_map(|&(k, t)| [Json::from(u64::from(k)), Json::from(t)]).collect())
+}
+
+fn each_of(j: &Json) -> Option<Vec<Vec<(u8, u64)>>> {
+    let v = j.arr()?;
+    if v.len() % 2 != 0 {
+        return None;
+    }
+    let one = |c: &[Json]| Some((c[0].int().filter(|&k| (0..AT_SPOTS as i64).contains(&k))? as u8, c[1].int().filter(|&i| i >= 0)? as u64));
+    let list = v.chunks(2).map(one).collect::<Option<Vec<_>>>()?;
+    Some(if list.is_empty() { Vec::new() } else { vec![list] })
+}
+
+/// A chat's messages on a side from counts kept before 1.3, which hold them by spot only: each
+/// spot's messages at their mean there (the first one with what is left over, so that they add
+/// up).
+fn spread(at: &[(u64, u64, u64)]) -> Vec<Vec<(u8, u64)>> {
+    let mut list = Vec::new();
+    for (k, &(n, tokens, _)) in at.iter().enumerate().take(AT_SPOTS) {
+        for i in 0..n {
+            list.push((k as u8, tokens / n + if i == 0 { tokens % n } else { 0 }));
+        }
+    }
+    if list.is_empty() { Vec::new() } else { vec![list] }
 }
 
 /// fewer's periods as one line: the kept counts hold only for the same periods.
@@ -1251,6 +1875,9 @@ fn totals_of(j: &Json) -> Option<Totals> {
         // (kept beside the counts: read_kept)
         models: BTreeMap::new(),
         top: Top::default(),
+        own: Own::default(),
+        each: Vec::new(),
+        programs: Programs::default(),
     })
 }
 
@@ -1333,7 +1960,17 @@ fn read_kept(home: &Path, name: &str, v: i64, periods: &[(String, Option<String>
                 t.top = Top { tokens: t.tokens(), held };
             }
         }
-        out.insert(k.to_string(), Kept { sig: sig.to_string(), cwd, before, after, mode, models, held: marks.is_some() });
+        // (what 1.3's card stands behind: what the chat's own thread did, each message, the
+        // sessions a program ran; none in a line kept before, whose messages are spread by spot)
+        let more = (|| Some((own_of(o.get("bo")?)?, own_of(o.get("ao")?)?, each_of(o.get("bx")?)?, each_of(o.get("ax")?)?, programs_of(o.get("bp")?)?, programs_of(o.get("ap")?)?)))();
+        let fair = more.is_some();
+        match more {
+            Some((bo, ao, bx, ax, bp, ap)) => {
+                (before.own, after.own, before.each, after.each, before.programs, after.programs) = (bo, ao, bx, ax, bp, ap);
+            }
+            None => (before.each, after.each) = (spread(&before.at), spread(&after.at)),
+        }
+        out.insert(k.to_string(), Kept { sig: sig.to_string(), cwd, before, after, mode, models, held: marks.is_some(), fair });
     }
     out
 }
@@ -1354,6 +1991,9 @@ fn write_kept(home: &Path, name: &str, v: i64, periods: &[(String, Option<String
         }
         if e.held {
             line.extend([("bh", held_json(e.before.top.held)), ("ah", held_json(e.after.top.held))]);
+        }
+        if e.fair {
+            line.extend([("bo", own_json(&e.before.own)), ("ao", own_json(&e.after.own)), ("bx", each_json(&e.before.each)), ("ax", each_json(&e.after.each)), ("bp", programs_json(&e.before.programs)), ("ap", programs_json(&e.after.programs))]);
         }
         text.push_str(&Json::o(line).to_string());
         text.push('\n');
@@ -1408,6 +2048,8 @@ fn gather(sessions: &[(Project, String, Vec<RunRec>)], periods: &[(String, Optio
             if n == 0 {
                 continue;
             }
+            // (the file this piece is of: the chat's own transcript, or a helper's)
+            c.file(r.s("source").unwrap_or(""));
             match crate::fetch::fetch(&p.dir.join(store::run_file(r.id())), &[(1, n)], threads) {
                 Ok(got) => {
                     for (_, l) in got {
@@ -1424,7 +2066,7 @@ fn gather(sessions: &[(Project, String, Vec<RunRec>)], periods: &[(String, Optio
         // (a piece that could not be read: counted without it, as before, and not kept)
         if let Some(k) = kept.as_deref_mut() {
             if whole {
-                k.insert(key, Kept { sig, cwd: String::new(), before: b, after: a, mode, models: true, held: true });
+                k.insert(key, Kept { sig, cwd: String::new(), before: b, after: a, mode, models: true, held: true, fair: true });
             } else {
                 k.remove(&key);
             }
@@ -1550,7 +2192,7 @@ pub fn cmd_tokens(args: Vec<OsString>) -> i32 {
         let cwd = c.cwd.clone().unwrap_or_default();
         let (mut b, mut a) = (Totals::default(), Totals::default());
         let mode = c.count(&periods, by_mode, runs.by_chat.get(id).map_or(&[][..], Vec::as_slice), &mut b, &mut a);
-        chats.insert(id.clone(), Kept { sig, cwd, before: b, after: a, mode, models: true, held: true });
+        chats.insert(id.clone(), Kept { sig, cwd, before: b, after: a, mode, models: true, held: true, fair: true });
     }
     if by_mode && saving {
         if changed {
@@ -1616,6 +2258,12 @@ pub fn cmd_tokens(args: Vec<OsString>) -> i32 {
             "`fewer install` saves Claude Code's chats\n  (or `fewer memory sessions on`), and this card counts them"
         };
         println!("fewer: your Claude Code tokens, {scope}\n  no saved Claude Code chat{}: {how}", if saving { " yet" } else { "" });
+        // (only sessions that programs ran: said, as under the table)
+        let mut programs = before.programs;
+        programs.add(&after.programs);
+        if programs.sessions > 0 {
+            println!("  {} that programs ran ({}, {} tokens) are no chats of yours: not counted here", sessions_word(programs.sessions), replies_word(programs.replies), human(programs.tokens));
+        }
         return 0;
     }
     print!("{}\n{}", card_with(&scope, &periods, &before, &after, saving, saved.as_ref()), report(split.as_deref(), by_mode, &before, &after));
@@ -1762,7 +2410,7 @@ pub fn badge(saved: Option<&Saved>, day: &str) -> Result<Badge, String> {
     };
     let pct = m.pct(m.saved);
     if pct == 0 {
-        return Err(format!("the token card says about 0% for {}: too little for a badge", m.days_words()));
+        return Err(format!("what Fewer's own records count is under 1% of your tokens in {}: too little for a badge", m.days_words()));
     }
     let words = format!("{BADGE_LABEL}: {pct}% in {}, counted {day}", m.days_words());
     let value = format!("{pct}%");
@@ -1885,11 +2533,11 @@ mod tests {
         // (the message: m1, m2 and the helper's h1 that ran in it)
         assert_eq!(
             b,
-            Totals { sessions: 1, messages: 1, replies: 3, helper_replies: 1, input: 16, cache_write: 70_500, cache_read: 40_010, output: 600, helper_tokens: 30_005, starts: vec![40_010], compactions: 0, workflows: 1, at: vec![(1, 110_526, 2)], heaviest: 0, since: "2026-11-20T10:00:00Z".into(), models: BTreeMap::new(), top: Top { tokens: 110_526, held: (0, 0) } }
+            Totals { sessions: 1, messages: 1, replies: 3, helper_replies: 1, input: 16, cache_write: 70_500, cache_read: 40_010, output: 600, helper_tokens: 30_005, starts: vec![40_010], compactions: 0, workflows: 1, at: vec![(1, 110_526, 2)], heaviest: 0, since: "2026-11-20T10:00:00Z".into(), models: BTreeMap::new(), top: Top { tokens: 110_526, held: (0, 0) }, own: Own { replies: 2, tokens: 80_521, ..Own::default() }, each: vec![vec![(0, 110_526)]], programs: Programs::default() }
         );
         // (on the other side of the split, m3 is a message of its own; the compaction started
         // the count again: message 1)
-        assert_eq!(a, Totals { sessions: 1, messages: 1, replies: 1, input: 2, cache_write: 1_000, cache_read: 30_000, output: 50, compactions: 1, at: vec![(1, 31_002, 1)], since: "2026-11-24T09:00:01Z".into(), top: Top { tokens: 31_002, held: (0, 0) }, ..Totals::default() });
+        assert_eq!(a, Totals { sessions: 1, messages: 1, replies: 1, input: 2, cache_write: 1_000, cache_read: 30_000, output: 50, compactions: 1, at: vec![(1, 31_002, 1)], since: "2026-11-24T09:00:01Z".into(), top: Top { tokens: 31_002, held: (0, 0) }, own: Own { replies: 1, tokens: 31_002, ..Own::default() }, each: vec![vec![(0, 31_002)]], ..Totals::default() });
         // no split: one column
         let (mut all, mut none) = (Totals::default(), Totals::default());
         add_session(text.as_bytes(), &[], false, &[], &mut all, &mut none);
@@ -1975,8 +2623,10 @@ mod tests {
         for _ in 0..chats {
             let mut one = Totals { sessions: 1, ..Totals::default() };
             let mut tok = 0;
+            one.each.push(Vec::new());
             for k in 1..=len {
                 one.add_at(spot(k), base + k * grow, replies);
+                one.each[0].push((spot(k) as u8, base + k * grow));
                 one.messages += 1;
                 one.replies += replies;
                 one.cache_read += base + k * grow;
@@ -1995,32 +2645,34 @@ mod tests {
     fn card_compares_the_same_point_in_a_chat() {
         let day = day_words("2026-11-23");
         let on = vec![("2026-11-23".to_string(), None)];
-        // before: 12 short chats and one of 300 messages; with fewer: 10 short ones and a marathon
-        // of 600, each message 80% of before's at the same point. Per message in all, the
-        // marathon makes fewer look worse (67% more); at the same point in a chat, it is 20% fewer
+        // before: 12 short chats and two of 300 messages; with fewer: 10 short ones and two
+        // marathons of 600, each message 80% of before's at the same point. Per message in all, the
+        // marathons make fewer look worse (over 50% more); at the same point in a chat, it is 20%
+        // fewer. (No chat has half of a side's compared messages: fair.)
         let mut before = chats(12, 20, 40_000, 1_000, 5);
-        before.add(&chats(1, 300, 40_000, 1_000, 5));
+        before.add(&chats(2, 300, 40_000, 1_000, 5));
         let mut after = chats(10, 20, 32_000, 800, 2);
-        after.add(&chats(1, 600, 32_000, 800, 2));
+        after.add(&chats(2, 600, 32_000, 800, 2));
         let per = |t: &Totals| t.tokens() as f64 / t.messages as f64;
-        assert!(per(&after) > per(&before) * 1.6);
+        assert!(per(&after) > per(&before) * 1.5);
         let c = card("all projects", &on, &before, &after, true);
         let s = same_spots(&before, &after).unwrap();
-        // (the spots before has: messages 1-304 of a chat; 10 * 20 + 304 of 800)
-        assert_eq!(s.m, 504, "{c}");
+        // (the spots before has: messages 1-304 of a chat; 10 * 20 + 2 * 304 of 1,400)
+        assert_eq!(s.m, 808, "{c}");
         assert!(s.a > s.b * 0.75 && s.a < s.b * 0.85 && s.ar == 2.0 && s.br == 5.0, "{s:?}");
+        assert_eq!(fair(&before, &after), None);
         assert!(
             c.starts_with(&format!("fewer: your Claude Code tokens, all projects\n  {} tokens per message you send since {day}, at the same point in a chat: ", percent_fewer(s.b, s.a)))
                 && c.contains(" fewer tokens per message")
                 && c.contains("\n  Claude answers a message in 2.0 replies now, 5.0 before\n")
-                && c.contains(" tokens saved, in 504 messages\n"),
+                && c.contains(" tokens saved, in 808 messages\n"),
             "{c}"
         );
-        // the marathon is named
+        // the marathons are named
         assert!(c.ends_with("  your longest chats re-read about 272K tokens every reply: a new chat for each new task saves the most\n"), "{c}");
         // fewer than 10 chats on a side: no percent, why, what is known and the benchmark
         let few = card("all projects", &on, &chats(2, 20, 40_000, 1_000, 5), &after, true);
-        assert!(few.starts_with(&format!("fewer: your Claude Code tokens, all projects\n  too few chats before {day} to compare yet (2; it needs 10)\n  since {day}: 11 chats, 800 messages; a new chat starts at 32,800 tokens\n  {BENCH_LINE}\n")), "{few}");
+        assert!(few.starts_with(&format!("fewer: your Claude Code tokens, all projects\n  too few chats before {day} to compare yet (2; it needs 10)\n  since {day}: 12 chats, 1,400 messages; a new chat starts at 32,800 tokens\n  {BENCH_LINE}\n")), "{few}");
         let few = card("all projects", &on, &before, &chats(3, 20, 20_000, 500, 2), true);
         assert!(few.contains(&format!("  too few chats since {day} to compare yet (3; it needs 10)\n")) && !few.contains("longest"), "{few}");
         // enough chats, but most messages since are further into a chat than any before: too few
@@ -2028,15 +2680,19 @@ mod tests {
         long.add(&chats(1, 5_000, 20_000, 500, 2));
         let few = card("all projects", &on, &before, &long, true);
         assert!(few.contains(&format!("  too few chats before {day} as long as yours now to compare yet\n")), "{few}");
-        // fewer worse at the same point: it says so
+        // fewer worse at the same point: it says so, and that no saving shows (never "about 0
+        // tokens saved"); the same to the token: no saving either
         let worse = card("all projects", &on, &chats(10, 20, 20_000, 500, 2), &chats(10, 20, 40_000, 1_000, 2), true);
-        assert!(worse.contains("% more tokens per message you send since "), "{worse}");
+        assert!(worse.contains("% more tokens per message you send since ") && worse.contains("\n  no saving shows in this comparison, of 200 messages\n") && !worse.contains("tokens saved"), "{worse}");
+        let same = card("all projects", &on, &chats(10, 20, 20_000, 500, 2), &chats(10, 20, 20_000, 500, 2), true);
+        assert!(same.contains("  0% fewer tokens per message you send since ") && same.contains("\n  no saving shows in this comparison, of 200 messages\n") && !same.contains("tokens saved"), "{same}");
         // with fewer since an earlier install than this period: since its first message
         let mut early = after.clone();
         early.since = "2026-11-20T08:00:00.000Z".into();
         assert!(card("all projects", &on, &before, &early, true).contains(&format!(" tokens per message you send since {}, ", day_words("2026-11-20T08:00:00"))));
-        // the counts kept in the store come back the same
-        assert_eq!(totals_of(&totals_json(&early)), Some(early.clone()));
+        // the counts kept in the store come back the same (each message beside them: read_kept)
+        assert_eq!(totals_of(&totals_json(&early)), Some(Totals { each: Vec::new(), ..early.clone() }));
+        assert_eq!(each_of(&each_json(&early.each[..1])), Some(early.each[..1].to_vec()));
     }
 
     // ---- one chat with half or more of the tokens with fewer (1.3): its share, and why
@@ -2094,7 +2750,7 @@ mod tests {
         let held = with_fewer(&[&long_chat("b", 150, 400_000, Some((20, false, "Bash", IN_BACKGROUND))), &small]);
         assert_eq!((held.sessions, held.tokens(), held.heaviest, held.top), (2, 63_000_000, 400_000, Top { tokens: 60_000_000, held: (130, 52_000_000) }));
         let c = card("all projects", &on, &Totals::default(), &held, true);
-        assert_eq!(c, format!("{}{ONE_CHAT}: it never moved to a fresh chat because it had started work in the background; from Fewer 1.3 such a chat moves once that work has ended\n{LONGEST}", top_of(&held)));
+        assert_eq!(c, format!("{}{ONE_CHAT}: it never moved to a fresh chat because it had started work in the background\n{LONGEST}", top_of(&held)));
         // the same chat with no work in the background: its share alone, and the card's advice
         let plain = with_fewer(&[&long_chat("b", 150, 400_000, None), &small]);
         assert_eq!(plain.top, Top { tokens: 60_000_000, held: (0, 0) });
@@ -2313,6 +2969,19 @@ mod tests {
         let zero = Saved { saved: 0, ..m.clone() };
         assert_eq!(card_with("all projects", &on, &before, &after, true, Some(&zero)), card("all projects", &on, &before, &after, true));
         assert_eq!(line_with(&on, &before, &after, true, Some(&zero)), line(&on, &before, &after, true));
+        // (what Fewer's own records count is a few percent: said, and as agents only when that is
+        // more than one for the price of one)
+        let little = Saved { saved: 200_000_000, agents_saved: 0, more: Vec::new(), ..m.clone() };
+        let c = card_with("all projects", &on, &before, &after, true, Some(&little));
+        assert!(c.starts_with(&format!("fewer: your Claude Code tokens, all projects\n  Fewer saved about 3% of your tokens in the last 7 days: about 200M of 6.7B\n  {BENCH_LINE}\n")) && !c.contains("agents for the price"), "{c}");
+        assert_eq!(line_with(&on, &before, &after, true, Some(&little)), "Fewer: saved about 3% of your tokens");
+        // (under a whole percent it does not lead: the card goes on to its comparison, and says
+        // the count as the count it is, in no percent; the line says the comparison's)
+        let tiny = Saved { saved: 490_079, agents_saved: 0, more: Vec::new(), ..m.clone() };
+        let c = card_with("all projects", &on, &before, &after, true, Some(&tiny));
+        assert!(!c.contains("Fewer saved about") && !c.contains("about 0") && c.contains("% more tokens per message you send since "), "{c}");
+        assert!(c.contains("\n  by Fewer's own records, the outputs it shortened kept about 490K tokens out of your chats in the last 7 days\n"), "{c}");
+        assert_eq!(line_with(&on, &before, &after, true, Some(&tiny)), line(&on, &before, &after, true));
         // (fewer off: no line)
         assert_eq!(line_with(&[("2026-11-23".to_string(), Some("2026-11-24".to_string()))], &before, &after, true, Some(&m)), "");
         // (what the map said, kept for the line in the background, read back as written)
@@ -2331,9 +3000,9 @@ mod tests {
         let short = |l: &str| l.chars().count() < LINE_MAX && !l.contains('\n');
         // the card's comparison: its percent per message and the tokens it saved, as the card says
         let mut before = chats(12, 20, 40_000, 1_000, 5);
-        before.add(&chats(1, 300, 40_000, 1_000, 5));
+        before.add(&chats(2, 300, 40_000, 1_000, 5));
         let mut after = chats(10, 20, 32_000, 800, 2);
-        after.add(&chats(1, 600, 32_000, 800, 2));
+        after.add(&chats(2, 600, 32_000, 800, 2));
         let s = same_spots(&before, &after).unwrap();
         let (pct, saved) = (percent_fewer(s.b, s.a), human(s.saved()));
         let l = line(&on, &before, &after, true);
@@ -2551,6 +3220,406 @@ mod tests {
         assert!(!mode.with_at("2026-11-23T23:00:00Z", &since) && mode.with_at("2026-11-24T09:30:00", &since) && !mode.with_at("2026-11-25T10:00:00", &since));
     }
 
+    // ---- what the card stands behind (1.3): a setting's time from its own file, a program's
+    // sessions apart, a comparison said only when it is fair
+
+    /// A chat's files read one after another as read_chat reads them (each with its name), counted
+    /// by how the session ran.
+    fn count_files(files: &[(&str, &[String])], since: &Periods) -> (Mode, Totals, Totals) {
+        let mut c = Chat::default();
+        for (name, lines) in files {
+            c.file(name);
+            for l in lines.iter() {
+                c.line(l.as_bytes());
+            }
+        }
+        let (mut b, mut a) = (Totals::default(), Totals::default());
+        let mode = c.count(since, true, &[], &mut b, &mut a);
+        (mode, b, a)
+    }
+
+    #[test]
+    fn a_setting_with_no_time_takes_its_time_from_its_own_file() {
+        let lean = r#"{"type":"agent-setting","agentSetting":"fewer-lean","sessionId":"s"}"#.to_string();
+        let other = r#"{"type":"agent-setting","agentSetting":"reviewer","sessionId":"s"}"#.to_string();
+        // (the lines Claude Code ends a transcript with: none has a time)
+        let last = [r#"{"type":"last-prompt","lastPrompt":"x","sessionId":"s"}"#.to_string(), r#"{"type":"cost-state","sessionId":"s","totalCostUSD":1}"#.to_string()];
+        let since: Periods = vec![("2026-11-28T15:09:41".to_string(), None)];
+        let main = |id: &str, ts: &str| reply(id, ts, false, 1, 100, 0, 1, false);
+        // the founder's chat: it ran Nov 10 to Nov 24 with no agent of Fewer's. Reopened once
+        // Fewer was on, its transcript ends with the agent's setting, which has no time, and
+        // nothing after it that has one. Its helper's file, read next, begins on Nov 14
+        let mut own = vec![user("2026-11-10T09:00:00Z"), main("m1", "2026-11-10T09:00:05Z"), user("2026-11-20T09:00:00Z"), main("m2", "2026-11-20T09:00:05Z"), user("2026-11-24T22:00:00Z"), main("m3", "2026-11-24T22:29:27Z"), lean.clone()];
+        own.extend(last.iter().cloned());
+        let helper = vec![reply("h1", "2026-11-14T22:13:37Z", true, 1, 5_000, 0, 1, false), reply("h2", "2026-11-21T10:00:00Z", true, 1, 5_000, 0, 1, false)];
+        let (mode, b, a) = count_files(&[("s.jsonl", &own), ("s/subagents/agent-a1.jsonl", &helper)], &since);
+        // (no reply ran under that setting: it switches nothing, and all of the chat is before)
+        assert_eq!((mode, b.sessions, b.messages, b.replies, b.helper_replies, b.tokens()), (Mode::Start(false), 1, 3, 5, 2, 3 * 101 + 2 * 5_001));
+        assert_eq!(a, Totals::default());
+        // (the fault this was: with nothing between the two files, the helper's first line gave the
+        // setting its time, and the chat's replies from Nov 14 on went to Fewer's side)
+        let (mut fb, mut fa) = (Totals::default(), Totals::default());
+        let text = own.iter().chain(&helper).cloned().collect::<Vec<_>>().join("\n");
+        assert_eq!(add_session(text.as_bytes(), &since, true, &[], &mut fb, &mut fa), Mode::Switches(vec![("2026-11-14T22:13:37Z".to_string(), true)]));
+        assert_eq!((fb.messages, fa.messages, fa.replies), (1, 2, 3));
+        // the setting in the middle of a transcript: the session switches at the next line of
+        // that file that has a time, whatever lines without one, or other files, come between
+        let mut middle = vec![user("2026-11-27T09:00:00Z"), main("n1", "2026-11-27T09:00:05Z"), lean.clone()];
+        middle.extend(last.iter().cloned());
+        middle.extend([user("2026-11-27T21:34:00Z"), main("n2", "2026-11-27T21:34:05Z")]);
+        let (mode, b, a) = count_files(&[("t.jsonl", &middle), ("t/subagents/agent-a1.jsonl", &helper)], &since);
+        assert_eq!(mode, Mode::Switches(vec![("2026-11-27T21:34:00Z".to_string(), true)]));
+        // (the helper's replies of Nov 14 and 21 ran in the first message: before)
+        assert_eq!((b.messages, b.replies, a.messages, a.replies), (1, 3, 1, 1));
+        // two switches, and a third setting that ends the transcript: with Fewer's agent from the
+        // first line, with another agent from the second's next timed line, and nothing more
+        let mut two = vec![lean.clone(), user("2026-11-26T16:26:00Z"), main("p1", "2026-11-26T16:26:05Z"), other.clone(), user("2026-11-26T18:00:00Z"), main("p2", "2026-11-26T18:00:05Z"), lean.clone()];
+        two.extend(last.iter().cloned());
+        let (mode, b, a) = count_files(&[("u.jsonl", &two)], &since);
+        assert_eq!(mode, Mode::Switches(vec![("2026-11-26T16:26:00Z".to_string(), true), ("2026-11-26T18:00:00Z".to_string(), false)]));
+        assert_eq!((a.messages, a.replies, b.messages, b.replies), (1, 1, 1, 1));
+        // the store's pieces of a chat's files come mixed: a setting that ends one piece of the
+        // transcript takes its time from the transcript's next piece, not from the helper's piece
+        // between them
+        let (part1, part2) = (vec![user("2026-11-27T09:00:00Z"), main("q1", "2026-11-27T09:00:05Z"), lean.clone()], vec![user("2026-11-29T08:00:00Z"), main("q2", "2026-11-29T08:00:05Z")]);
+        let (mode, _, a) = count_files(&[("v.jsonl", &part1), ("v/subagents/agent-a1.jsonl", &helper), ("v.jsonl", &part2)], &since);
+        assert_eq!((mode, a.messages), (Mode::Switches(vec![("2026-11-29T08:00:00Z".to_string(), true)]), 1));
+    }
+
+    /// A line of a session's main thread as Claude Code 2.1.332 writes it (probed with the real
+    /// program against a made-up API): `line` with the entry point the session was started from.
+    fn entered(line: &str, entry: &str) -> String {
+        line.replacen("{\"type\":", &format!("{{\"userType\":\"external\",\"entrypoint\":\"{entry}\",\"promptSource\":\"sdk\",\"type\":"), 1)
+    }
+
+    #[test]
+    fn a_session_a_program_ran_is_no_chat_of_the_persons() {
+        let since: Periods = vec![("2026-11-28".to_string(), None)];
+        // a session's lines, each naming the entry point given for it (None: a line that names none)
+        let session = |tag: &str, entries: &[Option<&str>]| -> Vec<String> {
+            let mut out = Vec::new();
+            for (k, e) in entries.iter().enumerate() {
+                let (q, r) = (user(&format!("2026-11-29T04:{:02}:00Z", 7 + k)), reply(&format!("{tag}{k}"), &format!("2026-11-29T04:{:02}:05Z", 7 + k), false, 1, 17_000, 0, 1, false));
+                out.extend(match e {
+                    Some(e) => [entered(&q, e), entered(&r, e)],
+                    None => [q, r],
+                });
+            }
+            out
+        };
+        let count = |lines: &[String]| count_files(&[("s.jsonl", lines)], &since).2;
+        // `claude -p`: every line names sdk-cli. Its session, replies and tokens are apart, and in
+        // no other count: no chat, no message, no first reply of a chat
+        let ran = count(&session("a", &[Some("sdk-cli"), Some("sdk-cli")]));
+        assert_eq!(ran, Totals { programs: Programs { sessions: 1, replies: 2, tokens: 34_002 }, ..Totals::default() });
+        // the VS Code extension runs Claude Code as a program too (its prompts name the source
+        // "sdk" as `claude -p`'s do), and its lines name claude-vscode: a chat. So are a
+        // terminal's (cli), the desktop app's, a session whose lines name no entry point (an
+        // older Claude Code), an Agent SDK program's (sdk-ts, sdk-py: it may be the window the
+        // person chats in), and one begun with -p that went on in a terminal
+        for entries in [&[Some("claude-vscode"), Some("claude-vscode")][..], &[Some("cli")], &[Some("claude-desktop")], &[None, None], &[Some("sdk-ts")], &[Some("sdk-py")], &[Some("sdk-cli"), Some("cli")], &[None, Some("claude-vscode")]] {
+            let t = count(&session("b", entries));
+            assert_eq!((t.sessions, t.messages, t.replies, t.starts.clone(), t.programs), (1, entries.len() as u64, entries.len() as u64, vec![17_001], Programs::default()), "{entries:?}");
+        }
+        // (a helper's lines do not say how the session was started: its file's, or sidechain lines)
+        let mut with_helper = session("c", &[Some("cli")]);
+        with_helper.push(entered(&reply("h", "2026-11-29T04:07:06Z", true, 1, 100, 0, 1, false), "sdk-cli"));
+        assert_eq!(count(&with_helper).programs, Programs::default());
+        // the founder's card: 13 chats of his own with fewer that start at 42,000 tokens and
+        // more, and 59 sessions a test's program ran in 25 minutes, each of one reply of about
+        // 17,000. The table's chats, messages and a chat's first reply are of his chats; the
+        // programs' sessions have a line of their own
+        let (mut b, mut a) = (Totals::default(), Totals::default());
+        for k in 0..13u64 {
+            let lines = [entered(&user("2026-11-29T09:00:00Z"), "claude-vscode"), entered(&reply(&format!("v{k}"), "2026-11-29T09:00:05Z", false, 0, 42_000 + k * 1_000, 0, 1, false), "claude-vscode")];
+            add_session(lines.join("\n").as_bytes(), &since, true, &[], &mut b, &mut a);
+        }
+        for k in 0..59u64 {
+            let lines = [entered(&user("2026-11-29T04:07:00Z"), "sdk-cli"), entered(&reply(&format!("p{k}"), "2026-11-29T04:07:05Z", false, 0, 17_000 + k, 0, 1, false), "sdk-cli")];
+            add_session(lines.join("\n").as_bytes(), &since, true, &[], &mut b, &mut a);
+        }
+        assert_eq!((a.sessions, a.messages, a.replies, median(&a.starts), a.programs), (13, 13, 13, Some(48_000), Programs { sessions: 59, replies: 59, tokens: 59 * 17_000 + 1_711 }));
+        let r = report(Some("2026-11-28"), true, &b, &a);
+        let row = |name: &str| r.lines().find(|l| l.starts_with(name)).map(|l| l[name.len()..].split_whitespace().map(str::to_string).collect::<Vec<_>>());
+        assert_eq!((row("chats"), row("messages"), row("replies"), row("a chat's first reply")), (Some(vec!["0".into(), "13".into()]), Some(vec!["0".into(), "13".into()]), Some(vec!["0".into(), "13".into()]), Some(vec!["-".into(), "48,000".into()])), "{r}");
+        assert!(r.ends_with("\nand 59 sessions that programs ran (59 replies, 1M tokens): in none of the counts above\n\nCounted on this computer, from your own Claude Code chats.\n"), "{r}");
+        let c = card("all projects", &since, &b, &a, true);
+        assert!(c.contains(&format!("\n  since {}: 13 chats, 13 messages; a new chat starts at 48,000 tokens\n", day_words("2026-11-28"))), "{c}");
+        // (none: no such line)
+        assert!(!report(Some("2026-11-28"), true, &b, &Totals { programs: Programs::default(), ..a.clone() }).contains("programs ran"));
+    }
+
+    /// A background task's notification as Claude Code writes it into a chat.
+    fn notification(task: &str, status: &str) -> String {
+        format!(r#"<task-notification>\n<task-id>{task}</task-id>\n<tool-use-id>t-x</tool-use-id>\n<output-file>/tmp/tasks/{task}.output</output-file>\n<status>{status}</status>\n<summary>Background command \"x\" {status}</summary>\n</task-notification>"#)
+    }
+
+    /// The line of a tool's result in the main thread, with what Claude Code keeps of the result
+    /// beside it (`toolUseResult`).
+    fn result_line(ts: &str, call: &str, kept: &str) -> String {
+        format!(r#"{{"type":"user","timestamp":"{ts}","isSidechain":false,"message":{{"role":"user","content":[{{"tool_use_id":"{call}","type":"tool_result","content":"ok"}}]}},"toolUseResult":{kept}}}"#)
+    }
+
+    #[test]
+    fn what_a_reply_answers_and_whether_work_ran_in_the_background() {
+        let on: Periods = vec![("2026-11-23".to_string(), None)];
+        let at = |k: u64| format!("2026-11-24T10:{:02}:{:02}Z", k / 60, k % 60);
+        let main = |k: u64| reply(&format!("r{k}"), &at(k * 10), false, 0, 0, k * 1_000, 1, false);
+        let call = |k: u64, name: &str, input: &str| calling(&format!("r{k}"), &at(k * 10), false, k * 1_000, name, input);
+        // (a line of a notice the person did not send, as a turn of its own; given to Claude while
+        // it worked, as a queued command; and as Claude Code queued it)
+        let noticed = |ts: &str, text: &str| format!(r#"{{"type":"user","timestamp":"{ts}","isSidechain":false,"origin":{{"kind":"task-notification","producer":"session-task"}},"promptSource":"system","message":{{"role":"user","content":"{text}"}}}}"#);
+        let queued = |ts: &str, prompt: &str, mode: &str| format!(r#"{{"type":"attachment","timestamp":"{ts}","isSidechain":false,"attachment":{{"type":"queued_command","prompt":{prompt},"commandMode":"{mode}"}}}}"#);
+        let enqueued = |ts: &str, text: &str| format!(r#"{{"type":"queue-operation","operation":"enqueue","timestamp":"{ts}","sessionId":"s","content":"{text}"}}"#);
+        let lines = [
+            user(&at(0)),
+            main(1),
+            // a command in the background: the task runs from its result until its notification
+            call(2, "Bash", IN_BACKGROUND),
+            result_line(&at(21), "t-r2", r#"{"stdout":"","stderr":"","interrupted":false,"backgroundTaskId":"b1"}"#),
+            main(3),
+            // (its notification, queued when the task ended, then a turn of its own: the replies
+            // after it answer the notice, and no work runs)
+            enqueued(&at(35), &notification("b1", "completed")),
+            noticed(&at(36), &notification("b1", "completed")),
+            main(4),
+            user(&at(45)),
+            main(5),
+            // a monitor with a time limit of a minute and no end in the records: over by then
+            call(6, "Monitor", r#"{"command":"tail -f log","timeout_ms":60000}"#),
+            result_line(&at(61), "t-r6", r#"{"taskId":"m1","timeoutMs":60000,"persistent":false}"#),
+            main(7),
+            main(13),
+            // a helper in the background, and its notification given to Claude while it worked
+            call(14, "Agent", r#"{"prompt":"x","run_in_background":true}"#),
+            result_line(&at(141), "t-r14", r#"{"isAsync":true,"status":"async_launched","agentId":"a1"}"#),
+            main(15),
+            queued(&at(155), &format!("\"{}\"", notification("a1", "completed")), "task-notification"),
+            main(16),
+            // a message the person sent while Claude worked: the replies answer the person again
+            queued(&at(165), r#"[{"type":"text","text":"and this too"}]"#, "prompt"),
+            main(17),
+            // a command in the background that a call stops; a notification that says no end (a
+            // monitor's line) ends nothing, one of a task not started here neither
+            call(18, "Bash", IN_BACKGROUND),
+            result_line(&at(181), "t-r18", r#"{"stdout":"","backgroundTaskId":"b2"}"#),
+            enqueued(&at(185), r#"<task-notification>\n<task-id>b2</task-id>\n<summary>Monitor event</summary>\n</task-notification>"#),
+            enqueued(&at(186), &notification("zz", "completed")),
+            call(19, "TaskStop", r#"{"task_id":"b2"}"#),
+            result_line(&at(191), "t-r19", r#"{"message":"stopped","task_id":"b2"}"#),
+            main(20),
+            // a helper's own command in the background is not the chat's
+            result_line(&at(201), "t-h", r#"{"backgroundTaskId":"b9"}"#).replace("\"isSidechain\":false", "\"isSidechain\":true"),
+            main(21),
+        ];
+        let (mut b, mut a) = (Totals::default(), Totals::default());
+        add_session(lines.join("\n").as_bytes(), &on, true, &[], &mut b, &mut a);
+        // (the replies: 1 to 7, 13 to 21; told: 4, and 16; busy: 3, 7 (not 13: past the monitor's
+        // limit), 15, 19)
+        let all: u64 = (1..=7).chain(13..=21).sum::<u64>() * 1_000;
+        assert_eq!(a.own, Own { replies: 16, tokens: all, told: 2, told_tokens: 20_000, busy: 4, busy_tokens: 44_000 }, "{a:?}");
+        assert_eq!((a.messages, a.replies, a.tokens(), b), (2, 16, all, Totals::default()));
+        // (the notice with the person's own message, its frame saying so: a message, and the task
+        // it names is over all the same)
+        let both = format!("[SYSTEM NOTIFICATION - NOT USER INPUT]\\nThis is an automated background-task event, NOT a message from the user. It is delivered in the same turn as a genuine message from the user.\\n\\n{}\\nwhy does the test fail", notification("b1", "failed"));
+        let mine = [user(&at(0)), call(2, "Bash", IN_BACKGROUND), result_line(&at(21), "t-r2", r#"{"backgroundTaskId":"b1"}"#), main(3), format!(r#"{{"type":"user","timestamp":"{}","message":{{"content":"{both}"}}}}"#, at(35)), main(4)];
+        let (mut b, mut a) = (Totals::default(), Totals::default());
+        add_session(mine.join("\n").as_bytes(), &on, true, &[], &mut b, &mut a);
+        assert_eq!((a.messages, a.own), (2, Own { replies: 3, tokens: 9_000, told: 0, told_tokens: 0, busy: 1, busy_tokens: 3_000 }));
+        // (a task whose end the chat's records do not show, and that has no time limit, runs at
+        // no reply: nothing says it ran past its start, as a command Claude Code stopped when the
+        // session closed leaves no line. Its notification after the 4th reply: both ran while it did)
+        let open = [user(&at(0)), call(2, "Bash", IN_BACKGROUND), result_line(&at(21), "t-r2", r#"{"backgroundTaskId":"b1"}"#), main(3), user(&at(35)), main(4)];
+        let (mut b, mut a) = (Totals::default(), Totals::default());
+        add_session(open.join("\n").as_bytes(), &on, true, &[], &mut b, &mut a);
+        assert_eq!((a.own.busy, a.own.busy_tokens, a.own.told), (0, 0, 0));
+        let mut closed = open.to_vec();
+        closed.push(enqueued(&at(45), &notification("b1", "completed")));
+        let (mut b, mut a) = (Totals::default(), Totals::default());
+        add_session(closed.join("\n").as_bytes(), &on, true, &[], &mut b, &mut a);
+        assert_eq!((a.own.busy, a.own.busy_tokens, a.own.told), (2, 7_000, 0));
+    }
+
+    /// A side of chats given by hand: each chat's messages' tokens, in order, one reply each.
+    fn side_of(chats: &[Vec<u64>]) -> Totals {
+        let mut t = Totals::default();
+        for c in chats {
+            let mut one = Totals { sessions: 1, each: vec![Vec::new()], ..Totals::default() };
+            for (k, &tok) in c.iter().enumerate() {
+                one.add_at(spot(k as u64 + 1), tok, 1);
+                one.each[0].push((spot(k as u64 + 1) as u8, tok));
+                one.messages += 1;
+                one.replies += 1;
+                one.cache_read += tok;
+            }
+            one.starts.extend(c.first());
+            t.add(&one);
+        }
+        t
+    }
+
+    #[test]
+    fn the_comparison_is_said_only_when_it_is_fair() {
+        let day = day_words("2026-11-23");
+        let on = vec![("2026-11-23".to_string(), None)];
+        let said = |b: &Totals, a: &Totals| card("all projects", &on, b, a, true);
+        let no = |why: &str| format!("fewer: your Claude Code tokens, all projects\n  no before-and-after percent: {why}\n");
+        // (1) one chat with half or more of a side's compared messages: with fewer (the one
+        // marathon's 304 of 504), or before (the one long chat's 300 of 540)
+        let (mut before, mut after) = (chats(12, 20, 40_000, 1_000, 5), chats(10, 20, 32_000, 800, 2));
+        before.add(&chats(2, 300, 40_000, 1_000, 5));
+        after.add(&chats(1, 600, 32_000, 800, 2));
+        assert_eq!(fair(&before, &after), Some(Unfair::OneChat(true, 60)));
+        let c = said(&before, &after);
+        assert!(c.starts_with(&no("one chat holds 60% of the messages compared with fewer, so the percent would be that chat's, not fewer's")) && !c.contains("tokens per message you send"), "{c}");
+        // (where the tokens with fewer are, in its place: each line a count; what the longest
+        // chats re-read is in the advice, not said twice; then the benchmark's result)
+        let rest = format!(
+            "  with fewer since {day}: 171.5M tokens in 11 chats, 800 messages\n  your chats themselves: 100% of them, about 107K re-read every reply\n  what would save the most in your chats themselves: a fresh chat once background work has ended (your longest chats re-read about 272K tokens every reply)\n  {BENCH_LINE}\n"
+        );
+        assert_eq!(c, format!("{}{rest}", no("one chat holds 60% of the messages compared with fewer, so the percent would be that chat's, not fewer's")));
+        // (the line above the prompt says no percent either: what else the card knows)
+        assert_eq!(line(&on, &before, &after, true), "Fewer: on; a new chat starts at 32,800 tokens");
+        let (mut before, mut after) = (chats(12, 20, 40_000, 1_000, 5), chats(10, 20, 32_000, 800, 2));
+        before.add(&chats(1, 300, 40_000, 1_000, 5));
+        after.add(&chats(2, 600, 32_000, 800, 2));
+        assert_eq!(fair(&before, &after), Some(Unfair::OneChat(false, 55)));
+        assert!(said(&before, &after).starts_with(&no("one chat holds 55% of the messages compared before fewer, so the percent would be that chat's, not fewer's")));
+        // (2) the replies that answer a notice, not a message the person sent: the founder's 43%
+        // with fewer against 17% before; within TOLD_APART points the sides are the same work
+        let (mut before, mut after) = (chats(12, 20, 40_000, 1_000, 5), chats(10, 20, 32_000, 800, 2));
+        (before.own, after.own) = (Own { replies: 1_000, told: 170, ..Own::default() }, Own { replies: 2_000, told: 860, ..Own::default() });
+        assert_eq!(fair(&before, &after), Some(Unfair::Told(43, 17)));
+        let c = said(&before, &after);
+        assert!(c.starts_with(&no("43% of your chats' own replies with fewer answer a background task's notice or another session, not a message you sent (17% before), so a message is not the same work on both sides")), "{c}");
+        for (told, ok) in [(540, true), (140, true), (541, false), (139, false), (340, true)] {
+            after.own.told = told;
+            assert_eq!(fair(&before, &after).is_none(), ok, "{told} of 2,000 against 170 of 1,000");
+        }
+        // (a side whose counts do not say it, kept before 1.3: not tested)
+        (before.own, after.own.told) = (Own::default(), 2_000);
+        assert_eq!(fair(&before, &after), None);
+        // (3) a percent that does not hold when the same messages are drawn again: three of 100
+        // messages with fewer hold nearly all its tokens. The same each time it is drawn
+        let before = side_of(&vec![vec![60_000; 5]; 20]);
+        let mut heavy = vec![vec![50_000u64; 5]; 20];
+        (heavy[0][1], heavy[7][3], heavy[13][0]) = (50_000_000, 50_000_000, 50_000_000);
+        let after = side_of(&heavy);
+        let Some(Unfair::Unstable(low, high)) = fair(&before, &after) else { panic!("{:?}", fair(&before, &after)) };
+        assert!(high - low > SPREAD && low < 0.0 && fair(&before, &after) == Some(Unfair::Unstable(low, high)), "{low} {high}");
+        let c = said(&before, &after);
+        assert!(c.starts_with(&no(&format!("it does not hold when the same messages are drawn again: from {:.0}% more to {}", -low, if high < 0.0 { format!("{:.0}% more", -high) } else { format!("{high:.0}% fewer") }))), "{c}");
+        // (the same messages without the three: it holds, and the card says its percent)
+        let after = side_of(&vec![vec![50_000; 5]; 20]);
+        assert_eq!(fair(&before, &after), None);
+        assert!(said(&before, &after).contains("\n  17% fewer tokens per message you send since "));
+        // (messages that differ as real ones do, within a few times of one another: it holds)
+        let vary = |seed: u64, base: u64| -> Vec<Vec<u64>> { (0..30u64).map(|c| (0..20u64).map(|k| base + (c * 7 + k * 13 + seed) % 10 * base / 5).collect()).collect() };
+        assert_eq!(fair(&side_of(&vary(1, 50_000)), &side_of(&vary(2, 30_000))), None);
+    }
+
+    #[test]
+    fn where_the_tokens_with_fewer_are_from_the_chats_own_records() {
+        let day = day_words("2026-11-23");
+        let on: Periods = vec![("2026-11-23".to_string(), None)];
+        let (mut b, mut a) = (Totals::default(), Totals::default());
+        // before fewer: 12 chats of 12 messages, a reply of 50,000 tokens each
+        for c in 0..12 {
+            let lines: Vec<String> = (0..12).flat_map(|k| [user(&format!("2026-11-20T{:02}:{:02}:00Z", c, k)), reply(&format!("b{c}-{k}"), &format!("2026-11-20T{:02}:{:02}:05Z", c, k), false, 0, 0, 50_000, 1, false)]).collect();
+            add_session(lines.join("\n").as_bytes(), &on, true, &[], &mut b, &mut a);
+        }
+        // with fewer: 10 chats of one message (40,000 tokens), and one of 12 messages, a reply of
+        // 400,000 tokens each: after its 3rd it runs a command in the background, which ends
+        // before its 9th (5 replies while it ran); 4 replies of its helpers, 100,000 each
+        for c in 0..10 {
+            let lines = [user(&format!("2026-11-24T{:02}:00:00Z", c)), reply(&format!("s{c}"), &format!("2026-11-24T{:02}:00:05Z", c), false, 0, 0, 40_000, 1, false)];
+            add_session(lines.join("\n").as_bytes(), &on, true, &[], &mut b, &mut a);
+        }
+        let mut big = Vec::new();
+        for k in 1..=12u64 {
+            big.push(user(&format!("2026-11-25T10:{:02}:00Z", k)));
+            if k == 3 {
+                big.push(calling("g3", "2026-11-25T10:03:05Z", false, 400_000, "Bash", IN_BACKGROUND));
+                big.push(result_line("2026-11-25T10:03:06Z", "t-g3", r#"{"stdout":"","backgroundTaskId":"b1"}"#));
+            } else {
+                big.push(reply(&format!("g{k}"), &format!("2026-11-25T10:{:02}:05Z", k), false, 0, 0, 400_000, 1, false));
+            }
+            if k == 8 {
+                big.push(format!(r#"{{"type":"queue-operation","operation":"enqueue","timestamp":"2026-11-25T10:08:30Z","content":"{}"}}"#, notification("b1", "completed")));
+            }
+            if k % 3 == 0 {
+                big.push(reply(&format!("h{k}"), &format!("2026-11-25T10:{:02}:20Z", k), true, 0, 0, 100_000, 1, false));
+            }
+        }
+        add_session(big.join("\n").as_bytes(), &on, true, &[], &mut b, &mut a);
+        assert_eq!((b.sessions, a.sessions, a.messages, a.tokens(), a.helper_tokens, a.own), (12, 11, 22, 5_600_000, 400_000, Own { replies: 22, tokens: 5_200_000, told: 0, told_tokens: 0, busy: 5, busy_tokens: 2_000_000 }));
+        // (the long chat holds 12 of the 22 messages compared: its share, then where the tokens are)
+        assert_eq!(fair(&b, &a), Some(Unfair::OneChat(true, 54)));
+        let c = card("all projects", &on, &b, &a, true);
+        assert_eq!(
+            c,
+            format!(
+                "fewer: your Claude Code tokens, all projects\n  no before-and-after percent: one chat holds 54% of the messages compared with fewer, so the percent would be that chat's, not fewer's\n  with fewer since {day}: 5.6M tokens in 11 chats, 22 messages\n  your chats themselves: 93% of them, about 236K re-read every reply\n  their helpers and workflow agents: 7%, about 100K every reply\n  38% of your chats' own tokens were read while work ran in the background\n  what would save the most in your chats themselves: a fresh chat once background work has ended\n  {BENCH_LINE}\n  one chat is 92% of your tokens with fewer\n"
+            )
+        );
+    }
+
+    #[test]
+    fn counts_kept_before_the_card_stood_behind_its_comparison_still_load() {
+        let d = std::env::temp_dir().join(format!("fewer-kept-fair-{}-{}", std::process::id(), crate::times::now_ms()));
+        std::fs::create_dir_all(&d).unwrap();
+        let periods = vec![("2026-11-23".to_string(), None)];
+        // two made-up chats counted and kept as the card keeps them now: one of the person's with
+        // fewer (two messages, a reply that answers a notice), one a program ran
+        let own = [user("2026-11-24T09:00:00Z"), reply("m1", "2026-11-24T09:00:05Z", false, 1, 100, 0, 1, false), reply("m2", "2026-11-24T09:00:09Z", false, 1, 100, 100, 1, false), format!(r#"{{"type":"user","timestamp":"2026-11-24T09:05:00Z","message":{{"content":"{}"}}}}"#, notification("b1", "completed")), reply("m3", "2026-11-24T09:05:05Z", false, 1, 100, 200, 1, false), user("2026-11-24T10:00:00Z"), reply("m4", "2026-11-24T10:00:05Z", false, 1, 100, 300, 1, false)];
+        let ran = [entered(&user("2026-11-24T11:00:00Z"), "sdk-cli"), entered(&reply("p1", "2026-11-24T11:00:05Z", false, 1, 17_000, 0, 1, false), "sdk-cli")];
+        let mut kept = HashMap::new();
+        for (id, chat) in [("mine", own.join("\n")), ("ran", ran.join("\n"))] {
+            let (mut b, mut a) = (Totals::default(), Totals::default());
+            let mode = add_session(chat.as_bytes(), &periods, true, &[], &mut b, &mut a);
+            kept.insert(id.to_string(), Kept { sig: "1:2:3".into(), cwd: "/p".into(), before: b, after: a, mode, models: true, held: true, fair: true });
+        }
+        assert_eq!((kept["mine"].after.own, kept["mine"].after.each.clone(), kept["ran"].after.programs), (Own { replies: 4, tokens: 1_004, told: 1, told_tokens: 301, ..Own::default() }, vec![vec![(0, 603), (4, 401)]], Programs { sessions: 1, replies: 1, tokens: 17_001 }));
+        for (name, v) in [(CACHE, CACHE_V), (CHATS, CHATS_V)] {
+            write_kept(&d, name, v, &periods, &kept);
+            assert_eq!(read_kept(&d, name, v, &periods), kept);
+            // the same file as the fewer before this one wrote it: the same version, and none of
+            // "bo", "ao", "bx", "ax", "bp", "ap" (it counted the program's session as a chat)
+            let text = std::fs::read_to_string(d.join(name)).unwrap();
+            let old: String = text
+                .lines()
+                .map(|l| {
+                    let mut o = json::parse(l.as_bytes()).unwrap();
+                    if o.get("k").and_then(Json::str) == Some("ran") {
+                        o.set("a", totals_json(&Totals { sessions: 1, messages: 1, replies: 1, input: 1, cache_write: 17_000, output: 1, starts: vec![17_001], at: vec![(1, 17_001, 1)], since: "2026-11-24T11:00:00Z".into(), ..Totals::default() }));
+                    }
+                    if let Json::Obj(f) = &mut o {
+                        f.retain(|(k, _)| !["bo", "ao", "bx", "ax", "bp", "ap"].contains(&k.as_str()));
+                    }
+                    format!("{o}\n")
+                })
+                .collect();
+            assert!(old.len() < text.len() && !old.contains("\"bx\"") && old.lines().next() == text.lines().next(), "{old}");
+            std::fs::write(d.join(name), &old).unwrap();
+            // every chat loads with its counts as they were: the person's chat with all it had
+            // (its messages by spot, at their mean there; nothing of what its own thread did),
+            // the program's session as the chat it was counted as
+            let loaded = read_kept(&d, name, v, &periods);
+            assert_eq!(loaded.len(), 2);
+            let (mine, now) = (&loaded["mine"], &kept["mine"]);
+            assert_eq!(mine.after, Totals { own: Own::default(), ..now.after.clone() });
+            assert_eq!((&mine.before, &mine.mode, &mine.sig, &mine.cwd, mine.models, mine.held, mine.fair), (&now.before, &now.mode, &now.sig, &now.cwd, true, true, false));
+            assert_eq!((loaded["ran"].after.sessions, loaded["ran"].after.messages, loaded["ran"].after.programs, loaded["ran"].after.each.clone()), (1, 1, Programs::default(), vec![vec![(0, 17_001)]]));
+            // and each is counted again while its files are there (then the program's session is
+            // none of the person's chats, and a setting's time is its own file's)
+            assert!(loaded.values().all(|k| !k.whole()) && kept.values().all(Kept::whole));
+        }
+        // (messages kept by spot only: each spot's at their mean, the first with what is left over)
+        assert_eq!(spread(&[(2, 101, 2), (0, 0, 0), (1, 7, 1)]), vec![vec![(0, 51), (0, 50), (2, 7)]]);
+        assert_eq!(spread(&[]), Vec::<Vec<(u8, u64)>>::new());
+        let _ = std::fs::remove_dir_all(d);
+    }
+
     #[test]
     fn split_times() {
         assert_eq!(split_time("2026-11-23").as_deref(), Some("2026-11-23"));
@@ -2615,7 +3684,16 @@ mod tests {
         assert_eq!(badge(None, "2026-12-09"), no_saving);
         assert_eq!(badge(Some(&Saved { saved: 0, ..m.clone() }), "2026-12-09"), no_saving);
         assert_eq!(card_with("all projects", &on, &before, &after, true, Some(&Saved { saved: 0, ..m.clone() })), card("all projects", &on, &before, &after, true));
-        assert_eq!(badge(Some(&Saved { used: 9_951, saved: 49, ..m.clone() }), "2026-12-09"), Err("the token card says about 0% for the last 7 days: too little for a badge".to_string()));
+        let little = Saved { used: 9_951, saved: 49, ..m.clone() };
+        assert_eq!(badge(Some(&little), "2026-12-09"), Err("what Fewer's own records count is under 1% of your tokens in the last 7 days: too little for a badge".to_string()));
+        // where the side with fewer is not lower in the card's comparison (these two sides: twice
+        // the tokens a message with fewer), the card says that no saving shows, never "about 0
+        // tokens saved", and there is no badge: none counted, or under a whole percent
+        for saved in [None, Some(&little)] {
+            let card = card_with("all projects", &on, &before, &after, true, saved);
+            assert!(card.contains("% more tokens per message you send since ") && card.contains("\n  no saving shows in this comparison, of 200 messages\n") && !card.contains("about 0") && !card.contains("tokens saved"), "{card}");
+            assert!(badge(saved, "2026-12-09").is_err());
+        }
         // (the help names the card's days)
         assert!(BADGE_HELP.starts_with("usage: fewer badge\n") && BADGE_HELP.contains(&format!("in the last {SAVED_DAYS} days")));
     }
@@ -2626,16 +3704,22 @@ mod tests {
         std::fs::create_dir_all(&d).unwrap();
         let periods = vec![("2026-11-23T18:00:00".to_string(), None)];
         let models = BTreeMap::from([("claude-opus-5-5".to_string(), 80_521), ("claude-haiku-5-5".to_string(), 30_005)]);
-        let t = Totals { sessions: 1, messages: 2, replies: 3, helper_replies: 1, input: 16, cache_write: 70_500, cache_read: 40_010, output: 600, helper_tokens: 30_005, starts: vec![40_010], compactions: 2, workflows: 1, at: vec![(1, 40_010, 1), (0, 0, 0), (1, 40_511, 2)], heaviest: 250_000, since: "2026-11-23T19:00:00Z".into(), models, top: Top { tokens: 110_526, held: (2, 80_521) } };
+        let t = Totals { sessions: 1, messages: 2, replies: 3, helper_replies: 1, input: 16, cache_write: 70_500, cache_read: 40_010, output: 600, helper_tokens: 30_005, starts: vec![40_010], compactions: 2, workflows: 1, at: vec![(1, 40_010, 1), (0, 0, 0), (1, 40_511, 2)], heaviest: 250_000, since: "2026-11-23T19:00:00Z".into(), models, top: Top { tokens: 110_526, held: (2, 80_521) }, own: Own { replies: 2, tokens: 80_521, told: 1, told_tokens: 40_511, busy: 1, busy_tokens: 40_010 }, each: vec![vec![(0, 40_010), (2, 40_511)]], programs: Programs::default() };
         let mut kept = HashMap::new();
-        kept.insert("proj-1a2b/s1".to_string(), Kept { sig: "1:10:900:5".into(), cwd: String::new(), before: t.clone(), after: Totals::default(), mode: Mode::Switches(vec![("2026-11-23T19:00:00Z".into(), true), ("2026-11-24T08:00:00Z".into(), false)]), models: true, held: true });
-        kept.insert("proj-1a2b/s2".to_string(), Kept { sig: "2:4:100:6,7:1:20:9|0::0".into(), cwd: "/p".into(), before: Totals::default(), after: t.clone(), mode: Mode::Start(true), models: true, held: true });
-        kept.insert("other-9f9f/?".to_string(), Kept { sig: "3:0:0:0".into(), cwd: String::new(), before: Totals::default(), after: Totals::default(), mode: Mode::Start(false), models: true, held: true });
+        kept.insert("proj-1a2b/s1".to_string(), Kept { sig: "1:10:900:5".into(), cwd: String::new(), before: t.clone(), after: Totals::default(), mode: Mode::Switches(vec![("2026-11-23T19:00:00Z".into(), true), ("2026-11-24T08:00:00Z".into(), false)]), models: true, held: true, fair: true });
+        kept.insert("proj-1a2b/s2".to_string(), Kept { sig: "2:4:100:6,7:1:20:9|0::0".into(), cwd: "/p".into(), before: Totals::default(), after: t.clone(), mode: Mode::Start(true), models: true, held: true, fair: true });
+        kept.insert("other-9f9f/?".to_string(), Kept { sig: "3:0:0:0".into(), cwd: String::new(), before: Totals::default(), after: Totals::default(), mode: Mode::Start(false), models: true, held: true, fair: true });
         // (a chat kept before the card named models, Claude Code's files gone since: kept as it was)
-        kept.insert("proj-1a2b/s0".to_string(), Kept { sig: "0:1:2:3".into(), cwd: String::new(), before: Totals { messages: 4, ..Totals::default() }, after: Totals::default(), mode: Mode::Start(false), models: false, held: false });
+        kept.insert("proj-1a2b/s0".to_string(), Kept { sig: "0:1:2:3".into(), cwd: String::new(), before: Totals { messages: 4, ..Totals::default() }, after: Totals::default(), mode: Mode::Start(false), models: false, held: false, fair: false });
         // (a chat kept before 1.3: nothing of what it re-read after work started in the background)
         let unheld = Totals { top: Top { tokens: 110_526, held: (0, 0) }, ..t.clone() };
-        kept.insert("proj-1a2b/s4".to_string(), Kept { sig: "4:1:2:3".into(), cwd: String::new(), before: unheld.clone(), after: unheld, mode: Mode::Start(true), models: true, held: false });
+        kept.insert("proj-1a2b/s4".to_string(), Kept { sig: "4:1:2:3".into(), cwd: String::new(), before: unheld.clone(), after: unheld, mode: Mode::Start(true), models: true, held: false, fair: true });
+        // (a chat kept before 1.3's card stood behind its comparison: nothing of what its own
+        // thread did, its messages by spot only; and a session a program ran, in no other count)
+        let unfair = Totals { own: Own::default(), ..t.clone() };
+        kept.insert("proj-1a2b/s5".to_string(), Kept { sig: "5:1:2:3".into(), cwd: String::new(), before: unfair.clone(), after: unfair, mode: Mode::Start(true), models: true, held: true, fair: false });
+        let ran = Totals { programs: Programs { sessions: 1, replies: 2, tokens: 300 }, ..Totals::default() };
+        kept.insert("proj-1a2b/s6".to_string(), Kept { sig: "6:1:2:3".into(), cwd: "/p".into(), before: Totals::default(), after: ran, mode: Mode::Start(true), models: true, held: true, fair: true });
         for (name, v) in [(CACHE, CACHE_V), (CHATS, CHATS_V)] {
             write_kept(&d, name, v, &periods, &kept);
             assert_eq!(read_kept(&d, name, v, &periods), kept);
@@ -2645,6 +3729,13 @@ mod tests {
             let of = |k: &str| text.lines().skip(1).map(|l| json::parse(l.as_bytes()).unwrap()).find(|o| o.get("k").and_then(Json::str) == Some(k)).unwrap();
             assert_eq!((of("proj-1a2b/s1").get("bh").map(Json::to_string), of("proj-1a2b/s1").get("ah").map(Json::to_string)), (Some("[2,80521]".to_string()), Some("[0,0]".to_string())), "{text}");
             assert!(["proj-1a2b/s0", "proj-1a2b/s4"].iter().all(|k| of(k).get("bh").is_none() && of(k).get("ah").is_none()), "{text}");
+            // (what 1.3's card stands behind, beside the counts too: what the chat's own thread
+            // did, each message's spot and tokens, the sessions a program ran; none where none
+            // was kept)
+            let s1 = of("proj-1a2b/s1");
+            assert_eq!((s1.get("bo").map(Json::to_string), s1.get("bx").map(Json::to_string), s1.get("ax").map(Json::to_string), s1.get("bp").map(Json::to_string)), (Some("[2,80521,1,40511,1,40010]".to_string()), Some("[0,40010,2,40511]".to_string()), Some("[]".to_string()), Some("[0,0,0]".to_string())), "{text}");
+            assert_eq!(of("proj-1a2b/s6").get("ap").map(Json::to_string), Some("[1,2,300]".to_string()), "{text}");
+            assert!(["proj-1a2b/s0", "proj-1a2b/s5"].iter().all(|k| ["bo", "ao", "bx", "ax", "bp", "ap"].iter().all(|f| of(k).get(f).is_none())), "{text}");
             // (each side's counts as a fewer from before reads them, 15 of them, the models beside
             // them: it reads this file as its own)
             for l in std::fs::read_to_string(d.join(name)).unwrap().lines().skip(1) {
@@ -2680,7 +3771,7 @@ mod tests {
         for (id, chat) in &chats {
             let (mut b, mut a) = (Totals::default(), Totals::default());
             let mode = add_session(chat.as_bytes(), &periods, true, &[], &mut b, &mut a);
-            kept.insert(id.to_string(), Kept { sig: "1:2:3".into(), cwd: "/p".into(), before: b, after: a, mode, models: true, held: true });
+            kept.insert(id.to_string(), Kept { sig: "1:2:3".into(), cwd: "/p".into(), before: b, after: a, mode, models: true, held: true, fair: true });
         }
         let said = |kept: &HashMap<String, Kept>| {
             let (mut b, mut a) = (Totals::default(), Totals::default());
@@ -2727,7 +3818,7 @@ mod tests {
         }
         // a chat kept before 1.3 is read again only with LONG_CHAT replies and LONG_CHAT times HEAVY
         // tokens with fewer, or more; one kept before the card named models, as before
-        let old = |replies: u64, tokens: u64, held: bool| Kept { sig: String::new(), cwd: String::new(), before: Totals::default(), after: Totals { replies, cache_read: tokens, ..Totals::default() }, mode: Mode::Start(true), models: true, held };
+        let old = |replies: u64, tokens: u64, held: bool| Kept { sig: String::new(), cwd: String::new(), before: Totals::default(), after: Totals { replies, cache_read: tokens, ..Totals::default() }, mode: Mode::Start(true), models: true, held, fair: true };
         assert!(old(99, 1 << 40, false).whole() && old(100, 19_999_999, false).whole() && !old(100, 20_000_000, false).whole() && old(100, 20_000_000, true).whole());
         assert!(!Kept { models: false, ..old(1, 1, true) }.whole());
         let _ = std::fs::remove_dir_all(d);
@@ -2775,10 +3866,25 @@ mod tests {
                 reply("m42", "2026-11-21T10:00:05Z", false, 1, 500, 2_001, 1, false),
             ],
         );
+        // a chat from before fewer, reopened once with fewer on and left: its transcript ends with
+        // the agent's setting, which has no time, and its helper's file, read next, has times
+        let s5 = "55555555-5555-4555-8555-555555555555";
+        put(
+            &format!("{s5}.jsonl"),
+            &[
+                said("2026-11-10T09:00:00Z", "/p"),
+                reply("m51", "2026-11-10T09:00:05Z", false, 1, 2_000, 0, 1, false),
+                said("2026-11-22T09:00:00Z", "/p"),
+                reply("m52", "2026-11-22T09:00:05Z", false, 1, 500, 2_001, 1, false),
+                r#"{"type":"agent-setting","agentSetting":"fewer-lean"}"#.to_string(),
+                r#"{"type":"last-prompt","lastPrompt":"x"}"#.to_string(),
+            ],
+        );
+        put(&format!("{s5}/subagents/agent-a5.jsonl"), &[reply("h51", "2026-11-14T22:13:37Z", true, 5, 30_000, 0, 100, false), reply("h52", "2026-11-22T09:00:07Z", true, 5, 30_000, 0, 100, false)]);
         let claude = d.join("claude");
         let places = crate::sessions::Places::with(&|k: &str| (k == "FEWER_CLAUDE_DIR").then(|| claude.clone().into_os_string()));
         let found = crate::sessions::claude_chats(&places);
-        assert_eq!(found.iter().map(|(id, files)| (id.as_str(), files.len())).collect::<Vec<_>>(), [(s1, 2), (s2, 1), (s3, 1), (s4, 1)]);
+        assert_eq!(found.iter().map(|(id, files)| (id.as_str(), files.len())).collect::<Vec<_>>(), [(s1, 2), (s2, 1), (s3, 1), (s4, 1), (s5, 2)]);
         let since = vec![("2026-11-23".to_string(), None)];
         let count = |k: usize| {
             let c = read_chat(&found[k].1).unwrap();
@@ -2797,6 +3903,10 @@ mod tests {
         assert_eq!((b.messages, a.messages), (0, 1));
         let (cwd, b, a, _) = count(3);
         assert_eq!((cwd.as_deref(), b.at.clone(), a.at.clone()), (Some("/q"), vec![(1, 2_001, 1)], vec![(0, 0, 0), (0, 0, 0), (0, 0, 0), (0, 0, 0), (1, 2_502, 1)]));
+        // (the setting that ends the transcript switches nothing: the helper's first line, of Nov
+        // 14, gives it no time, and all of the chat is before fewer)
+        let (_, b, a, mode) = count(4);
+        assert_eq!((mode, b.messages, b.replies, b.helper_replies, b.tokens(), a), (Mode::Start(false), 2, 4, 2, 2_001 + 2_502 + 2 * 30_005, Totals::default()));
         // the signature changes with the files
         let sig = files_sig(&found[1].1);
         put(&format!("{s2}.jsonl"), &[said("2026-11-24T09:00:00Z", "/p"), reply("m21", "2026-11-24T09:00:05Z", false, 1, 9_000, 0, 1, false), reply("m22", "2026-11-24T09:00:09Z", false, 1, 9_000, 0, 1, false)]);
