@@ -27,7 +27,8 @@ background, a `fewer read` Claude Code showed in part), each switch on with Pyth
 (capped), the summary's "about" and "estimated"; before and after (the page's rings): each activity's
 tokens without Fewer, exact where only the shortened output saved there and an estimate where an
 estimate's switch did, and the percent the token card says Fewer saved, of the same two numbers as
-the map of its days, which the page's tests then draw: its center says that percent; read-ahead
+the map of its days, which the page's tests then draw: its center says that percent, and so does
+the badge `fewer badge` writes into a folder of its own, with its line of Markdown; read-ahead
 turned off, Fewer off: not theirs. Then
 the page's own tests (map_page/run.js) with node or bun when one is found (passed over, and said,
 when neither is). Then the helpers on another model (the model estimate), in a store and a Claude
@@ -681,6 +682,15 @@ m = re.search(r"\n  Fewer saved about (\d+)% of your tokens in the last 7 days: 
 ok(m is not None and saved7 > 0, "the token card says what Fewer saved:\n%s%s" % (r.stdout, r.stderr[-300:]))
 CARD_PCT = int(m.group(1)) if m else -1
 ok(CARD_PCT == (saved7 * 100 + (used + saved7) // 2) // max(used + saved7, 1), "the card's percent is of the map's two numbers: %d%%, %d saved, %d used" % (CARD_PCT, saved7, used))
+# and the badge (`fewer badge`, only when asked): the card's percent on it and the day it was counted,
+# its picture written beside in a folder of its own, where nothing else is made
+BADGE = WORK + "/badge"
+os.makedirs(BADGE)
+r = subprocess.run([SEARCH, "badge"], cwd=BADGE, env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL)
+svg = open(BADGE + "/fewer-badge.svg").read() if os.path.exists(BADGE + "/fewer-badge.svg") else ""
+line = r"\[!\[tokens saved with Fewer: %d%% in the last 7 days, counted \d{4}-\d\d-\d\d\]\(fewer-badge\.svg\)\]\(https://github\.com/hazemdawahi/fewer\)\n" % CARD_PCT
+ok(r.returncode == 0 and re.fullmatch(line, r.stdout) is not None and ">%d%%</text>" % CARD_PCT in svg and "<!-- fewer badge:" in svg and os.listdir(BADGE) == ["fewer-badge.svg"],
+   "fewer badge: the card's percent, and its picture beside it:\n%s%s%s" % (r.stdout, r.stderr[-300:], svg[:300]))
 WEEK = WORK + "/week.json"
 with open(WEEK, "w") as f:
     json.dump(week, f)

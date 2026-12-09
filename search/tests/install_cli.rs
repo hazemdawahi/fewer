@@ -614,3 +614,57 @@ fn threads_by_its_command() {
     assert!(ok(&cmd(&["--help"])).contains("\n  fewer threads [on | off]        off: Claude Code's message threads off in its settings"));
     c.done();
 }
+
+#[test]
+fn badge_by_its_command() {
+    // `fewer badge` (1.3, opt-in): a README badge with the person's own saving, the token card's
+    // percent. Where the card has no saving to say (Fewer never on; Claude Code's chats not
+    // saved; on, with no chat yet) it says why on stderr, prints no badge and writes no file; a
+    // fewer-badge.svg that fewer did not write is left as it is, and so is an older badge of
+    // fewer's when there is no saving now; a wrong word: the usage, exit 2; listed in fewer
+    // --help. (A saving and the card's rounding, on made-up counts: the unit test in
+    // src/tokens.rs; the card's own percent on the badge, from made-up chats:
+    // checks/analyze_check.py.)
+    let c = Case::new("badge");
+    let (claude, repo) = (c.base.join("claude"), c.base.join("repo"));
+    fs::create_dir_all(&claude).unwrap();
+    fs::create_dir_all(&repo).unwrap();
+    let cmd = |args: &[&str]| c.cmd(args).env("FEWER_CLAUDE_DIR", &claude).current_dir(&repo).output().unwrap();
+    let none = |why: &str| {
+        let o = cmd(&["badge"]);
+        let said = text(&o.stderr);
+        assert_eq!(o.status.code(), Some(1), "{why}: {said}");
+        assert!(o.stdout.is_empty() && said.starts_with("fewer badge: no badge: ") && said.contains(why) && said.lines().count() == 1, "{why}: {said}");
+    };
+    let file = repo.join("fewer-badge.svg");
+    let config = c.home.join("config");
+    // (no store: Fewer was never on; nothing is made for the question)
+    none("Fewer was never turned on here (fewer install)");
+    assert!(!c.home.exists());
+    // (on, and Claude Code's chats are not saved)
+    fs::create_dir_all(&c.home).unwrap();
+    fs::write(&config, "savers.on = 2026-11-23T18:00:00\n").unwrap();
+    none("your Claude Code chats are not being saved now (fewer memory sessions on)");
+    // (on, its chats saved, none yet: the card has no saving to say)
+    fs::write(&config, "sessions = on\nsavers.on = 2026-11-23T18:00:00\n").unwrap();
+    none("the token card has no saving to say for the last 7 days");
+    assert_eq!(fs::read_dir(&repo).unwrap().count(), 0);
+    // (a file of that name that fewer did not write is the person's)
+    fs::write(&file, "<svg>mine</svg>\n").unwrap();
+    none("fewer-badge.svg here is not a badge fewer wrote, so it is left as it is");
+    assert_eq!(fs::read_to_string(&file).unwrap(), "<svg>mine</svg>\n");
+    // (an older badge of fewer's, and no saving now: it stays as it was)
+    let older = "<svg>\n<!-- fewer badge: made up -->\n</svg>\n";
+    fs::write(&file, older).unwrap();
+    none("the token card has no saving to say for the last 7 days");
+    assert_eq!(fs::read_to_string(&file).unwrap(), older);
+    assert_eq!(fs::read_dir(&repo).unwrap().count(), 1);
+    for bad in [&["badge", "now"][..], &["badge", "--yes"], &["badge", "a", "b"]] {
+        let o = cmd(bad);
+        assert_eq!(o.status.code(), Some(2), "{bad:?}");
+        assert!(o.stdout.is_empty() && text(&o.stderr).contains("\nusage: fewer badge\n"), "{bad:?}");
+    }
+    assert!(ok(&cmd(&["badge", "--help"])).starts_with("usage: fewer badge\n"));
+    assert!(ok(&cmd(&["--help"])).contains("\n  fewer badge                     a badge for your README with your own saving, the token card's\n"));
+    c.done();
+}

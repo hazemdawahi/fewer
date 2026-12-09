@@ -56,6 +56,12 @@
   for you, which your chats use now, and the Claude Code setting (`promptCacheTtl`). Fewer
   changes none of these settings. `--json` has the three under `reports`, numbers only; the
   map's page does not show them yet, and data without them loads as it did.
+- New, opt-in: `fewer badge`. A badge for your own README with your own saving: the percent of
+  your Claude Code tokens the token card says Fewer saved in the last 7 days, and the day it was
+  counted ("tokens saved with Fewer: N%"). It writes `fewer-badge.svg` into the current folder,
+  a small picture made on your computer, and prints the line of Markdown that shows it; the file
+  is yours to commit. No badge service is asked and nothing is sent anywhere. Where the card has
+  no saving to say, it says so and makes no badge. Fewer never runs it by itself.
 
 ## 1.2.20 (2026-12-04)
 
