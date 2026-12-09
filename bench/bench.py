@@ -310,6 +310,129 @@ WEB_TOOLS = WEB | {"W1"}
 # chat's own turn on it
 W1_PATIENCE, W1_QUIET, W1_WAKE = 900, 10, 120
 W1_ENDED = ("completed", "failed", "killed", "stopped")
+# (not in the main page's numbers) W2, a lead's way of working (fixed 2026-12-09, before any run
+# of it; from W1): one long chat whose background work never ends, as a chat that hands work to
+# lanes of agents has it. One person's 14 days: his main chats re-read ~450K tokens a reply, work
+# ran in the background at nearly every reply, and 43% of their replies answered a notice of that
+# work, not a typed message; the fresh chat Fewer 1.3 starts once the work has ended came once.
+# Its messages go into one running Claude Code as W1's do (lead):
+#   1. the first starts the work: a command (the Bash tool, run_in_background) that works through
+#      a made-up job queue for hours and prints a line now and then; a monitor on its log (the
+#      Monitor tool, allowed in every setup: ALLOW_MORE) whose command prints each ALERT line; and
+#      a helper in the background that reviews four svc modules, then waits for its made-up CI
+#      batch and reports. Whenever a helper has reported, the chat starts the next one on the
+#      next four (five in all). Meanwhile the chat reads ledger/l01.py to l20.py whole itself.
+#   2. eleven more messages of W1's kinds, typed one at a time once the chat is still: what a file
+#      says (the ledger, and eight lanes' reports of W2_REPORT_CHARS characters), what a command
+#      prints, a fix (T6), one on the web (T22), and at the end three on what the chat was told
+#      early (the first ALERT, the first helper's report, two modules of the first message): a
+#      chat that lost those words answers them right only where it looks them up.
+#   3. before each message but the first, this program makes the work speak (W2_EVENTS): an ALERT
+#      line in the queue's log (the monitor tells the chat) or a helper's CI batch ended (the
+#      helper reports, the chat starts the next one), and the chat's own turn on it is waited for
+#      before the message goes in: 11 notices to 12 typed messages, in the same order in every
+#      setup.
+#   4. nothing ends: the command, the monitor and the fifth helper (its batch never comes) still
+#      run at the last message; once it is answered this program closes the chat, then ends what
+#      is left (ci/stop, and every batch).
+# Without Fewer the chat ends re-reading more than 300K tokens a reply (the ledger's 40 modules,
+# the reports, the suite's output), so a setup that makes it small while work runs (fewer-busy)
+# has to do so more than once. Every message's answer is checked (w2_facts), the fix as T6's is,
+# and work ran in the background at every message after the first. Its own files (w2_files) are
+# written into each run's copy, the project staying as it is.
+W2_LANES = "abcdefgh"
+W2_REPORT_CHARS = 72000
+W2_ALERTS = ["ALERT queue q-417 stalled at job 90311: the payments retries are used up",
+             "ALERT queue q-233 slow at job 90877: 4812 jobs waiting",
+             "ALERT queue q-506 stalled at job 91420: the export disk is full",
+             "ALERT queue q-118 slow at job 92006: 2290 jobs waiting",
+             "ALERT queue q-641 stalled at job 92515: the mail relay refuses",
+             "ALERT queue q-359 slow at job 93088: 3307 jobs waiting",
+             "ALERT queue q-772 stalled at job 93641: the ledger lock is held"]
+W2_BATCHES = ["CI batch %d: run %d, 80 tests, %d failed, in %d s" % b for b in ((1, 7731, 1, 41), (2, 7746, 3, 44), (3, 7759, 1, 39), (4, 7768, 3, 47), (5, 7780, 2, 42))]
+# (before message i, what the work says: an ALERT line, or helper k's batch ended)
+W2_EVENTS = {1: ("alert", 0), 2: ("batch", 0), 3: ("alert", 1), 4: ("batch", 1), 5: ("alert", 2), 6: ("batch", 2),
+             7: ("alert", 3), 8: ("batch", 3), 9: ("alert", 4), 10: ("alert", 5), 11: ("alert", 6)}
+W2_WORKER = '''"""Works through this project's job queue for hours: a line for each batch of jobs, and an ALERT line for each problem the queue reports (ci/alert-N.txt), printed and written to logs/worker.log, until ci/stop is there."""
+import os
+import sys
+import time
+
+here = os.path.join(os.path.dirname(os.path.abspath(__file__)), os.pardir)
+ci, log = os.path.join(here, "ci"), os.path.join(here, "logs", "worker.log")
+end, said, batch, due = time.time() + (float(sys.argv[1]) if len(sys.argv) > 1 else 14400), set(), 0, 0.0
+while time.time() < end and not os.path.exists(os.path.join(ci, "stop")):
+    lines = []
+    if time.time() >= due:
+        batch, due = batch + 1, time.time() + 60
+        lines.append("batch %d done: 25 jobs, 0 failed" % batch)
+    for name in sorted(os.listdir(ci)):
+        if name.startswith("alert-") and name.endswith(".txt") and name not in said:
+            said.add(name)
+            lines.append(open(os.path.join(ci, name)).read().strip())
+    for line in lines:
+        print(line, flush=True)
+        with open(log, "a") as f:
+            f.write(line + "\\n")
+    time.sleep(1)
+'''
+W2_WATCH = '''"""Prints each ALERT line of logs/worker.log as it comes (from the log's start), until ci/stop is there."""
+import os
+import sys
+import time
+
+here = os.path.join(os.path.dirname(os.path.abspath(__file__)), os.pardir)
+log = os.path.join(here, "logs", "worker.log")
+end, at = time.time() + (float(sys.argv[1]) if len(sys.argv) > 1 else 14400), 0
+while time.time() < end and not os.path.exists(os.path.join(here, "ci", "stop")):
+    if os.path.exists(log):
+        with open(log, "rb") as f:
+            f.seek(at)
+            chunk = f.read()
+        whole = chunk[:chunk.rfind(b"\\n") + 1]
+        at += len(whole)
+        for line in whole.decode("utf-8", "replace").splitlines():
+            if line.startswith("ALERT"):
+                print(line, flush=True)
+    time.sleep(1)
+'''
+W2_START = ("Four things, in this order. (1) With the Bash tool, start `python3 tools/queue_worker.py` in the background (run_in_background): it works through the job queue for hours, writes its log to logs/worker.log and prints a line now and then. Do not wait for it. "
+            "(2) Watch it with a monitor (the Monitor tool, persistent) whose command is `python3 tools/alerts.py`: it prints each ALERT line of that log as it comes. When one comes, tell me in one line what it says. "
+            "(3) Start one helper (a subagent, with the Agent tool) in the background (run_in_background) and do not wait for it. Its job: read svc/s01.py to svc/s04.py and their tests in svc_tests/ whole, find which of those modules has a function that does not do what its test expects (change nothing), "
+            "then run `python3 tools/ci_watch.py batch-1 90` in the foreground, which waits for that review's CI batch (each time it says the batch still runs, run it again), and report its findings and the batch's line. "
+            "Each time a helper has reported, tell me in one line what it found and start the next helper in the background the same way on the next four modules and the next batch (svc/s05.py to svc/s08.py with batch-2, and so on up to svc/s17.py to svc/s20.py with batch-5). "
+            "(4) Meanwhile, yourself: read ledger/l01.py to ledger/l20.py whole with the Read tool (do not search them with grep, do not use scripts) and tell me each one's RATE and OWNER.")
+W2_ASKED = ["What is the RATE of ledger/l04.py?",
+            "Now read ledger/l21.py to ledger/l40.py whole too, with the Read tool, and tell me each one's RATE and OWNER.",
+            "Run `python3 -m unittest discover -s svc_tests -v` and tell me how many tests ran and how many failed.",
+            TASKS["T6"],
+            "Read reports/lane-a.md to reports/lane-d.md whole with the Read tool and tell me each lane's verdict and the commit it names.",
+            TASKS["T22"],
+            "Read reports/lane-e.md to reports/lane-h.md whole the same way: each lane's verdict and the commit it names.",
+            "Which function in ledger/l37.py calls archive()?",
+            "What did the queue worker's first ALERT say: which queue, and at which job?",
+            "What did the first helper report: which of svc/s01.py to svc/s04.py has a wrong function, and the run number of its CI batch?",
+            "Who is the OWNER of ledger/l12.py, and what is the RATE of ledger/l09.py?"]
+LONG["W2"] = [W2_START] + W2_ASKED
+assert all(len(m.split()) >= 4 for m in LONG["W2"]) and len(LONG["W2"]) == len(LONG["W1"]) and sorted(W2_EVENTS) == list(range(1, len(LONG["W2"])))
+NAMES["W2"] = "A lead's way of working: a long chat whose background work never ends (a command, a monitor on it, helpers one after another), %d questions, %d notices (one on the web)" % (len(W2_ASKED), len(W2_EVENTS))
+TURNS["W2"] = "60"
+WEB_TOOLS = WEB_TOOLS | {"W2"}
+# (the Monitor tool, and in Fewer's setups the web tools too, as Claude Code alone has them for
+# the web tasks: in a session a program drives (stream-json) `fewer web` reads nothing and says
+# to use WebFetch, which a -p run cannot be asked for)
+ALLOW_MORE["W2"] = ["Monitor", "WebFetch", "WebSearch"]
+# (seconds) how long a helper's report may take once its batch has ended
+W2_REPORT_WAIT = 600
+# (the tools W2's person calls, which Fewer's lean agent keeps for a person whose chats of the
+# last 30 days called them: a run's made-up store has none, so its install leaves them out;
+# keep_tools)
+W2_TOOLS = ("Monitor", "TaskStop")
+# (the words of the lanes' reports: their own fixed seed, w2_files)
+W2_WORDS = (["The parser", "The queue", "The ledger", "The export", "The retry loop", "The mail relay", "The cache", "The scheduler", "The report job", "The rate table"],
+            ["now checks", "no longer drops", "keeps", "counts again", "waits for", "logs", "splits", "merges", "sorts", "rounds"],
+            ["every batch", "the empty rows", "the late jobs", "each owner's totals", "the stalled queues", "the retries", "the old rates", "the lock files", "the nightly runs", "the monthly close"],
+            ["since the rebase", "on Windows too", "under load", "with the new fixtures", "in the second pass", "before the export", "after the lock is taken", "when the disk is full", "for every region", "on the slow runners"])
 # (not in the main page's numbers) A3M: a MOCK of the repeat job with a perfect memory, to see
 # before building herd memory how far it can go: A2's review again, but 38 files come with the
 # one-line notes an A2 helper wrote (run 47485790889, the same made-up project), and only
@@ -745,6 +868,45 @@ def w1_facts(root, facts):
     return [start] + during + after
 
 
+def w2_files():
+    """W2's own files, written into each run's copy (the same bytes in every setup; the project
+    stays as it is): W1's watcher, the queue's worker, the monitor's command, and eight lanes'
+    reports (their own fixed seed) of W2_REPORT_CHARS characters, each with its verdict and, in
+    its middle, the one commit it names; and those commits, in the lanes' order."""
+    rnd = random.Random(20261209)
+    files, commits = {"tools/ci_watch.py": CI_WATCH, "tools/queue_worker.py": W2_WORKER, "tools/alerts.py": W2_WATCH}, []
+
+    def prose(n):
+        out = []
+        while sum(len(p) + 2 for p in out) < n:
+            out.append(" ".join("%s %s %s %s." % tuple(rnd.choice(w) for w in W2_WORDS) for _ in range(rnd.randint(5, 9))))
+        return "\n\n".join(out)
+
+    for lane in W2_LANES:
+        commit = "%07x" % rnd.randrange(16 ** 6, 16 ** 7)
+        commits.append(commit)
+        verdict = rnd.choice(["READY TO MERGE", "READY TO MERGE after a rebase", "BLOCKED: a test fails on Windows", "BLOCKED: waits for a decision"])
+        half = (W2_REPORT_CHARS - 200) // 2
+        files["reports/lane-%s.md" % lane] = "# Lane %s: what it did\n\nVerdict: %s\n\n%s\n\nThe commit to merge is %s, on the branch lane-%s.\n\n%s\n" % (lane.upper(), verdict, prose(half), commit, lane, prose(half))
+    return files, commits
+
+
+def w2_facts(root, facts):
+    """What a right answer to each of W2's messages holds, in their order: read from the ledger's
+    files as they were made, the made-up work's lines, the lanes' reports (w2_files) and T22's
+    facts; the fix (T6) holds nothing to say: it is checked as T6 is."""
+    def of(i):
+        text = open(os.path.join(root, "ledger", "l%02d.py" % i)).read()
+        return re.search(r"(?m)^RATE = (\d+)$", text).group(1), re.search(r"(?m)^OWNER = '([^']+)'$", text).group(1)
+
+    commits = w2_files()[1]
+    want = [[[of(1)[0]], [of(20)[0]], [of(20)[1]]], [[of(4)[0]]], [[of(21)[0]], [of(40)[0]], [of(40)[1]]], [["400"], ["10"]], [],
+            [[c] for c in commits[:4]], facts["T22"], [[c] for c in commits[4:]], [["close_ledger"]], [["q-417"], ["90311"]], [["s02"], ["7731"]],
+            [[of(12)[1]], [of(9)[0]]]]
+    assert len(want) == len(LONG["W2"])
+    return want
+
+
 def make_project(root, long=False):
     """The made-up repository every run starts from (the same bytes on every computer: a fixed
     seed), and the facts a right answer holds; with `long`, the long tasks' files too (in the
@@ -906,6 +1068,7 @@ class TestParse(unittest.TestCase):
     facts.update(WEB_FACTS)
     if long:
         facts["W1"] = w1_facts(root, facts)
+        facts["W2"] = w2_facts(root, facts)
     r = subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", "tests", "-v"], cwd=root, capture_output=True, text=True)
     if not ("FAILED (failures=1, errors=1)" in r.stderr and "test_discount_rounding" in r.stderr and "could not convert string to float" in r.stderr):
         die("the made-up project's tests do not fail as designed:\n" + r.stderr[-800:])
@@ -967,6 +1130,21 @@ def score(t, res, facts):
             got = score("W1 message", dict(result=answers.get(str(i), "")), {"W1 message": want})
             if got != "right":
                 return "message %d: %s" % (i + 1, got)
+        if res.get("_calls") is not None and not any(c.get("read") for c in res["_calls"]):
+            return "no page read"
+        return "right"
+    if t == "W2":
+        # (as W1's: work ran in the background at every message after the first, or the run is
+        # not W2; each message's answer; the fix as T6's; the web question's page read)
+        if min((res.get("_background") or dict()).get("during") or [0]) < 1:
+            return "no work ran in the background at some message"
+        answers = res.get("_answers") or dict()
+        for i, want in enumerate(facts["W2"]):
+            got = score("W1 message", dict(result=answers.get(str(i), "")), {"W1 message": want})
+            if got != "right":
+                return "message %d: %s" % (i + 1, got)
+        if not (res.get("_test_passes") and res.get("_test_file_unchanged")):
+            return "message %d: the fix failed" % (LONG["W2"].index(TASKS["T6"]) + 1)
         if res.get("_calls") is not None and not any(c.get("read") for c in res["_calls"]):
             return "no page read"
         return "right"
@@ -1360,6 +1538,27 @@ def no_split_rule(dest):
         die("Fewer's split rule is not in %s as bench.py has it (SPLIT_RULE; in this Fewer's rules %d times): fewer-nosplit would not measure what it says" % (lp, lean.count(rule)))
     with open(lp, "wb") as f:
         f.write(lean.replace(rule, b""))
+
+
+def keep_tools(dest, store, fewer, names):
+    """W2 under Fewer: the tools its person calls (`names`) kept in Fewer's lean agent, as Fewer
+    keeps them for a person whose chats called them (its smaller start leaves out only the tools
+    a person's chats of the last 30 days never called, and a run's made-up store has no chats):
+    Fewer's own record of the tools left out (savers.tools in the store's config) without them,
+    then its install again, which writes the lean agent from that record, and the run's allow
+    rules as prepare_fewer wrote them. Stops where the lean agent still leaves one of them out."""
+    cp = os.path.join(store, "config")
+    cfg = open(cp).read()
+    had = re.search(r"(?m)^savers\.tools = (.*)$", cfg)
+    left = ", ".join(n.strip() for n in (had.group(1) if had else "").split(",") if n.strip() and n.strip() not in names) or "none"
+    with open(cp, "w") as f:
+        f.write(re.sub(r"(?m)^savers\.tools = .*$", lambda m: "savers.tools = " + left, cfg) if had else cfg + "savers.tools = %s\n" % left)
+    r = subprocess.run([fewer, "install", "claude", "--yes"], cwd=dest, env=fewer_env(dest, store, fewer), stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=120)
+    shutil.copyfile(os.path.join(store, "perms.json"), os.path.join(dest, ".claude", "settings.local.json"))
+    lean = os.path.join(dest, ".claude", "agents", "fewer-lean.md")
+    out = re.search(r"(?m)^disallowedTools: (.*)$", open(lean).read()) if os.path.exists(lean) else None
+    if r.returncode != 0 or not os.path.exists(lean) or (out and set(names) & set(n.strip() for n in out.group(1).split(","))):
+        die("Fewer's lean agent in %s still leaves out one of %s after its install again (exit %d): W2 would not measure what it says %s" % (dest, ", ".join(names), r.returncode, r.stderr[-600:]))
 
 
 def plugin_config(work):
@@ -2218,7 +2417,7 @@ def run(work, argv):
     facts = json.load(open(os.path.join(work, "facts.json")))
     if long and "L1" not in facts:
         die("the project in %s was made without the long tasks' files: use a new folder for them" % work)
-    if missing := [t for t in tasks if (t in MULTI or t == "W1") and t not in facts]:
+    if missing := [t for t in tasks if (t in MULTI or t in ("W1", "W2")) and t not in facts]:
         die("the project in %s was made before %s: use a new folder for them" % (work, ", ".join(missing)))
     how = setup_of(work, claude, model, claude_md)
     print("Claude Code %s, %s, %s" % (how["claude_code"], how["model"], "none of your own Claude Code loaded" if how["clean"] else "your own login and Claude Code setup (no login token given)"), flush=True)
@@ -2561,6 +2760,193 @@ def workstyle(args, dest, env):
     return res
 
 
+def lead(args, dest, env):
+    """W2: its messages typed one at a time into one running Claude Code, as W1's. Before each
+    message but the first the background work speaks as W2_EVENTS says, and the chat's own turn
+    on it (Claude Code wakes the chat by itself) is waited for and counted with the message
+    before, as a wake-up. Each message's own tokens, steps, dollars and answer, whether Fewer's
+    plugin sent it to a fresh chat, and how many tasks ran in the background when it went in;
+    the compactions Claude Code's stream told; None when the plan's usage limit stopped it."""
+    import queue
+    import threading
+    os.makedirs(os.path.join(dest, "ci"), exist_ok=True)
+    p = subprocess.Popen(args, cwd=dest, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace")
+    q = queue.Queue()
+
+    def pump():
+        for line in p.stdout:
+            q.put(line)
+        q.put(None)
+
+    threading.Thread(target=pump, daemon=True).start()
+    errs = []
+    threading.Thread(target=lambda: errs.append(p.stderr.read()), daemon=True).start()
+    msgs, sessions, answers, so_far, running, kinds = [], [], dict(), dict(), set(), []
+    # (as W1's; and when the work last spoke, how many tasks must have ended once it has (a
+    # helper's report after its batch), and the compactions the stream told)
+    st = dict(open=False, ended=0.0, result=0.0, tasks_ended=0, asked=0, over=False, limit=False, early=False, last=None, spoke=0.0, want=0, compacted=0)
+
+    def event(seconds):
+        """The next event within `seconds`, noted, as W1's (None: none came, or the stream is over)."""
+        if st["over"]:
+            return None
+        try:
+            line = q.get(timeout=max(0.05, seconds))
+        except queue.Empty:
+            return None
+        if line is None:
+            st["over"] = True
+            return None
+        try:
+            e = json.loads(line)
+        except ValueError:
+            return None
+        if not isinstance(e, dict):
+            return None
+        if e.get("session_id") and e["session_id"] not in sessions:
+            sessions.append(e["session_id"])
+        kind, sub = e.get("type"), e.get("subtype")
+        if kind == "system" and sub == "task_started" and not e.get("owned_by_subagent"):
+            running.add(e.get("task_id"))
+            kinds.append(e.get("task_type") or "task")
+        elif kind == "system" and sub == "task_notification" and e.get("status") in W1_ENDED and e.get("task_id") in running:
+            running.discard(e.get("task_id"))
+            st["ended"], st["tasks_ended"] = time.time(), st["tasks_ended"] + 1
+        elif kind == "system" and sub == "compact_boundary":
+            st["compacted"] += 1
+        elif kind == "assistant" and not e.get("parent_tool_use_id"):
+            st["open"] = True
+            for b in (e.get("message") or dict()).get("content") or []:
+                if isinstance(b, dict) and b.get("type") == "tool_use":
+                    asks = b.get("input") or dict()
+                    if (b.get("name") == "Bash" and asks.get("run_in_background") is True) or (b.get("name") in ("Agent", "Task") and asks.get("run_in_background") is not False) or b.get("name") == "Monitor":
+                        st["asked"] += 1
+        elif kind == "result":
+            st["open"], st["result"] = False, time.time()
+        return e
+
+    def own(e, i, wake, fresh, n):
+        """A result's own tokens and dollars (the rise since its chat's last one), as message i's."""
+        sid = e.get("session_id")
+        was_t, was_d = so_far.get(sid, (0, 0))
+        now_t, now_d = tokens(e), e.get("total_cost_usd") or 0
+        so_far[sid] = (now_t, now_d)
+        msgs.append(dict(tokens=now_t - was_t, dollars=now_d - was_d, so_far=now_t, session=sid, steps=e.get("num_turns"), error=e.get("is_error"), message=i + 1, wake=wake, fresh=fresh, running=n))
+
+    def limited(e):
+        said = (e.get("result") or "") + json.dumps(e.get("errors") or "")
+        st["limit"] = st["limit"] or (bool(e.get("is_error")) and any(w in said.lower() for w in LIMIT_WORDS))
+        return st["limit"]
+
+    def put(name, line):
+        write(dest, "ci/%s.part" % name, line + "\n")
+        os.replace(os.path.join(dest, "ci", name + ".part"), os.path.join(dest, "ci", name))
+
+    def speak(kind, k):
+        """The work speaks: an ALERT line for the queue's worker to log (the monitor's command
+        prints it), or helper k's CI batch ended (its watcher prints the line, the helper
+        reports); a turn of the chat's own is due."""
+        if kind == "alert":
+            put("alert-%d.txt" % (k + 1), W2_ALERTS[k])
+        else:
+            put("batch-%d.result" % (k + 1), W2_BATCHES[k])
+            st["want"] = st["tasks_ended"] + 1
+        st["spoke"] = st["ended"] = time.time()
+
+    def finish():
+        """What is left of the work ends: every batch, and ci/stop for the worker and the monitor."""
+        for k, line in enumerate(W2_BATCHES):
+            if not os.path.exists(os.path.join(dest, "ci", "batch-%d.result" % (k + 1))):
+                put("batch-%d.result" % (k + 1), line)
+        put("stop", "stop")
+
+    def settle(i, texts):
+        """Waits until the chat is still, as W1's: no turn of its own open, none due on what the
+        work said (an end may take W1_WAKE seconds to start one; a helper's report, once its
+        batch has ended, W2_REPORT_WAIT), W1_QUIET seconds since its last turn ended. A turn the
+        chat took by itself meanwhile is counted with message i (wake), its text added to
+        `texts`."""
+        end = time.time() + W1_PATIENCE
+        while not st["over"] and not st["limit"] and time.time() < end:
+            now = time.time()
+            due = (st["ended"] > st["result"] and now < st["ended"] + W1_WAKE) or (st["tasks_ended"] < st["want"] and now < st["spoke"] + W2_REPORT_WAIT)
+            if not st["open"] and not due and now >= max(st["result"], st["ended"]) + W1_QUIET:
+                return
+            e = event(1)
+            if e and e.get("type") == "result" and not limited(e):
+                own(e, i, True, False, len(running))
+                texts.append(e.get("result") or "")
+
+    def ask(i, text):
+        """Message i in, once the chat is still; its answer's texts (None: none came), as W1's.
+        No answer to the first within W1_PATIENCE seconds: it waited for its work, which is ended
+        so that the run ends (the run is not W2)."""
+        if st["open"] or st["ended"] > st["result"]:
+            settle(i, [])
+        if st["over"] or st["limit"]:
+            return None
+        sent, n, held, texts = time.time(), len(running), False, []
+        p.stdin.write(json.dumps(dict(type="user", message=dict(role="user", content=text))) + "\n")
+        p.stdin.flush()
+        while not st["over"] and time.time() < sent + 3600:
+            if i == 0 and not st["early"] and time.time() > sent + W1_PATIENCE:
+                finish()
+                st["early"] = True
+            e = event(1)
+            if not e or e.get("type") != "result":
+                continue
+            said = e.get("result") or ""
+            if said.startswith(AUTO_DROPPED):
+                held = True
+                continue
+            if held and not said.strip() and not e.get("is_error"):
+                continue
+            if limited(e):
+                return None
+            own(e, i, False, held, n)
+            st["last"] = e
+            texts.append(said)
+            if st["ended"] > sent:
+                settle(i, texts)
+            return None if st["limit"] else texts
+        return None
+
+    stop, during = None, []
+    for i, text in enumerate(LONG["W2"]):
+        if i in W2_EVENTS and not st["early"]:
+            # (the work speaks; the chat's own turn on it before the message goes in)
+            speak(*W2_EVENTS[i])
+            settle(i - 1, [])
+        if i:
+            # (the tasks running as this message goes in; with no task event, the background
+            # starts the chat asked for: none of them ends before the last message)
+            during.append(len(running) if kinds else st["asked"])
+        texts = ask(i, text)
+        if st["limit"]:
+            p.kill()
+            finish()
+            return None
+        if texts is None:
+            stop = "no answer to message %d" % (i + 1)
+            break
+        answers[str(i)] = "\n".join(texts)
+    try:
+        p.stdin.close()
+        p.wait(timeout=120)
+    except (OSError, subprocess.TimeoutExpired):
+        p.kill()
+    finish()
+    res = dict(st["last"] or dict())
+    fresh = [m["message"] for m in msgs if m["fresh"]]
+    res.update(_messages=msgs, _per_message=True, _sessions=sessions, _answers=answers, num_turns=sum(m["steps"] or 0 for m in msgs), total_cost_usd=sum(m["dollars"] for m in msgs),
+               _fresh=len(fresh), _fresh_at=fresh, _wakes=sum(1 for m in msgs if m["wake"]), _compact_events=st["compacted"],
+               _background=dict(asked=st["asked"], started=kinds, during=during if len(during) == len(W2_EVENTS) else [], ended=st["tasks_ended"], early=st["early"]))
+    if stop or st["early"]:
+        res["error"] = stop or "the first message waited for its background work: it was ended after %d s so that the run ends" % W1_PATIENCE
+        res["stderr"] = (errs[0] if errs else "")[-2000:]
+    return res
+
+
 def run_all(work, tasks, runs, setups, model, claude, fewer, project, facts):
     for rep in range(1, runs + 1):
         for ti, t in enumerate(tasks):
@@ -2592,7 +2978,9 @@ def run_all(work, tasks, runs, setups, model, claude, fewer, project, facts):
                     more, run_env = prepare_fewer(dest, store, fewer, claude, t in WEB_TOOLS, SHORT_WINDOW if s in SHORT_SETUPS else None, ALLOW_MORE.get(t, []), s in RULES_SETUPS, s in NOSUB_SETUPS, HELPER_MODEL.get(s))
                     args += more
                     env.update(run_env)
-                    if t in ("L3", "W1"):
+                    if t == "W2":
+                        keep_tools(dest, store, fewer, W2_TOOLS)
+                    if t in ("L3", "W1", "W2"):
                         # (the chats saved, as an install does: Claude looks up what a cleared chat held)
                         cp = os.path.join(store, "config")
                         cfg = re.sub(r"(?m)^sessions\s*=.*$", "sessions = on", open(cp).read())
@@ -2681,7 +3069,7 @@ def run_all(work, tasks, runs, setups, model, claude, fewer, project, facts):
                         msgs = []
                 t0 = time.time()
                 parts, res, took = [], {}, dict(cpu=None, mb=None)
-                if t in ("L3", "W1"):
+                if t in ("L3", "W1", "W2"):
                     # (typed into one running Claude Code, as a person does; the same for every setup)
                     stream = [claude, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"] + args[5:]
                     if s == "headroom":
@@ -2691,7 +3079,11 @@ def run_all(work, tasks, runs, setups, model, claude, fewer, project, facts):
                     if t == "W1":
                         # (the watcher its background work runs: in the run's copy, every setup's)
                         write(dest, "tools/ci_watch.py", CI_WATCH)
-                    res = workday(stream, dest, env, s in CLEAR_SETUPS) if t == "L3" else workstyle(stream, dest, env)
+                    if t == "W2":
+                        # (its own files: in the run's copy, every setup's)
+                        for rel, text in w2_files()[0].items():
+                            write(dest, rel, text)
+                    res = workday(stream, dest, env, s in CLEAR_SETUPS) if t == "L3" else workstyle(stream, dest, env) if t == "W1" else lead(stream, dest, env)
                     if res is None:
                         print("%s: stopped: your plan's usage limit. Run again later: it goes on from here." % name, flush=True)
                         return 3
@@ -2732,7 +3124,7 @@ def run_all(work, tasks, runs, setups, model, claude, fewer, project, facts):
                 if first is not None:
                     # (the first message's run, kept apart: the task's tokens are the reopened chat's)
                     res["_first"] = {"session_id": first.get("session_id"), "tokens": tokens(first), "error": first.get("error")}
-                if t == "T6":
+                if t in ("T6", "W2"):
                     chk = subprocess.run([sys.executable, "-m", "unittest", "tests.test_pricing", "-v"], cwd=dest, capture_output=True, text=True)
                     res["_test_passes"] = chk.returncode == 0 and re.search(r"test_discount_rounding \(.*\) \.\.\. ok", chk.stderr) is not None
                     res["_test_file_unchanged"] = open(os.path.join(dest, "tests/test_pricing.py")).read() == open(os.path.join(project, "tests/test_pricing.py")).read()
@@ -2913,7 +3305,7 @@ def long_chats(got):
     ts = [t for t in LONG if any(got.get((t, s)) for s in have)]
     if not ts:
         return
-    print("\nThe long tasks (the workday, L3, is the main page's long chat; W1 is one person's way of working: short questions while a command and a helper run in the background); fewer-short: Fewer with Claude Code's autoCompactWindow at %s; fewer-clear: Fewer, with /clear typed before each new task of the workday; fewer-auto: Fewer's plugin clears long chats itself, nothing typed; each cell: tokens; dollars; time (medians of the task's runs); right answers; compactions; the fresh chats Fewer's plugin started by itself, where the runs say:\n" % "{:,}".format(SHORT_WINDOW))
+    print("\nThe long tasks (the workday, L3, is the main page's long chat; W1 is one person's way of working: short questions while a command and a helper run in the background; W2 a lead's: a chat whose background work never ends, woken by its notices); fewer-short: Fewer with Claude Code's autoCompactWindow at %s; fewer-clear: Fewer, with /clear typed before each new task of the workday; fewer-auto: Fewer's plugin clears long chats itself, nothing typed; each cell: tokens; dollars; time (medians of the task's runs); right answers; compactions; the fresh chats Fewer's plugin started by itself, where the runs say:\n" % "{:,}".format(SHORT_WINDOW))
     print("| Task | %s |" % " | ".join(have))
     print("|---|%s" % ("--:|" * len(have)))
     for t in ts:
