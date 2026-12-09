@@ -1529,3 +1529,88 @@ test("a request's shape: where it goes, the model, its messages and tools, its h
   expect(shape).not.toContain('beta=true')
   expect(requestShape({ url: 'not a url', init: { body: '{' } })).toContain('POST not a url, 1 characters, not JSON, class -, headers: ')
 })
+
+// The start: Claude Code's tool descriptions sent compact (compact_tools = on)
+import { compactDescription, compactToolsSwitchOn, withCompactTools } from '../hooks/fewer.mjs'
+
+// (three of Claude Code 2.1.332's own lines as it sends them, one compact, one of a user's setup)
+const BASH_CD = "- `cd` carries to the next call only in the main session, if the command succeeds and ends inside the working directories. Outside them the shell returns to the start folder; otherwise it stays where it was. Prefer absolute paths — `cd` in a compound command can trigger a permission prompt. Shell state (env vars, functions) does not persist; the shell is initialized from the user's profile."
+const BASH_CD_COMPACT = '- `cd` carries to the next call only in the main session, if the command succeeds and ends inside the working directories. Prefer absolute paths — `cd` in a compound command can trigger a permission prompt. Shell state (env vars, functions) does not persist.'
+const WAKE_CLAMP = "The runtime clamps to [60, 3600], so you don't need to clamp yourself."
+const WAKE_THINK = `Think about what you're actually waiting for, not just "how long should I sleep." If you're polling a CI run that takes ~8 minutes, sleeping 60s burns the cache 8 times before it finishes — sleep ~270s twice instead.`
+const VERIFY_LINE = '- Always run `/verify` right before the `commit` command (never for docs or tests).'
+const BASH_TEXT = ['Executes a bash command and returns its output.', '', BASH_CD, VERIFY_LINE].join('\n')
+
+test('the start: compact_tools = on turns it on; off by default, and never with Fewer off or not set up', async () => {
+  expect(compactToolsSwitchOn('savers.on = 2026-11-30T21:00:00\ncompact_tools = on # the start\n')).toBe(true)
+  expect(compactToolsSwitchOn('savers.on = 2026-11-30T21:00:00\n')).toBe(false)
+  expect(compactToolsSwitchOn('savers.on = 2026-11-30T21:00:00\ncompact_tools = off\n')).toBe(false)
+  expect(compactToolsSwitchOn('savers.on = 2026-11-30T21:00:00\nsavers.off = 2026-12-01\ncompact_tools = on\n')).toBe(false)
+  expect(compactToolsSwitchOn('compact_tools = on\n')).toBe(false)
+  expect(compactToolsSwitchOn(undefined)).toBe(false)
+})
+
+test("the start: a description's known lines go compact or go, every other line stays, and a tool the table does not know is untouched", async () => {
+  expect([BASH_CD.length, WAKE_CLAMP.length, WAKE_THINK.length]).toEqual([393, 70, 216])
+  const compact = compactDescription('Bash', BASH_TEXT)
+  expect(compact).toBe(['Executes a bash command and returns its output.', '', BASH_CD_COMPACT, VERIFY_LINE].join('\n'))
+  expect(compact).toContain('`cd` in a compound command can trigger a permission prompt')
+  // (the same each time; and what is compact already has nothing left to change)
+  expect(compactDescription('Bash', BASH_TEXT)).toBe(compact)
+  expect(compactDescription('Bash', compact)).toBe(compact)
+  // (a line that goes takes its empty line with it, and none is left at the ends)
+  const wake = ["A line of the user's own.", '', WAKE_CLAMP, '', WAKE_THINK, '', '## The reason field', ''].join('\n')
+  expect(compactDescription('ScheduleWakeup', wake)).toBe("A line of the user's own.\n\nThe runtime clamps to [60, 3600].\n\n## The reason field")
+  // (another tool's lines, an MCP server's tool, a tool or a line no table knows: as they came)
+  expect(compactDescription('Bash', wake)).toBe(wake)
+  expect(compactDescription('mcp__files__Bash', BASH_TEXT)).toBe(BASH_TEXT)
+  expect(compactDescription('Read', BASH_TEXT)).toBe(BASH_TEXT)
+  expect(compactDescription('constructor', BASH_TEXT)).toBe(BASH_TEXT)
+  const odd = '  spaced \n\n\n\n end \n'
+  expect(compactDescription('Bash', odd)).toBe(odd)
+  expect(compactDescription('Bash', undefined as any)).toBe(undefined)
+})
+
+test("the start: a request's tools keep their names, schemas and order, the same in every request of a chat; anything else goes as it came", async () => {
+  const schema = { type: 'object', properties: { command: { type: 'string', description: BASH_CD } }, required: ['command'] }
+  const tools = [
+    { name: 'Bash', description: BASH_TEXT, input_schema: schema },
+    { name: 'mcp__files__Bash', description: BASH_TEXT, input_schema: schema },
+    { name: 'DeferredToolPlaceholder', description: 'Reserved placeholder that keeps deferred tool loading active; never call this tool.', input_schema: { type: 'object' }, defer_loading: true },
+  ]
+  const request = (body: unknown, more = {}) => ({
+    url: 'https://api.anthropic.com/v1/messages?beta=true',
+    init: { method: 'POST', headers: { 'x-api-key': 'made-up' }, body: typeof body === 'string' ? body : JSON.stringify(body), ...more },
+  })
+  const first = { model: 'claude-opus-5-5', system: [{ type: 'text', text: BASH_CD }], tools, messages: [{ role: 'user', content: BASH_CD }], thread: { type: 'create' } }
+  const e = request(first)
+  const sent = withCompactTools(e)
+  const got = JSON.parse(sent.init.body)
+  expect(got.tools[0]).toEqual({ name: 'Bash', description: compactDescription('Bash', BASH_TEXT), input_schema: schema })
+  expect(got.tools[0].description.length < BASH_TEXT.length).toBe(true)
+  expect(Object.keys(got.tools[0])).toEqual(['name', 'description', 'input_schema'])
+  expect(got.tools.slice(1)).toEqual(tools.slice(1))
+  expect({ ...got, tools: 0 }).toEqual({ ...first, tools: 0 })
+  expect(Object.keys(got)).toEqual(Object.keys(first))
+  expect({ url: sent.url, ...sent.init, body: 0 }).toEqual({ url: e.url, ...e.init, body: 0 })
+  // (a later request of the chat, and one that continues a thread: the same tools, character
+  // for character)
+  const toolsOf = (r: any) => JSON.stringify(JSON.parse(r.init.body).tools)
+  const later = withCompactTools(request({ ...first, messages: [...first.messages, { role: 'assistant', content: 'ok' }, { role: 'user', content: 'more' }] }))
+  const continued = withCompactTools(request({ ...first, messages: [{ role: 'user', content: 'more' }], thread: { type: 'continue', previous_message_id: 'msg_1' } }))
+  expect(toolsOf(later)).toBe(toolsOf(sent))
+  expect(toolsOf(continued)).toBe(toolsOf(sent))
+  // (as it came, the very object: no line the table knows, no tool list, not JSON, a number a
+  // double does not hold, a GET, another address, a body of bytes, no body)
+  for (const same of [
+    request({ ...first, tools: tools.slice(1) }),
+    request({ ...first, tools: undefined }),
+    request({ ...first, tools: 'Bash' }),
+    request('{"tools": ['),
+    request(JSON.stringify(first).replace('{', '{"n":12345678901234567890,')),
+    request(first, { method: 'GET' }),
+    { ...e, url: 'https://api.anthropic.com/v1/messages/count_tokens' },
+    { ...e, init: { ...e.init, body: { base64: 'e30=' } } },
+    { url: e.url },
+  ]) expect(withCompactTools(same as any)).toBe(same)
+})
