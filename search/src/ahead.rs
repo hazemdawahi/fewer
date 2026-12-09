@@ -171,16 +171,17 @@ const HELPER_FILES: u64 = 6_000;
 /// wait for it) and no files past HELPER_FILES bytes in all. None when it names nothing of that,
 /// or read-ahead is off (`ahead = off`). With `pick = on` in Fewer's config (1.3; off without
 /// that line) a helper that only reads gets the files of its job as PICK gives them (pick_ahead).
-/// With `review_jobs = on` (1.3; off without that line) a job's words of change count only where
-/// the job asks for the change (change_asked): a workflow's agent told "do not edit any file" is
-/// one that only reads, for the librarian's parts and for PICK.
+/// For a workflow's agent (1.3), and for every helper with `review_jobs = on`, a job's words of
+/// change count only where the job asks for the change (change_asked): a workflow's agent told
+/// "do not edit any file" is one that only reads, for the librarian's parts and for PICK.
+/// `review_jobs = off` turns that off for workflow agents too (review_of).
 pub fn helper_ahead(prompt: &str, mode: &str, kind: &str) -> Option<String> {
     let home = crate::store::home().ok()?;
     let config = crate::config::read(&home);
     if crate::config::get(&config, "ahead") == Some("off") {
         return None;
     }
-    let on = Switches { pick: crate::config::get(&config, "pick") == Some("on"), review: crate::config::get(&config, "review_jobs") == Some("on") };
+    let on = Switches { pick: crate::config::get(&config, "pick") == Some("on"), review: review_of(crate::config::get(&config, "review_jobs"), kind) };
     let cwd = std::env::current_dir().ok()?;
     let named = jobs_of(prompt, &cwd, &crate::store::project_root(&cwd), mode);
     let named = without_noted(named, &cwd);
@@ -192,8 +193,23 @@ pub fn helper_ahead(prompt: &str, mode: &str, kind: &str) -> Option<String> {
     helper_ahead_with(prompt, mode, kind, named, &cwd, &rules, on)
 }
 
-/// The switches of a helper's read-ahead in Fewer's config, each off without its line: `pick`
-/// (`pick = on`) and `review` (`review_jobs = on`).
+/// Whether a helper of `kind` reads its job with change_asked (`review` of Switches), by the
+/// `review_jobs` line of Fewer's config (`set`): `on`, every helper; `off`, none; without the line
+/// or with another word, a workflow's agents only (1.3: before, none). Bench M2, 2026-12-08, 8
+/// runs a side: in 4 the main chat ended the agents' job with "Do not change any files." or
+/// "Change no files.", so its four agents got nothing read ahead and read every file themselves
+/// (median 202K tokens for the four, as many as Claude Code's own 207K), against 117K with the
+/// parts. A helper of the Agent tool keeps the rule it had (reads_only) unless the line is `on`.
+fn review_of(set: Option<&str>, kind: &str) -> bool {
+    match set {
+        Some("on") => true,
+        Some("off") => false,
+        _ => kind == "workflow-subagent",
+    }
+}
+
+/// The switches of a helper's read-ahead in Fewer's config: `pick` (`pick = on`, off without its
+/// line) and `review` (review_of).
 #[derive(Clone, Copy)]
 struct Switches {
     pick: bool,
@@ -201,7 +217,8 @@ struct Switches {
 }
 
 /// helper_ahead for what the job names (`named`), in `cwd` under `rules`; `pick`: PICK is on;
-/// `review_jobs` off (the tests of what a helper's job gets without it).
+/// `review` off (the tests of what a helper of the Agent tool gets without the `review_jobs`
+/// line, and a workflow's agent with `review_jobs = off`, as every helper got before 1.3).
 #[cfg(test)]
 fn helper_ahead_in(prompt: &str, mode: &str, kind: &str, named: Vec<Job>, cwd: &Path, rules: &crate::perms::Rules, pick: bool) -> Option<String> {
     helper_ahead_with(prompt, mode, kind, named, cwd, rules, Switches { pick, review: false })
@@ -209,7 +226,8 @@ fn helper_ahead_in(prompt: &str, mode: &str, kind: &str, named: Vec<Job>, cwd: &
 
 /// helper_ahead for what the job names (`named`), in `cwd` under `rules`, with the switches `on`.
 fn helper_ahead_with(prompt: &str, mode: &str, kind: &str, named: Vec<Job>, cwd: &Path, rules: &crate::perms::Rules, on: Switches) -> Option<String> {
-    // (review jobs, only with `review_jobs = on`: a job whose every word of change is denied,
+    // (review jobs, for a workflow's agent unless `review_jobs = off`, for every helper with
+    // `review_jobs = on` (review_of): a job whose every word of change is denied,
     // is about its report or is part of a name asks for no change (change_asked), where without
     // the switch any such word makes it a job that changes files, which gets no parts and no
     // picks. Bench M2, 2026-12-05, runs 47570731680 and 47570734731: in 2 of 4 runs the
@@ -375,12 +393,14 @@ fn job_words(prompt: &str) -> Vec<JobWord> {
     words
 }
 
-/// Whether a job's words ask for a change that the job wants made (with `review_jobs = on`, in
-/// place of asks_change): a word of change counts, as there, unless
+/// Whether a job's words ask for a change that the job wants made (for a workflow's agent, and
+/// with `review_jobs = on` for every helper, in place of asks_change: review_of): a word of
+/// change counts, as there, unless
 /// - it is denied: a DENIERS word or a short "not" stands before it with only DENIED_OVER words
 ///   between, in the same clause ("Do not edit any file.", "Make no changes.", "Don't try to fix
 ///   them."), also as the next of a list such a word began ("do not create, edit or delete"), or
-///   "nothing" comes right after it ("change nothing");
+///   what comes right after it denies it (denied_after: "change nothing", "change no files",
+///   "edit none of them");
 /// - it is part of a name: an underscore on either side of it, or a bracket right after it
 ///   ("report every caller of update_ledger()");
 /// - it is a "write" or an "add" of the job's report (REPORT_WORDS: "Write one line per
@@ -422,9 +442,28 @@ fn change_asked(prompt: &str) -> bool {
     (0..words.len()).any(|i| {
         let w = &words[i];
         let named = w.before == Some('_') || matches!(w.after, Some('_' | '('));
-        let nothing = words.get(i + 1).is_some_and(|n| n.broke == 0 && n.text == "nothing");
-        change_word(&w.text) && !denied[i] && !named && !nothing && !of_report(&words, i)
+        change_word(&w.text) && !denied[i] && !named && !denied_after(&words, i) && !of_report(&words, i)
     })
+}
+
+/// What may follow a "no" without making it the denial of a thing: "change no more than two
+/// files", "fix no later than Friday" ask for the change.
+const NO_MEASURES: [&str; 7] = ["more", "less", "fewer", "longer", "later", "sooner", "matter"];
+
+/// Whether the word of change at `i` is denied by what comes right after it, in its clause:
+/// "nothing" ("change nothing"); "none" that ends the clause or goes on with "of" ("edit none",
+/// "change none of the files"; "replace None with 0" asks for it); or "no" and a word of letters
+/// (not one of NO_MEASURES), each after a space ("Change no files.", "edit no file"; not "fix
+/// no-op", "fix 'no files found'", "update no_cache", "fix no 3").
+fn denied_after(words: &[JobWord], i: usize) -> bool {
+    let next = |k: usize| words.get(k).filter(|w| w.broke == 0);
+    let spaced = |c: Option<char>| c.is_some_and(char::is_whitespace);
+    match next(i + 1) {
+        Some(n) if n.text == "nothing" => true,
+        Some(n) if n.text == "none" => next(i + 2).is_none_or(|o| o.text == "of"),
+        Some(n) if n.text == "no" && spaced(n.before) && spaced(n.after) => next(i + 2).is_some_and(|o| spaced(o.before) && o.text.starts_with(char::is_alphabetic) && !NO_MEASURES.contains(&o.text.as_str())),
+        _ => false,
+    }
 }
 
 /// Whether the word at `i` is the t of a short "not": "don't", "can't" (SHORT_NOTS, an apostrophe).
@@ -2014,7 +2053,7 @@ mod tests {
 
     /// review_jobs's tests: jobs that hold a word of change and ask for none (it is denied, about
     /// the job's report, or part of a name).
-    const REVIEW_JOBS: [&str; 19] = [
+    const REVIEW_JOBS: [&str; 29] = [
         "Do not edit any file.",
         "Do not change anything; only report.",
         "Don't fix them.",
@@ -2034,10 +2073,22 @@ mod tests {
         "Add the line number of each.",
         "Report every caller of update_ledger() and of apply(rate).",
         "Reads only: add nothing else.",
+        // (1.3, as M2's main chat wrote them on 2026-12-08, and their kin: denied by what
+        // follows the word of change, denied_after)
+        "Change no files.",
+        "Edit no file.",
+        "Do not change any file(s).",
+        "Do not change any files.",
+        "make no changes to them.",
+        "List them without fixing anything.",
+        "Change none of the files.",
+        "Edit none of them; only report.",
+        "Change no files, only report what you find.",
+        "Fix nothing and edit none.",
     ];
 
     /// review_jobs's tests: jobs that ask for a change, whatever else they deny or report.
-    const CHANGE_JOBS: [&str; 21] = [
+    const CHANGE_JOBS: [&str; 31] = [
         "Add a line number check to parse().",
         "Write a summary of the release in NOTES.md.",
         "Add the missing zero checks to ledger/l03.py.",
@@ -2059,6 +2110,18 @@ mod tests {
         "Add a check that the value is not zero.",
         "Do not only report: also update the docs.",
         "Never mind the style, rename the function.",
+        // (1.3: a change asked next to a denial, and what only looks like "no" or "none" after
+        // a word of change)
+        "Do not change l01.py but fix l02.py.",
+        "Change no files but fix the test in l03.py.",
+        "Change nothing in l01.py; fix l02.py.",
+        "Make no changes to the tests, fix the code.",
+        "Change no more than two files.",
+        "Fix no-op handling in l01.py.",
+        "Fix 'no files found' in l01.py.",
+        "Update no_cache in config.py.",
+        "Replace None with 0 in parse().",
+        "Fix no 3 in the list.",
     ];
 
     #[test]
@@ -2179,6 +2242,93 @@ mod tests {
                 assert_eq!(helper_ahead_with(fix, "default", kind, jobs.clone(), &d, &rules, Switches { pick: true, review: true }), None, "{kind}");
             }
         }
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_workflow_agent_reads_its_job_as_review_jobs_does_unless_the_line_is_off() {
+        // (1.3: without the `review_jobs` line, or with another word, a workflow's agent reads
+        // its job with change_asked; `off` turns that off; `on` turns it on for every helper. A
+        // helper of the Agent tool keeps the rule it had, reads_only, unless the line is `on`)
+        for set in [None, Some("yes"), Some(""), Some("on")] {
+            assert!(review_of(set, "workflow-subagent"), "{set:?}");
+        }
+        assert!(!review_of(Some("off"), "workflow-subagent"));
+        for kind in ["general-purpose", "fewer-worker", "Explore", "Plan", "statusline-setup", ""] {
+            for set in [None, Some("off"), Some("yes"), Some("")] {
+                assert!(!review_of(set, kind), "{kind}: {set:?}");
+            }
+            assert!(review_of(Some("on"), kind), "{kind}");
+        }
+    }
+
+    #[test]
+    fn a_workflow_agent_told_to_change_no_file_gets_its_parts_by_default() {
+        // (1.3. Bench M2, 2026-12-08: in 4 of 8 runs the main chat ended the agents' job with
+        // "Do not change any files." or "Change no files.", and the four agents got nothing read
+        // ahead. Now, without the line: the parts with the job's terms (PICK's lines with
+        // `pick = on`); with `review_jobs = off`: nothing, as before 1.3. A helper of the Agent
+        // tool gets byte for byte what it got: nothing for a kind that may change files, the
+        // parts for Claude Code's read-only kinds)
+        let d = project("review-default");
+        let names = review_ledger(&d);
+        let jobs = vec![Job::Files(names.clone())];
+        let rules = crate::perms::Rules::default();
+        assert!(!files_fit_whole(&jobs));
+        let facts = |got: &str| (1..=3).all(|k| got.contains(&format!("RATE = 0.{k}7")) && got.contains(&format!("def close_{k}(rows):"))) && got.contains("return archive(rows)");
+        let given = |job: &str, kind: &str, set: Option<&str>, pick: bool| helper_ahead_with(job, "default", kind, jobs.clone(), &d, &rules, Switches { pick, review: review_of(set, kind) });
+        for tail in [" Do not change any files.", " Do not change any file(s).", " Change no files.", " Edit no file.", " Make no changes.", " List them without fixing anything.", " Change none of the files."] {
+            let job = format!("{PICK_JOB}{tail}");
+            assert!(asks_change(&job) && !change_asked(&job), "{tail}");
+            let parts = given(&job, "workflow-subagent", None, false).expect("the parts");
+            assert!(parts.starts_with(PARTS_HEAD) && facts(&parts) && parts.len() < HELPER_ROOM, "{tail}: {parts}");
+            assert_eq!(given(&job, "workflow-subagent", Some("on"), false), Some(parts.clone()), "{tail}");
+            let picks = given(&job, "workflow-subagent", None, true).expect("picks");
+            assert!(picks.starts_with(crate::pick::HEAD) && facts(&picks) && picks.len() < HELPER_ROOM, "{tail}: {picks}");
+            // (`review_jobs = off`: what a workflow's agent got before 1.3, PICK on or off)
+            for pick in [false, true] {
+                assert_eq!(given(&job, "workflow-subagent", Some("off"), pick), None, "pick {pick}{tail}");
+                assert_eq!(helper_ahead_in(&job, "default", "workflow-subagent", jobs.clone(), &d, &rules, pick), None, "pick {pick}{tail}");
+            }
+            // (a helper of the Agent tool, without the line: reads_only's, as before 1.3)
+            for kind in ["general-purpose", "fewer-worker", "Explore", "Plan"] {
+                for pick in [false, true] {
+                    let got = given(&job, kind, None, pick);
+                    assert_eq!(got, helper_ahead_in(&job, "default", kind, jobs.clone(), &d, &rules, pick), "{kind}, pick {pick}{tail}");
+                    assert_eq!(got.is_some(), READ_ONLY_KINDS.contains(&kind), "{kind}, pick {pick}{tail}: {got:?}");
+                }
+            }
+        }
+        // (a job that asks for a change beside a denial: what it got, nothing of its big files,
+        // whatever the line)
+        for tail in [" Do not change l01.py but fix l02.py.", " Change no files but fix the test.", " Change no more than two files.", " Make no changes to the tests, fix the code."] {
+            let job = format!("{PICK_JOB}{tail}");
+            assert!(change_asked(&job), "{tail}");
+            for set in [None, Some("off"), Some("on")] {
+                for pick in [false, true] {
+                    assert_eq!(given(&job, "workflow-subagent", set, pick), None, "{set:?}, pick {pick}{tail}");
+                }
+            }
+        }
+        // (a job that asks to edit, read as one that only reviews ("Edit no file but l02.py."):
+        // the parts are added to its job, and they say how to see a file whole; nothing is
+        // kept from it, and its tools are its own)
+        let misread = format!("{PICK_JOB} Edit no file but l02.py.");
+        assert!(!change_asked(&misread));
+        let parts = given(&misread, "workflow-subagent", None, false).expect("the parts");
+        assert!(parts.starts_with(PARTS_HEAD) && PARTS_HEAD.contains("to see a file whole: fewer read FILE") && facts(&parts), "{parts}");
+        // (a job that names no file: nothing, as before, whatever the line)
+        for set in [None, Some("off"), Some("on")] {
+            let review = review_of(set, "workflow-subagent");
+            assert_eq!(helper_ahead_with("Report every function that divides. Change no files.", "default", "workflow-subagent", Vec::new(), &d, &rules, Switches { pick: false, review }), None, "{set:?}");
+        }
+        // (a job in another language: no English word of change, so it only reads with the line
+        // and without it, as before; the same parts either way)
+        let de = "Lies die Module ganz und nenne (a) die RATE jedes Moduls, (b) welche Funktion archive() aufruft. \u{c4}ndere keine Datei.";
+        assert!(!asks_change(de) && !change_asked(de));
+        let parts = given(de, "workflow-subagent", None, false).expect("the parts");
+        assert!(parts.starts_with(PARTS_HEAD) && facts(&parts), "{parts}");
+        assert_eq!(given(de, "workflow-subagent", Some("off"), false), Some(parts), "{de}");
         let _ = std::fs::remove_dir_all(&d);
     }
 

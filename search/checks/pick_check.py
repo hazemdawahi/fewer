@@ -19,12 +19,15 @@ switch off and once with it on:
   command by its own whole path (savers.rs me), and that path is read as the word `fewer`.
 It prints the characters of each job after the hook, with the switch off and with it on: a job
 that PICK makes bigger is said so there, and is no failure (the numbers decide the switch).
-Then review jobs (`review_jobs = on`, off unless Fewer's config says so; ahead.rs change_asked):
-M2's four agents' jobs as a main chat often ends them, "Do not edit any file." or "Write one
-line per finding.". Without the switch such a job counts as one that changes files and gets
-Fewer's recipe alone, with `pick = on` too; with it, the parts with the job's terms, and with
-both switches PICK's lines, every line of every scored fact in them. The benchmark's own jobs,
-and a job that changes files, are byte for byte the same with `review_jobs` on and off.
+Then review jobs (ahead.rs change_asked; 1.3: a workflow's agent's, without the `review_jobs`
+line; `review_jobs = off` turns that off): M2's four agents' jobs as a main chat often ends them,
+"Do not edit any file.", "Write one line per finding.", "Do not change any files." or "Change
+no files.". With `review_jobs = off` such a job counts as one that changes files and gets
+Fewer's recipe alone, with `pick = on` too (with BEFORE: what the program before PICK gives);
+without the line, the parts with the job's terms, and with `pick = on` PICK's lines, every line
+of every scored fact in them; `review_jobs = on` gives a workflow's agent what no line gives. The
+benchmark's own jobs, and a job that changes files, are byte for byte the same with
+`review_jobs` on, off and without its line.
 Every process gets a made-up HOME and agents' folders (safe_env.py); WORK is a new scratch folder.
 """
 import importlib.util, json, os, subprocess, sys
@@ -201,43 +204,50 @@ for task in ("T9", "M1", "M2", "L1"):
     ok(looked.get(task) == want, "every scored fact of %s was looked for in a job: %s of %d" % (task, looked.get(task), want))
 print("scored facts looked for, each line of each: T9 %s, M1 %s, M2 %s, A1 (scored as L1) %s" % tuple(looked.get(t) for t in ("T9", "M1", "M2", "L1")))
 
-# review jobs: how the librarian's line begins (ahead.rs PARTS_HEAD), the two ends of a job, and
-# the two switches' lines in Fewer's config
+# review jobs: how the librarian's line begins (ahead.rs PARTS_HEAD), the ends of a job (the
+# last two as M2's main chat wrote them on 2026-12-08), and the switches' lines in Fewer's config
 PARTS_HEAD = "fewer, before you started: the parts of the files your job names that hold its terms,"
-ENDS = (" Do not edit any file.", " Write one line per finding.")
+ENDS = (" Do not edit any file.", " Write one line per finding.", " Do not change any files.", " Change no files.")
 REVIEW, BOTH = "review_jobs = on\n", "pick = on\nreview_jobs = on\n"
-print("review jobs: characters of each of M2's jobs after the hook, with no switch, with review_jobs, and with pick too")
-print("%-46s %9s %8s %8s %8s" % ("job", "its words", "off", "review", "both"), flush=True)
+OFF, PICK_OFF = "review_jobs = off\n", "pick = on\nreview_jobs = off\n"
+print("review jobs: characters of each of M2's jobs after the hook, with review_jobs = off, without the line, and with pick = on too")
+print("%-46s %9s %8s %8s %8s" % ("job", "its words", "off", "no line", "pick"), flush=True)
 reviewed = 0
 for name, prompt, kind, task, files in [j for j in JOBS if j[3] == "M2"]:
     for end in ENDS:
         job, what = prompt + end, name + end
-        off_raw, off = job_of(job, kind, "")
-        pick_raw, _ = job_of(job, kind, "pick = on\n")
-        _, review = job_of(job, kind, REVIEW)
-        _, both = job_of(job, kind, BOTH)
+        off_raw, off = job_of(job, kind, OFF)
+        pick_raw, _ = job_of(job, kind, PICK_OFF)
+        review_raw, review = job_of(job, kind, "")
+        on_raw, _ = job_of(job, kind, REVIEW)
+        both_raw, both = job_of(job, kind, "pick = on\n")
+        both_on_raw, _ = job_of(job, kind, BOTH)
         print("%-46s %9d %8d %8d %8d" % (what, len(job), len(off), len(review), len(both)), flush=True)
-        ok(len(off) > len(job) and READ_HEAD not in off and PARTS_HEAD not in off and PICK_HEAD not in off, "%s: without review_jobs the job gets Fewer's recipe and nothing read ahead (%d characters)" % (what, len(off)))
-        ok(pick_raw == off_raw, "%s: without review_jobs, `pick = on` changes nothing of the job" % what)
+        ok(len(off) > len(job) and READ_HEAD not in off and PARTS_HEAD not in off and PICK_HEAD not in off, "%s: with review_jobs = off the job gets Fewer's recipe and nothing read ahead (%d characters)" % (what, len(off)))
+        ok(pick_raw == off_raw, "%s: with review_jobs = off, `pick = on` changes nothing of the job" % what)
         if BEFORE:
             before_raw, _ = job_of(job, kind, "", BEFORE, HOME_B)
-            ok(by_name(before_raw, BEFORE) == by_name(off_raw, SEARCH), "%s: without review_jobs the hook's output is what the program before PICK gives" % what)
-        ok(review.startswith(job) and PARTS_HEAD in review and PICK_HEAD not in review, "%s: with review_jobs the job holds the parts with its terms: %r" % (what, review[len(job):][:300]))
+            ok(by_name(before_raw, BEFORE) == by_name(off_raw, SEARCH), "%s: with review_jobs = off the hook's output is what the program before PICK gives" % what)
+        ok(review.startswith(job) and PARTS_HEAD in review and PICK_HEAD not in review, "%s: without the review_jobs line the job holds the parts with its terms: %r" % (what, review[len(job):][:300]))
+        ok(on_raw == review_raw, "%s: review_jobs = on gives a workflow's agent what no line gives" % what)
         ok(both.startswith(job) and PICK_HEAD in both and TERMS in both and len(both) < len(review), "%s: with pick too the job holds PICK's lines, fewer characters than the parts (%d and %d)" % (what, len(both), len(review)))
+        ok(both_on_raw == both_raw, "%s: with pick, review_jobs = on gives a workflow's agent what no line gives" % what)
         for fact in [alts[0] for alts in facts[task]] + facts[task + "_not"]:
             file, lines = read_from(fact)
             if file not in files:
                 continue
             reviewed += 1
-            for said, views in (("review_jobs", views_of(review, PARTS_HEAD)), ("review_jobs and pick", views_of(both))):
+            for said, views in (("no review_jobs line", views_of(review, PARTS_HEAD)), ("no review_jobs line and pick", views_of(both))):
                 missing = [l for l in lines if l not in views.get(file, [])[1:]]
                 ok(not missing, "%s: with %s, every line %s is read from is in the job under %s: not there %r" % (what, said, fact, file, missing))
 want = (len(facts["M2"]) + len(facts["M2_not"])) * len(ENDS)
 ok(reviewed == want, "every scored fact of M2 was looked for in each review job: %s of %d" % (reviewed, want))
 # (the benchmark's own jobs hold no word of change that is not asked for, and A1's whole job
-# asks for its changes: review_jobs changes none of them, alone or with pick)
+# asks for its changes: review_jobs changes none of them, on, off or without its line, alone or
+# with pick)
 for name, prompt, kind, task, files in JOBS:
-    same = job_of(prompt, kind, REVIEW)[0] == job_of(prompt, kind, "")[0] and job_of(prompt, kind, BOTH)[0] == job_of(prompt, kind, "pick = on\n")[0]
-    ok(same, "%s: byte for byte the same with review_jobs on and off, without pick and with it" % name)
+    plain, picked = job_of(prompt, kind, "")[0], job_of(prompt, kind, "pick = on\n")[0]
+    same = all(job_of(prompt, kind, c)[0] == plain for c in (REVIEW, OFF)) and all(job_of(prompt, kind, c)[0] == picked for c in (BOTH, PICK_OFF))
+    ok(same, "%s: byte for byte the same with review_jobs on, off and without its line, without pick and with it" % name)
 print("FAILED: %d" % len(fails) if fails else "ALL PASSED")
 sys.exit(1 if fails else 0)
