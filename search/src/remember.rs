@@ -37,7 +37,9 @@
 //!   `with_noted`, `has_note`).
 //! - hook.rs agent_done (`keep_reply`): the notes of a helper's reply are kept under the key its
 //!   own job holds, only for the files that helper itself read (the Read tool, `fewer read`) and
-//!   did not change (handoff.rs helper_tail_within, JOB_FILES of each).
+//!   did not change (handoff.rs helper_tail_within, JOB_FILES of each). A reply that is itself a
+//!   handoff has none kept (hook.rs handoff_reply); the fresh helper that goes on from its note
+//!   has, as any other.
 //!
 //! REPORT SMALL, the smaller main chat (part three), only with `short_report = on` in fewer's
 //! config (`short_on`; off unless set, and then a helper's job, its reply and the store are as
@@ -1178,6 +1180,38 @@ mod wired {
         let c = Case::new("short-words");
         c.config("short_report = on\n");
         assert!(short_on(&c.store()));
+    }
+
+    #[test]
+    fn the_bench_scores_a_review_without_the_notes_a_helper_wrote_for_the_store() {
+        // bench.py reads the line the notes stand under as fewer does (HEAD, is_head)
+        let bench = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("bench/bench.py");
+        assert!(fs::read_to_string(&bench).unwrap().contains(&format!("\nNOTES_HEAD = \"{}\"\n", HEAD.trim_end_matches(':').to_lowercase())));
+        let Some(python) = ["/usr/bin/python3", "/bin/python3"].into_iter().find(|p| Path::new(p).exists()) else {
+            eprintln!("no python3 in /usr/bin or /bin: bench.py's score not run");
+            return;
+        };
+        // its score of A2, A3M, A3 and A3's first pass (the system's python3, made-up answers),
+        // the notes under fewer's own HEAD: a guarded function named in a note is no wrong fact;
+        // one named above the notes is; a report under the notes is read; one named after the
+        // notes' list is a wrong fact; what only a note has is not the report's. L1 reads all of
+        // an answer, as before
+        let program = r#"import importlib.util, sys
+spec = importlib.util.spec_from_file_location("bench", sys.argv[1])
+b = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(b)
+facts = dict(L1=[["share_l03"], ["245"]], L1_not=["share_l01"])
+report = "Modules that divide without a check: ledger/l03.py.\n(a) The RATE of ledger/l04.py is 245.\n"
+notes = sys.argv[2] + "\n- ledger/l01.py: RATE 245. share_l01 checks for zero.\n- ledger/l03.py: Unguarded: share_l03, line 9.\n"
+wrong = "share_l01 divides without a check too.\n"
+answers = [report + "\n" + notes, report + wrong + "\n" + notes, notes + "\n" + report, report + "\n" + notes + "\n" + wrong, notes]
+for t in ("A2", "A3M", "A3", b.A3_FIRST, "L1"):
+    print(t + ": " + " | ".join(b.score(t, dict(result=a), facts) for a in answers))
+"#;
+        let out = std::process::Command::new(python).args(["-I", "-B", "-c", program]).arg(&bench).arg(HEAD).env_clear().env("PATH", "/usr/bin:/bin").stdin(std::process::Stdio::null()).output().unwrap();
+        let four = "right | 2 of 2 facts, 1 wrong | right | 2 of 2 facts, 1 wrong | 0 of 2 facts";
+        let want = ["A2", "A3M", "A3", "A3P1"].map(|t| format!("{t}: {four}\n")).concat() + &format!("L1: {}\n", ["2 of 2 facts, 1 wrong"; 5].join(" | "));
+        assert_eq!(String::from_utf8_lossy(&out.stdout), want, "{}", String::from_utf8_lossy(&out.stderr));
     }
 }
 

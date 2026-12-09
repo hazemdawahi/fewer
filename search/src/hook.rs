@@ -769,34 +769,61 @@ fn agent_size(b: &[u8]) -> Option<String> {
 /// unless fewer's config says `short_report = on` (short_done) or `remember = on` (its notes kept).
 /// With `learn = on` the helper's programs are kept first, whatever its result (learn.rs).
 fn agent_done(b: &[u8]) -> Option<String> {
+    done_for(b, crate::store::home().ok().as_deref(), crate::times::now_ms())
+}
+
+/// agent_done's answer for its input `b`, fewer's store being the folder `store` (None: no store,
+/// so no switch is on), at the time `now` (ms).
+fn done_for(b: &[u8], store: Option<&std::path::Path>, now: i64) -> Option<String> {
     // (LEARN ONCE, only with `learn = on` in fewer's config: the python3 programs the helper ran
     // with success kept for the same job asked again, learn.rs keep_from, those of a helper
     // that handed off too; nothing is said)
-    if let Ok(home) = crate::store::home()
-        && crate::learn::on(&home)
+    if let Some(home) = store
+        && crate::learn::on(home)
         && let Ok(j) = json::parse(b)
     {
-        crate::learn::keep_from(&j, &home, crate::times::now_ms());
+        crate::learn::keep_from(&j, home, now);
     }
-    if !b.windows(HANDOFF_LINE.len()).any(|w| w == HANDOFF_LINE.as_bytes()) {
+    // (a handoff is the helper's own reply, handoff_reply. Its words anywhere else in the hook's
+    // input are none: the job of the fresh helper that goes on from a handoff note holds them,
+    // as the main chat passes the note on, and that helper's notes are kept as any other's. The
+    // bytes first: a result without the words is no handoff, before any parsing)
+    let handoff = b.windows(HANDOFF_LINE.len()).any(|w| w == HANDOFF_LINE.as_bytes()) && json::parse(b).is_ok_and(|j| j.get("tool_response").is_some_and(handoff_reply));
+    if !handoff {
         // (REPORT SMALL, only with `short_report = on` in fewer's config: the notes of a helper's
         // reply kept, and the main chat given the reply without them, short_done)
-        if let Ok(home) = crate::store::home()
-            && crate::remember::short_on(&home)
+        if let Some(home) = store
+            && crate::remember::short_on(home)
         {
-            return short_done(&json::parse(b).ok()?, &home, crate::times::now_ms());
+            return short_done(&json::parse(b).ok()?, home, now);
         }
         // (REMEMBER, only with `remember = on` in fewer's config: the notes of a helper's reply
         // kept for the same message asked again, remember.rs keep_reply; nothing is said)
-        if let Ok(home) = crate::store::home()
-            && crate::remember::on(&home)
+        if let Some(home) = store
+            && crate::remember::on(home)
             && let Ok(j) = json::parse(b)
         {
-            crate::remember::keep_reply(&j, &home, crate::times::now_ms());
+            crate::remember::keep_reply(&j, home, now);
         }
         return None;
     }
     handed_off(b)
+}
+
+/// Whether a helper's result (`resp`: the Agent tool's tool_response) is a handoff: one of its
+/// texts begins with the handoff line (its first line that is not empty), each text by itself, as
+/// with_texts takes them (Claude Code 2.1.332 puts its own note of the tools the helper used in a
+/// part before the helper's reply). The line quoted further down in a reply is none.
+fn handoff_reply(resp: &Json) -> bool {
+    let begins = |text: &str| text.lines().map(str::trim).find(|l| !l.is_empty()).is_some_and(|l| l.starts_with(HANDOFF_LINE));
+    match resp {
+        Json::Str(s) => begins(s),
+        _ => match resp.get("content") {
+            Some(Json::Arr(parts)) => parts.iter().filter_map(|p| p.get("text").and_then(Json::str)).any(begins),
+            Some(c) => c.str().is_some_and(begins),
+            None => false,
+        },
+    }
 }
 
 /// agent_done's answer with `short_report = on` (`j`: its input, `home` the store): the Agent
@@ -1377,6 +1404,85 @@ mod tests {
         let (recipe, ask, view) = (out.find(RECIPE_MARK).unwrap(), out.find(crate::remember::ASK).unwrap(), out.find("VIEW").unwrap());
         assert!(recipe < ask && ask < view, "{out}");
         assert_eq!(made(Some("VIEW")).unwrap(), out);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_fresh_helper_that_goes_on_from_a_handoff_note_has_its_notes_kept_and_a_handoff_none() {
+        let d = std::env::temp_dir().join(format!("fewer-hook-handoff-notes-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        for sub in ["proj/.git", "store", "main/subagents"] {
+            std::fs::create_dir_all(d.join(sub)).unwrap();
+        }
+        for f in ["a.py", "b.py"] {
+            std::fs::write(d.join("proj").join(f), "RATE = 1\n").unwrap();
+        }
+        let said = Json::o(vec![("type", "user".into()), ("message", Json::o(vec![("role", "user".into()), ("content", "Have a helper review a.py and b.py.".into())]))]);
+        std::fs::write(d.join("main.jsonl"), said.to_string() + "\n").unwrap();
+        let path = |p: &str| -> Json { d.join(p).to_string_lossy().as_ref().into() };
+        let store = d.join("store");
+        let call = |prompt: &str| Json::o(vec![("tool_name", "Agent".into()), ("transcript_path", path("main.jsonl")), ("cwd", path("proj")), ("tool_input", Json::o(vec![("prompt", prompt.into()), ("subagent_type", "Explore".into())]))]);
+        // a helper the main chat starts with the words `prompt`: its job as it gets it (agent-job:
+        // the recipe and the ask for notes after those words) heads its own chat, which shows that
+        // it read the file `read`
+        let starts = |id: &str, prompt: &str, read: &str| -> String {
+            let out = json::parse(job_for(&call(prompt), Some(&store), |_, _, _| None).unwrap().as_bytes()).unwrap();
+            let job = out.get("hookSpecificOutput").and_then(|h| h.get("updatedInput")).and_then(|i| i.get("prompt")).and_then(Json::str).unwrap().to_string();
+            assert!(job.starts_with(prompt) && job.contains(crate::remember::ASK), "{job}");
+            let first = Json::o(vec![("type", "user".into()), ("message", Json::o(vec![("role", "user".into()), ("content", job.as_str().into())]))]).to_string();
+            std::fs::write(d.join(format!("main/subagents/agent-{id}.jsonl")), format!("{first}\n{}\n", call_line("Read", "file_path", &d.join("proj").join(read).to_string_lossy()))).unwrap();
+            job
+        };
+        // its reply passing (agent-done), its result's texts being `texts`: the reply alone, or
+        // Claude Code's own note of the tools the helper used and then the reply (2.1.332)
+        let done = |id: &str, job: &str, texts: &[&str]| {
+            let parts = texts.iter().map(|t| Json::o(vec![("type", "text".into()), ("text", (*t).into())])).collect();
+            let mut j = call(job);
+            j.set("tool_response", Json::o(vec![("status", "completed".into()), ("agentId", id.into()), ("content", Json::Arr(parts))]));
+            done_for(j.to_string().as_bytes(), Some(&store), 1_000)
+        };
+        // the notes in fewer's store: each one's file and words
+        let kept = || -> Vec<(String, String)> {
+            let Ok(dir) = std::fs::read_dir(store.join(crate::remember::DIR)) else { return Vec::new() };
+            let text: String = dir.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "jsonl")).map(|p| std::fs::read_to_string(p).unwrap()).collect();
+            let field = |n: &Json, k: &str| n.get(k).and_then(Json::str).unwrap().to_string();
+            text.lines().map(|l| json::parse(l.as_bytes()).unwrap()).map(|n| (field(&n, "path"), field(&n, "note"))).collect()
+        };
+        let used = "<tools-used-before-summary>Read</tools-used-before-summary>\n";
+        let first = "HANDOFF: not finished. Do not send this helper more (its chat is full): start a new Explore helper with the Agent tool, giving it the original job and this note.";
+        let handoff = format!("{first}\nDONE: a.py is reviewed.\nOPEN: b.py.\nFACTS: the RATE of a.py is 1.\nNEXT: read b.py.\n\nNotes per file:\n- a.py: RATE 1, line 1.");
+        let reply = "RATE is 1 in both.\n\nNotes per file:\n- a.py: RATE 1, as the note says.\n- b.py: RATE 1, line 1.";
+        // two helpers asked for their notes (`remember = on`). The first read a.py and hands off,
+        // its notes under its note; the fresh one's job is the main chat's words and that note,
+        // first line and all (the main chat passes it on), and it read b.py
+        std::fs::write(store.join("config"), "remember = on\n").unwrap();
+        let job = starts("a1", "Review a.py and b.py.", "a.py");
+        let next = starts("a2", &format!("Review a.py and b.py.\n\nThe helper before you handed off with this note:\n{handoff}"), "b.py");
+        assert!(!job.contains(HANDOFF_LINE) && next.contains(HANDOFF_LINE));
+        let told = |out: Option<String>| out.is_some_and(|o| o.contains("additionalContext") && o.contains("fewer: the helper above handed off"));
+        // the switch not set: a handoff gets fewer's note to the main chat, the fresh helper's
+        // reply nothing, and nothing is kept
+        std::fs::write(store.join("config"), "").unwrap();
+        assert!(told(done("a1", &job, &[&handoff])));
+        assert_eq!(done("a2", &next, &[used, reply]), None);
+        assert!(!store.join(crate::remember::DIR).exists());
+        // on. A reply that is itself a handoff: the note to the main chat, and none of its notes
+        // kept (alone, or after Claude Code's note of the tools used), as before
+        std::fs::write(store.join("config"), "remember = on\n").unwrap();
+        assert!(told(done("a1", &job, &[&handoff])));
+        let _ = done("a1", &job, &[used, &handoff]);
+        assert!(kept().is_empty(), "{:?}", kept());
+        // the fresh helper's reply is no handoff, though its job holds one: nothing is said, and
+        // its note of the file it read itself is kept
+        assert_eq!(done("a2", &next, &[used, reply]), None);
+        assert_eq!(kept(), [("b.py".to_string(), "RATE 1, line 1.".to_string())]);
+        // with `short_report = on` alike: the fresh helper's reply goes to the main chat without
+        // its kept note, a handoff as it is
+        std::fs::write(store.join("config"), "short_report = on\n").unwrap();
+        let short = done("a2", &next, &[used, reply]).unwrap();
+        assert!(short.contains("updatedToolOutput") && short.contains(crate::remember::SHORT_MARK) && short.contains("- a.py: RATE 1, as the note says.") && !short.contains("- b.py"), "{short}");
+        assert!(told(done("a1", &job, &[&handoff])));
+        assert_eq!(kept(), [("b.py".to_string(), "RATE 1, line 1.".to_string())]);
         let _ = std::fs::remove_dir_all(&d);
     }
 
