@@ -550,8 +550,15 @@ PLUGIN_SETUPS, ALL_SETUPS = PLUGIN_SETUPS + LEARN_SETUPS, ALL_SETUPS + LEARN_SET
 # background still runs, the plugin runs Claude Code's own /compact right after that reply. A
 # plugin setup as the others above are; bench.py stops before any run where the plugin under test
 # does not read that line (BUSY_LINE in its hooks/fewer.mjs).
-BUSY_SETUPS = ("fewer-busy",)
+# "fewer-busy-fresh": the same with `busy = fresh` and `busy_at = 80000`: from a chat of 80K tokens
+# (the point of Fewer's own fresh chat when nothing runs) the person's next message goes to a fresh
+# chat while background work still runs too. For W1, whose chat is near 120K while its command and
+# its helper run (under fewer-busy's 150K, so fewer-busy changes nothing there), against claude and
+# fewer-plugin; bench.py stops where the plugin does not read `busy_at` either (BUSY_AT_LINE).
+BUSY = {"fewer-busy": ("busy = compact",), "fewer-busy-fresh": ("busy = fresh", "busy_at = 80000")}
+BUSY_SETUPS = tuple(BUSY)
 BUSY_LINE = "setting(cfg, 'busy')"
+BUSY_AT_LINE = "setting(cfg, 'busy_at')"
 PLUGIN_SETUPS, ALL_SETUPS = PLUGIN_SETUPS + BUSY_SETUPS, ALL_SETUPS + BUSY_SETUPS
 PROJECT_RULES = """# Working in this repository
 
@@ -2275,6 +2282,9 @@ def run(work, argv):
     # (fewer-busy: the plugin the runs load reads the busy line, said before any run)
     if any(s in BUSY_SETUPS for s in setups) and BUSY_LINE not in open(os.path.join(PLUGIN_DIR, "hooks", "fewer.mjs"), encoding="utf-8").read():
         die("Fewer's plugin in %s does not know the line `busy = compact` (no \"%s\" in its hooks/fewer.mjs): fewer-busy would not measure what it says" % (PLUGIN_DIR, BUSY_LINE))
+    # (and the size it starts from, where a setup writes one)
+    if any(line.startswith("busy_at") for s in setups if s in BUSY for line in BUSY[s]) and BUSY_AT_LINE not in open(os.path.join(PLUGIN_DIR, "hooks", "fewer.mjs"), encoding="utf-8").read():
+        die("Fewer's plugin in %s does not know the line `busy_at = N` (no \"%s\" in its hooks/fewer.mjs): fewer-busy-fresh would not measure what it says" % (PLUGIN_DIR, BUSY_AT_LINE))
     project = os.path.join(work, "project")
     if not os.path.exists(project):
         facts = make_project(project, long)
@@ -2742,7 +2752,7 @@ def run_all(work, tasks, runs, setups, model, claude, fewer, project, facts, sdk
                                 f.write("learn = on\n")
                         if s in BUSY_SETUPS:
                             with open(os.path.join(store, "config"), "a") as f:
-                                f.write("busy = compact\n")
+                                f.write("".join(line + "\n" for line in BUSY[s]))
                         if s in NOSPLIT_SETUPS:
                             # (the installed rules without the split rule's sentence: the control)
                             no_split_rule(dest)
