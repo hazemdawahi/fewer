@@ -39,8 +39,18 @@ counted: --json's block (cents to the hundredth, the system, Claude Code's folde
 another, what CLAUDE_CODE_SUBAGENT_MODEL and its FORCE set already, from settings.json or the
 environment, and which of the two holds each, whatever it says) against Python's own copy of the API
 list prices, the summary's line (only the lines not set already), the page;
-nothing with all that moves on Haiku 5.5, no helper, or under 10 cents. Every process gets a
-made-up HOME and agents' folders (safe_env.py); WORK is a new scratch folder.
+nothing with all that moves on Haiku 5.5, no helper, or under 10 cents. Then the three reports
+(`reports`, the data's last key, and a line each in the summary), in a store and a Claude Code
+folder of their own, against Python's own count: the cache (the tokens read from it, written to
+it and plain, the part read, each in dollars and the reads as plain input, a model with no list
+price left out of the dollars); tool search (12 MCP tools sent whole with a chat's first request,
+as Claude Code's api-request-shape line names them: in how many chats, their definitions'
+tokens; none with no MCP tools; a start's size alone where no record names the tools, and none
+where one shows tools deferred); cache time (the replies 5 to 60 minutes after the one before:
+their tokens, the chats' cache writes and reads with the 5-minute cache and with the 1-hour one,
+which is cheaper, which is in use; none with no such pause; a person for whom the 1-hour cache
+costs more). Every process gets a made-up HOME and agents' folders (safe_env.py); WORK is a new
+scratch folder.
 """
 import datetime, importlib.util, json, math, os, pty, re, select, shutil, subprocess, sys, time
 
@@ -104,13 +114,26 @@ class Chat:
         self.lines.append({"type": "user", "cwd": PROJ, "sessionId": self.sid, "timestamp": t, "message": {"role": "user", "content": text}})
         self.events.append(("said", t))
 
-    def reply(self, mid, t, u, calls=(), talk=False, words="done"):
+    def reply(self, mid, t, u, calls=(), talk=False, words="done", model="claude-opus-5-5", hour=None):
+        """A reply on `model`; `hour`, when given: how many of its cache writes are kept an hour (the usage's cache_creation)."""
         blocks = [{"type": "text", "text": words}] + [c["block"] for c in calls]
+        usage = {"input_tokens": u[0], "cache_creation_input_tokens": u[1], "cache_read_input_tokens": u[2], "output_tokens": u[3]}
+        if hour is not None:
+            usage["cache_creation"] = {"ephemeral_5m_input_tokens": u[1] - hour, "ephemeral_1h_input_tokens": hour}
         for i, b in enumerate(blocks):
             self.lines.append({"type": "assistant", "cwd": PROJ, "sessionId": self.sid, "isSidechain": False, "timestamp": t, "uuid": "%s-%d" % (mid, i),
-                               "message": {"id": mid, "role": "assistant", "model": "claude-opus-5-5", "content": [b], "usage": {"input_tokens": u[0], "cache_creation_input_tokens": u[1], "cache_read_input_tokens": u[2], "output_tokens": u[3]}}})
-        self.replies.append({"id": mid, "t": t, "u": u, "kinds": [c["kind"] for c in calls], "talk": talk})
+                               "message": {"id": mid, "role": "assistant", "model": model, "content": [b], "usage": usage}})
+        self.replies.append({"id": mid, "t": t, "u": u, "kinds": [c["kind"] for c in calls], "talk": talk, "model": model, "hour": hour or 0})
         self.events.append(("reply", t, u))
+
+    def shape(self, t, tools):
+        """The tools a request sent whole, as Claude Code 2.1.332 writes them into a chat's own file."""
+        self.lines.append({"type": "api-request-shape", "sessionId": self.sid, "shapeHash": "0" * 64, "timestamp": t, "version": "2.1.332", "shape": {"system": [{"type": "text", "text": "the system prompt"}], "tools": tools}})
+
+    def deferred(self, t, names):
+        """Tools deferred, as Claude Code writes them into a chat's own file while its tool search works."""
+        self.lines.append({"type": "attachment", "cwd": PROJ, "sessionId": self.sid, "isSidechain": False, "timestamp": t, "version": "2.1.332",
+                           "attachment": {"type": "deferred_tools_delta", "addedNames": names, "addedLines": names, "removedNames": [], "pendingMcpServers": []}})
 
     def result(self, t, tid, text):
         self.lines.append({"type": "user", "cwd": PROJ, "sessionId": self.sid, "timestamp": t, "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": tid, "content": text}]}})
@@ -387,7 +410,11 @@ for k in want:
 # (the keys the page's own sample has, in its order: map_page/sample.json, which the page's tests
 # read)
 SAMPLE = json.load(open(os.path.join(HERE, "map_page", "sample.json")))
-ok(list(got) == list(SAMPLE) == ["v", "made", "days", "tokens", "chats", "messages", "replies", "fewerSince", "activities", "switches", "estimate", "agents"], "the data's keys: %r" % list(got))
+# (then the three reports' block, which the page does not show: section 11 checks it against Python's own count of these
+# replies: chat A's and chat B's on Opus 5.5, the helpers' naming no model)
+ok(list(got) == list(SAMPLE) + ["reports"] and list(SAMPLE) == ["v", "made", "days", "tokens", "chats", "messages", "replies", "fewerSince", "activities", "switches", "estimate", "agents"], "the data's keys: %r" % list(got))
+BASE_REPORTS = got.get("reports")
+BASE_REPLIES = [(r["model"], r["u"], 0) for ch in (a, b) for r in ch.replies if r["t"] >= when(30, z=False)] + [(None, u, 0) for _, reps in helpers for _, u in reps]
 ag = got.get("agents") or {}
 ok(list(ag) == list(SAMPLE["agents"]) and [k["id"] for k in ag.get("kinds", [])] == [k["id"] for k in SAMPLE["agents"]["kinds"]] == KINDS, "the agents' keys and kinds: %r" % ag)
 acts = got.get("activities", [])
@@ -731,10 +758,10 @@ with open(os.path.join(M_FOLDER, SID_M + ".jsonl"), "w") as f:
     f.write("".join(json.dumps(o) + "\n" for o in m.lines))
 
 
-def helper_on(rel, model, replies, meta, moves=True, sid=SID_M):
+def helper_on(rel, model, replies, meta, moves=True, sid=SID_M, folder=None):
     """A helper's own file in Claude Code's layout (of chat `sid`), each reply on `model`, its cache writes by how long they
     are kept: its replies as (model, usage, hour, whether a setting moves them)."""
-    p = os.path.join(M_FOLDER, sid, rel)
+    p = os.path.join(folder or M_FOLDER, sid, rel)
     os.makedirs(os.path.dirname(p), exist_ok=True)
     with open(p, "w") as f:
         for mid, t, u, hour in replies:
@@ -808,7 +835,7 @@ ok(got.get("models") == want_models, "the model estimate:\n%r\nwant\n%r" % (got.
 code, out, err = run("--json", e=safe.env(FEWER_HOME=M_HOME, FEWER_CLAUDE_DIR=M_CLAUDE, FEWER_OPEN_BIN=WORK + "/bin/opener", HOME=M_WORK + "/home"))
 ok(code == 0 and json.loads(out).get("models") == dict(want_models, claudeDir="usual"), "Claude Code's folder in the home folder: %s" % out[-400:])
 SAMPLE_MODELS = json.load(open(os.path.join(HERE, "map_page", "sample_models.json")))
-ok(list(got) == list(SAMPLE_MODELS) == list(SAMPLE) + ["models"], "the data's keys, the block last: %r" % list(got))
+ok(list(got) == list(SAMPLE_MODELS) + ["reports"] and list(SAMPLE_MODELS) == list(SAMPLE) + ["models"], "the data's keys, the block after them, then the reports': %r" % list(got))
 ok(list(got.get("models", {})) == list(SAMPLE_MODELS["models"]), "the block's keys in the sample's order, where each is set last: %r" % list(got.get("models", {})))
 helper_tokens = sum(k["tokens"] for k in got.get("agents", {}).get("kinds", []) if k["id"] != "main")
 ok(sum(x["tokens"] for x in got.get("models", {}).get("ran", [])) + got.get("models", {}).get("unpriced", -1) == helper_tokens, "priced or not, the helpers' tokens: %r" % got.get("agents"))
@@ -908,6 +935,233 @@ little = helper_on("subagents/agent-e1.jsonl", "claude-opus-5-5", [("e1a", when(
 ok(units(price(*little[0][:3])) == 55, "the little helper's cost: %r" % (price(*little[0][:3]),))
 code, out, err = run("--json", e=m_env)
 ok(code == 0 and "models" not in json.loads(out) and "another model" not in run("--no-open", e=m_env)[1], "under 10 cents: none of it: %s" % out[-300:])
+
+# 11. the three reports (the cache, tool search, cache time), each against Python's own count of the same made-up replies,
+# in the data (`reports`, the last key) and in the summary's words; in a store and a Claude Code folder of their own.
+
+
+def human(n):
+    return format(n, ",") if n < 10000 else "%dK" % int(n / 1000 + 0.5) if n < 999500 else ("%.1f" % (n / 1e6)).replace(".0", "") + "M"
+
+
+def usd(u):
+    return "$0" if u == 0 else dollars(u)
+
+
+def cache_block(replies):
+    """The cache report as Python counts it, from replies as (model, usage, how many of its cache writes are kept an hour):
+    the tokens read from the cache, written to it and plain; the part read in whole percent; each kind at the list prices
+    of its reply's model, and the reads as plain input, in cents; the tokens on a model with no list price. With the
+    dollars, to see them clear of a half."""
+    tok, cost, as_plain, unpriced = [0, 0, 0], [0.0, 0.0, 0.0], 0.0, 0
+    for model, u, hour in replies:
+        for k in range(3):
+            tok[k] += u[k]
+        if model not in PRICES:
+            unpriced += sum(u[:3])
+            continue
+        r = HAIKU_PAST if model == "claude-haiku-5-5" and sum(u[:3]) > 100000 else PRICES[model]
+        cost[0] += u[0] * r[0] / 1e6
+        cost[1] += ((u[1] - hour) * r[1] + hour * r[2]) / 1e6
+        cost[2] += u[2] * r[3] / 1e6
+        as_plain += u[2] * r[0] / 1e6
+    total = sum(tok)
+    cents = {"read": units(cost[2]) / 100, "written": units(cost[1]) / 100, "plain": units(cost[0]) / 100, "readAsPlain": units(as_plain) / 100}
+    return {"read": tok[2], "written": tok[1], "plain": tok[0], "hitPercent": (tok[2] * 100 + total // 2) // total, "cents": cents, "unpriced": unpriced}, cost + [as_plain]
+
+
+def cache_line(c):
+    total = c["read"] + c["written"] + c["plain"]
+    pct = (c["read"] * 100 + total // 2) // total
+    part = "0%" if c["read"] == 0 else "<1%" if pct == 0 else "%d%%" % pct
+    left = "; left out: %s tokens on a model with no list price here" % human(c["unpriced"]) if c["unpriced"] else ""
+    u = dict((k, int(round(v * 100))) for k, v in c["cents"].items())
+    return ("  The cache: of the %s tokens your chats read, %s (%s) came from the prompt cache, %s were written to it and %s were plain input. At API list prices (December 2026), "
+            "about: %s for the cache reads (%s had they been plain input), %s for the cache writes and %s for the plain input%s.\n") % (
+        human(total), human(c["read"]), part, human(c["written"]), human(c["plain"]), usd(u["read"]), usd(u["readAsPlain"]), usd(u["written"]), usd(u["plain"]), left)
+
+
+def time_block(threads):
+    """The cache-time report as Python counts it, from each chat's own thread as (seconds, model, usage, hour) in turn, all on
+    priced models: a reply more than 5 minutes and no more than an hour after the one before (on the same model) is one
+    the two caches treat apart: of its prompt's cache part, what the reply before had left there (the smaller of the
+    two) is read with the 1-hour cache and written again with the 5-minute one. Its record is the 1-hour way when the
+    thread's last reply with a cache write (the chat's first apart) kept all of it an hour, or, when none says, when it
+    read all of that; the other way moves those tokens. Every write at the cache's own price."""
+    n = moved_all = 0
+    cost, wrote = [0.0, 0.0], [0, 0]
+    for thread in threads:
+        before, kind = None, None
+        for i, (at, model, u, hour) in enumerate(thread):
+            written, read = u[1], u[2]
+            five, long = (written, read), (written, read)
+            if before and model == before[2] and 300 < at - before[0] <= 3600:
+                kept = min(before[1], written + read)
+                held = kind if kind is not None else read >= kept
+                moved = min(kept, read) if held else kept - read
+                if held:
+                    five = (written + moved, read - moved)
+                else:
+                    long = (written - moved, read + moved)
+                if moved:
+                    n, moved_all = n + 1, moved_all + moved
+            if i and written:
+                kind = hour >= written
+                wrote[1 if kind else 0] += written
+            r = PRICES[model]
+            cost[0] += (five[0] * r[1] + five[1] * r[3]) / 1e6
+            cost[1] += (long[0] * r[2] + long[1] * r[3]) / 1e6
+            before = (at, written + read, model)
+    five, hour = units(cost[0]), units(cost[1])
+    now = "1h" if wrote[1] > wrote[0] else "5m" if wrote[0] > wrote[1] else ""
+    return {"replies": n, "tokens": moved_all, "cents": {"fiveMinutes": five / 100, "oneHour": hour / 100}, "cheaper": "1h" if hour < five else "5m", "now": now}, cost
+
+
+def time_line(t):
+    cheap, other = ("1-hour", "5-minute") if t["cheaper"] == "1h" else ("5-minute", "1-hour")
+    if t["now"] == t["cheaper"]:
+        advice = "The %s cache is cheaper for you, and your chats use it now." % cheap
+    else:
+        advice = "The %s cache is cheaper for you; your chats use the %s one now. To switch: \"promptCacheTtl\": \"%s\" in Claude Code's settings.json (Claude Code 2.1.242 or later)." % (cheap, other, t["cheaper"])
+    return ("  Cache time: %s came 5 to 60 minutes after the reply before. By then the 5-minute cache has dropped the chat and writes it again (%s tokens); the 1-hour cache still holds it, "
+            "and charges more for every write. Your chats' cache writes and reads, at API list prices (December 2026): about %s with the 5-minute cache, %s with the 1-hour one. %s\n") % (
+        "1 reply" if t["replies"] == 1 else "%d replies" % t["replies"], human(t["tokens"]), dollars(int(round(t["cents"]["fiveMinutes"] * 100))), dollars(int(round(t["cents"]["oneHour"] * 100))), advice)
+
+
+TOOL_SEARCH = ("Claude Code's tool search would keep them out of the start, loading a tool only when it is needed. To turn it on: \"ENABLE_TOOL_SEARCH\": \"true\" in the \"env\" of Claude Code's "
+               "settings.json (it stays off while CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS is set, ToolSearch is denied, or a server has alwaysLoad).\n")
+
+
+def thread_of(ch):
+    return [(secs(r["t"]), r["model"], r["u"], r["hour"]) for r in ch.replies]
+
+
+def all_of(ch):
+    return [(r["model"], r["u"], r["hour"]) for r in ch.replies]
+
+
+def clear_of_a_half(what, amounts):
+    ok(all(abs(x * 10000 - math.floor(x * 10000) - 0.5) > 0.01 for x in amounts), "%s: the made-up costs are clear of half a hundredth of a cent: %r" % (what, amounts))
+
+
+# (the first data of this check: the cache alone; no chat of the person's begun in the window, no pause)
+want_cache, costs = cache_block(BASE_REPLIES)
+clear_of_a_half("the first chats", costs)
+ok(BASE_REPORTS == {"cache": want_cache}, "the first chats: the cache report alone:\n%r\nwant\n%r" % (BASE_REPORTS, want_cache))
+R_WORK = WORK + "/reports"
+R_HOME, R_CLAUDE = R_WORK + "/store", R_WORK + "/home/.claude"
+R_FOLDER = os.path.join(R_CLAUDE, "projects", "-made-up-proj")
+os.makedirs(R_HOME)
+os.makedirs(R_FOLDER)
+with open(R_HOME + "/config", "w") as f:
+    f.write("dna = off\nsessions = on\nsavers.on = %s\n" % ON)
+r_env = safe.env(FEWER_HOME=R_HOME, FEWER_CLAUDE_DIR=R_CLAUDE, FEWER_OPEN_BIN=WORK + "/bin/opener")
+
+
+def put(ch):
+    with open(os.path.join(R_FOLDER, ch.sid + ".jsonl"), "w") as f:
+        f.write("".join(json.dumps(o) + "\n" for o in ch.lines))
+
+
+def tool_def(name):
+    return {"name": name, "description": "It does a made-up thing for the check.", "input_schema": {"type": "object", "properties": {"a": {"type": "string", "description": "the first value"}}, "required": ["a"]}}
+
+
+OWN_TOOLS = [tool_def(n) for n in ("Bash", "Read", "Edit")]
+MCP_TOOLS = [tool_def("mcp__probe__tool_%02d" % i) for i in range(1, 13)]
+# a chat of the person's on the 5-minute cache, with 12 MCP tools sent whole with its first request: its start kept an hour
+# (15,000 tokens), the rest 5 minutes; a reply 10 minutes after the first and one 30 minutes later write the chat again
+# (but its start, which they read), the others read it; the last, 2 hours later, writes all of it again either way. Its
+# helpers: one on Sonnet 5.5, one on a model with no list price
+SID_R = "14141414-0000-4000-8000-000000000014"
+rc = Chat(SID_R)
+rc.shape(when(1), OWN_TOOLS + MCP_TOOLS)
+rc.said(when(1), "go")
+rc.reply("rr1", when(1, 5), (20, 200000, 0, 300), hour=15000)
+rc.reply("rr2", when(1, 605), (20, 187000, 15000, 300), hour=0)
+rc.reply("rr3", when(1, 665), (20, 1600, 202000, 300), hour=0)
+rc.reply("rr4", when(1, 2465), (20, 190000, 15000, 300), hour=15000)
+rc.reply("rr5", when(1, 2525), (20, 2000, 205000, 300), hour=0)
+rc.reply("rr6", when(1, 9725), (20, 207000, 0, 300), hour=15000)
+put(rc)
+r_helpers = (helper_on("subagents/agent-e1.jsonl", "claude-sonnet-5-5", [("re1", when(1, 100), (300, 20000, 100000, 800), 0)], {"agentType": "Explore", "isBuiltIn": True}, sid=SID_R, folder=R_FOLDER)
+             + helper_on("subagents/agent-o1.jsonl", "claude-opus-4-7", [("ro1", when(1, 110), (9, 900, 9000, 90), 0)], {"agentType": "my-agent", "isBuiltIn": False}, sid=SID_R, folder=R_FOLDER))
+# a second chat: its record names its tools, none of an MCP server; replies half a minute apart
+SID_Q = "15151515-0000-4000-8000-000000000015"
+qc = Chat(SID_Q)
+qc.shape(when(1, 20000), OWN_TOOLS)
+qc.said(when(1, 20000), "go")
+qc.reply("qq1", when(1, 20005), (10, 30000, 0, 100), hour=0)
+qc.reply("qq2", when(1, 20035), (10, 500, 30000, 100), hour=0)
+put(qc)
+helpers_all = [(m_, u, h) for m_, u, h, _ in r_helpers]
+want_cache, costs = cache_block(all_of(rc) + all_of(qc) + helpers_all)
+want_time, t_costs = time_block([thread_of(rc), thread_of(qc)])
+clear_of_a_half("the reports", costs + t_costs)
+# (the 12 tools' definitions as fewer holds them, without a space: their characters / 4)
+mcp_chars = sum(len(json.dumps(t, separators=(",", ":"))) for t in MCP_TOOLS)
+want_tools = {"told": True, "chats": 1, "of": 2, "tools": 12, "tokens": mcp_chars // 4}
+want_reports = {"cache": want_cache, "toolSearch": want_tools, "cacheTime": want_time}
+code, out, err = run("--json", e=r_env)
+got = json.loads(out) if code == 0 else {}
+ok(got.get("reports") == want_reports, "the three reports:\n%r\nwant\n%r" % (got.get("reports"), want_reports))
+ok(list(got)[-1:] == ["reports"] and list(got.get("reports", {})) == ["cache", "toolSearch", "cacheTime"], "the reports' block last, its parts in order: %r" % list(got))
+# (what the made-up chat shows: two replies after a pause, the 1-hour cache cheaper, the 5-minute one in use)
+ok((want_time["replies"], want_time["tokens"], want_time["cheaper"], want_time["now"]) == (2, 185000 + 188600, "1h", "5m"), "the made-up pauses: %r" % want_time)
+ok(want_cache["unpriced"] == 9909 and want_cache["read"] == 15000 + 202000 + 15000 + 205000 + 30000 + 100000 + 9000, "the made-up cache reads: %r" % want_cache)
+print("the three reports: %s" % json.dumps(got.get("reports")))
+tools_line = "  Tool search: in 1 of 2 chats, about 12 MCP tools load in full at the start: about %s tokens that every reply reads again. %s" % (human(mcp_chars // 4), TOOL_SEARCH)
+want_text = "\n\n" + cache_line(want_cache) + tools_line + time_line(want_time) + "Your Fewer map: "
+code, out, err = run("--no-open", e=r_env)
+print(out)
+ok(code == 0 and out.count(want_text) == 1 and out.count("\n\n") == 1, "the summary's three lines, after a blank line:\n%s\nwant\n%s" % (out, want_text))
+ok(json.loads(data_of(open(R_HOME + "/map/index.html").read()) or "{}").get("reports") == want_reports, "the page's data holds the block (the page does not show it)")
+# no MCP tools, no long gaps (the second chat alone): the cache report alone
+os.remove(os.path.join(R_FOLDER, SID_R + ".jsonl"))
+shutil.rmtree(os.path.join(R_FOLDER, SID_R))
+want_cache, costs = cache_block(all_of(qc))
+code, out, err = run("--json", e=r_env)
+ok(code == 0 and json.loads(out).get("reports") == {"cache": want_cache}, "no MCP tools, no long gaps: the cache alone: %s" % out[-600:])
+code, out, err = run("--no-open", e=r_env)
+ok(code == 0 and out.count("\n\n" + cache_line(want_cache) + "Your Fewer map: ") == 1 and "Tool search" not in out and "Cache time" not in out, "no MCP tools, no long gaps: one line:\n%s" % out)
+# a person for whom the 1-hour cache costs more, on it now: one pause of 20 minutes in a chat that writes much
+SID_P = "16161616-0000-4000-8000-000000000016"
+pc = Chat(SID_P)
+pc.shape(when(1, 30000), OWN_TOOLS)
+pc.said(when(1, 30000), "go")
+pc.reply("pp1", when(1, 30000), (10, 30000, 0, 100), hour=30000)
+pc.reply("pp2", when(1, 30060), (10, 2000, 30000, 100), hour=2000)
+pc.reply("pp3", when(1, 31260), (10, 2000, 32000, 100), hour=2000)
+pc.reply("pp4", when(1, 31320), (10, 1000, 34000, 100), hour=1000)
+pc.reply("pp5", when(1, 37200), (10, 35000, 0, 100), hour=35000)
+put(pc)
+want_time, t_costs = time_block([thread_of(qc), thread_of(pc)])
+clear_of_a_half("the 1-hour cache costs more", t_costs)
+ok((want_time["replies"], want_time["tokens"], want_time["cheaper"], want_time["now"]) == (1, 32000, "5m", "1h"), "the made-up person for whom the 1-hour cache costs more: %r" % want_time)
+code, out, err = run("--json", e=r_env)
+got = json.loads(out) if code == 0 else {}
+ok(got.get("reports", {}).get("cacheTime") == want_time and list(got.get("reports", {})) == ["cache", "cacheTime"], "the 1-hour cache costs more: %r\nwant\n%r" % (got.get("reports"), want_time))
+code, out, err = run("--no-open", e=r_env)
+ok(code == 0 and out.count(time_line(want_time)) == 1 and "\"promptCacheTtl\": \"5m\"" in time_line(want_time), "the 1-hour cache costs more: the line:\n%s\nwant\n%s" % (out, time_line(want_time)))
+# chats whose records do not name their tools (an older Claude Code): on the size of a chat's start alone, said so; none
+# when a record shows tools deferred (tool search at work)
+for sid in (SID_Q, SID_P):
+    os.remove(os.path.join(R_FOLDER, sid + ".jsonl"))
+SID_U = "17171717-0000-4000-8000-000000000017"
+uc = Chat(SID_U)
+uc.said(when(1, 40000), "go")
+uc.reply("uu1", when(1, 40005), (10, 44990, 0, 100), hour=0)
+uc.reply("uu2", when(1, 40035), (10, 500, 44990, 100), hour=0)
+put(uc)
+code, out, err = run("--json", e=r_env)
+ok(code == 0 and json.loads(out).get("reports", {}).get("toolSearch") == {"told": False, "start": 45000}, "no record names the tools: the start's size: %s" % out[-600:])
+code, out, err = run("--no-open", e=r_env)
+start_line = "  Tool search: a new chat starts at 45,000 tokens, and your chats' records do not name the tools it loads. If many MCP tools load there: " + TOOL_SEARCH
+ok(code == 0 and out.count(start_line) == 1, "no record names the tools: the line:\n%s\nwant\n%s" % (out, start_line))
+uc.deferred(when(1, 40001), ["WebFetch", "mcp__probe__tool_01"])
+put(uc)
+code, out, err = run("--json", e=r_env)
+ok(code == 0 and list(json.loads(out).get("reports", {})) == ["cache"], "tools deferred: tool search is at work, nothing to say: %s" % out[-600:])
 
 print("FAILED: %d" % len(fails) if fails else "ALL PASSED")
 sys.exit(1 if fails else 0)

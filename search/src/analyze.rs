@@ -95,6 +95,51 @@
 //! benchmark's models would cost less (they all ran on the cheapest, or the rest is work no setting
 //! moves). Amounts are counted in hundredths of a cent, so that the page's "N% less" holds for a
 //! few cents too.
+//!
+//! The three reports (2026-12-09; reports only: Fewer changes none of Claude Code's settings, the
+//! person does), each a short part of the summary, after its blank line, and of the map's data
+//! (`reports`, its last key; the page does not show them yet), from numbers of the same replies,
+//! and none where it has nothing to say.
+//!
+//! THE CACHE: of the tokens the replies read (every reply the map counts from a transcript; fewer's
+//! own runs that left none have theirs unsplit), those read from the prompt cache, written to it
+//! and plain input; the part read from the cache in whole percent (what Claude Code's own /usage
+//! calls the share of input tokens served from cache: costs.md, "Prompt cache statistics"); and
+//! what each kind cost at the list prices of its reply's model (PRICES), with what the cache
+//! reads would have cost as plain input. A model PRICES does not know: its tokens said, left out
+//! of the dollars.
+//!
+//! TOOL SEARCH: Claude Code 2.1.332 writes the tools a request sends whole into the chat's own
+//! file (an `api-request-shape` line: its `shape.tools`, each with its name, description and
+//! input_schema). Probed 2026-12-09 with the real 2.1.332 against a made-up API and a made-up MCP
+//! server of 12 tools: with tool search as it comes none of the 12 is in that line, and a
+//! `deferred_tools_delta` attachment names them; with ENABLE_TOOL_SEARCH=false, or with
+//! CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS=1, all 12 are there whole and no such attachment is
+//! written. So where a chat's record has the line, the MCP tools (`mcp__...`) its first request
+//! sent whole are known for sure: MCP_MANY or more in a chat, and the report says in how many
+//! chats, about how many tools a chat and their definitions' tokens (characters/4), that tool
+//! search would keep them out of the start, and how it is turned on. Where no chat's record has
+//! the line (an older Claude Code) and none shows tools deferred, which tools load cannot be
+//! told: the advice is then given on the size of a chat's start alone (the first reply's prompt,
+//! the median chat's START_LARGE or more), and says so.
+//!
+//! CACHE TIME: the chats' own threads (the main conversation, whose cache lifetime Claude Code's
+//! `promptCacheTtl` sets; the helpers have a setting of their own), replies on a priced model:
+//! those that came more than 5 minutes and no more than an hour after the reply before them in
+//! the chat, by the replies' times (the same model and no compaction between: the cache starts
+//! over then, either way). The 5-minute cache has dropped the chat by then, and the reply writes
+//! it again; the 1-hour cache still holds it, and the reply reads it; and every cache write costs
+//! more with the 1-hour cache (PRICES: 2 times the input price against 1.25). Which of the two a
+//! reply's record shows is told by how long the thread's cache writes are kept (its usage's
+//! cache_creation; the chat's first reply apart, whose start Claude Code may keep an hour
+//! whatever the setting), else by whether it read all the reply before had left in the cache;
+//! the other way is worked out by moving those tokens (the smaller cache part of the two
+//! prompts) between read and written. Each way prices every cache write of the threads at its
+//! own rate. A part of the chat another chat kept in the cache meanwhile, or that Claude Code
+//! keeps an hour whatever the setting, cannot be told from a record of the 1-hour cache: the
+//! 5-minute way counts all of it as written again, at the 5-minute price. The report: how
+//! many such replies, their tokens, what the threads' cache writes and reads cost both ways,
+//! which is cheaper, which the chats use now, and the setting.
 
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
@@ -123,7 +168,11 @@ the map's numbers. In a terminal it then asks before turning on each of Fewer's 
 could save more. For your helpers and workflows (never your chats themselves), it also says about
 what they cost at API list prices, and would on another Claude model, with the Claude Code settings
 that change their model (CLAUDE_CODE_SUBAGENT_MODEL and CLAUDE_CODE_SUBAGENT_MODEL_FORCE: your
-choice, as answers may differ).";
+choice, as answers may differ). And three reports, each only when it has something to say: how
+much of what your chats read came from the prompt cache, in tokens and in dollars; many MCP tools
+loading in full at the start of your chats, which Claude Code's tool search would keep out; and,
+by your own pauses between replies, whether the 5-minute or the 1-hour prompt cache is cheaper for
+you. They name Claude Code's settings; Fewer changes none of them.";
 
 /// The activities, in the map's order: an activity's number is its place in each array here.
 pub const IDS: [&str; 8] = ["test", "fix", "read", "chat", "search", "build", "help", "web"];
@@ -220,10 +269,137 @@ pub struct Totals {
     pub unpriced: u64,
     pub cost_on: [f64; BENCHED],
     pub stays: u64,
+    /// the three reports' counts: the cache, the tools the chats load, the cache's lifetime
+    pub cache: CacheUse,
+    pub tools: ToolsLoaded,
+    pub gaps: CacheTime,
+}
+
+/// The cache (a report): the tokens the replies read by kind (`tok`: plain input, written to the
+/// prompt cache, read from it); what each kind cost at the list prices of its reply's model, in
+/// dollars (`cost`), and what the tokens read from the cache would have cost as plain input
+/// (`as_plain`); the tokens of the replies on a model PRICES does not know (`unpriced`: in `tok`,
+/// in no dollars).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CacheUse {
+    pub tok: [u64; 3],
+    pub cost: [f64; 3],
+    pub as_plain: f64,
+    pub unpriced: u64,
+}
+
+impl CacheUse {
+    fn add(&mut self, o: &CacheUse) {
+        for k in 0..3 {
+            self.tok[k] += o.tok[k];
+            self.cost[k] += o.cost[k];
+        }
+        self.as_plain += o.as_plain;
+        self.unpriced += o.unpriced;
+    }
+
+    fn reply(&mut self, r: &Reply) {
+        for k in 0..3 {
+            self.tok[k] += r.tok[k];
+        }
+        let Some(m) = r.model else {
+            self.unpriced += r.tok[0] + r.tok[1] + r.tok[2];
+            return;
+        };
+        let p = rates_at(&PRICES[m], r.tok);
+        let hour = r.hour.min(r.tok[1]);
+        self.cost[0] += r.tok[0] as f64 * p.input / 1e6;
+        self.cost[1] += ((r.tok[1] - hour) as f64 * p.write + hour as f64 * p.write_hour) / 1e6;
+        self.cost[2] += r.tok[2] as f64 * p.read / 1e6;
+        self.as_plain += r.tok[2] as f64 * p.input / 1e6;
+    }
+}
+
+/// Tool search (a report): what the chats' own records say of the tools they load. `told`: the
+/// chats whose record names the tools its first request sent whole (Claude Code's
+/// api-request-shape line); `many`: those of them with MCP_MANY or more MCP tools among these,
+/// their MCP tools (`tools`) and those definitions' characters (`chars`), added; `deferred`: the
+/// chats with no such line whose record shows tools deferred (a deferred_tools_delta
+/// attachment: tool search at work); `starts`: the first reply's prompt (input and cache) of
+/// each chat begun in the window whose record says neither.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ToolsLoaded {
+    pub told: u64,
+    pub many: u64,
+    pub tools: u64,
+    pub chars: u64,
+    pub deferred: u64,
+    pub starts: Vec<u64>,
+}
+
+impl ToolsLoaded {
+    fn add(&mut self, o: &ToolsLoaded) {
+        self.told += o.told;
+        self.many += o.many;
+        self.tools += o.tools;
+        self.chars += o.chars;
+        self.deferred += o.deferred;
+        self.starts.extend_from_slice(&o.starts);
+    }
+}
+
+/// Cache time (a report): the chats' own threads, replies on a priced model. `replies`: those
+/// that came more than CACHE_SHORT and no more than CACHE_LONG after the reply before them, and
+/// whose chat the two caches treat apart; `tokens`: what of their prompts the reply before had
+/// left in the cache (written again with the 5-minute cache, read with the 1-hour one); `cost`:
+/// the threads' cache writes and reads in dollars, with the 5-minute cache and with the 1-hour
+/// one (every write at that cache's price); `wrote`: the threads' cache writes by how their
+/// reply kept them, 5 minutes (any of it) or an hour (all of it), each chat's first reply apart.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CacheTime {
+    pub replies: u64,
+    pub tokens: u64,
+    pub cost: [f64; 2],
+    pub wrote: [u64; 2],
+}
+
+impl CacheTime {
+    fn add(&mut self, o: &CacheTime) {
+        self.replies += o.replies;
+        self.tokens += o.tokens;
+        for k in 0..2 {
+            self.cost[k] += o.cost[k];
+            self.wrote[k] += o.wrote[k];
+        }
+    }
+
+    /// A reply of a chat's own thread on a priced model; `gap`: when it came after a pause that
+    /// only the 1-hour cache outlasts, what of its prompt the reply before had left in the cache
+    /// (`kept`), and whether its record is the 1-hour cache's (`held`: it read the chat) or the
+    /// 5-minute one's (it wrote it again). The other way: those tokens moved between read and
+    /// written.
+    fn reply(&mut self, r: &Reply, gap: Option<(u64, bool)>) {
+        let Some(m) = r.model else { return };
+        let p = rates_at(&PRICES[m], r.tok);
+        let (written, read) = (r.tok[1], r.tok[2]);
+        let (mut five, mut hour) = ((written, read), (written, read));
+        if let Some((kept, held)) = gap {
+            let moved = if held { kept.min(read) } else { kept.saturating_sub(read).min(written) };
+            if held {
+                five = (written + moved, read - moved);
+            } else {
+                hour = (written - moved, read + moved);
+            }
+            if moved > 0 {
+                self.replies += 1;
+                self.tokens += moved;
+            }
+        }
+        self.cost[0] += (five.0 as f64 * p.write + five.1 as f64 * p.read) / 1e6;
+        self.cost[1] += (hour.0 as f64 * p.write_hour + hour.1 as f64 * p.read) / 1e6;
+    }
 }
 
 impl Totals {
     fn add(&mut self, o: &Totals) {
+        self.cache.add(&o.cache);
+        self.tools.add(&o.tools);
+        self.gaps.add(&o.gaps);
         for k in 0..8 {
             self.tokens[k] += o.tokens[k];
             self.count[k] += o.count[k];
@@ -284,6 +460,7 @@ impl Totals {
 /// of its thread after a message the person sent; a helper's reply in a chat's own file: the
 /// helper's agentId and the type its line names (attributionAgent). The model it ran on, as PRICES
 /// knows it (None: another, or none named), and how many of its cache writes are kept for an hour.
+/// Whether its thread was compacted since the reply before (`fresh`: its prompt is a new one).
 struct Reply {
     side: bool,
     ts: String,
@@ -293,6 +470,7 @@ struct Reply {
     agent: Option<(String, String)>,
     model: Option<usize>,
     hour: u64,
+    fresh: bool,
 }
 
 /// A reply added to the totals: a helper's all to help; else its tokens split evenly among its
@@ -431,6 +609,13 @@ struct FileRead {
     calls: HashMap<String, String>,
     launched: HashMap<String, String>,
     workflow: bool,
+    /// the thread was compacted since its last reply (the next one's prompt is a new one)
+    fresh: bool,
+    /// a chat's own file: the MCP tools its first request sent whole, how many and their
+    /// definitions' characters, as Claude Code's api-request-shape line names them (None: no such
+    /// line); and whether its record shows tools deferred (a deferred_tools_delta attachment)
+    shape: Option<(u64, u64)>,
+    deferred: bool,
 }
 
 impl FileRead {
@@ -450,12 +635,16 @@ impl FileRead {
             calls: HashMap::new(),
             launched: HashMap::new(),
             workflow: false,
+            fresh: false,
+            shape: None,
+            deferred: false,
         }
     }
 
     /// One line. Only a line that can matter is parsed: a reply (with usage), a tool's result that
     /// names a saved run or a helper started (its agentId), a user line that is no tool's result,
-    /// the first naming a folder.
+    /// the first naming a folder; in a chat's own file, the first naming the tools a request
+    /// sent whole, and the first naming tools deferred.
     fn line(&mut self, l: &[u8], since: &str, runs: &Runs, cwd: &mut String) {
         let Ok(s) = std::str::from_utf8(l) else { return };
         let reply = s.contains("\"usage\"");
@@ -464,7 +653,9 @@ impl FileRead {
         // (JSON with spaces after its colons too: "type": "user")
         let user = s.contains("\"user\"") && !s.contains("\"tool_result\"");
         let folder = cwd.is_empty() && s.contains("\"cwd\"");
-        if !(reply || result || started || user || folder) {
+        let shape = !self.helper && self.shape.is_none() && s.contains("\"api-request-shape\"");
+        let deferral = !self.helper && !self.deferred && s.contains("\"deferred_tools_delta\"");
+        if !(reply || result || started || user || folder || shape || deferral) {
             return;
         }
         let Ok(o) = json::parse(l.trim_ascii()) else { return };
@@ -493,7 +684,8 @@ impl FileRead {
                     // (the model that answered, and its cache writes by how long they are kept)
                     let model = m.get("model").and_then(Json::str).and_then(priced);
                     let hour = u.and_then(|u| u.get("cache_creation")).and_then(|c| c.get("ephemeral_1h_input_tokens")).and_then(Json::int).unwrap_or(0).max(0) as u64;
-                    self.replies.insert(id.to_string(), Reply { side, ts: ts.to_string(), tok, kinds: Vec::new(), turn, agent, model, hour });
+                    let fresh = side == self.helper && std::mem::take(&mut self.fresh);
+                    self.replies.insert(id.to_string(), Reply { side, ts: ts.to_string(), tok, kinds: Vec::new(), turn, agent, model, hour, fresh });
                     self.order.push(id.to_string());
                     // (a reply of this file's own thread reads again all that came before it)
                     if inside && side == self.helper {
@@ -525,6 +717,7 @@ impl FileRead {
                 if o.get("isCompactSummary").and_then(Json::bool) == Some(true) {
                     // (a compaction: what came before it is not read again)
                     self.close();
+                    self.fresh = true;
                     return;
                 }
                 // (an Agent or Task call's result names the helper it started: its agentId)
@@ -561,6 +754,21 @@ impl FileRead {
                     self.turn = true;
                     self.asked |= inside;
                 }
+            }
+            // (the tools the chat's first request sent whole: those of an MCP server, `mcp__...`,
+            // each with its whole definition; a line that names no tool is not the chat's own
+            // request)
+            Some("api-request-shape") if shape => {
+                if let Some(Json::Arr(tools)) = o.get("shape").and_then(|s| s.get("tools"))
+                    && !tools.is_empty()
+                {
+                    let whole = |t: &&Json| t.get("name").and_then(Json::str).is_some_and(|n| n.starts_with("mcp__")) && t.get("defer_loading").and_then(Json::bool) != Some(true);
+                    let mcp: Vec<&Json> = tools.iter().filter(whole).collect();
+                    self.shape = Some((mcp.len() as u64, mcp.iter().map(|t| t.to_string().len() as u64).sum()));
+                }
+            }
+            Some("attachment") if deferral => {
+                self.deferred |= o.get("attachment").and_then(|a| a.get("type")).and_then(Json::str) == Some("deferred_tools_delta");
             }
             _ => {}
         }
@@ -749,6 +957,51 @@ enum Whose {
     Workflow,
 }
 
+/// The prompt cache's two lifetimes, in seconds: 5 minutes and an hour (Claude Code's
+/// prompt-caching.md, "Cache lifetime").
+const CACHE_SHORT: i64 = 300;
+const CACHE_LONG: i64 = 3_600;
+
+/// A chat's own thread as its replies go by, for the cache's lifetime: how many went by; the
+/// reply before: its time (seconds), the cache part of its prompt (written and read) and its
+/// model; and whether the thread's cache writes are kept an hour, as its latest reply with one
+/// says (the chat's first reply apart: Claude Code may keep a chat's start an hour whatever the
+/// main conversation's lifetime is).
+#[derive(Default)]
+struct Thread {
+    n: u64,
+    at: Option<i64>,
+    cached: u64,
+    model: Option<usize>,
+    hour: Option<bool>,
+}
+
+impl Thread {
+    /// The thread's next reply. When it came after a pause that only the 1-hour cache outlasts
+    /// (more than CACHE_SHORT and no more than CACHE_LONG after the reply before, on the same
+    /// priced model, with no compaction between): what of its prompt the reply before had left in
+    /// the cache, and whether its record is the 1-hour cache's (the thread's cache writes are
+    /// kept an hour; where no reply says, it read all of that) or the 5-minute one's.
+    fn step(&mut self, r: &Reply) -> Option<(u64, bool)> {
+        let (cached, at) = (r.tok[1] + r.tok[2], seconds(&r.ts));
+        let pause = match (self.at, at) {
+            (Some(a), Some(b)) => b - a,
+            _ => 0,
+        };
+        let kept = self.cached.min(cached);
+        let apart = self.n > 0 && !r.fresh && r.model.is_some() && self.model == r.model && pause > CACHE_SHORT && pause <= CACHE_LONG && kept > 0;
+        let gap = apart.then(|| (kept, self.hour.unwrap_or(r.tok[2] >= kept)));
+        // (kept an hour: all of what it wrote; a reply that writes a dropped chat again may keep
+        // the chat's start an hour and the rest 5 minutes)
+        if self.n > 0 && r.tok[1] > 0 {
+            self.hour = Some(r.hour >= r.tok[1]);
+        }
+        self.n += 1;
+        (self.at, self.cached, self.model) = (at, cached, r.model);
+        gap
+    }
+}
+
 /// One chat being counted, a file at a time; each reply once by its message id. A chat Claude Code
 /// kept of one of fewer's own runs (`own`) is Fewer's agents' work, not the person's chat; a
 /// `fewer workflow` run's (`flow`) has its own session's replies at their own price in the model
@@ -818,16 +1071,34 @@ impl<'a> ChatCount<'a> {
         };
         let (mut times, mut got) = (Vec::new(), false);
         let mut sides: HashMap<String, (usize, Vec<(i64, bool)>)> = HashMap::new();
+        // (the person's own chat: its own thread's replies in turn, for the cache's lifetime, in
+        // the window or not, as the reply before one in the window may be before it; and its
+        // first reply, the chat's start)
+        let person = helper.is_none() && !self.own;
+        let mut thread = Thread::default();
+        let mut start: Option<u64> = None;
         for id in &fr.order {
+            let Some(r) = fr.replies.get(id) else { continue };
+            let own_thread = person && !r.side;
+            let first = own_thread && thread.n == 0;
+            let gap = if own_thread { thread.step(r) } else { None };
             if !self.seen.insert(id.clone()) {
                 continue;
             }
-            let Some(r) = fr.replies.get(id) else { continue };
             if r.ts.is_empty() || r.ts.as_str() < since {
                 continue;
             }
             self.any = true;
             self.long |= add_reply(&mut self.t, r);
+            self.t.cache.reply(r);
+            if own_thread {
+                self.t.gaps.reply(r, gap);
+                if first {
+                    start = Some(r.tok[0] + r.tok[1] + r.tok[2]);
+                } else if r.tok[1] > 0 {
+                    self.t.gaps.wrote[usize::from(r.hour >= r.tok[1])] += r.tok[1];
+                }
+            }
             let at = seconds(&r.ts);
             let (k, moves) = match &r.agent {
                 Some((agent, ty)) => {
@@ -857,6 +1128,23 @@ impl<'a> ChatCount<'a> {
         for (_, (k, at)) in sides {
             self.t.agent_count[k] += u64::from(!self.own);
             stretches(at, &mut self.t.spans);
+        }
+        // (what the person's own chat's record says of the tools it loads: those its first
+        // request sent whole; else that tools were deferred; else nothing, and its start's size
+        // is all there is)
+        if person {
+            match fr.shape {
+                Some((tools, chars)) => {
+                    self.t.tools.told += 1;
+                    if tools >= MCP_MANY {
+                        self.t.tools.many += 1;
+                        self.t.tools.tools += tools;
+                        self.t.tools.chars += chars;
+                    }
+                }
+                None if fr.deferred => self.t.tools.deferred += 1,
+                None => self.t.tools.starts.extend(start),
+            }
         }
         self.t.messages += fr.messages;
         self.t.shortened += fr.shortened;
@@ -2376,14 +2664,20 @@ fn priced(model: &str) -> Option<usize> {
     PRICES.iter().position(|p| model.strip_prefix(p.id).is_some_and(|rest| rest.is_empty() || (rest.len() == 9 && rest.starts_with('-') && rest[1..].bytes().all(|b| b.is_ascii_digit()))))
 }
 
+/// A model's list prices for one reply, by its tokens (input, cache writes, cache reads, output):
+/// a prompt (input and cache) past the model's long size at its prices there, every kind.
+fn rates_at(p: &Price, tok: [u64; 4]) -> Rates {
+    match p.long {
+        Some((past, long)) if tok[0] + tok[1] + tok[2] > past => long,
+        _ => p.rates,
+    }
+}
+
 /// What one reply cost at a model's list prices, in dollars: its tokens by kind (input, cache
 /// writes, cache reads, output), `hour` of its cache writes kept an hour (the rest 5 minutes); a
 /// prompt (input and cache) past the model's long size at its prices there, every kind.
 fn cost(p: &Price, tok: [u64; 4], hour: u64) -> f64 {
-    let r = match p.long {
-        Some((past, long)) if tok[0] + tok[1] + tok[2] > past => long,
-        _ => p.rates,
-    };
+    let r = rates_at(p, tok);
     let hour = hour.min(tok[1]);
     (tok[0] as f64 * r.input + (tok[1] - hour) as f64 * r.write + hour as f64 * r.write_hour + tok[2] as f64 * r.read + tok[3] as f64 * r.output) / 1e6
 }
@@ -2439,7 +2733,6 @@ impl Totals {
     /// the benchmark's models would cost less than they did (they all ran on the cheapest already,
     /// or the rest is work no setting moves).
     pub fn model_est(&self) -> Option<ModelEst> {
-        let units = |d: f64| (d.max(0.0) * 10_000.0).round() as u64;
         let mut ran: Vec<(usize, u64, u64)> = (0..PRICED).filter(|&m| self.model_tokens[m] > 0).map(|m| (m, self.model_tokens[m], units(self.model_cost[m]))).collect();
         ran.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
         let now = ran.iter().map(|r| r.2).sum::<u64>();
@@ -2534,6 +2827,223 @@ fn models_line(e: &ModelEst, set: &str, force: bool) -> String {
         (false, false) => format!("To try {}: \"CLAUDE_CODE_SUBAGENT_MODEL\": \"{}\" and \"CLAUDE_CODE_SUBAGENT_MODEL_FORCE\": \"1\" in the \"env\" of Claude Code's settings.json (the second moves Explore, Plan and the helpers given a model of their own too).", pick.name, pick.id),
     };
     format!("  Helpers and workflows on another model, at API list prices ({PRICES_AS_OF}): about {} as they ran ({}{left}), {}.{stays} Answers may differ. On a Claude plan, a smaller model also uses less of its limits. {try_it}\n", dollars(e.now), and_list(&names), and_list(&less))
+}
+
+// ---------------------------------------------------------------------------- the three reports
+
+/// Dollars in hundredths of a cent, as the estimates count amounts.
+fn units(d: f64) -> u64 {
+    (d.max(0.0) * 10_000.0).round() as u64
+}
+
+/// The MCP tools a chat's first request must send whole for the tool search report to speak of
+/// the chat: a few that a person keeps loaded on purpose (a server's alwaysLoad) are not many.
+const MCP_MANY: u64 = 10;
+
+/// A chat's start (its first reply's prompt, input and cache) from which on the tool search
+/// report speaks where the chats' records do not name their tools: room for what Claude Code
+/// itself takes for many MCP tools (ENABLE_TOOL_SEARCH=auto: definitions of 10% of the context
+/// window, 20,000 tokens of 200,000) on top of a start with none (about 10,000 tokens: Claude
+/// Code 2.1.332 alone, against a made-up API).
+const START_LARGE: u64 = 30_000;
+
+/// How Claude Code's tool search is turned on, as its documentation says it (read 2026-12-09:
+/// https://code.claude.com/docs/en/mcp#configure-tool-search and
+/// https://code.claude.com/docs/en/env-vars, ENABLE_TOOL_SEARCH). It is on by default ("MCP tools
+/// are deferred and discovered on demand"); ENABLE_TOOL_SEARCH `false` loads all tools upfront,
+/// `auto` those that total under 10% of the context window, and the value may go in
+/// settings.json's "env"; CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS keeps it off whatever
+/// ENABLE_TOOL_SEARCH says; a deny rule for ToolSearch loads the MCP tools upfront; a server's
+/// alwaysLoad loads its tools whatever the setting. Fewer sets none of them.
+const TOOL_SEARCH_ON: &str = "To turn it on: \"ENABLE_TOOL_SEARCH\": \"true\" in the \"env\" of Claude Code's settings.json (it stays off while CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS is set, ToolSearch is denied, or a server has alwaysLoad).";
+
+/// What tool search does, in the report's words.
+const TOOL_SEARCH_DOES: &str = "Claude Code's tool search would keep them out of the start, loading a tool only when it is needed.";
+
+/// The Claude Code setting for the main conversation's cache lifetime, as its documentation says
+/// it (read 2026-12-09: https://code.claude.com/docs/en/prompt-caching#cache-lifetime and
+/// https://code.claude.com/docs/en/settings-reference#promptcachettl): a key of settings.json,
+/// "5m" or "1h", from Claude Code 2.1.242 on. Unset, the main conversation gets an hour on a
+/// Claude subscription within its plan's usage, and 5 minutes with usage credits, an API key or
+/// a cloud provider. Fewer does not set it.
+const CACHE_TTL_KEY: &str = "promptCacheTtl";
+
+/// The cache report: the tokens the replies read from the prompt cache, wrote to it and read as
+/// plain input; what each cost (`cost`, in that order) and what the cache reads would have cost
+/// as plain input, in hundredths of a cent; and the tokens in no dollars (a model with no price).
+#[derive(Clone, Debug, PartialEq)]
+pub struct CacheReport {
+    pub read: u64,
+    pub written: u64,
+    pub plain: u64,
+    pub cost: [u64; 3],
+    pub as_plain: u64,
+    pub unpriced: u64,
+}
+
+impl CacheReport {
+    fn total(&self) -> u64 {
+        self.read + self.written + self.plain
+    }
+
+    /// The part read from the cache, in whole percent (a half goes up).
+    pub fn pct(&self) -> u64 {
+        (self.read * 100 + self.total() / 2) / self.total().max(1)
+    }
+
+    fn line(&self) -> String {
+        let total = self.total();
+        let part = if self.read == 0 { "0%".to_string() } else { share(self.read, total) };
+        let mut out = format!("  The cache: of the {} tokens your chats read, {} ({part}) came from the prompt cache, {} were written to it and {} were plain input.", human(total), human(self.read), human(self.written), human(self.plain));
+        if self.unpriced < total {
+            let left = if self.unpriced > 0 { format!("; left out: {} tokens on a model with no list price here", human(self.unpriced)) } else { String::new() };
+            // (no tokens of a kind: "$0", not "under $0.01")
+            let usd = |units: u64| if units == 0 { "$0".to_string() } else { dollars(units) };
+            out.push_str(&format!(
+                " At API list prices ({PRICES_AS_OF}), about: {} for the cache reads ({} had they been plain input), {} for the cache writes and {} for the plain input{left}.",
+                usd(self.cost[0]),
+                usd(self.as_plain),
+                usd(self.cost[1]),
+                usd(self.cost[2])
+            ));
+        }
+        out.push('\n');
+        out
+    }
+
+    fn json(&self) -> Json {
+        let cents = Json::o(vec![("read", cents_json(self.cost[0])), ("written", cents_json(self.cost[1])), ("plain", cents_json(self.cost[2])), ("readAsPlain", cents_json(self.as_plain))]);
+        Json::o(vec![("read", Json::from(self.read)), ("written", Json::from(self.written)), ("plain", Json::from(self.plain)), ("hitPercent", Json::from(self.pct())), ("cents", cents), ("unpriced", Json::from(self.unpriced))])
+    }
+}
+
+/// The tool search report. `Told`: by the chats' own records: in `chats` of the `of` whose record
+/// names their tools, MCP_MANY or more MCP tools load in full at the start, about `tools` a chat,
+/// their definitions about `tokens` (characters/4). `Start`: no record names the tools; a new
+/// chat starts at this many tokens (the median first reply's prompt), START_LARGE or more.
+#[derive(Clone, Debug, PartialEq)]
+pub enum ToolsReport {
+    Told { chats: u64, of: u64, tools: u64, tokens: u64 },
+    Start(u64),
+}
+
+impl ToolsReport {
+    fn line(&self) -> String {
+        match self {
+            ToolsReport::Told { chats, of, tools, tokens } => {
+                format!("  Tool search: in {chats} of {}, about {tools} MCP tools load in full at the start: about {} tokens that every reply reads again. {TOOL_SEARCH_DOES} {TOOL_SEARCH_ON}\n", words(*of, "chat"), human(*tokens))
+            }
+            ToolsReport::Start(start) => {
+                format!("  Tool search: a new chat starts at {} tokens, and your chats' records do not name the tools it loads. If many MCP tools load there: {TOOL_SEARCH_DOES} {TOOL_SEARCH_ON}\n", group(*start))
+            }
+        }
+    }
+
+    fn json(&self) -> Json {
+        match self {
+            ToolsReport::Told { chats, of, tools, tokens } => Json::o(vec![("told", Json::Bool(true)), ("chats", Json::from(*chats)), ("of", Json::from(*of)), ("tools", Json::from(*tools)), ("tokens", Json::from(*tokens))]),
+            ToolsReport::Start(start) => Json::o(vec![("told", Json::Bool(false)), ("start", Json::from(*start))]),
+        }
+    }
+}
+
+/// The cache-time report: the replies that came after a pause only the 1-hour cache outlasts and
+/// their tokens (written again with the 5-minute cache, read with the 1-hour one); the chats' own
+/// cache writes and reads with the 5-minute cache and with the 1-hour one, in hundredths of a
+/// cent; and which of the two the chats use now (Some(true): the 1-hour cache; None: their
+/// records do not say).
+#[derive(Clone, Debug, PartialEq)]
+pub struct TimeReport {
+    pub replies: u64,
+    pub tokens: u64,
+    pub five: u64,
+    pub hour: u64,
+    pub now: Option<bool>,
+}
+
+impl TimeReport {
+    /// Whether the 1-hour cache is the cheaper one.
+    pub fn hour_cheaper(&self) -> bool {
+        self.hour < self.five
+    }
+
+    fn line(&self) -> String {
+        let hour = self.hour_cheaper();
+        let (cheap, other, ttl) = if hour { ("1-hour", "5-minute", "1h") } else { ("5-minute", "1-hour", "5m") };
+        let advice = match self.now {
+            Some(now) if now == hour => format!("The {cheap} cache is cheaper for you, and your chats use it now."),
+            Some(_) => format!("The {cheap} cache is cheaper for you; your chats use the {other} one now. To switch: \"{CACHE_TTL_KEY}\": \"{ttl}\" in Claude Code's settings.json (Claude Code 2.1.242 or later)."),
+            None => format!("The {cheap} cache is cheaper for you: \"{CACHE_TTL_KEY}\": \"{ttl}\" in Claude Code's settings.json sets it (Claude Code 2.1.242 or later)."),
+        };
+        format!(
+            "  Cache time: {} came 5 to 60 minutes after the reply before. By then the 5-minute cache has dropped the chat and writes it again ({} tokens); the 1-hour cache still holds it, and charges more for every write. Your chats' cache writes and reads, at API list prices ({PRICES_AS_OF}): about {} with the 5-minute cache, {} with the 1-hour one. {advice}\n",
+            words(self.replies, "reply"),
+            human(self.tokens),
+            dollars(self.five),
+            dollars(self.hour)
+        )
+    }
+
+    fn json(&self) -> Json {
+        let ttl = |hour: bool| if hour { "1h" } else { "5m" };
+        let cents = Json::o(vec![("fiveMinutes", cents_json(self.five)), ("oneHour", cents_json(self.hour))]);
+        Json::o(vec![("replies", Json::from(self.replies)), ("tokens", Json::from(self.tokens)), ("cents", cents), ("cheaper", ttl(self.hour_cheaper()).into()), ("now", self.now.map_or("", ttl).into())])
+    }
+}
+
+impl Totals {
+    /// The cache report, or None when the replies read no tokens.
+    pub fn cache_report(&self) -> Option<CacheReport> {
+        let [plain, written, read] = self.cache.tok;
+        let c = &self.cache;
+        (plain + written + read > 0).then(|| CacheReport { read, written, plain, cost: [units(c.cost[2]), units(c.cost[1]), units(c.cost[0])], as_plain: units(c.as_plain), unpriced: c.unpriced })
+    }
+
+    /// The tool search report, or None: no chat's record shows MCP_MANY MCP tools sent whole, and
+    /// either one names its tools or shows tools deferred (so it is known), or a new chat starts
+    /// under START_LARGE.
+    pub fn tools_report(&self) -> Option<ToolsReport> {
+        let t = &self.tools;
+        if t.many > 0 {
+            let each = |n: u64| (n + t.many / 2) / t.many;
+            return Some(ToolsReport::Told { chats: t.many, of: t.told, tools: each(t.tools), tokens: each(t.chars / 4) });
+        }
+        if t.told > 0 || t.deferred > 0 {
+            return None;
+        }
+        // (the median as the token card takes it: "a new chat starts at")
+        let mut starts = t.starts.clone();
+        starts.sort_unstable();
+        starts.get(starts.len() / 2).copied().filter(|&s| s >= START_LARGE).map(ToolsReport::Start)
+    }
+
+    /// The cache-time report, or None: no reply came after a pause only the 1-hour cache
+    /// outlasts, or the two ways cost the same as they are said.
+    pub fn time_report(&self) -> Option<TimeReport> {
+        let g = &self.gaps;
+        let (five, hour) = (units(g.cost[0]), units(g.cost[1]));
+        let now = match g.wrote[1].cmp(&g.wrote[0]) {
+            std::cmp::Ordering::Greater => Some(true),
+            std::cmp::Ordering::Less => Some(false),
+            std::cmp::Ordering::Equal => None,
+        };
+        (g.replies > 0 && dollars(five) != dollars(hour)).then_some(TimeReport { replies: g.replies, tokens: g.tokens, five, hour, now })
+    }
+
+    /// The reports' lines for the summary: those with something to say.
+    fn report_lines(&self) -> Vec<String> {
+        [self.cache_report().map(|r| r.line()), self.tools_report().map(|r| r.line()), self.time_report().map(|r| r.line())].into_iter().flatten().collect()
+    }
+
+    /// The reports' block in the map's data (`cache`, `toolSearch`, `cacheTime`: numbers and ids
+    /// only, each only when it has something to say), or None when none has.
+    fn reports_json(&self) -> Option<Json> {
+        let blocks: Vec<(&str, Json)> = [("cache", self.cache_report().map(|r| r.json())), ("toolSearch", self.tools_report().map(|r| r.json())), ("cacheTime", self.time_report().map(|r| r.json()))]
+            .into_iter()
+            .filter_map(|(k, v)| v.map(|v| (k, v)))
+            .collect();
+        (!blocks.is_empty()).then(|| Json::o(blocks))
+    }
 }
 
 // ---------------------------------------------------------------------------- the map
@@ -2645,8 +3155,10 @@ impl Map {
         e
     }
 
-    /// The map's data, as the contract says it: the model estimate's block last, only when there is
-    /// one (the contract's version 1 all the same: a page that does not know it passes it over).
+    /// The map's data, as the contract says it: the model estimate's block after it, only when
+    /// there is one, then the three reports' block (`reports`), only when one of them has
+    /// something to say (the contract's version 1 all the same: a page that does not know a block
+    /// passes it over).
     /// Each activity with its tokens without Fewer (`before`: its tokens and what was saved in it)
     /// and whether they are exact (`exact`), for the page's rings: a page of before passes them over.
     pub fn json(&self) -> Json {
@@ -2687,6 +3199,7 @@ impl Map {
             ("agents", self.agents_json(saved.iter().sum())),
         ];
         fields.extend(self.t.model_est().map(|e| ("models", models_json(&e, self))));
+        fields.extend(self.t.reports_json().map(|r| ("reports", r)));
         Json::o(fields)
     }
 
@@ -2704,7 +3217,8 @@ impl Map {
     /// The summary in the terminal: the total, the biggest activities with their share, what
     /// Fewer saved, each switch that could save more with its tokens, and apart from them, after a
     /// blank line (no saving of Fewer's), the helpers on another model (the model estimate's line,
-    /// when there is one).
+    /// when there is one), then the three reports (the cache, tool search, cache time), each a
+    /// line when it has something to say.
     pub fn summary(&self) -> String {
         let days = if self.days == 1 { "day".to_string() } else { format!("{} days", self.days) };
         let mut out = format!("Your Claude Code chats of the last {days}, on this computer:\n");
@@ -2741,9 +3255,15 @@ impl Map {
                 out.push_str(&format!("    {}: about {} tokens in {days} ({})\n", switch_name(s.id), human(s.total()), s.detail));
             }
         }
-        if let Some(e) = self.t.model_est() {
+        let (est, reports) = (self.t.model_est(), self.t.report_lines());
+        if est.is_some() || !reports.is_empty() {
             out.push('\n');
+        }
+        if let Some(e) = est {
             out.push_str(&models_line(&e, self.set_model, self.set_force));
+        }
+        for l in &reports {
+            out.push_str(l);
         }
         out
     }
@@ -4247,5 +4767,354 @@ mod tests {
         // (at the floor, 10 cents on Opus 5.5: shown)
         let floor = count("models-floor", &[main, reply_on("claude-opus-5-5", "o1", ts, true, [0, 0, 0, 5_000], 0)], since, &Runs::default());
         assert_eq!(floor.model_est().map(|e| (e.now, e.on)), Some((FLOOR, [2_000, 1_000, 500, 25])));
+    }
+
+    // ------------------------------------------------------------------------ the three reports
+
+    const SINCE: &str = "2026-11-01T00:00:00";
+
+    #[test]
+    fn the_cache_in_tokens_and_dollars() {
+        // the chat on Opus 5.5: its start written to the cache for an hour, then a reply that
+        // reads it; a reply on a model the table does not know; a helper on Sonnet 5.5
+        let main = [
+            said("2026-11-25T10:00:00Z", "go"),
+            reply_on("claude-opus-5-5", "m1", "2026-11-25T10:00:05Z", false, [1_000, 40_000, 0, 500], 40_000),
+            reply_on("claude-opus-5-5", "m2", "2026-11-25T10:00:15Z", false, [2_000, 10_000, 400_000, 300], 0),
+            reply_on("claude-opus-4-7", "m3", "2026-11-25T10:00:25Z", false, [100, 200, 300, 400], 0),
+        ]
+        .concat();
+        let helper = reply_on("claude-sonnet-5-5", "h1", "2026-11-25T10:00:10Z", true, [500, 20_000, 100_000, 100], 0);
+        let t = count("cache", &[main, helper], SINCE, &Runs::default());
+        // (plain input, written, read; with the replies' output they are the map's tokens)
+        assert_eq!((t.cache.tok, t.cache.unpriced), ([3_600, 70_200, 500_300], 600));
+        assert_eq!(t.cache.tok.iter().sum::<u64>() + 500 + 300 + 400 + 100, t.total());
+        // (Opus 5.5: $4 a million tokens in, $8 written for an hour, $5 for 5 minutes, $0.20
+        // read; Sonnet 5.5: $2, $2.50 and $0.10. The reads: $0.08 + $0.01, and as plain input
+        // $1.60 + $0.20; the writes: $0.32 + $0.05 + $0.05; the plain input: $0.012 + $0.001; in
+        // hundredths of a cent)
+        let r = t.cache_report().unwrap();
+        assert_eq!(r, CacheReport { read: 500_300, written: 70_200, plain: 3_600, cost: [900, 4_200, 130], as_plain: 18_000, unpriced: 600 });
+        assert_eq!(r.pct(), 87);
+        assert_eq!(
+            r.line(),
+            "  The cache: of the 574K tokens your chats read, 500K (87%) came from the prompt cache, 70K were written to it and 3,600 were plain input. At API list prices (December 2026), about: $0.09 for the cache reads ($1.80 had they been plain input), $0.42 for the cache writes and $0.01 for the plain input; left out: 600 tokens on a model with no list price here.\n"
+        );
+        assert_eq!(r.json().to_string(), r#"{"read":500300,"written":70200,"plain":3600,"hitPercent":87,"cents":{"read":9,"written":42,"plain":1.3,"readAsPlain":180},"unpriced":600}"#);
+        // nothing read: no report
+        assert_eq!(Totals::default().cache_report(), None);
+        // no cache at all: said so, "$0" for what has no tokens; nothing left out, not said
+        let plain = count("cache-plain", &[reply_on("claude-opus-5-5", "p1", "2026-11-25T10:00:05Z", false, [5_000, 0, 0, 100], 0)], SINCE, &Runs::default());
+        assert_eq!(
+            plain.cache_report().unwrap().line(),
+            "  The cache: of the 5,000 tokens your chats read, 0 (0%) came from the prompt cache, 0 were written to it and 5,000 were plain input. At API list prices (December 2026), about: $0 for the cache reads ($0 had they been plain input), $0 for the cache writes and $0.02 for the plain input.\n"
+        );
+        // a little from the cache: "<1%", 0 in the data
+        let little = count("cache-little", &[reply_on("claude-opus-5-5", "p1", "2026-11-25T10:00:05Z", false, [9_000, 960, 40, 100], 0)], SINCE, &Runs::default());
+        let r = little.cache_report().unwrap();
+        assert!(r.line().starts_with("  The cache: of the 10K tokens your chats read, 40 (<1%) came from the prompt cache, 960 were written to it and 9,000 were plain input. "), "{}", r.line());
+        assert_eq!(r.pct(), 0);
+        // every reply on a model with no list price: the tokens alone
+        let other = count("cache-other", &[reply_on("claude-opus-4-7", "o1", "2026-11-25T10:00:05Z", false, [100, 200, 700, 5], 0)], SINCE, &Runs::default());
+        let r = other.cache_report().unwrap();
+        assert_eq!(r.line(), "  The cache: of the 1,000 tokens your chats read, 700 (70%) came from the prompt cache, 200 were written to it and 100 were plain input.\n");
+        assert_eq!(r.json().to_string(), r#"{"read":700,"written":200,"plain":100,"hitPercent":70,"cents":{"read":0,"written":0,"plain":0,"readAsPlain":0},"unpriced":1000}"#);
+        // a prompt past Haiku 5.5's 100K tokens: every kind at its dearer price there
+        let long = count("cache-long", &[reply_on("claude-haiku-5-5", "l1", "2026-11-25T10:00:05Z", false, [1_000, 9_000, 90_001, 3_000], 0)], SINCE, &Runs::default());
+        assert!((long.cache.cost[0] - 0.000_5).abs() < 1e-12 && (long.cache.cost[1] - 0.005_625).abs() < 1e-12 && (long.cache.cost[2] - 0.004_500_05).abs() < 1e-12 && (long.cache.as_plain - 0.045_000_5).abs() < 1e-12, "{:?}", long.cache);
+        // a reply from before the window is not counted
+        let old = count("cache-old", &[reply_on("claude-opus-5-5", "x1", "2026-10-25T10:00:05Z", false, [5_000, 0, 0, 100], 0)], SINCE, &Runs::default());
+        assert_eq!(old.cache_report(), None);
+    }
+
+    /// The tools a request sent whole, as Claude Code 2.1.332 writes them into a chat's own file.
+    fn shape(ts: &str, tools: &[Json]) -> String {
+        let shape = Json::o(vec![("system", Json::Arr(Vec::new())), ("tools", Json::Arr(tools.to_vec()))]);
+        line(Json::o(vec![("type", "api-request-shape".into()), ("sessionId", "s".into()), ("shapeHash", "h".into()), ("timestamp", ts.into()), ("version", "2.1.332".into()), ("shape", shape)]))
+    }
+
+    /// One tool's definition as that line holds it (117 characters for a name of 19).
+    fn tool_def(name: &str) -> Json {
+        Json::o(vec![("name", name.into()), ("description", "It does a made-up thing for the test.".into()), ("input_schema", Json::o(vec![("type", "object".into())]))])
+    }
+
+    /// Tools deferred, as Claude Code writes them into a chat's own file while tool search works.
+    fn deferred(ts: &str, names: &[&str]) -> String {
+        let delta = Json::o(vec![("type", "deferred_tools_delta".into()), ("addedNames", Json::Arr(names.iter().map(|n| (*n).into()).collect()))]);
+        line(Json::o(vec![("type", "attachment".into()), ("timestamp", ts.into()), ("isSidechain", Json::Bool(false)), ("attachment", delta)]))
+    }
+
+    #[test]
+    fn tool_search_when_many_mcp_tools_load() {
+        let ts = "2026-11-25T10:00:00Z";
+        // a chat that starts at `n` tokens (its first reply's prompt), then one more reply
+        let chat = |n: u64| [said(ts, "go"), reply("m1", "2026-11-25T10:00:05Z", false, [10, n - 10, 0, 50], vec![]), reply("m2", "2026-11-25T10:00:15Z", false, [10, 100, n - 10, 50], vec![])].concat();
+        let own = [tool_def("Bash"), tool_def("Read")];
+        let mcp: Vec<Json> = (1..=12).map(|i| tool_def(&format!("mcp__probe__tool_{i:02}"))).collect();
+        let with = |tools: &[Json]| [own.to_vec(), tools.to_vec()].concat();
+        let one = |name: &str, files: &[String]| count(&format!("tools-{name}"), files, SINCE, &Runs::default());
+        // no MCP tools: the record names the tools, none of an MCP server; no report
+        let none = one("none", &[[shape(ts, &own), chat(40_000)].concat()]);
+        assert_eq!(none.tools, ToolsLoaded { told: 1, ..ToolsLoaded::default() });
+        assert_eq!(none.tools_report(), None);
+        // a few MCP tools (3, as a server's alwaysLoad keeps): not many
+        let few = one("few", &[[shape(ts, &with(&mcp[..3])), chat(40_000)].concat()]);
+        assert_eq!((few.tools.clone(), few.tools_report()), (ToolsLoaded { told: 1, ..ToolsLoaded::default() }, None));
+        // 12 MCP tools sent whole with the first request: their definitions' 1,404 characters,
+        // about 351 tokens
+        let many = one("many", &[[shape(ts, &with(&mcp)), chat(40_000)].concat()]);
+        assert_eq!(many.tools, ToolsLoaded { told: 1, many: 1, tools: 12, chars: 12 * 117, ..ToolsLoaded::default() });
+        let r = many.tools_report().unwrap();
+        assert_eq!(r, ToolsReport::Told { chats: 1, of: 1, tools: 12, tokens: 351 });
+        let does = "Claude Code's tool search would keep them out of the start, loading a tool only when it is needed. To turn it on: \"ENABLE_TOOL_SEARCH\": \"true\" in the \"env\" of Claude Code's settings.json (it stays off while CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS is set, ToolSearch is denied, or a server has alwaysLoad).\n";
+        assert_eq!(r.line(), format!("  Tool search: in 1 of 1 chat, about 12 MCP tools load in full at the start: about 351 tokens that every reply reads again. {does}"));
+        assert_eq!(r.json().to_string(), r#"{"told":true,"chats":1,"of":1,"tools":12,"tokens":351}"#);
+        // among other chats: in how many of those whose record names their tools; a chat whose
+        // record names none is not one of them
+        let untold = one("untold", &[chat(45_000)]);
+        assert_eq!(untold.tools, ToolsLoaded { starts: vec![45_000], ..ToolsLoaded::default() });
+        let mut all = Totals::default();
+        for t in [&none, &few, &many, &untold] {
+            all.add(t);
+        }
+        assert_eq!(all.tools, ToolsLoaded { told: 3, many: 1, tools: 12, chars: 1_404, deferred: 0, starts: vec![45_000] });
+        assert_eq!(all.tools_report().unwrap().line(), format!("  Tool search: in 1 of 3 chats, about 12 MCP tools load in full at the start: about 351 tokens that every reply reads again. {does}"));
+        // two such chats, 12 and 20 tools: a chat's average
+        let more: Vec<Json> = (1..=20).map(|i| tool_def(&format!("mcp__other__tool_{i:02}"))).collect();
+        let mut two = one("more", &[[shape(ts, &with(&more)), chat(60_000)].concat()]);
+        two.add(&many);
+        assert_eq!(two.tools_report(), Some(ToolsReport::Told { chats: 2, of: 2, tools: 16, tokens: 468 }));
+        // the first request's tools: one that tool search loaded later is not the start's
+        let later = one("later", &[[shape(ts, &own), chat(40_000), shape("2026-11-25T10:01:00Z", &with(&mcp))].concat()]);
+        assert_eq!((later.tools.told, later.tools.many), (1, 0));
+        // (a line that names no tool is passed over; a tool marked deferred is not sent whole)
+        let empty = one("empty", &[[shape(ts, &[]), shape(ts, &with(&mcp)), chat(40_000)].concat()]);
+        assert_eq!((empty.tools.told, empty.tools.many, empty.tools.tools), (1, 1, 12));
+        let marked: Vec<Json> = mcp.iter().map(|t| Json::o(vec![("name", t.get("name").unwrap().clone()), ("defer_loading", Json::Bool(true))])).collect();
+        let waits = one("marked", &[[shape(ts, &with(&marked)), chat(40_000)].concat()]);
+        assert_eq!((waits.tools.told, waits.tools.many), (1, 0));
+        // a helper's own file is not the chat's: its tools are not counted
+        let helper = one("helper", &[chat(45_000), [shape(ts, &with(&mcp)), reply("h1", "2026-11-25T10:00:07Z", true, [1, 2, 3, 4], vec![])].concat()]);
+        assert_eq!(helper.tools, ToolsLoaded { starts: vec![45_000], ..ToolsLoaded::default() });
+        // no record names the tools: the advice on the size of the start alone, said so; the
+        // median chat's start, as the token card takes it, of 30,000 tokens or more
+        let r = untold.tools_report().unwrap();
+        assert_eq!(r, ToolsReport::Start(45_000));
+        assert_eq!(r.line(), format!("  Tool search: a new chat starts at 45,000 tokens, and your chats' records do not name the tools it loads. If many MCP tools load there: {does}"));
+        assert_eq!(r.json().to_string(), r#"{"told":false,"start":45000}"#);
+        let small = one("small", &[chat(20_000)]);
+        assert_eq!(small.tools_report(), None);
+        let mut three = one("big", &[chat(50_000)]);
+        three.add(&small);
+        three.add(&untold);
+        assert_eq!(three.tools_report(), Some(ToolsReport::Start(45_000)));
+        assert_eq!(one("at", &[chat(START_LARGE)]).tools_report(), Some(ToolsReport::Start(30_000)));
+        assert_eq!(one("under", &[chat(START_LARGE - 1)]).tools_report(), None);
+        // a record that shows tools deferred: tool search is at work, nothing to say, whatever
+        // the starts; nor when another chat's record names its tools
+        let works = one("deferred", &[[deferred(ts, &["WebFetch", "mcp__probe__tool_01"]), chat(45_000)].concat()]);
+        assert_eq!(works.tools, ToolsLoaded { deferred: 1, ..ToolsLoaded::default() });
+        let mut mixed = untold.clone();
+        mixed.add(&works);
+        assert_eq!(mixed.tools_report(), None);
+        let mut known = untold.clone();
+        known.add(&none);
+        assert_eq!(known.tools_report(), None);
+        // a chat begun before the window: its start is not one of the window's
+        let old = [said("2026-10-25T10:00:00Z", "go"), reply("m1", "2026-10-25T10:00:05Z", false, [10, 44_990, 0, 50], vec![]), reply("m2", "2026-11-25T10:00:15Z", false, [10, 100, 44_990, 50], vec![])].concat();
+        assert_eq!(one("old", &[old]).tools, ToolsLoaded::default());
+    }
+
+    #[test]
+    fn cache_time_by_the_persons_own_pauses() {
+        let opus = "claude-opus-5-5";
+        let at = |t: &str| format!("2026-11-25T{t}Z");
+        let one = |name: &str, files: &[String]| count(&format!("time-{name}"), files, SINCE, &Runs::default());
+        // a person on the 5-minute cache who comes back every 10 minutes: each reply writes the
+        // whole chat to the cache again (Opus 5.5: $5 a million tokens written for 5 minutes, $8
+        // for an hour, $0.20 read)
+        let five = [
+            said(&at("10:00:00"), "go"),
+            reply_on(opus, "m1", &at("10:00:00"), false, [10, 30_000, 0, 100], 0),
+            reply_on(opus, "m2", &at("10:10:00"), false, [10, 31_000, 0, 100], 0),
+            reply_on(opus, "m3", &at("10:20:00"), false, [10, 32_000, 0, 100], 0),
+            reply_on(opus, "m4", &at("10:30:00"), false, [10, 33_000, 0, 100], 0),
+        ]
+        .concat();
+        let t = one("five", &[five]);
+        // (as recorded, the 5-minute way: 126,000 tokens written, $0.63; with the 1-hour cache
+        // 33,000 written, $0.264, and the 93,000 the replies before had left there read, $0.0186)
+        assert_eq!(t.gaps.replies, 3);
+        assert_eq!(t.gaps.tokens, 30_000 + 31_000 + 32_000);
+        assert!((t.gaps.cost[0] - 0.63).abs() < 1e-12 && (t.gaps.cost[1] - 0.2826).abs() < 1e-12, "{:?}", t.gaps);
+        assert_eq!(t.gaps.wrote, [96_000, 0]);
+        let r = t.time_report().unwrap();
+        assert_eq!(r, TimeReport { replies: 3, tokens: 93_000, five: 6_300, hour: 2_826, now: Some(false) });
+        let said_so = |replies: &str, tokens: &str, amounts: &str, advice: &str| {
+            format!("  Cache time: {replies} came 5 to 60 minutes after the reply before. By then the 5-minute cache has dropped the chat and writes it again ({tokens} tokens); the 1-hour cache still holds it, and charges more for every write. Your chats' cache writes and reads, at API list prices (December 2026): about {amounts}. {advice}\n")
+        };
+        assert_eq!(
+            r.line(),
+            said_so("3 replies", "93K", "$0.63 with the 5-minute cache, $0.28 with the 1-hour one", "The 1-hour cache is cheaper for you; your chats use the 5-minute one now. To switch: \"promptCacheTtl\": \"1h\" in Claude Code's settings.json (Claude Code 2.1.242 or later).")
+        );
+        assert_eq!(r.json().to_string(), r#"{"replies":3,"tokens":93000,"cents":{"fiveMinutes":63,"oneHour":28.26},"cheaper":"1h","now":"5m"}"#);
+        // the same person on the 1-hour cache: each reply reads the chat; the same two amounts,
+        // the record now the 1-hour way
+        let hour = [
+            said(&at("10:00:00"), "go"),
+            reply_on(opus, "m1", &at("10:00:00"), false, [10, 30_000, 0, 100], 30_000),
+            reply_on(opus, "m2", &at("10:10:00"), false, [10, 1_000, 30_000, 100], 1_000),
+            reply_on(opus, "m3", &at("10:20:00"), false, [10, 1_000, 31_000, 100], 1_000),
+            reply_on(opus, "m4", &at("10:30:00"), false, [10, 1_000, 32_000, 100], 1_000),
+        ]
+        .concat();
+        let t = one("hour", &[hour]);
+        let r = t.time_report().unwrap();
+        assert_eq!(r, TimeReport { replies: 3, tokens: 93_000, five: 6_300, hour: 2_826, now: Some(true) });
+        assert_eq!(r.line(), said_so("3 replies", "93K", "$0.63 with the 5-minute cache, $0.28 with the 1-hour one", "The 1-hour cache is cheaper for you, and your chats use it now."));
+        assert_eq!(r.json().get("now").and_then(Json::str), Some("1h"));
+        // a person for whom the 1-hour cache costs more: one pause of 20 minutes in a chat that
+        // writes much (each write $8 a million tokens instead of $5), on the 1-hour cache now
+        let dear = |kept: bool| {
+            let k = |n: u64| if kept { n } else { 0 };
+            let back = if kept { reply_on(opus, "m3", &at("10:21:00"), false, [10, 2_000, 32_000, 100], 2_000) } else { reply_on(opus, "m3", &at("10:21:00"), false, [10, 34_000, 0, 100], 0) };
+            [
+                said(&at("10:00:00"), "go"),
+                reply_on(opus, "m1", &at("10:00:00"), false, [10, 30_000, 0, 100], k(30_000)),
+                reply_on(opus, "m2", &at("10:01:00"), false, [10, 2_000, 30_000, 100], k(2_000)),
+                back,
+                reply_on(opus, "m4", &at("10:22:00"), false, [10, 1_000, 34_000, 100], k(1_000)),
+                // (after more than an hour: written again either way)
+                reply_on(opus, "m5", &at("12:00:00"), false, [10, 35_000, 0, 100], k(35_000)),
+            ]
+            .concat()
+        };
+        let t = one("dear-hour", &[dear(true)]);
+        // (the 1-hour way, as recorded: 70,000 written, $0.56, and 96,000 read, $0.0192; with
+        // the 5-minute cache 102,000 written, $0.51, and 64,000 read, $0.0128)
+        let r = t.time_report().unwrap();
+        assert_eq!(r, TimeReport { replies: 1, tokens: 32_000, five: 5_228, hour: 5_792, now: Some(true) });
+        assert!(!r.hour_cheaper());
+        assert_eq!(
+            r.line(),
+            said_so("1 reply", "32K", "$0.52 with the 5-minute cache, $0.58 with the 1-hour one", "The 5-minute cache is cheaper for you; your chats use the 1-hour one now. To switch: \"promptCacheTtl\": \"5m\" in Claude Code's settings.json (Claude Code 2.1.242 or later).")
+        );
+        assert_eq!(r.json().to_string(), r#"{"replies":1,"tokens":32000,"cents":{"fiveMinutes":52.28,"oneHour":57.92},"cheaper":"5m","now":"1h"}"#);
+        // (the same person on the 5-minute cache: the same two amounts, nothing to change)
+        let r = one("dear-five", &[dear(false)]).time_report().unwrap();
+        assert_eq!(r, TimeReport { replies: 1, tokens: 32_000, five: 5_228, hour: 5_792, now: Some(false) });
+        assert!(r.line().ends_with("The 5-minute cache is cheaper for you, and your chats use it now.\n"), "{}", r.line());
+        // no long gaps: replies a minute apart, or only a pause of more than an hour: no report
+        let quick = [reply_on(opus, "m1", &at("10:00:00"), false, [10, 30_000, 0, 100], 0), reply_on(opus, "m2", &at("10:01:00"), false, [10, 1_000, 30_000, 100], 0), reply_on(opus, "m3", &at("12:00:00"), false, [10, 32_000, 0, 100], 0)].concat();
+        let t = one("quick", &[quick]);
+        assert_eq!((t.gaps.replies, t.gaps.tokens, t.time_report()), (0, 0, None));
+        assert!(t.gaps.cost[0] > 0.0 && t.gaps.wrote == [33_000, 0]);
+        assert_eq!(Totals::default().time_report(), None);
+        // more than 5 minutes, and no more than an hour
+        let pause = |name: &str, second: &str| one(name, &[[reply_on(opus, "m1", &at("10:00:00"), false, [10, 30_000, 0, 100], 0), reply_on(opus, "m2", &at(second), false, [10, 31_000, 0, 100], 0)].concat()]).gaps.replies;
+        assert_eq!((pause("p300", "10:05:00"), pause("p301", "10:05:01"), pause("p3600", "11:00:00"), pause("p3601", "11:00:01")), (0, 1, 1, 0));
+        // a compaction in the pause, or another model after it: the cache starts over either way
+        let pair = |second: String, between: String| [reply_on(opus, "m1", &at("10:00:00"), false, [10, 30_000, 0, 100], 0), between, second].concat();
+        let after = || reply_on(opus, "m2", &at("10:10:00"), false, [10, 31_000, 0, 100], 0);
+        assert_eq!(one("plain", &[pair(after(), String::new())]).gaps.replies, 1);
+        assert_eq!(one("compacted", &[pair(after(), compacted(&at("10:09:00")))]).gaps.replies, 0);
+        assert_eq!(one("model", &[pair(reply_on("claude-sonnet-5-5", "m2", &at("10:10:00"), false, [10, 31_000, 0, 100], 0), String::new())]).gaps.replies, 0);
+        // a model with no list price: not counted, in no dollars
+        let other = one("other", &[[reply_on("claude-opus-4-7", "m1", &at("10:00:00"), false, [10, 30_000, 0, 100], 0), reply_on("claude-opus-4-7", "m2", &at("10:10:00"), false, [10, 31_000, 0, 100], 0)].concat()]);
+        assert_eq!((other.gaps.replies, other.gaps.cost), (0, [0.0, 0.0]));
+        // a helper's own pauses are not the chat's (its lifetime has a setting of its own)
+        let helper = [reply_on(opus, "h1", &at("10:00:00"), true, [10, 30_000, 0, 100], 0), reply_on(opus, "h2", &at("10:10:00"), true, [10, 31_000, 0, 100], 0)].concat();
+        let t = one("helper", &[said(&at("10:00:00"), "go"), helper]);
+        assert_eq!((t.replies, t.gaps.clone()), (2, CacheTime::default()));
+        // the reply before may be from before the window: the pause is known all the same, and
+        // only the reply in the window is counted ($0.155 written again; $0.008 and $0.006)
+        let t = count("time-window", &[pair(after(), String::new())], "2026-11-25T10:05:00", &Runs::default());
+        assert_eq!((t.replies, t.gaps.replies, t.gaps.tokens), (1, 1, 30_000));
+        assert!((t.gaps.cost[0] - 0.155).abs() < 1e-12 && (t.gaps.cost[1] - 0.014).abs() < 1e-12, "{:?}", t.gaps);
+        // the cache held, though no reply says for how long its writes are kept: it read all the
+        // reply before had left; which the chats use now is not said, the setting is
+        let reads = [reply_on(opus, "m1", &at("10:00:00"), false, [10, 30_000, 0, 100], 30_000), reply_on(opus, "m2", &at("10:10:00"), false, [10, 0, 30_000, 100], 0)].concat();
+        let r = one("reads", &[reads]).time_report().unwrap();
+        assert_eq!(r, TimeReport { replies: 1, tokens: 30_000, five: 3_000, hour: 2_460, now: None });
+        assert!(r.line().ends_with("The 1-hour cache is cheaper for you: \"promptCacheTtl\": \"1h\" in Claude Code's settings.json sets it (Claude Code 2.1.242 or later).\n"), "{}", r.line());
+        assert_eq!(r.json().get("now").and_then(Json::str), Some(""));
+        // on the 1-hour cache, a reply that read nothing after a pause: the cache was dropped
+        // for another reason than the time, so it is written again either way
+        let missed = [
+            reply_on(opus, "m1", &at("10:00:00"), false, [10, 30_000, 0, 100], 30_000),
+            reply_on(opus, "m2", &at("10:01:00"), false, [10, 1_000, 30_000, 100], 1_000),
+            reply_on(opus, "m3", &at("10:11:00"), false, [10, 32_000, 0, 100], 32_000),
+        ]
+        .concat();
+        let t = one("missed", &[missed]);
+        assert_eq!((t.gaps.replies, t.gaps.tokens, t.time_report()), (0, 0, None));
+        // the two ways the same to the cent: nothing to say
+        let tiny = [reply_on(opus, "m1", &at("10:00:00"), false, [0, 10, 0, 0], 0), reply_on(opus, "m2", &at("10:10:00"), false, [0, 11, 0, 0], 0)].concat();
+        let t = one("tiny", &[tiny]);
+        assert_eq!((t.gaps.replies, t.time_report()), (1, None));
+        // on the 5-minute cache, a reply that writes the dropped chat again keeps its start an
+        // hour (20,000 of its 52,000 tokens) and reads that part after the next pause: the
+        // 5-minute way all the same, as its record shows it; only what it did not read moves
+        let start = [
+            reply_on(opus, "m1", &at("10:00:00"), false, [10, 50_000, 0, 100], 20_000),
+            reply_on(opus, "m2", &at("10:10:00"), false, [10, 32_000, 20_000, 100], 0),
+            reply_on(opus, "m3", &at("10:20:00"), false, [10, 34_000, 20_000, 100], 20_000),
+            reply_on(opus, "m4", &at("10:30:00"), false, [10, 36_000, 20_000, 100], 0),
+        ]
+        .concat();
+        let t = one("start", &[start]);
+        assert_eq!((t.gaps.replies, t.gaps.tokens, t.gaps.wrote), (3, 30_000 + 32_000 + 34_000, [32_000 + 34_000 + 36_000, 0]));
+        assert_eq!(t.time_report().map(|r| (r.now, r.hour_cheaper())), Some((Some(false), true)));
+    }
+
+    #[test]
+    fn the_three_reports_in_the_summary_and_the_data() {
+        // none of them: the summary and the data's keys as before
+        assert_eq!(sample().t.report_lines(), Vec::<String>::new());
+        assert_eq!(sample().t.reports_json(), None);
+        assert!(sample().json().get("reports").is_none());
+        // a chat with 12 MCP tools sent whole and pauses of 10 minutes on the 5-minute cache
+        let opus = "claude-opus-5-5";
+        let mcp: Vec<Json> = (1..=12).map(|i| tool_def(&format!("mcp__probe__tool_{i:02}"))).collect();
+        let chat = [
+            shape("2026-11-25T10:00:00Z", &mcp),
+            said("2026-11-25T10:00:00Z", "go"),
+            reply_on(opus, "m1", "2026-11-25T10:00:00Z", false, [10, 30_000, 0, 100], 0),
+            reply_on(opus, "m2", "2026-11-25T10:10:00Z", false, [10, 31_000, 0, 100], 0),
+            reply_on(opus, "m3", "2026-11-25T10:20:00Z", false, [10, 32_000, 0, 100], 0),
+            reply_on(opus, "m4", "2026-11-25T10:30:00Z", false, [10, 33_000, 0, 100], 0),
+        ]
+        .concat();
+        let t = count("reports", &[chat], SINCE, &Runs::default());
+        let m = Map { t: Totals { cache: t.cache.clone(), tools: t.tools.clone(), gaps: t.gaps.clone(), ..sample().t }, ..sample() };
+        // the summary: after what could save more and a blank line, a line each
+        let lines = m.t.report_lines();
+        assert_eq!(lines.len(), 3);
+        assert!(lines[0].starts_with("  The cache: of the 126K tokens your chats read, 0 (0%) came from the prompt cache, 126K were written to it and 40 were plain input. At API list prices (December 2026), about: $0 for the cache reads ($0 had they been plain input), $0.63 for the cache writes and under $0.01 for the plain input.\n"), "{}", lines[0]);
+        assert!(lines[1].starts_with("  Tool search: in 1 of 1 chat, about 12 MCP tools load in full at the start: about 351 tokens that every reply reads again. "), "{}", lines[1]);
+        assert!(lines[2].starts_with("  Cache time: 3 replies came 5 to 60 minutes after the reply before. By then "), "{}", lines[2]);
+        assert!(lines.iter().all(|l| l.ends_with(".\n") && l.matches('\n').count() == 1));
+        assert_eq!(m.summary(), format!("{}\n{}", sample().summary(), lines.concat()));
+        // the data: the block last, a part for each, numbers and ids only
+        let j = m.json();
+        assert_eq!(j.obj().unwrap().iter().map(|(k, _)| k.as_str()).collect::<Vec<_>>(), ["v", "made", "days", "tokens", "chats", "messages", "replies", "fewerSince", "activities", "switches", "estimate", "agents", "reports"]);
+        assert_eq!(
+            j.get("reports").unwrap().to_string(),
+            r#"{"cache":{"read":0,"written":126000,"plain":40,"hitPercent":0,"cents":{"read":0,"written":63,"plain":0.02,"readAsPlain":0},"unpriced":0},"toolSearch":{"told":true,"chats":1,"of":1,"tools":12,"tokens":351},"cacheTime":{"replies":3,"tokens":93000,"cents":{"fiveMinutes":63,"oneHour":28.26},"cheaper":"1h","now":"5m"}}"#
+        );
+        // (never in the tokens saved, nor in the rest of the data)
+        assert_eq!((m.saved(), m.json().get("activities"), m.card_saved()), (sample().saved(), sample().json().get("activities"), sample().card_saved()));
+        // only those with something to say: the cache alone
+        let alone = Map { t: Totals { cache: t.cache.clone(), ..sample().t }, ..sample() };
+        assert_eq!(alone.json().get("reports").unwrap().obj().unwrap().iter().map(|(k, _)| k.as_str()).collect::<Vec<_>>(), ["cache"]);
+        assert_eq!(alone.summary(), format!("{}\n{}", sample().summary(), lines[0]));
+        // with the helpers on another model: its line first after the blank line, its block
+        // before the reports'
+        let helpers = count("reports-models", &[said("2026-11-25T10:00:00Z", "go"), reply_on(opus, "e1", "2026-11-25T10:00:05Z", true, [100, 20_000, 80_000, 4_000], 20_000)], SINCE, &Runs::default());
+        let both = Map { t: Totals { model_tokens: helpers.model_tokens, model_cost: helpers.model_cost, cost_on: helpers.cost_on, ..m.t.clone() }, ..sample() };
+        let s = both.summary();
+        let model = s.find("\n\n  Helpers and workflows on another model, ").unwrap();
+        assert!(model < s.find("\n  The cache: ").unwrap() && s.ends_with(&lines.concat()) && s.matches("\n\n").count() == 1, "{s}");
+        assert_eq!(both.json().obj().unwrap().iter().map(|(k, _)| k.as_str()).skip(11).collect::<Vec<_>>(), ["agents", "models", "reports"]);
     }
 }
