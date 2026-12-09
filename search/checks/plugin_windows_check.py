@@ -35,7 +35,8 @@ out again at the end. Neither Fewer nor its plugin has a switch for this.
   .local\\bin; in the made-up Claude Code folder, settings.json has Fewer's hooks (this fewer.exe)
   and lean agent, Fewer's agents' files are there and the MCP server fewer is registered; the
   plugin says Fewer is installed and to open a new chat; no model request;
-- a new chat: the plugin's line is the line Fewer wrote (Fewer's start hook counts it);
+- a new chat: the plugin's line is the line Fewer wrote (Fewer's start hook counts it); the parts
+  of its first request and their sizes are printed (the start on Windows: nothing is checked there);
 - /fewer-install again: Fewer is installed already, it names fewer update, asks nothing and
   runs nothing.
 It prints the Claude Code version it ran and how long the Yes took.
@@ -114,6 +115,32 @@ def sha(data):
 # ---------------------------------------------------------------------------- a made-up API
 # (plugin_check.py's, without its sizes and helpers: every reply says "ok")
 REQS = []
+
+
+def parts_sizes(req):
+    """The parts of a request, each with its size in characters and in tokens estimated as
+    characters / 3.6 (an estimate: the API counts them): each system block, each tool (its
+    description and its input schema; deferred if it says so), each block of each message.
+    Printed only, for the start's sizes on Windows; it checks nothing."""
+    def est(n):
+        return "%d chars, ~%d tokens est." % (n, n / 3.6)
+    system = req.get("system") or []
+    system = [dict(text=system)] if isinstance(system, str) else system
+    lines = []
+    for i, s in enumerate(system):
+        t = s.get("text", "") if isinstance(s, dict) else ""
+        lines.append("system block %d: %s: %s" % (i + 1, est(len(t)), json.dumps(t[:60])))
+    for t in req.get("tools") or []:
+        d, schema = t.get("description", ""), json.dumps(t.get("input_schema"), separators=(",", ":"), ensure_ascii=False)
+        lines.append("tool %s: description %d chars, input schema %d chars; %s%s" % (t.get("name"), len(d), len(schema), est(len(json.dumps(t, separators=(",", ":"), ensure_ascii=False))), "; deferred" if t.get("defer_loading") else ""))
+    for i, m in enumerate(req.get("messages") or []):
+        c = m.get("content")
+        for k, b in enumerate([dict(type="text", text=c)] if isinstance(c, str) else c or []):
+            t = b.get("text", "") if b.get("type") == "text" else json.dumps(b)
+            lines.append("message %d block %d (%s): %s: %s" % (i + 1, k + 1, m.get("role"), est(len(t)), json.dumps(t[:60])))
+    total = sum(len(s.get("text", "")) for s in system if isinstance(s, dict)) + len(json.dumps(req.get("tools") or [], separators=(",", ":"), ensure_ascii=False))
+    lines.append("system and tools together: %s" % est(total))
+    return lines
 
 
 def sse(model):
@@ -582,6 +609,7 @@ try:
     step("a Yes: the install line ran in %.0f s; %s; the plugin said %r" % (took, v and v.stdout.strip(), result.split("\n")[-1]))
 
     # ------------------------------------------------------------------------ a new chat: the plugin's line
+    first = len(REQS)
     s = Session("after")
     s.started()
     r = s.prompt("hi")
@@ -601,6 +629,10 @@ try:
     text, bad = problems(s.debug)
     ok(not bad, "no error of the plugin in the new chat's debug log: %r" % bad[:5])
     step("a new chat: the plugin's line says %r" % band)
+    # (the start's sizes on Windows, printed: the new chat's first request that carries tools)
+    start = next((q for q in REQS[first:] if q.get("tools")), None)
+    for line in parts_sizes(start) if start else ["no request with tools"]:
+        step("the new chat's first request, %s" % line)
 
     # ------------------------------------------------------------------------ again: installed already
     r = fewer_install("again", YES)
