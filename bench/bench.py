@@ -918,8 +918,12 @@ def score(t, res, facts):
         texts = [res.get("result") or ""] + list(reversed(res.get("_replies") or []))
         return next((g for g in (score("L1", dict(result=x), facts) for x in texts) if g == "right"), score("L1", dict(result=texts[0]), facts))
     if t in ("A2", "A3M", A3_FIRST, "A3"):
-        # (the report as L1's last message, as A1's, with no fixes before it)
-        texts = [res.get("result") or ""] + list(reversed(res.get("_replies") or []))
+        # (the report as L1's last message, as A1's, with no fixes before it; read without a
+        # helper's notes for Fewer's store where a reply holds them (without_notes): with
+        # `remember = on` a helper ends its report with them and the main chat passes them on, and
+        # a note says what its file has, so it may name a guarded function ("share_l01 checks for
+        # zero"): no finding of the report, right or wrong)
+        texts = [without_notes(x) for x in [res.get("result") or ""] + list(reversed(res.get("_replies") or []))]
         return next((g for g in (score("L1", dict(result=x), facts) for x in texts) if g == "right"), score("L1", dict(result=texts[0]), facts))
     if t == "E1":
         # (T9's answer, passed on by the main chat: its last reply, or an earlier one holding it all)
@@ -1494,6 +1498,34 @@ NOTES_ASK, NOTES_GIVEN, NOTES_CHANGED = "fewer keeps your notes for the next hel
 NOTES_HEAD = "notes per file"
 LEDGER_NAMED = re.compile(r"(?<![A-Za-z0-9_])l(\d\d)\.py(?![A-Za-z0-9_])")
 LEDGER_AHEAD = re.compile(r"(?m)^== .*?(?<![A-Za-z0-9_])l(\d\d)\.py \([^()\n]*\)$")
+# a note's line under that head, in the form Fewer asks for (remember.rs ASK, `- PATH: NOTE`): a
+# list item whose first word ends in a colon (the file, in bold or in backticks too)
+NOTE_ITEM = re.compile(r"[-*] \S+:[*_`]*(?:[ \t]|$)")
+
+
+def notes_head(line):
+    """Whether a line is the one a helper's notes stand under, `Notes per file:`, as remember.rs
+    is_head reads it: alone in its line, as a heading or in bold too."""
+    x = re.sub(r"[*_#`]", "", line).strip()
+    return (x[:-1] if x.endswith(":") else x).rstrip().lower() == NOTES_HEAD
+
+
+def without_notes(text):
+    """An answer without the notes a helper wrote for Fewer's store: each line `Notes per file:`
+    (notes_head) and the list under it, up to the first line that is none of the list's: an empty
+    line or a code fence's, a note's (NOTE_ITEM), a line set in (a note that goes on). All else
+    stays, above the notes and after them, so a report under them is still read; a text without
+    that line is as it is."""
+    out, under = [], False
+    for line in text.split("\n"):
+        if notes_head(line):
+            under = True
+            continue
+        if under and (not line.strip("` \t\r") or line[0] in " \t" or NOTE_ITEM.match(line)):
+            continue
+        under = False
+        out.append(line)
+    return "\n".join(out)
 
 
 def pass_facts(res, store, own):
@@ -1558,9 +1590,7 @@ def pass_facts(res, store, own):
                     if not isinstance(b, dict):
                         continue
                     if b.get("type") == "text" and helper:
-                        # (as remember.rs is_head: the line alone, as a heading or in bold too)
-                        heads = (re.sub(r"[*_#`]", "", x).strip() for x in (b.get("text") or "").splitlines())
-                        wrote = wrote or any((x[:-1] if x.endswith(":") else x).rstrip().lower() == NOTES_HEAD for x in heads)
+                        wrote = wrote or any(notes_head(x) for x in (b.get("text") or "").splitlines())
                     if b.get("type") != "tool_use":
                         continue
                     given = b.get("input") if isinstance(b.get("input"), dict) else dict()
