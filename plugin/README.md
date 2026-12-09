@@ -56,10 +56,30 @@ search tools find anything in it.
 It leaves in the chat: a short reply (under 4 words, such as "yes", which answers the last
 reply), a slash command, a message with a picture or an `@file`, a message sent while Claude is
 working, and every message while work the chat started in the background still runs: a command,
-a monitor, a workflow or a helper (a `/clear` would stop it). Once the last of it has ended and
-its result is in the chat, your next message goes to a fresh chat as any other. If the message
+a monitor, a workflow or a helper. Once the last of it has ended and
+its result is in the chat, your next message goes to a fresh chat as any other. It hears every
+end: Claude Code's notice, a stop, and the ends no notice tells (a monitor at its time limit),
+from Claude Code's own list of the work still running at the end of each reply. If the message
 cannot be sent again, it goes back into the prompt box. `fewer autoclear off` turns it off; with
 Fewer off it does nothing.
+
+### A small chat while work runs (off unless you turn it on)
+
+If you keep commands, monitors, helpers or workflows running in the background most of the time,
+your chat is never cleared, and each of their notices re-reads it whole. One line in Fewer's
+config (`config` in Fewer's folder) makes it small while work runs:
+
+- `busy = compact`: once a reply re-reads 150,000 tokens and work still runs, the plugin runs
+  Claude Code's own `/compact` right after that reply. The work goes on, its notices come into
+  the compacted chat, and Claude is told what still runs (Claude Code names the commands,
+  monitors and helpers; the plugin adds each workflow). The next one waits until the chat has
+  grown past that size again.
+- `busy = fresh`: from that size, your next message goes to a fresh chat even while work runs.
+  The work goes on and reports into the fresh chat, which the plugin tells of each task still
+  running, with its id, so Claude can still read or stop it.
+
+`busy_at = 200000` sets the size (a whole number from 50,000 to 900,000). Without the line nothing
+changes.
 
 For helpers (subagents) the same can be turned on, with `fresh_helpers = on` in Fewer's config
 (off by default: on our long helper benchmark it cost more, as a fresh helper redoes work): once
@@ -176,7 +196,10 @@ its status line has: when a chat starts, after each reply, and every 30 seconds.
 For fresh chats it reads the `autoclear` line of Fewer's settings file (`config` in Fewer's
 folder) after each reply, runs Claude Code's own `/clear`, and sends your message again through
 Claude Code; it notes the work a chat started in the background (the task each tool call's
-result names) and each task's end (Claude Code's notification of it).
+result names) and each task's end (Claude Code's notification of it, and Claude Code's own list
+of the work still running at the end of each reply). With `busy` it reads the `busy` and
+`busy_at` lines too, runs Claude Code's own `/compact` or `/clear`, and notes the chat's size
+before and after each in its log (`plugin-log.json`: numbers only).
 
 For elephant memory it reads the same file's `agent_memory` line, and looks at the requests
 Claude Code itself sends to Anthropic's API for a helper or a workflow's agent: to a long one it
