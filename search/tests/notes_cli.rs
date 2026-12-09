@@ -3,7 +3,9 @@
 //! keeps the notes of its reply and answers with the Agent tool's own result without them, and
 //! `fewer notes KEY [FILE...]` prints what was taken out. The rules of what is kept and what
 //! stays are the unit tests' (src/remember.rs, src/hook.rs); that a real Claude Code takes the
-//! hook's answer for the Agent tool is checked by hand (checks/short_report_check.py).
+//! hook's answer for the Agent tool is checked by hand (checks/short_report_check.py). A helper
+//! in the background reports past PostToolUse: fewer's Claude Code plugin passes its report to
+//! the same hook (plugin/hooks/fewer.mjs, shortReport), in the input checked here.
 //!
 //! The store, the project and the chats live in the target folder's tmp/ (CARGO_TARGET_TMPDIR),
 //! never the home folder; each command gets an environment built from nothing, with HOME a
@@ -117,12 +119,35 @@ impl Case {
         (!text.trim().is_empty()).then(|| raw_str(&text, "prompt").to_string())
     }
 
-    /// The helper `id` ran with `job` (as job gives it) and read both files: its own chat; then
-    /// its reply passes `fewer hook agent-done`: what the hook printed.
-    fn done(&self, id: &str, job: &str) -> String {
+    /// The helper `id` ran with `job` (as job gives it) and read both files: its own chat.
+    fn ran(&self, id: &str, job: &str) {
         let read = |f: &str| format!("{{\"type\":\"assistant\",\"isSidechain\":true,\"message\":{{\"content\":[{{\"type\":\"tool_use\",\"id\":\"t1\",\"name\":\"Read\",\"input\":{{\"file_path\":\"{}\"}}}}]}}}}", q(&self.proj().join(f).to_string_lossy()));
         let first = format!("{{\"type\":\"user\",\"isSidechain\":true,\"message\":{{\"role\":\"user\",\"content\":\"{job}\"}}}}");
         fs::write(self.base.join("main").join("subagents").join(format!("agent-{id}.jsonl")), format!("{first}\n{}\n{}\n", read("a.py"), read("b.py"))).unwrap();
+    }
+
+    /// The helper `id` ran with `job` in the background (ran), and its report passes `fewer hook
+    /// agent-done` as fewer's Claude Code plugin gives it (plugin/hooks/fewer.mjs shortReport:
+    /// PostToolUse's input for the Agent tool with the main chat's transcript, its folder, and a
+    /// result of the helper's id and its text alone): what the hook printed.
+    fn behind(&self, id: &str, job: &str) -> String {
+        self.ran(id, job);
+        let path = |p: &Path| q(&p.to_string_lossy());
+        let input = format!(
+            "{{\"hook_event_name\":\"PostToolUse\",\"tool_name\":\"Agent\",\"transcript_path\":\"{}\",\"cwd\":\"{}\",\"tool_response\":{{\"status\":\"completed\",\"agentId\":\"{id}\",\"content\":[{{\"type\":\"text\",\"text\":\"{}\"}}]}}}}",
+            path(&self.main()),
+            path(&self.proj()),
+            q(REPLY)
+        );
+        let out = self.run(&["hook", "agent-done"], &input);
+        assert!(out.status.success(), "{out:?}");
+        String::from_utf8(out.stdout).unwrap()
+    }
+
+    /// The helper `id` ran with `job` (ran); then its reply passes `fewer hook agent-done`: what
+    /// the hook printed.
+    fn done(&self, id: &str, job: &str) -> String {
+        self.ran(id, job);
         let resp = format!(
             "\"tool_response\":{{\"status\":\"completed\",\"agentId\":\"{id}\",\"content\":[{{\"type\":\"text\",\"text\":\"{}\"}},{{\"type\":\"text\",\"text\":\"{}\"}}],\"totalTokens\":2}}",
             q(USED),
@@ -171,6 +196,35 @@ fn a_helpers_notes_are_kept_and_the_main_chat_gets_its_reply_without_them() {
     // the check run by hand with a real Claude Code looks for this very line in the main chat
     let check = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("search/checks/short_report_check.py")).unwrap();
     assert!(check.contains(LINE) && check.contains(&q(REPLY)), "checks/short_report_check.py does not look for the line fewer writes");
+}
+
+#[test]
+fn a_background_helpers_report_as_the_plugin_gives_it_is_answered_without_its_kept_notes() {
+    let c = Case::new("behind");
+    c.config("short_report = on\n");
+    let job = c.job().unwrap();
+    let key = job.split("(fewer's name for this job: ").nth(1).unwrap().split(')').next().unwrap().to_string();
+    // the report as fewer's plugin passes it (agent.report: a background helper's report never
+    // reaches PostToolUse): the result it gave, its one text without the two notes and with the
+    // command that prints them
+    let out = c.behind("a1", &job);
+    let said = format!("{}{LINE}{key}` prints them (with FILE... after it: those files' only).", q("RATE is 1 in both.\n\nNotes per file:\n"));
+    assert_eq!(out.trim_end(), format!("{{\"hookSpecificOutput\":{{\"hookEventName\":\"PostToolUse\",\"updatedToolOutput\":{{\"status\":\"completed\",\"agentId\":\"a1\",\"content\":[{{\"type\":\"text\",\"text\":\"{said}\"}}]}}}}}}"));
+    // nothing lost: `fewer notes KEY` prints the lines taken out, word for word
+    let notes = c.run(&["notes", &key], "");
+    assert_eq!((notes.status.code(), String::from_utf8_lossy(&notes.stdout).as_ref()), (Some(0), "- a.py: RATE 1, line 1.\n- b.py: RATE 1, line 1.\n"), "{notes:?}");
+    // with the switch not set: nothing said, as for a helper in the foreground
+    c.config("");
+    assert_eq!(c.behind("a2", &job), "");
+    // the plugin builds that very input and reads that very answer
+    let plugin = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("plugin/hooks/fewer.mjs")).unwrap();
+    for words in [
+        "{ hook_event_name: 'PostToolUse', tool_name: 'Agent', transcript_path: transcript, cwd: folder, tool_response: { status: 'completed', agentId: e.agentId, content: [{ type: 'text', text: result.text }] } }",
+        "$.process.run([bin, 'hook', 'agent-done'], { stdin: JSON.stringify(input), cwd: folder, timeoutMs: SHORT_MS })",
+        "JSON.parse(stdout)?.hookSpecificOutput?.updatedToolOutput?.content?.[0]?.text",
+    ] {
+        assert!(plugin.contains(words), "plugin/hooks/fewer.mjs: {words}");
+    }
 }
 
 #[test]

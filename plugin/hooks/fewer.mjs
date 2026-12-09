@@ -63,6 +63,15 @@
 // started are held ({ consumed }) until the last of them is done; its report carries them all,
 // each as its helper wrote it. A helper alone, or in the foreground, reports as it is.
 //
+// The smaller main chat for background helpers (1.3; off unless Fewer's config says
+// `short_report = on`): with that switch Fewer's own hook (`fewer hook agent-done`, PostToolUse on
+// the Agent tool) keeps the notes of a helper's reply in Fewer's store and gives the main chat the
+// reply without them, with the command that prints them (`fewer notes KEY`). A helper in the
+// background reports past that hook, so the plugin runs it on the report (agent.report), with the
+// input Claude Code gives it for a helper in the foreground, and delivers the text it gives back:
+// each report by itself, before helpers together joins them. Where Fewer's program is not found,
+// or its hook fails or gives nothing back, the report goes on as its helper wrote it.
+//
 // The history librarian (1.2.19; off unless Fewer's config says `trim = on`, until measured): a
 // long chat re-reads its old tool outputs every reply. Once it re-reads TRIM_AT tokens a reply,
 // right after the reply ends the plugin runs /compact, and its own session.compact hook answers
@@ -350,6 +359,8 @@ export function register(on) {
     } else if (!e.fork && !e.name && !e.parentAgentId && e.subagentType !== 'fork') {
       jobs.set(id, { prompt: e.prompt, description: e.description, subagentType: e.subagentType, restarts: 0 })
     }
+    // (the smaller main chat: a background helper whose report Fewer's hook may cut, noted)
+    await shortNote($, e, id)
     return result
   })
 
@@ -383,11 +394,12 @@ export function register(on) {
     }
   })
 
-  // A helper's report: a fresh helper's when Fewer stopped it (freshReport), then held with the
-  // other helpers started with it until the last is done (together)
+  // A helper's report: a fresh helper's when Fewer stopped it (freshReport), a background
+  // helper's without the notes Fewer's hook kept (shortReport), then held with the other helpers
+  // started with it until the last is done (together)
   on('agent.report', async ($, e, next) => {
     running.delete(e.agentId)
-    return together(e, await freshReport($, e, next))
+    return together(e, await shortReport($, e, await freshReport($, e, next)))
   })
 
   // The workflow card: Claude Code's guide for writing workflows, as the Skill tool loads it, is
@@ -1309,6 +1321,88 @@ function together(e, result) {
   const all = [...batch.held, mine]
   const parts = all.map((h) => `[the helper "${h.description}"]\n${h.text}`)
   return { ...result, text: `Fewer held the reports of the ${all.length} helpers started together, so they reach you in one message. Each report, as its helper wrote it:\n\n${parts.join('\n\n')}` }
+}
+
+// ------------------------------------------------------------------ the smaller main chat
+
+// The smaller main chat for background helpers: how long Fewer's hook may take (milliseconds);
+// the helpers whose report it may cut (shortNote), each with the folder the main chat started it
+// from
+const SHORT_MS = 20000
+const shortFor = new Map()
+
+// Whether the smaller main chat is on by Fewer's config (`short_report = on`, off unless set;
+// with Fewer on; a # note after the word left out, as Fewer reads it: short_on in
+// search/src/remember.rs)
+function shortReportSwitchOn(cfg) {
+  return stateOf(cfg) === 'on' && setting(cfg, 'short_report').split('#')[0].trim().toLowerCase() === 'on'
+}
+
+// A helper as it starts (agent.spawn's input and the id it got), noted when its report is one
+// Fewer's hook may cut: with the switch on, the main chat's own helper in the background (a
+// helper in the foreground has its result cut by Fewer's PostToolUse hook itself), no fork, no
+// teammate, no workflow's agent, started in the session's own folder (where the main chat runs
+// `fewer notes`)
+async function shortNote($, e, id) {
+  if (!e.background || e.fork || e.isTeammate || e.workflow || e.parentAgentId || e.subagentType === 'fork') return
+  try {
+    const dir = await store($)
+    const file = dir ? join(dir, 'config') : ''
+    if (!file || !(await $.fs.exists(file)) || !shortReportSwitchOn(await $.fs.read(file))) return
+    const folder = await $.session.cwd()
+    if (typeof folder === 'string' && folder !== '' && (e.cwd === undefined || e.cwd === folder)) shortFor.set(id, folder)
+  } catch {
+    // (not noted: its report goes on as its helper wrote it)
+  }
+}
+
+// A helper's report, `result` as the hooks beneath and freshReport answered it. A noted helper's
+// (shortNote) that ended by itself, the report its own words: Fewer's hook is run on it as Claude
+// Code runs it on a foreground helper's result (`fewer hook agent-done`, with PostToolUse's input
+// for the Agent tool: the main chat's transcript, its folder, the helper's id and its text), and
+// the report is the text the hook gives back: the lines whose notes Fewer's store now holds word
+// for word taken out, one line with `fewer notes KEY` where the first was. As it is: a helper
+// that failed or was stopped, a report Fewer or another mod wrote anew (a fresh helper's), a
+// session with no transcript, or in another folder now, no fewer program, a hook that fails or
+// gives nothing back (the switch off, a handoff, no note kept). What it did is noted (logNote:
+// the sizes, or why a report was left where Fewer's program should have answered; never a word
+// of the report)
+async function shortReport($, e, result) {
+  const folder = shortFor.get(e.agentId)
+  shortFor.delete(e.agentId)
+  if (!folder || e.status !== 'completed' || typeof result?.text !== 'string' || result.text !== e.text) return result
+  let why = 'no fewer program found'
+  try {
+    const transcript = (await $.session.info())?.transcriptPath
+    if (!transcript || (await $.session.cwd()) !== folder) return result
+    const bin = await fewerBin($)
+    if (bin) {
+      const input = { hook_event_name: 'PostToolUse', tool_name: 'Agent', transcript_path: transcript, cwd: folder, tool_response: { status: 'completed', agentId: e.agentId, content: [{ type: 'text', text: result.text }] } }
+      const r = await $.process.run([bin, 'hook', 'agent-done'], { stdin: JSON.stringify(input), cwd: folder, timeoutMs: SHORT_MS })
+      // (nothing printed: the hook's own answer for a reply it leaves as it is)
+      if (r.exitCode === 0 && !r.stdout?.trim()) return result
+      const text = r.exitCode === 0 ? shortAnswer(r.stdout) : undefined
+      if (typeof text === 'string' && text !== '') {
+        await logNote($, `the smaller main chat: a background helper's report without its kept notes (${result.text.length} characters: ${text.length})`)
+        return { ...result, text }
+      }
+      why = r.exitCode === 0 ? 'its hook printed no result' : `its hook ended with ${r.exitCode}`
+    }
+  } catch (err) {
+    why = String(err?.message ?? err).slice(0, 200)
+  }
+  await logNote($, `the smaller main chat: a background helper's report left as it is (${why})`)
+  return result
+}
+
+// The report's text in what Fewer's hook printed (its updatedToolOutput: the Agent tool's result
+// the plugin gave it, its one text changed); undefined where it printed no such answer
+function shortAnswer(stdout) {
+  try {
+    return JSON.parse(stdout)?.hookSpecificOutput?.updatedToolOutput?.content?.[0]?.text
+  } catch {
+    return undefined
+  }
 }
 
 // A workflow agent's job as Fewer's helper hook makes it (`fewer hook agent-job`: its recipe and

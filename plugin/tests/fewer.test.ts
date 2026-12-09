@@ -1087,6 +1087,196 @@ test('fresh chats wait while a helper runs in the background', async ($, on) => 
   expect(commands).toEqual(['clear'])
 })
 
+// The smaller main chat for background helpers (1.3; `short_report = on`). Claude Code beneath
+// the plugin: a made-up machine as `machine` makes it, whose session keeps its transcript at
+// SHORT_TRANSCRIPT and runs in /work, and Fewer's program at `bin` (null: none; a test may set it
+// later), which answers --version; each run of its `hook agent-done` is recorded (its input, the
+// folder it ran in) and answered by `hook`. SHORT_HOOK answers as Fewer's own hook does: for a
+// reply with notes, the Agent tool's own result with the notes' lines out and Fewer's line in
+// (SHORT_LINE: for that many files); for any other reply, nothing. `noted`: what the plugin
+// wrote down of the smaller main chat (plugin-log.json in Fewer's store), a line each
+const SHORT_TRANSCRIPT = '/home/u/.claude/projects/-work/5d0c2a.jsonl'
+const SHORT_LINE = (files: number) =>
+  `fewer: this helper's notes on ${files === 1 ? '1 file' : `${files} files`} are in fewer's store, not shown here: \`fewer notes 67bd27e2f8741a3ad371cf8a35e8c478-88\` prints them (with FILE... after it: those files' only).`
+const SHORT_NOTES_HEAD = 'Notes per file:\n'
+const SHORT_TWO_NOTES = SHORT_NOTES_HEAD + '- a.py: RATE 1, line 1.\n- b.py: RATE 1, line 1.'
+const shortPrinted = (stdout: string, exitCode = 0) => ({ value: { exitCode, stdout, stderr: '' } })
+const SHORT_HOOK = (input: any) => {
+  const text: string = input.tool_response.content[0].text
+  const at = text.indexOf(SHORT_NOTES_HEAD + '- ')
+  if (at < 0) return shortPrinted('')
+  const head = text.slice(0, at + SHORT_NOTES_HEAD.length)
+  const notes = text.slice(head.length).split('\n').filter((l) => l.startsWith('- ')).length
+  return shortPrinted(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PostToolUse', updatedToolOutput: { ...input.tool_response, content: [{ type: 'text', text: head + SHORT_LINE(notes) }] } } }))
+}
+function shortMachine(on: any, files: Files, bin: string | null) {
+  let log = '[]'
+  const noted = (): string[] => JSON.parse(log).map((n: { what: string }) => n.what).filter((w: string) => w.startsWith('the smaller main chat: '))
+  const m = { bin, hook: SHORT_HOOK as (input: any) => unknown, runs: [] as { argv: readonly string[]; cwd?: string; input: any }[], looks: 0, noted }
+  on('fs.write', ($: unknown, e: { path: string; text: string }) => {
+    if (e.path === '/home/u/.fewer/plugin-log.json') log = e.text
+    return { value: undefined }
+  })
+  mock.env(on, { HOME: '/home/u' })
+  on('session.info', () => ({ value: { platform: 'macos', isHosted: false, transcriptPath: SHORT_TRANSCRIPT } }))
+  on('session.cwd', () => ({ value: '/work' }))
+  on('fs.exists', ($: unknown, e: { path: string }) => ({ value: e.path in files }))
+  on('fs.stat', ($: unknown, e: { path: string }) => (e.path in files ? { value: { kind: files[e.path] === '' ? 'dir' : 'file', size: files[e.path].length, mtimeMs: 1, isLink: false } } : MISSING))
+  on('fs.read', ($: unknown, e: { path: string }) => (e.path in files ? { value: files[e.path] } : { deny: 'fs.read failed: ENOENT' }))
+  on('session.start', () => ({ cwd: '/work' }))
+  on('command.register', () => ({ value: undefined }))
+  on('ui.toast', () => ({ value: undefined }))
+  on('process.run', ($: unknown, e: any) => {
+    if (e.argv[1] === '--version') m.looks += 1
+    if (e.argv[0] !== m.bin) return { deny: 'spawn failed: ENOENT' }
+    if (e.argv[1] === '--version') return shortPrinted('fewer 1.3.0\n')
+    if (e.argv[1] !== 'hook' || e.argv[2] !== 'agent-done') return shortPrinted('')
+    const input = JSON.parse(e.init.stdin)
+    m.runs.push({ argv: e.argv, cwd: e.init.cwd, input })
+    return m.hook(input)
+  })
+  return m
+}
+const SHORT_ON = 'savers.on = 2026-12-04\nshort_report = on\n'
+const SHORT_FEWER = '/home/u/.local/bin/fewer'
+const SHORT_REVIEWED = 'RATE is 1 in both.\n\n' + SHORT_TWO_NOTES
+
+test("the smaller main chat (short_report = on): a background helper's report is the text Fewer's hook gives back for it, run with the input Claude Code gives it for a foreground helper's result", async ($, on) => {
+  mock.clock(on)
+  const m = shortMachine(on, { '/home/u/.fewer': '', '/home/u/.fewer/config': 'savers.on = 2026-12-04\nshort_report = ON # mine\n' }, SHORT_FEWER)
+  chat(on)
+  helpers(on, $, () => ({ size: 1000, text: 'x' }))
+  await start($)
+  await $.agent.spawn(spawnOf('SK-JOB review a.py and b.py'))
+  const r = await $.agent.report(reportOf(SHORT_REVIEWED, 'a1') as any)
+  expect(r.text).toBe('RATE is 1 in both.\n\n' + SHORT_NOTES_HEAD + SHORT_LINE(2))
+  // (Claude Code's own review of the report goes on with it)
+  expect(r.review).toBe('none')
+  expect(m.runs).toEqual([
+    {
+      argv: [SHORT_FEWER, 'hook', 'agent-done'],
+      cwd: '/work',
+      input: { hook_event_name: 'PostToolUse', tool_name: 'Agent', transcript_path: SHORT_TRANSCRIPT, cwd: '/work', tool_response: { status: 'completed', agentId: 'a1', content: [{ type: 'text', text: SHORT_REVIEWED }] } },
+    },
+  ])
+  // (noted for Fewer's own checks and the benchmark: the two sizes, no word of the report)
+  expect(m.noted()).toEqual([`the smaller main chat: a background helper's report without its kept notes (${SHORT_REVIEWED.length} characters: ${r.text.length})`])
+  // a report the hook gives nothing back for (no note kept): as its helper wrote it
+  await $.agent.spawn(spawnOf('SK-JOB say the RATE'))
+  expect((await $.agent.report(reportOf('RATE is 1.', 'a2') as any)).text).toBe('RATE is 1.')
+  expect(m.runs.length).toBe(2)
+  expect(m.noted().length).toBe(1)
+  // left as they are, Fewer's hook not run: a helper that was stopped or failed; one in the
+  // foreground (Claude Code runs Fewer's hook on its result itself); a fork, a helper's own
+  // helper and a teammate; one started in another folder than the session's
+  const left = async (spawn: object, status = 'completed') => {
+    const { agentId } = await $.agent.spawn(spawn as any)
+    return (await $.agent.report(reportOf(SHORT_REVIEWED, agentId, status) as any)).text
+  }
+  expect(await left(spawnOf('SK-JOB stopped'), 'stopped')).toBe(SHORT_REVIEWED)
+  expect(await left(spawnOf('SK-JOB failed'), 'failed')).toBe(SHORT_REVIEWED)
+  expect(await left(spawnOf('SK-JOB in front', false))).toBe(SHORT_REVIEWED)
+  expect(await left({ ...spawnOf('SK-JOB fork'), fork: true })).toBe(SHORT_REVIEWED)
+  expect(await left({ ...spawnOf('SK-JOB child'), parentAgentId: 'a1' })).toBe(SHORT_REVIEWED)
+  expect(await left({ ...spawnOf('SK-JOB mate'), name: 'mate', isTeammate: true })).toBe(SHORT_REVIEWED)
+  expect(await left({ ...spawnOf('SK-JOB elsewhere'), cwd: '/elsewhere' })).toBe(SHORT_REVIEWED)
+  expect(m.runs.length).toBe(2)
+  // a helper with no folder of its own runs in the session's: cut
+  expect(await left({ ...spawnOf('SK-JOB here'), cwd: undefined })).toBe('RATE is 1 in both.\n\n' + SHORT_NOTES_HEAD + SHORT_LINE(2))
+})
+
+test("the smaller main chat: off unless Fewer's config says short_report = on, and never while Fewer is off: the report as its helper wrote it, Fewer's program not run", async ($, on) => {
+  mock.clock(on)
+  const files: Files = { '/home/u/.fewer': '', '/home/u/.fewer/config': 'savers.on = 2026-12-04\n' }
+  const m = shortMachine(on, files, SHORT_FEWER)
+  chat(on)
+  helpers(on, $, () => ({ size: 1000, text: 'x' }))
+  await start($)
+  // (not set; set to off; Fewer turned off; Fewer never set up)
+  const offs = ['savers.on = 2026-12-04\n', 'savers.on = 2026-12-04\nshort_report = off\n', 'savers.on = 2026-12-04\nsavers.off = 2026-12-05\nshort_report = on\n', 'short_report = on\n']
+  for (const [i, config] of offs.entries()) {
+    files['/home/u/.fewer/config'] = config
+    await $.agent.spawn(spawnOf('SK-JOB review a.py and b.py'))
+    expect((await $.agent.report(reportOf(SHORT_REVIEWED, `a${i + 1}`) as any)).text).toBe(SHORT_REVIEWED)
+  }
+  expect(m.runs).toEqual([])
+  expect(m.looks).toBe(0)
+  expect(m.noted()).toEqual([])
+  // turned off while a helper runs: Fewer's own hook reads the switch too, and gives nothing back
+  files['/home/u/.fewer/config'] = SHORT_ON
+  await $.agent.spawn(spawnOf('SK-JOB review a.py and b.py'))
+  files['/home/u/.fewer/config'] = 'savers.on = 2026-12-04\n'
+  m.hook = () => shortPrinted('')
+  expect((await $.agent.report(reportOf(SHORT_REVIEWED, 'a5') as any)).text).toBe(SHORT_REVIEWED)
+  expect(m.runs.length).toBe(1)
+})
+
+test("the smaller main chat: where Fewer's program is not found, or its hook fails, prints no answer or does not end in time, the report goes on as its helper wrote it", async ($, on) => {
+  mock.clock(on)
+  const m = shortMachine(on, { '/home/u/.fewer': '', '/home/u/.fewer/config': SHORT_ON }, null)
+  chat(on)
+  helpers(on, $, () => ({ size: 1000, text: 'x' }))
+  await start($)
+  let n = 0
+  const report = async () => {
+    await $.agent.spawn(spawnOf('SK-JOB review a.py and b.py'))
+    return (await $.agent.report(reportOf(SHORT_REVIEWED, `a${++n}`) as any)).text
+  }
+  // no program of Fewer's anywhere
+  expect(await report()).toBe(SHORT_REVIEWED)
+  expect(m.runs).toEqual([])
+  expect(m.looks).toBeGreaterThan(0)
+  // (there now: looked for again) its hook ends with 1, whatever it printed; prints what is no
+  // answer; answers without a result (a handoff's note); cannot be run, or not in time
+  m.bin = SHORT_FEWER
+  const cut = (SHORT_HOOK({ tool_response: { content: [{ type: 'text', text: SHORT_REVIEWED }] } }) as any).value.stdout
+  const fails = [() => shortPrinted(cut, 1), () => shortPrinted('fewer: not a hook'), () => shortPrinted(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: 'fewer: the helper above handed off' } })), () => ({ deny: 'process.run timed out after 20000 ms' })]
+  for (const hook of fails) {
+    m.hook = hook
+    expect(await report()).toBe(SHORT_REVIEWED)
+  }
+  expect(m.runs.length).toBe(4)
+  // (why each was left, noted: never a word of the report or of what the hook printed)
+  const left = (why: string) => `the smaller main chat: a background helper's report left as it is (${why})`
+  expect(m.noted().slice(0, 4)).toEqual([left('no fewer program found'), left('its hook ended with 1'), left('its hook printed no result'), left('its hook printed no result')])
+  expect(m.noted()[4]).toContain('timed out')
+  expect(m.noted().join('\n')).not.toContain('RATE')
+  // and once the hook answers: its text
+  m.hook = SHORT_HOOK
+  expect(await report()).toBe('RATE is 1 in both.\n\n' + SHORT_NOTES_HEAD + SHORT_LINE(2))
+  expect(m.noted().length).toBe(6)
+})
+
+test('the smaller main chat with helpers together: each report is cut by itself, then they reach the main chat in one message; a fresh helper\'s report is left as Fewer made it', async ($, on) => {
+  mock.clock(on)
+  const files: Files = { '/home/u/.fewer': '', '/home/u/.fewer/config': SHORT_ON }
+  const m = shortMachine(on, files, SHORT_FEWER)
+  chat(on)
+  helpers(on, $, () => ({ size: 20000, text: 'DONE by the fresh helper.\n\n' + SHORT_TWO_NOTES }))
+  on('turn.start', ($x: unknown, e: any) => ({ turnId: e.turnId }))
+  await start($)
+  await $.turn.start({ turnId: 'm1', text: 'review the two parts' } as any)
+  for (const p of ['part one', 'part two']) await $.agent.spawn({ ...spawnOf('SK-JOB ' + p), description: p })
+  // (the first is held, cut already: the main chat is not woken for it)
+  expect((await $.agent.report(reportOf('ONE: RATE is 1.\n\n' + SHORT_NOTES_HEAD + '- a.py: RATE 1, line 1.', 'a1') as any)).consumed).toContain('Fewer holds this report')
+  expect(m.runs.length).toBe(1)
+  const last = await $.agent.report(reportOf('TWO: RATE is 1 in both.\n\n' + SHORT_NOTES_HEAD + '- b.py: RATE 1, line 1.\n- c.py: RATE 1, line 1.', 'a2') as any)
+  expect(last.text).toBe(
+    'Fewer held the reports of the 2 helpers started together, so they reach you in one message. Each report, as its helper wrote it:\n\n' +
+      `[the helper "part one"]\nONE: RATE is 1.\n\n${SHORT_NOTES_HEAD}${SHORT_LINE(1)}\n\n[the helper "part two"]\nTWO: RATE is 1 in both.\n\n${SHORT_NOTES_HEAD}${SHORT_LINE(2)}`,
+  )
+  expect(m.runs.map((r) => r.input.tool_response.agentId)).toEqual(['a1', 'a2'])
+  // with fresh helpers on, a helper Fewer stopped: its note goes to a fresh helper, whose report
+  // is the answer as before (not the stopped helper's own words: Fewer's hook is not run on it)
+  files['/home/u/.fewer/config'] = SHORT_ON + 'fresh_helpers = on\n'
+  await $.turn.start({ turnId: 'm2', text: 'and a long one' } as any)
+  await $.agent.spawn(spawnOf('SK-JOB long'))
+  await helperStep($, 'a3', 250000)
+  expect(refused(await $.tool.call({ tool: 'Bash', command: 'x', agentId: 'a3' } as any))).toBe(true)
+  expect((await $.agent.report(reportOf('NOTE-A: a.py done', 'a3') as any)).text).toBe('DONE by the fresh helper.\n\n' + SHORT_TWO_NOTES)
+  expect(m.runs.length).toBe(2)
+})
+
 // Background work that has ended (1.3). Claude Code beneath the plugin for the tools that start
 // work in the background, each answering the task it started as Claude Code does: a command whose
 // text ends with "# <id>" runs in the background as task <id>, "refused" is refused and "failed"
