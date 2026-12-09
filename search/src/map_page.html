@@ -464,9 +464,10 @@ button.mrow:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
     web: { name: "Web", short: "Web", what: "Pages and searches online", one: "page", many: "pages", ang: 158, side: "left" }
   };
   const WITH_FEWER = "It comes with Fewer: run fewer on in a terminal.";
-  const SW_IDS = ["short-output", "whole-files", "read-ahead", "web-short", "lean-helpers", "carry-over", "clear-reminder", "smaller-start"];
+  const SW_IDS = ["short-output", "smaller-chats", "whole-files", "read-ahead", "web-short", "lean-helpers", "carry-over", "clear-reminder", "smaller-start"];
   const SW = {
     "short-output": { name: "Short command output", what: "Claude sees the failures, errors and the end; the rest is kept", how: WITH_FEWER },
+    "smaller-chats": { name: "Smaller chats", what: "Fresh chats, early compactions and fresh helpers, counted from your chats' own records", how: WITH_FEWER },
     "whole-files": { name: "Whole files in one read", what: "No reading a file piece by piece", how: WITH_FEWER },
     "read-ahead": { name: "Read-ahead", what: "What you ask for is ready in one step", how: WITH_FEWER },
     "web-short": { name: "Web pages in short", what: "Only the part that answers", how: WITH_FEWER },
