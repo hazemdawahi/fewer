@@ -832,7 +832,10 @@ def check_savers(ctx):
     ok(stat.S_IMODE(os.stat(c.settings_file()).st_mode) == 0o600 and sorted(os.listdir(c.agent_dir("FEWER_CLAUDE_DIR"))) == ["agents", "commands", "settings.json"], "savers: a new file, mode 600, the agent's folder and the slash commands' folder")
     lean = open(os.path.join(c.agent_dir("FEWER_CLAUDE_DIR"), "agents", "fewer-lean.md")).read()
     ok(lean.startswith("---\nname: fewer-lean\n") and ("`%s changes [REV]`" % shlex.quote(ctx.bin)) in lean and ("`%s test [the runner's own test names]`" % shlex.quote(ctx.bin)) in lean and "ending in ` 2>&1 || true` in Bash" in lean and "its tools, as usual (ToolSearch loads them)" in lean and "mcp list" not in lean
-       and ("\ndisallowedTools: mcp__fewer, %s\n" % FRESH_TOOLS) in lean and "\ntools:" not in lean.split("\n---\n")[0] and "agentType: 'fewer-worker' for every" in lean and "Change files only with Edit and Write" in lean, "savers: the lean agent's file: %r" % lean[:200])
+       and ("\ndisallowedTools: mcp__fewer, %s\n" % FRESH_TOOLS) in lean and "\ntools:" not in lean.split("\n---\n")[0] and "agentType: 'fewer-worker' for every" in lean and "Change files only with Edit and Write" in lean
+       # (the split rule, 1.3: one sentence, once, between the agents' types and the handoff)
+       and lean.count("agent() with no schema). When helpers do a job: one helper unless the user says how many or its files do not fit in one (each costs a start and a report). A helper's result that starts with HANDOFF: is not the answer:") == 1
+       and lean.count("When helpers do a job") == 1, "savers: the lean agent's file: %r" % lean[:200])
     # (1.2.16, the smaller start: a made-up Claude Code folder with no chats, so the three tools
     # are left out and Workflow kept; the rule names them and the command that brings them back;
     # `fewer tools all` brings them back at once, `fewer tools lean` leaves them out again, and
