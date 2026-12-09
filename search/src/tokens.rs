@@ -1308,7 +1308,7 @@ pub fn card(scope: &str, periods: &[(String, Option<String>)], before: &Totals, 
 /// to the person, and no word on what Fewer's plugin does then: its fresh chats start only when
 /// it has heard every task's end, which the founder's records show it often does not. Nor on the
 /// helpers' part: what keeps a helper's chat small is off unless set.)
-fn where_lines(day: &str, after: &Totals) -> String {
+fn where_lines(day: &str, after: &Totals, busy_said: bool) -> String {
     let all = after.tokens();
     if all == 0 {
         return String::new();
@@ -1323,7 +1323,8 @@ fn where_lines(day: &str, after: &Totals) -> String {
     if let Some(each) = helpers.checked_div(after.helper_replies) {
         out.push_str(&format!("  their helpers and workflow agents: {}%, about {} every reply\n", 100 - share, human(each)));
     }
-    if after.own.busy_tokens > 0 {
+    // (not said twice: the saving's "why so little" says it when it is there)
+    if after.own.busy_tokens > 0 && !busy_said {
         let busy = (after.own.busy_tokens as u128 * 100 + after.own.tokens as u128 / 2) / after.own.tokens.max(1) as u128;
         out.push_str(&format!("  {busy}% of your chats' own tokens were read while work ran in the background\n"));
     }
@@ -1557,7 +1558,8 @@ pub fn card_with(scope: &str, periods: &[(String, Option<String>)], before: &Tot
                     }
                     Compared::Unfair(why) => {
                         out.push_str(&format!("  no before-and-after percent: {}\n", why.why()));
-                        out.push_str(&where_lines(&day, after));
+                        let busy_said = saved.is_some_and(|m| m.chats > 0 && m.used > 0 && (m.lost > 0 || m.saved.saturating_mul(100) < m.used + m.saved));
+                        out.push_str(&where_lines(&day, after, busy_said));
                         out.push_str(&format!("  {BENCH_LINE}\n"));
                         placed = true;
                     }
@@ -3873,6 +3875,11 @@ mod tests {
         assert_eq!((b.sessions, a.sessions, a.messages, a.tokens(), a.helper_tokens, a.own), (12, 11, 22, 5_600_000, 400_000, Own { replies: 22, tokens: 5_200_000, told: 0, told_tokens: 0, busy: 5, busy_tokens: 2_000_000 }));
         // (the long chat holds 12 of the 22 messages compared: its share, then where the tokens are)
         assert_eq!(fair(&b, &a), Some(Unfair::OneChat(true, 54)));
+        // (the share read while work ran is said once: in "why so little" when the saving has one, else in the where lines)
+        let few = Saved { days: 7, used: 5_600_000, saved: 1_000, chats: 3, ..Saved::default() };
+        let c = card_with("all projects", &on, &b, &a, true, Some(&few));
+        assert_eq!(c.matches("while work ran in the background").count(), 1, "{c}");
+        assert!(c.contains("why so little: ") && c.contains("% of your chats' own tokens with fewer were read while work ran in the background"), "{c}");
         let c = card("all projects", &on, &b, &a, true);
         assert_eq!(
             c,
