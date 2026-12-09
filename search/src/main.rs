@@ -134,6 +134,7 @@ mod edits; // the files a Bash command writes (python3, sed -i, tee, ...), liste
 mod short; // `run --short`: a short view of a command's output for an AI agent (2026-11-23)
 mod outline; // a file's definitions or headings with their line ranges (2026-11-23)
 mod parts; // `fewer parts`: the parts of files a job asks about, the librarian (1.2.19)
+mod pick; // PICK: of a file a helper still has to read, the lines that matter for its job (1.3; not given to a job yet)
 mod hook; // Claude Code hooks: long Bash output shortened, the start card (2026-11-23)
 mod handoff; // the chat before a compaction or a /clear carried over in the start card (1.2.8)
 mod ahead; // read-ahead: what a message names, read and run before Claude's first reply (2026-11-26)
