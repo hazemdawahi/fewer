@@ -147,6 +147,35 @@ impl Case {
         str_of(&self.hook("start", "\"hook_event_name\":\"SessionStart\",\"source\":\"startup\""), "additionalContext")
     }
 
+    /// What `fewer hook start` prints for a SessionStart of `source` under a claude started with
+    /// `args` (a shell script of that name, the hook its child, as the process list shows Claude
+    /// Code), in a session (CLAUDECODE=1) whose entry point is `entry` (none when empty).
+    fn start_under(&self, args: &[&str], entry: &str, source: &str) -> String {
+        let path = |p: &Path| q(&p.to_string_lossy());
+        let input = self.base.join("start-input.json");
+        fs::write(&input, format!("{{\"session_id\":\"start-cli\",\"transcript_path\":\"{}\",\"cwd\":\"{}\",\"hook_event_name\":\"SessionStart\",\"source\":\"{source}\"}}", path(&self.base.join("chat.jsonl")), path(&self.proj()))).unwrap();
+        let claude = self.base.join("driver").join("claude");
+        fs::create_dir_all(claude.parent().unwrap()).unwrap();
+        // (the hook a child, never exec'd in the script's place: a line after it)
+        fs::write(&claude, format!("#!/bin/sh\n'{BIN}' hook start < '{}'\nexit $?\n", input.display())).unwrap();
+        fs::set_permissions(&claude, fs::Permissions::from_mode(0o755)).unwrap();
+        // (the environment `fewer` gets in the other tests, and CLAUDECODE)
+        let like = self.cmd(&[], NOW);
+        let mut c = Command::new(&claude);
+        c.args(args).env_clear().env("CLAUDECODE", "1").current_dir(self.proj()).stdin(Stdio::null());
+        for (k, v) in like.get_envs() {
+            if let Some(v) = v {
+                c.env(k, v);
+            }
+        }
+        if !entry.is_empty() {
+            c.env("CLAUDE_CODE_ENTRYPOINT", entry);
+        }
+        let out = c.output().unwrap();
+        assert!(out.status.success(), "start under claude {args:?}: {}", text(&out));
+        String::from_utf8(out.stdout).unwrap()
+    }
+
     fn done(self) {
         // the program never wrote into HOME
         assert_eq!(fs::read_dir(self.base.join("fakehome")).unwrap().count(), 0);
@@ -218,6 +247,40 @@ fn every_line_the_start_hook_gives_a_new_chat_is_one_the_check_names() {
         assert!(lines.iter().any(|l| l.starts_with(start)), "no line begins with {start:?} in\n{context}");
     }
     named(&context);
+    c.done();
+}
+
+/// `fewer web` refuses a session a program drives (it cannot see the program's permission
+/// callback): such a session hears it once at its start, new, resumed, cleared or compacted; a
+/// session where `fewer web` runs, or that it refuses for another reason, gets the start's bytes
+/// as before.
+#[test]
+fn a_session_a_program_drives_hears_at_its_start_that_fewer_web_cannot_run_there() {
+    const WEB: &str = " web` cannot run (a program drives this session and answers its own permission questions): for the web use WebFetch and WebSearch directly.";
+    let c = Case::new("driven");
+    let plain = c.hook("start", "\"hook_event_name\":\"SessionStart\",\"source\":\"startup\"");
+    let glance = str_of(&plain, "additionalContext");
+    assert!(glance.starts_with("this folder (1 entries): rate.py 9 B") && glance.lines().count() == 1, "{plain}");
+    assert_eq!(plain, format!("{{\"hookSpecificOutput\":{{\"hookEventName\":\"SessionStart\",\"additionalContext\":\"{}\"}}}}\n", q(&glance)));
+    let runs: [(&[&str], &str); 4] = [(&["-p"], ""), (&["-p", "--output-format", "stream-json"], "sdk-cli"), (&[], "cli"), (&["--plugin-dir", "/p"], "")];
+    let driven: [(&[&str], &str); 4] = [
+        // (the VS Code extension's command line, as measured)
+        (&["--output-format", "stream-json", "--verbose", "--input-format", "stream-json", "--permission-prompt-tool", "stdio"], "claude-vscode"),
+        (&["-p", "--permission-prompt-tool=mcp__p__ask"], ""),
+        (&["-p", "--input-format=stream-json"], ""),
+        (&["-p"], "sdk-ts"),
+    ];
+    for source in ["startup", "resume", "clear", "compact"] {
+        for (args, entry) in runs {
+            assert_eq!(c.start_under(args, entry, source), plain, "{source} {args:?} {entry}");
+        }
+        for (args, entry) in driven {
+            let out = c.start_under(args, entry, source);
+            let context = str_of(&out, "additionalContext");
+            let lines: Vec<&str> = context.lines().collect();
+            assert!(lines.len() == 2 && lines[0] == glance && lines[1].starts_with("Here `") && lines[1].ends_with(WEB), "{source} {args:?} {entry}: {out}");
+        }
+    }
     c.done();
 }
 

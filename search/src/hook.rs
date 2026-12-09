@@ -522,12 +522,33 @@ fn start(b: &[u8]) -> Option<String> {
             context.push_str(&glance);
         }
     }
-    if context.is_empty() {
-        return None;
-    }
+    // (a session a program drives, as the VS Code extension and the Agent SDK start Claude Code:
+    // `fewer web` refuses there, so the chat hears it once here, not from a refused call)
+    let line = crate::web::program_drives().then(|| web_line(&crate::savers::me()));
+    start_output(context, line.as_deref())
+}
+
+/// The line a session a program drives gets at its start (`me`: how the rules name fewer).
+fn web_line(me: &str) -> String {
+    format!("Here `{me} web` cannot run (a program drives this session and answers its own permission questions): for the web use WebFetch and WebSearch directly.")
+}
+
+/// SessionStart's output: the context, cut to START_ROOM, then the line if there is one (never
+/// cut; alone when the context is empty). With no line, the bytes the start gave before the line
+/// was written. None when there is nothing to give.
+fn start_output(mut context: String, line: Option<&str>) -> Option<String> {
     // (Claude Code files a context of 10,000 characters or more away, in place of showing it)
     if context.chars().count() > START_ROOM {
         context = context.chars().take(START_ROOM - 40).collect::<String>() + "\n… (more: fewer history)";
+    }
+    if let Some(line) = line {
+        if !context.is_empty() && !context.ends_with('\n') {
+            context.push('\n');
+        }
+        context.push_str(line);
+    }
+    if context.is_empty() {
+        return None;
     }
     Some(Json::o(vec![("hookSpecificOutput", Json::o(vec![("hookEventName", "SessionStart".into()), ("additionalContext", context.into())]))]).to_string())
 }
@@ -1113,6 +1134,26 @@ fn handoff(b: &[u8], marks: &std::path::Path) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_start_gives_the_web_line_only_where_fewer_web_cannot_run() {
+        let line = web_line("fewer");
+        assert_eq!(line, "Here `fewer web` cannot run (a program drives this session and answers its own permission questions): for the web use WebFetch and WebSearch directly.");
+        let context = |out: Option<String>| crate::json::parse(out.unwrap().as_bytes()).unwrap().get("hookSpecificOutput").and_then(|h| h.get("additionalContext")).and_then(Json::str).unwrap().to_string();
+        // a session where `fewer web` runs: the bytes of the start before this line was written
+        assert_eq!(start_output("this folder (1 entries): rate.py 9 B".into(), None).as_deref(), Some(r#"{"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"this folder (1 entries): rate.py 9 B"}}"#));
+        assert_eq!(start_output(String::new(), None), None);
+        let long = "x".repeat(START_ROOM + 500);
+        let cut = context(start_output(long.clone(), None));
+        assert_eq!(cut, "x".repeat(START_ROOM - 40) + "\n… (more: fewer history)");
+        // a session a program drives: the line after the context, alone when there is none
+        assert_eq!(context(start_output("this folder (1 entries): rate.py 9 B".into(), Some(&line))), format!("this folder (1 entries): rate.py 9 B\n{line}"));
+        assert_eq!(context(start_output("handoff\n".into(), Some(&line))), format!("handoff\n{line}"));
+        assert_eq!(context(start_output(String::new(), Some(&line))), line);
+        // never cut, and the whole under Claude Code's 10,000 characters
+        let both = context(start_output(long, Some(&line)));
+        assert!(both == format!("{cut}\n{line}") && both.chars().count() < 10_000, "{}", both.chars().count());
+    }
 
     #[test]
     fn the_folder_at_a_glance() {
