@@ -64,6 +64,10 @@ and a real `/clear` before each new task), use a new folder:
 python3 bench/bench.py run ~/fewer-bench-workday --tasks L3 --setups claude,fewer,fewer-clear --runs 1
 ```
 
+To measure one person's way of working (W1: one chat of 12 messages: a command and a helper started
+in the background, then 11 short questions, three of them while that work runs and one on the web;
+its row also says the fresh chats Fewer started), add `--tasks W1 --setups claude,fewer-plugin` in a new folder.
+
 To measure many helpers working at once (M1: four helpers at the same time; M2: one workflow of four
 agents; each reviews 20 files, every helper's tokens counted), add `--tasks M1,M2` in a new folder.
 The report also says what the runs took of the computer: time, CPU seconds and the most memory
