@@ -63,8 +63,10 @@
 // foreground as the main chat's own Agent call ($.agent.call: its wait is not the hook's time),
 // and answers the first helper's report with the fresh one's: the main chat waits as for any
 // helper and reads one report. At most HELPER_RESTARTS fresh helpers a job; a helper the person
-// stopped, a fork, a teammate and a helper's own helpers are left alone; where the fresh helper
-// cannot start, the main chat gets the note with why.
+// stopped, a fork, a teammate and a helper's own helpers are left alone, and so is a workflow's
+// agent: its answer goes to the workflow's script, and Claude Code raises no agent.report for it
+// (2.1.332), so no fresh one could go on and the note would be taken as its answer; where the
+// fresh helper cannot start, the main chat gets the note with why.
 //
 // Read-only helpers read with fewer read (1.2.19; the same switch): an Explore or Plan helper
 // never edits, and reading files whole with Read puts every line of each in its chat, re-read at
@@ -441,7 +443,7 @@ export function register(on) {
     if (key !== undefined) {
       jobs.set(id, freshJobs.get(key))
       freshJobs.delete(key)
-    } else if (!e.fork && !e.name && !e.parentAgentId && e.subagentType !== 'fork') {
+    } else if (!e.fork && !e.name && !e.parentAgentId && !e.workflow && e.subagentType !== 'fork') {
       jobs.set(id, { prompt: e.prompt, description: e.description, subagentType: e.subagentType, restarts: 0 })
     }
     // (the smaller main chat, the notes and programs kept: a background helper whose report
@@ -1342,6 +1344,10 @@ function withClearing(e, at) {
   } catch {
     return say('json', 'nothing added: its body is not JSON')
   }
+  // (message threads on: the API keeps the chat, the request holds its newest piece only, so
+  // nothing old is in it to clear, and the API refused its clearing rule there, 12-04; said once
+  // an agent, as the size of such a request never reaches AGENT_AT and it said nothing)
+  if (body?.thread?.type === 'continue') return say('thread', 'nothing added: message threads on (the API keeps this chat, a request holds its newest piece only; `fewer threads off` lets elephant memory work)')
   // (what it means must read back the same, not its characters: Claude Code writes some
   // characters as \u escapes, which JSON.stringify writes as themselves; the API reads the same
   // text either way. A2 on GitHub, 2026-12-04: the strict check left every agent as it came)
