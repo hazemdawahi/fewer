@@ -134,6 +134,7 @@ mod edits; // the files a Bash command writes (python3, sed -i, tee, ...), liste
 mod short; // `run --short`: a short view of a command's output for an AI agent (2026-11-23)
 mod outline; // a file's definitions or headings with their line ranges (2026-11-23)
 mod parts; // `fewer parts`: the parts of files a job asks about, the librarian (1.2.19)
+mod pick; // PICK: of a file a helper still has to read, the lines that matter for its job (1.3; not given to a job yet)
 mod hook; // Claude Code hooks: long Bash output shortened, the start card (2026-11-23)
 mod handoff; // the chat before a compaction or a /clear carried over in the start card (1.2.8)
 mod ahead; // read-ahead: what a message names, read and run before Claude's first reply (2026-11-26)
@@ -179,6 +180,9 @@ For you:
   fewer autoclear [on | off]      on (the default): once a chat grows long, your next message
                                   goes to a fresh chat, where you were carried over (Fewer's
                                   plugin does it); off: long chats stay as they are
+  fewer threads [on | off]        off: Claude Code's message threads off in its settings, so
+                                  Fewer's elephant memory can leave a long helper's old outputs
+                                  out (never set by itself); on: Claude Code's default again
   fewer tokens                    the tokens fewer saved
   fewer analyze                   the Fewer map: where your tokens go, what fewer saved and
                                   what could save more (opens it in your browser)
@@ -455,6 +459,7 @@ fn main() {
         "tools" => install::cmd_tools(rest),
         // Fewer's own /clear, done by its plugin: on or off
         "autoclear" => install::cmd_autoclear(rest),
+        "threads" => install::cmd_threads(rest),
         "sessions" => sessions::cmd_sessions(rest),
         // a developer command for checks/sessions_check.py: the server's sweep alone
         "sweep-serve" => dev::sweep_serve(rest),

@@ -28,8 +28,11 @@
 // sends the message again, as the person's own words, into the fresh chat. Left in the chat: a
 // reply of fewer than AUTO_WORDS words ("yes", "go on": an answer to the last reply), a slash, !
 // or # line, a message with a picture or an @file (a mod's message carries neither), one typed
-// while Claude works, and every message of a chat that started work in the background (a /clear
-// would stop it, a helper still running included). Fewer off: nothing.
+// while Claude works, and every message while work the chat started in the background still runs
+// (a /clear would stop it): a command, a monitor, a workflow or a helper. Once the last of it has
+// ended and its result is in the chat, the next message goes to a fresh chat as any other (1.3:
+// before, a chat that had once started work in the background was never cleared, and a long one
+// re-read itself whole at every reply for good). Fewer off: nothing.
 //
 // Fresh helpers (1.2.18; off unless Fewer's config says `fresh_helpers = on`: on the long helper
 // job of bench.py, A1, they cost more, 770K tokens a run against 167K, as today's helpers finish
@@ -158,11 +161,19 @@ const NOTE_INTRO = '\n\nA helper before you did part of this job and stopped, as
 
 // Fewer's own /clear: on (autoOn); the message held back until
 // the watcher sends it again; the watcher; whether this chat started work in the background
+// whose end cannot be told (its tool call's result named no task: never cleared, as before 1.3)
 let auto = false
 let freshOn = false
 let held = null
 let watcher = null
 let background = false
+// Background work whose end can be told (1.3): the tools whose call may start it, and the one
+// that stops it; each task still running, by the id its tool call's result gave (a command's, a
+// monitor's, a workflow's; a helper: `running`, below); how a task's notification says it ended
+// (any other word, or none: a monitor's line, it still runs)
+const BACKGROUND_TOOLS = ['Bash', 'Monitor', 'Workflow', 'TaskStop']
+const tasks = new Set()
+const ENDED = ['completed', 'failed', 'killed']
 // The history librarian: on (`trim = on`); a trim due once the reply has ended; Fewer's own
 // /compact running, and whether its hook cut the chat; the chat's size after the last trim (null
 // until the next reply's measure says it)
@@ -272,7 +283,7 @@ export function register(on) {
         lastStep = 0
         if (trimFloor === null && size > 0) trimFloor = size
         // (the history librarian: a long chat's old outputs cut once this reply has ended)
-        trimDue = trimOn && size >= Math.max(TRIM_AT, (trimFloor ?? size) + TRIM_GROW) && !background && running.size === 0
+        trimDue = trimOn && size >= Math.max(TRIM_AT, (trimFloor ?? size) + TRIM_GROW) && !working()
         watch($)
       }
     }
@@ -281,17 +292,20 @@ export function register(on) {
 
   // Fewer's own /clear: the person's message held back for a fresh chat (the watcher sends it)
   on('prompt.submit', async ($, e, next) => {
+    // (a background task's notification: that task has ended, its result is in the chat)
+    backgroundEnded(e)
     if (!clearsFirst(e)) return next(e)
     held = e.text
     return { drop: `Fewer: this chat re-reads ${short(size)} tokens a reply, so your message goes to a fresh chat; where you were is carried over` }
   })
 
-  // Work started in the background: a /clear would stop it, so this chat is not cleared (a
-  // helper: while it runs, from agent.spawn to its report)
-  on('tool.call', { tool: ['Bash', 'Monitor'] }, ($, e, next) => {
-    // (the tool's arguments sit beside `tool`: e.run_in_background for Bash)
-    if (!e.agentId && (e.tool === 'Monitor' || e.run_in_background === true)) background = true
-    return next(e)
+  // Work started in the background: a /clear would stop it, so this chat is not cleared while
+  // any of it runs (backgroundCall; a helper: while it runs, from agent.spawn to its report)
+  on('tool.call', { tool: BACKGROUND_TOOLS }, async ($, e, next) => {
+    const answer = await next(e)
+    // (a helper's own background work ends with the helper)
+    if (!e.agentId) backgroundCall(e, answer)
+    return answer
   })
 
   // Fresh helpers: each helper the main chat starts, its job noted (a fresh one's: its first
@@ -414,7 +428,9 @@ export function register(on) {
     // (no warm start: helpers that start together already go ~1.6 s apart, and what their starts
     // share, tools and system prompt, is ~1.5K tokens of each ~6K; the rest is each one's own job
     // and file parts. Runs 47570731680/47570734731, 12-05: M1 $0.26-0.27 with or without it)
-    return sendOn($, e, next)
+    // (the start: its tool descriptions compact first, so what elephant memory sends, and sends
+    // again after a refusal, is the compact one)
+    return sendOn($, await compactStart($, e, next), next)
   })
 
   // After each reply of the main conversation, the chat's size (a subagent's turn raises none)
@@ -433,6 +449,7 @@ export function register(on) {
       trimFloor = 0
       lastStep = 0
       background = false
+      tasks.clear()
       running.clear()
       draw($)
     }
@@ -495,11 +512,52 @@ async function freshHelpersOn($) {
 
 // Whether this message goes to a fresh chat (the header's rules)
 function clearsFirst(e) {
-  if (!auto || !watcher || held !== null || background || running.size > 0 || size < AUTO_AT) return false
+  if (!auto || !watcher || held !== null || working() || size < AUTO_AT) return false
   if (!AUTO_KINDS.includes(e.origin?.kind) || e.command || e.isMeta || e.turnId || e.attachments?.length) return false
   const text = typeof e.text === 'string' ? e.text.trim() : ''
   if (/^[/!#]/.test(text) || /(^|\s)@\S/.test(text)) return false
   return text.split(/\s+/).length >= AUTO_WORDS
+}
+
+// Whether work this chat started in the background still runs, or may (its end cannot be told)
+function working() {
+  return background || tasks.size > 0 || running.size > 0
+}
+
+// A tool call of the main chat that may have started work in the background, as it was answered.
+// Its task is noted by the id the result gives: a command's backgroundTaskId (also when the
+// person moved it to the background, or it ran past its time), a monitor's and a workflow's
+// taskId; it stays noted until backgroundEnded. A TaskStop that worked: that task is over.
+// Started in the background with no task named: this chat is never cleared, as before 1.3
+function backgroundCall(e, answer) {
+  // (refused, or failed: nothing started, nothing stopped)
+  if (!answer || answer.deny !== undefined || answer.isError === true) return
+  const result = answer.result
+  if (e.tool === 'TaskStop') {
+    // (the task as the result names it, else as the call did; a helper's report follows by itself)
+    const id = result?.task_id ?? e.task_id ?? e.shell_id
+    if (typeof id === 'string') tasks.delete(id)
+    return
+  }
+  const id = e.tool === 'Bash' ? result?.backgroundTaskId : result?.taskId
+  if (typeof id === 'string' && id !== '') tasks.add(id)
+  // (no task named: a command asked to run in the background; a monitor, or a workflow, whose
+  // result does not say it failed to start)
+  else if (e.tool === 'Bash' ? e.run_in_background === true : result?.error === undefined) background = true
+}
+
+// A background task's notification, as Claude Code writes it into the chat (<task-id>, and
+// <status> once the task has ended): the task it names is over when it says how (ENDED), and
+// its result is in the chat with it. A notification with no such word (a monitor's line) or of
+// a task not noted here changes nothing
+function backgroundEnded(e) {
+  if (e.origin?.kind !== 'task-notification' || typeof e.text !== 'string') return
+  // (one envelope a task; several may come in one message)
+  for (const part of e.text.split('<task-notification>')) {
+    const id = /<task-id>([^<]*)<\/task-id>/.exec(part)?.[1].trim()
+    const how = /<status>([^<]*)<\/status>/.exec(part)?.[1].trim().toLowerCase()
+    if (id && ENDED.includes(how)) tasks.delete(id)
+  }
 }
 
 // The watcher, started at the end of a reply of the main conversation: a timer of turn.complete
@@ -701,6 +759,161 @@ export async function guarded($, platform) {
     return mds === '1' && reminder === 'off'
   } catch {
     return true
+  }
+}
+
+// The start: Claude Code's own tool descriptions sent compact (`compact_tools = on` in Fewer's
+// config, off by default; only with Fewer on, and never where the guard applies). Every request
+// of Claude Code's that carries a tool list gets the same ones, a chat's first and each later
+// one, the main chat's and a helper's alike: a description that changed between two requests of
+// one chat would lose its prompt cache (and, with message threads on, its thread: Claude Code
+// compares the tools before it continues one). So the new text depends on a tool's name and
+// description alone, and the switch is read once, by the first request, for as long as the
+// plugin runs: never again on the 30-second timer. No tool is taken out; a tool's name, input
+// schema and every other field stay as they came, as do an MCP server's tools and every line the
+// table does not know (a user's own setup adds lines; another Claude Code words them anew). Kept
+// word for word: what asks for the user's yes, and what guards the user's files, account and
+// secrets.
+//
+// COMPACT_LINES: each tool's known lines (Claude Code 2.1.332) by length and hash (lineHash),
+// with the line sent in its place ('': the line goes)
+const COMPACT_LINES = {
+  Agent: {
+    '293:kbxf9q6ifn': '`subagent_type` selects the agent: `"fork"` forks yourself (your full conversation context, always your model: a `model` override is ignored); any other type, or none, starts a fresh agent (general-purpose by default).',
+    '603:247fbeg4ccn': "A fresh agent costs more than it looks: it knows only what you put in the prompt, and you see only the summary it sends back. Its mistakes come back as confident as its findings, an agent handed your hypothesis tends to return it confirmed, and several at once spend tokens the user didn't ask for. The user pays for agents you did not need, and pays again for work you redo because you skipped one.",
+    '263:d5h107tj4r': "Reach for this for independent work to run in parallel, a side quest that shouldn't block your main thread, or an answer that means reading across several files: you keep the conclusion, not the file dumps.",
+    '370:1jt4atx5qa0': "Do the work yourself when it is a handful of tool calls or a lookup whose target you already know. Delegate review only for a read that isn't anchored on yours: give it the code, not your conclusion. Once you've delegated something, don't also run it yourself; wait for the result. When in doubt, don't spawn.",
+    '404:1bzi3mf0m9o': 'Brief it like the peer it is: the goal, what you have already ruled out, the files and docs worth reading, a scope explicit and narrow. That brief is the only context it will have: if you cannot write a clear one, you do not understand the task well enough to hand it off.',
+    '200:uwd1r450bo': "- SendMessage with the agent's ID or name continues a spawned agent with its context intact; a new Agent call starts fresh (a `fork` inherits your context).",
+    '447:1kodl90gpev': "- Subagents run in the background by default; you'll be notified when one completes. Pass `run_in_background: false` only when your very next action depends on the result and nothing else could usefully happen while it runs. Never fabricate or predict a pending agent's results — the notification is never something you write yourself; if the user asks before it arrives, say it's still running.",
+  },
+  Bash: {
+    '393:10s6givx1jc': '- `cd` carries to the next call only in the main session, if the command succeeds and ends inside the working directories. Prefer absolute paths — `cd` in a compound command can trigger a permission prompt. Shell state (env vars, functions) does not persist.',
+    '365:1rifeboyxsx': '- `run_in_background` runs the command detached and re-invokes you when it exits; `timeout` is then how long it may run in the background (default 600000, max 7200000). No `&` needed. Foreground `sleep` is blocked; use Monitor with an until-loop to wait on a condition.',
+  },
+  ReportFindings: {
+    '574:1c03gz6ef7z': 'Report code-review findings as a typed list so the host UI can render them. Use this only when the active code-review instructions tell you to report findings with this tool. Call it once with the verified findings ranked most-severe first (empty array if nothing survived verification) and do not also print the findings as text. When re-reporting after applying fixes (only if the apply instructions ask for it), set `outcome` on each finding to what actually happened.',
+  },
+  ScheduleWakeup: {
+    '437:721vjwh02o': 'Do NOT schedule a short-interval wakeup to poll for background work you started — when harness-tracked work finishes, you are re-invoked automatically. Schedule a long fallback (1200s+) in case the work hangs; for external work the harness cannot track (a CI run, a deploy, a remote queue), pick a delay matched to how fast that state changes.',
+    '589:us0xc5htoy': 'Pass the same /loop prompt back via `prompt` each turn; for an autonomous /loop (no user prompt), pass the literal sentinel `<<autonomous-loop-dynamic>>` instead (never `<<autonomous-loop>>`: that one is for CronCreate). To end the loop, call this tool with `stop: true` and no other field.',
+    '461:18o8k4mdl8c': 'Set `noop: true` if you checked and nothing changed, `noop: false` if something happened worth keeping (a file edited, a message posted, a finding); omit it when stopping.',
+    '228:yahdhnqycp': 'The prompt cache lasts 5 minutes here: sleeping past 300 seconds, the next wake-up reads your full conversation context uncached (slower and more expensive).',
+    '166:153ralktgd6': "- **60s–270s**: the cache stays warm. Right for polling external state the harness can't notify you about.",
+    '254:55a3lv01ut': "- **300s–3600s**: pay the cache miss. Right when there's no point checking sooner, or as the long fallback when something else is the wake signal.",
+    '289:er1fshga0y': "**Don't pick 300s**: you pay the cache miss without amortizing it. Drop to 270s (stay in cache) or commit to 1200s+.",
+    '216:1ngq1faqabt': 'For idle ticks with no specific signal to watch, default to **1200s–1800s**.',
+    '216:1pewo9yzerh': '',
+    '70:dpoaopudwb': 'The runtime clamps to [60, 3600].',
+    '251:plqvi08wtx': 'One short, specific sentence on what you chose and why, shown back to the user: "watching CI run" beats "waiting."',
+  },
+  Skill: {
+    '759:21wavpfj0dq': "A skill is a packaged set of instructions the user or project has set up for a particular kind of task. Available skills appear in a listing from the system. When the task at hand is one a listed skill covers, call this tool first — its instructions load into the turn for you to follow in place of your default approach; some skills instead run in a subagent and return the finished result. A skill that runs in the background returns only the agent's name — its result arrives later as a task notification, so don't wait on it or invoke it again in the meantime. Users may also ask for one by name (`/<name>`, or \"slash command\"); that's a request to invoke it.",
+  },
+  ToolSearch: {
+    '435:1aavm8hf7d9': "Deferred tools appear by name in a message from the system; until fetched, one has no parameter schema and cannot be invoked. This tool matches a query against the deferred tool list and returns the matched tools' complete JSONSchema definitions inside a <functions> block. Once a tool's schema appears in that result, it is callable exactly like any tool defined at the top of the prompt.",
+    '225:553filq1gz': '',
+  },
+}
+
+// A line's hash (cyrb53: 53 bits, the same on every machine)
+function lineHash(s) {
+  let h1 = 0xdeadbeef
+  let h2 = 0x41c6ce57
+  for (let i = 0; i < s.length; i++) {
+    const ch = s.charCodeAt(i)
+    h1 = Math.imul(h1 ^ ch, 2654435761)
+    h2 = Math.imul(h2 ^ ch, 1597334677)
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909)
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909)
+  return 4294967296 * (2097151 & h2) + (h1 >>> 0)
+}
+
+// A tool's description, compact: each line the table knows for that tool replaced or taken out,
+// every other line as it came (then no more than one empty line in a row, none at its ends). A
+// tool the table does not name, or with no line it knows: the description itself, untouched
+export function compactDescription(name, description) {
+  if (typeof name !== 'string' || typeof description !== 'string' || !Object.hasOwn(COMPACT_LINES, name)) return description
+  const known = COMPACT_LINES[name]
+  let changed = false
+  const lines = []
+  for (const l of description.split('\n')) {
+    const key = `${l.length}:${lineHash(l).toString(36)}`
+    if (!Object.hasOwn(known, key)) lines.push(l)
+    else {
+      changed = true
+      if (known[key]) lines.push(known[key])
+    }
+  }
+  return changed ? lines.join('\n').replace(/\n{3,}/g, '\n\n').trim() : description
+}
+
+// A model request with its tools' descriptions compact; `e` itself when there is nothing to
+// change: not a POST to the messages API, a body that is no JSON object or would not read back
+// the same, no tool list, no line the table knows
+export function withCompactTools(e) {
+  const init = e?.init ?? {}
+  if (typeof init.body !== 'string' || String(init.method ?? 'POST').toUpperCase() !== 'POST' || !messagesUrl(e.url)) return e
+  let body
+  try {
+    body = JSON.parse(init.body)
+  } catch {
+    return e
+  }
+  if (!body || typeof body !== 'object' || Array.isArray(body) || !Array.isArray(body.tools) || sameMeaning(body, init.body) !== '') return e
+  let changed = false
+  const tools = body.tools.map((t) => {
+    if (!t || typeof t !== 'object' || Array.isArray(t)) return t
+    const description = compactDescription(t.name, t.description)
+    if (description === t.description) return t
+    changed = true
+    return { ...t, description }
+  })
+  return changed ? { ...e, init: { ...init, body: JSON.stringify({ ...body, tools }) } } : e
+}
+
+// Whether the start is compact by Fewer's config (`compact_tools = on`, off by default; with
+// Fewer on; a # note after the word left out)
+export function compactToolsSwitchOn(cfg) {
+  return stateOf(cfg) === 'on' && setting(cfg, 'compact_tools').split('#')[0].trim().toLowerCase() === 'on'
+}
+
+// The switch as the first request found it (a promise, asked for once: session.start reads its
+// own switches too late for a chat's first request); whose compact requests were noted
+let compactToolsOn = null
+const compactNoted = new Set()
+
+async function compactToolsRead($) {
+  try {
+    // (the first request may come before session.start has named the system)
+    if (!system) system = (await $.session.info().catch(() => ({})))?.platform ?? ''
+    const dir = await store($)
+    const file = dir ? join(dir, 'config') : ''
+    if (!file || !(await $.fs.exists(file)) || !compactToolsSwitchOn(await $.fs.read(file))) return false
+    return !(await guarded($, system))
+  } catch {
+    return false
+  }
+}
+
+// A request from the http.fetch hook, as the start sends it on: Claude Code's own with the
+// switch on, compact; any other, and any that fails here, as it came
+async function compactStart($, e, next) {
+  if (next.origin?.plugin !== 'engine') return e
+  try {
+    compactToolsOn ??= compactToolsRead($)
+    if (!(await compactToolsOn)) return e
+    const sent = withCompactTools(e)
+    const agent = Object.keys(e.init?.headers ?? {}).some((h) => h.toLowerCase() === 'x-claude-code-agent-id')
+    const who = agent ? 'a helper' : 'the main chat'
+    if (sent !== e && !compactNoted.has(who)) {
+      compactNoted.add(who)
+      await logNote($, `the start: ${who}'s tool descriptions are sent compact (a request of ${e.init.body.length} characters: ${sent.init.body.length})`)
+    }
+    return sent
+  } catch {
+    return e
   }
 }
 

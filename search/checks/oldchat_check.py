@@ -30,6 +30,9 @@ spec.loader.exec_module(mcpc)
 spec = importlib.util.spec_from_file_location("safe_env", os.path.join(HERE, "safe_env.py"))
 safe_env = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(safe_env)
+# (a real Claude Code reads the instructions of every folder above its own, whatever HOME says)
+if safe_env.instructions_above(WORK):
+    raise SystemExit("oldchat_check: WORK lies under a folder with Claude Code instructions (%s), which every session here would read: give a WORK outside it, as one under /tmp" % safe_env.instructions_above(WORK))
 mcpc.fresh_work(WORK)
 safe = safe_env.setup(WORK)
 fails = []

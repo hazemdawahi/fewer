@@ -355,9 +355,13 @@ ELEPHANT_SETUPS = ("fewer-elephant",)
 # "fewer-nomemory": the plugin's defaults with elephant memory off (`agent_memory = off`; on by
 # default since 1.2.20), to measure it against fewer-plugin.
 NOMEMORY_SETUPS = ("fewer-nomemory",)
-# "fewer-handoff60": the plugin's defaults with a helper's handoff at 60K tokens (`handoff_at =
-# 60000`; 100K by default): a long helper writes its note and a fresh one goes on from it sooner.
-HANDOFF_SETUPS = ("fewer-handoff60",)
+# "fewer-handoff100": the plugin's defaults with a helper's handoff at 100K tokens for every helper
+# (`handoff_at = 100000`, the default before 1.3): the control 1.3's default is measured against
+# (fewer-plugin: the larger of 60K and the helper's own start plus 40K, so a long helper writes its
+# note and a fresh one goes on from it sooner). "fewer-handoff60": the handoff at 60K whatever the
+# helper's start (`handoff_at = 60000`).
+HANDOFF_AT = {"fewer-handoff60": 60000, "fewer-handoff100": 100000}
+HANDOFF_SETUPS = tuple(HANDOFF_AT)
 # "fewer-nothreads": the plugin's defaults with Claude Code's message threads off
 # (CLAUDE_CODE_TETHER_LIVE=0): every request carries the whole chat, as against a made-up API, so
 # elephant memory can clear a long agent's old tool uses (in a thread the API keeps the chat and
@@ -1689,7 +1693,7 @@ def run_all(work, tasks, runs, setups, model, claude, fewer, project, facts):
                                 f.write("agent_memory = %s\n" % ("on" if s in ELEPHANT_SETUPS else "off"))
                         if s in HANDOFF_SETUPS:
                             with open(os.path.join(store, "config"), "a") as f:
-                                f.write("handoff_at = 60000\n")
+                                f.write("handoff_at = %d\n" % HANDOFF_AT[s])
                         if s in NOTHREADS_SETUPS:
                             env["CLAUDE_CODE_TETHER_LIVE"] = "0"
                         if s == "fewer-deep":

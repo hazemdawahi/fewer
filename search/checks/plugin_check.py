@@ -24,6 +24,11 @@ stand-in on PATH, which prints a stand-in install script (or fails as curl does 
   not count; a compaction takes the size away (the mod's 30-second look), /clear at once, and the
   next reply brings its own; each change asks for a redraw; a resumed chat (--continue) shows its
   size before its first reply; with Fewer off, no line whatever the size;
+- fresh chats after background work (1.3), in such a session with `autoclear = on` and a chat
+  that re-reads 90,000 tokens a reply: while a command its reply started in the background runs,
+  the next message stays in the chat; once the command has ended and Claude Code's notification
+  of it is in the chat, the next message goes to a fresh chat (its request holds nothing of the
+  chat before); the same when the command ended while Claude was still working;
 - /fewer-install: with no one to answer (claude -p) it runs nothing and says how to install by
   hand; its question shows the one-line install and a No runs nothing; a Yes runs it (the
   stand-in gets `--yes`) and, once Fewer is there and on, says to open a new chat; with no
@@ -58,6 +63,9 @@ spec.loader.exec_module(mcpc)
 spec = importlib.util.spec_from_file_location("safe_env", os.path.join(HERE, "safe_env.py"))
 safe_env = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(safe_env)
+# (a real Claude Code reads the instructions of every folder above its own, whatever HOME says)
+if safe_env.instructions_above(WORK):
+    raise SystemExit("plugin_check: WORK lies under a folder with Claude Code instructions (%s), which every session here would read: give a WORK outside it, as one under /tmp" % safe_env.instructions_above(WORK))
 mcpc.fresh_work(WORK)
 safe = safe_env.setup(WORK)
 fails = []
@@ -92,6 +100,10 @@ def usage_of(req):
         if sizes:
             return dict(input_tokens=1, cache_creation_input_tokens=1000, cache_read_input_tokens=sizes[-1] - 1001, output_tokens=1)
     return dict(input_tokens=1, output_tokens=1)
+
+
+# (the made-up commands the API has asked for, each once: ("wait" or "hold", the gate's name))
+BG_SENT = set()
 
 
 def sse(model, block=None, stop="end_turn", usage=None):
@@ -146,6 +158,24 @@ class Api(http.server.BaseHTTPRequestHandler):
             # (an id as the API makes them: Claude Code refuses ids it keeps for its own calls)
             block = dict(type="tool_use", id="toolu_01SizeCheckHelperCall000001", name=agent, input=dict(description="a helper", prompt="HELPER-TASK SIZE=%d: say ok" % HELPER_SIZE, subagent_type="general-purpose", run_in_background=False))
             stop = "tool_use"
+        elif "Bash" in [t.get("name") for t in req.get("tools") or []]:
+            # (BG-COMMAND GATE=name in the newest message: the reply runs a command in the
+            # background, which ends once the file WORK/name is there; with BG-MID in the chat,
+            # the reply to that command's result runs one in the foreground that makes the file
+            # and goes on for some seconds, so the first ends while the turn still runs. Each
+            # command is asked for once, whatever the chat looks like after)
+            gates = re.findall(r"GATE=([\w-]+)", " ".join(said))
+            gate = gates[-1] if gates else None
+            if gate and "BG-COMMAND" in last and ("wait", gate) not in BG_SENT:
+                BG_SENT.add(("wait", gate))
+                wait = "while [ ! -f '%s' ]; do sleep 0.2; done; echo the-gate-is-there" % os.path.join(WORK, gate)
+                block = dict(type="tool_use", id="toolu_01BgCheckWaitsCall%07d" % len(REQS), name="Bash", input=dict(command=wait, description="wait for the gate", run_in_background=True))
+                stop = "tool_use"
+            elif gate and "BG-MID" in " ".join(said) and "tool_result" in last and ("wait", gate) in BG_SENT and ("hold", gate) not in BG_SENT:
+                BG_SENT.add(("hold", gate))
+                hold = "touch '%s'; sleep 5; echo held" % os.path.join(WORK, gate)
+                block = dict(type="tool_use", id="toolu_01BgCheckHoldsCall%07d" % len(REQS), name="Bash", input=dict(command=hold, description="hold the turn"))
+                stop = "tool_use"
         if req.get("stream"):
             return self.answer(200, "text/event-stream", sse(model, block, stop, usage))
         msg = dict(id="msg_plugin", type="message", role="assistant", model=model, content=[block], stop_reason=stop, stop_sequence=None, usage=usage)
@@ -508,6 +538,109 @@ done = c.prompt("PLUGIN-CHECK-SIZE SIZE=180000")
 got = c.band()
 code, err = c.close()
 ok(code == 0 and done == "success" and not [t for t in got if "Fewer" in t or "/clear" in t], "Fewer off: no line at 180K tokens a reply: %r %d %r" % (got, code, err[-300:]))
+
+# ---------------------------------------------------------------------------- fresh chats after background work
+# (1.3; the session as the VS Code extension runs it) With autoclear on and a chat that re-reads
+# 90,000 tokens a reply: a message stays in the chat while a command the reply started in the
+# background still runs; once it has ended and Claude Code's notification of it is in the chat,
+# the next message goes to a fresh chat. The same when it ended while Claude was still working.
+auto_store = os.path.join(WORK, "auto-store")
+write_line(auto_store, SAVED)
+with open(os.path.join(auto_store, "config"), "w") as f:
+    f.write("autoclear = on\n")
+
+
+def user_texts(req):
+    return [json.dumps(m.get("content")) for m in req.get("messages") or [] if m.get("role") == "user"]
+
+
+def carried(mark):
+    """Of the newest request whose newest message holds `mark`: whether it holds the chat before
+    too (a BG-COMMAND prompt); None while no request holds the mark."""
+    for req in reversed(REQS):
+        texts = user_texts(req)
+        if texts and mark in texts[-1]:
+            return any("BG-COMMAND" in t for t in texts[:-1])
+    return None
+
+
+def notices():
+    """The background tasks that Claude Code's notifications, in the requests, say have ended (a
+    notification that starts a turn is a message of the person's side; one folded into a running
+    turn is in the "system" message that follows the tool results)."""
+    found = set()
+    for req in REQS:
+        for t in [json.dumps(m.get("content")) for m in req.get("messages") or []]:
+            for part in t.split("<task-notification>")[1:]:
+                m = re.search(r"<task-id>([^<]*)</task-id>", part)
+                if m and re.search(r"<status>(completed|failed|killed)</status>", part):
+                    found.add(m.group(1))
+    return found
+
+
+def ask(c, text, mark, seconds=60):
+    """Sends a prompt and waits until a request holds it: whether the chat before came with it."""
+    c.send(dict(type="user", message=dict(role="user", content=[dict(type="text", text=text)])))
+    end = time.time() + seconds
+    while carried(mark) is None and time.time() < end:
+        c.wait(lambda j: j.get("type") == "result", 1)
+    return carried(mark)
+
+
+def calm(c, seconds=3):
+    """Waits until no turn has ended for `seconds` (a tool's permission asked meanwhile is given)."""
+    last, since = c.settled("turn.complete"), time.time()
+    while time.time() - since < seconds:
+        c.wait(lambda j: False, 0.5)
+        now = c.settled("turn.complete")
+        if now != last:
+            last, since = now, time.time()
+    return last
+
+
+debug = os.path.join(WORK, "debug-auto.txt")
+c = Chat(PLUG, cenv(FEWER_HOME=auto_store), debug)
+c.until("session.start", 1)
+done = c.prompt("PLUGIN-CHECK-AUTO BG-COMMAND GATE=gate-one SIZE=90000: start the command", "turn.complete")
+stayed = ask(c, "PLUGIN-CHECK-AUTO STAY-ONE SIZE=90000: say whether it still runs", "STAY-ONE")
+calm(c)
+ok(done == "success" and stayed is True and not notices(), "fresh chats after background work: while the command runs, the next message stays in the chat: %s %r %r" % (done, stayed, sorted(notices())))
+# the command ends: Claude Code's notification of it, a turn of its own
+with open(os.path.join(WORK, "gate-one"), "w"):
+    pass
+end = time.time() + 60
+while len(notices()) < 1 and time.time() < end:
+    c.wait(lambda j: j.get("type") == "result", 1)
+calm(c)
+ok(len(notices()) == 1, "fresh chats after background work: the command ended and Claude Code's notification says so in the chat: %r" % sorted(notices()))
+moved = ask(c, "PLUGIN-CHECK-AUTO MOVE-ONE SIZE=90000: now review the parser module", "MOVE-ONE")
+turns = calm(c)
+ok(moved is False, "fresh chats after background work: once it has ended, the next message goes to a fresh chat (the chat before came with it: %r)" % moved)
+# the same, the command ending while Claude still works (its notification into the running turn)
+c.send(dict(type="user", message=dict(role="user", content=[dict(type="text", text="PLUGIN-CHECK-AUTO BG-COMMAND BG-MID GATE=gate-two SIZE=90000: start both commands")])))
+end = time.time() + 90
+while len(notices()) < 2 and time.time() < end:
+    c.wait(lambda j: j.get("type") == "result", 1)
+turns = calm(c) - turns
+moved = ask(c, "PLUGIN-CHECK-AUTO MOVE-TWO SIZE=90000: now review the lexer module", "MOVE-TWO")
+calm(c)
+ok(len(notices()) == 2 and moved is False, "fresh chats after background work: a command that ended while Claude worked (%d turn(s) ended meanwhile): the next message goes to a fresh chat (the chat before came with it: %r; ended: %r)" % (turns, moved, sorted(notices())))
+# (what each request of this part held, for reading after a failure: its messages, a line each)
+with open(os.path.join(WORK, "auto-requests.jsonl"), "w") as f:
+    for i, req in enumerate(REQS):
+        if any("PLUGIN-CHECK-AUTO" in t for t in user_texts(req)):
+            f.write(json.dumps(dict(request=i, messages=req.get("messages"))) + "\n")
+try:
+    code, err = c.close()
+except subprocess.TimeoutExpired:
+    # (a session that does not end is a failure, never a check that hangs)
+    c.p.kill()
+    c.timer.cancel()
+    code, err = -9, "the session did not end within 60 seconds of its input closing"
+text, bad = problems(debug)
+# (the plugin's own /clear and its sending the message again do not run its own hooks: no fault)
+bad = [l for l in bad if "skipped: re-entry (the plugin's own code raised it" not in l]
+ok(code == 0 and not bad, "fresh chats after background work: the session ended well, no error of the plugin in its debug log: %d %r %r" % (code, bad[:5], err[-300:]))
 
 # ---------------------------------------------------------------------------- /fewer-install
 local_bin = os.path.join(safe.home, ".local", "bin")

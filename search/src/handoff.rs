@@ -8,6 +8,8 @@
 //! And the hint: once a chat re-reads NUDGE's first size in tokens a reply, the person is told,
 //! in a line Claude Code shows them, that /clear carries over; again only when it doubled, three
 //! times a chat at most (`nudge`).
+//! A helper's own chat is read the same way (`helper_tail`, 1.3) for the record the fresh helper
+//! gets that goes on from its handoff note (`helper_record`; hook.rs earlier_helper tells whose).
 
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
@@ -40,6 +42,91 @@ pub struct Tail {
     pub commands: Vec<String>,
     /// the context of the chat's last reply in its main thread (tokens it read)
     pub context: u64,
+    /// the files read, the newest last (a helper's own chat only: helper_tail)
+    pub reads: Vec<String>,
+}
+
+/// A helper's record (helper_record) at most, in characters: the fresh helper that gets it
+/// re-reads it at every step.
+pub const RECORD_CHARS: usize = 1_500;
+/// Of it at most, the newest of each: the files changed, the files read and the commands (how
+/// many, and their characters in all).
+const RECORD_FILES: (usize, usize) = (10, 360);
+const RECORD_READS: (usize, usize) = (12, 300);
+const RECORD_COMMANDS: (usize, usize) = (4, 280);
+/// A command in it at most, and a path (a longer one is shown by its end).
+const RECORD_COMMAND_CHARS: usize = 100;
+const RECORD_PATH_CHARS: usize = 90;
+/// The files a helper read that its tail keeps (the newest).
+const READS: usize = 40;
+/// The first words of a helper's record.
+pub const RECORD_MARK: &str = "fewer's record of the helper before you";
+
+/// fewer's own record of the helper `id`, whose chat `chat` ended as `t` says (helper_tail), for
+/// the fresh helper that goes on from its handoff note, in the folder `cwd`: the files it
+/// changed, the files it read, its last commands and where its chat is kept, in RECORD_CHARS at
+/// most (the lines that fit, its chat's place before the lists).
+pub fn helper_record(id: &str, chat: &Path, t: &Tail, cwd: &Path) -> String {
+    // (the newest of a list that fit, "…" for the older ones left out)
+    let list = |label: &str, items: Vec<String>, (n, chars): (usize, usize), sep: &str| {
+        let (mut kept, mut used) = (Vec::new(), 0);
+        for s in items.iter().rev().take(n) {
+            used += s.chars().count() + sep.chars().count();
+            if used > chars {
+                break;
+            }
+            kept.push(s.as_str());
+        }
+        if kept.len() < items.len() {
+            kept.push("…");
+        }
+        kept.reverse();
+        (!items.is_empty()).then(|| format!("{label}: {}", kept.join(sep)))
+    };
+    let paths = |files: &[String]| files.iter().map(|f| cut(&shown(f, cwd), RECORD_PATH_CHARS, true)).collect::<Vec<_>>();
+    let head = format!("{RECORD_MARK} (it handed off; agent {id}): go on from its note, and do not redo its work.");
+    // (in the order they are shown, each with its turn to be fitted in)
+    let lines = [
+        (1, list("Files it changed", paths(&t.files), RECORD_FILES, ", ")),
+        (3, list("Files it read", paths(&t.reads), RECORD_READS, ", ")),
+        (2, list("Its last commands", t.commands.iter().map(|c| format!("`{}`", cut(c, RECORD_COMMAND_CHARS, false))).collect(), RECORD_COMMANDS, " · ")),
+        (0, Some(format!("Its whole chat, word for word: {} (one JSON line a step: before you redo a step of it, look there with grep -o '.\\{{0,200\\}}WORDS.\\{{0,200\\}}')", chat.display()))),
+    ];
+    let mut left = RECORD_CHARS.saturating_sub(head.chars().count());
+    let mut fits = [false; 4];
+    for turn in 0..lines.len() {
+        for (i, (at, line)) in lines.iter().enumerate() {
+            let n = line.as_ref().map_or(0, |l| l.chars().count() + 1);
+            if *at == turn && n > 0 && n <= left {
+                left -= n;
+                fits[i] = true;
+            }
+        }
+    }
+    let mut out = head;
+    for (i, (_, line)) in lines.iter().enumerate() {
+        if let (true, Some(l)) = (fits[i], line) {
+            out.push('\n');
+            out.push_str(l);
+        }
+    }
+    out
+}
+
+/// The files a command's `fewer read FILE...` names (a helper told to read through it).
+fn fewer_reads(command: &str) -> Vec<String> {
+    let mut files = Vec::new();
+    for pipe in crate::hook::pipelines(command) {
+        for stage in &pipe {
+            if let Some((name, rest)) = crate::hook::program(stage)
+                && name == "fewer"
+                && rest.first().is_some_and(|w| w == "read")
+            {
+                files.extend(rest[1..].iter().filter(|w| !w.starts_with('-') && !w.contains(['<', '>'])).cloned());
+            }
+        }
+    }
+    files
 }
 
 /// The last `max` bytes of a file, from its first whole line.
@@ -99,6 +186,18 @@ pub fn tail_of(path: &Path) -> Option<Tail> {
 
 /// tail_of for a transcript's text.
 pub fn tail_in(text: &[u8]) -> Option<Tail> {
+    tail(text, false)
+}
+
+/// What the end of a helper's own chat says (its file under the main chat's subagents/ folder,
+/// every line of it off the main thread), the files it read too.
+pub fn helper_tail(path: &Path) -> Option<Tail> {
+    tail(&end_of_file(path, TAIL_BYTES)?, true)
+}
+
+/// tail_in's work; with `helper` the text is a helper's own chat (helper_tail): its lines, all off
+/// the main thread, are read, and the files it read are kept too.
+fn tail(text: &[u8], helper: bool) -> Option<Tail> {
     let mut t = Tail::default();
     for l in text.split(|&c| c == b'\n') {
         let Ok(s) = std::str::from_utf8(l) else { continue };
@@ -108,7 +207,7 @@ pub fn tail_in(text: &[u8]) -> Option<Tail> {
             continue;
         }
         let Ok(o) = json::parse(l.trim_ascii()) else { continue };
-        if o.get("isSidechain").and_then(Json::bool) == Some(true) {
+        if !helper && o.get("isSidechain").and_then(Json::bool) == Some(true) {
             continue;
         }
         if user {
@@ -146,8 +245,20 @@ pub fn tail_in(text: &[u8]) -> Option<Tail> {
                                 let one = c.split_whitespace().collect::<Vec<_>>().join(" ");
                                 t.commands.retain(|x| *x != one);
                                 t.commands.push(one);
+                                if helper {
+                                    for f in fewer_reads(c) {
+                                        t.reads.retain(|x| *x != f);
+                                        t.reads.push(f);
+                                    }
+                                }
                             }
                             crate::edits::note_writes(&mut t.files, p, &o, text, l);
+                        }
+                        "Read" | "NotebookRead" if helper => {
+                            if let Some(f) = input.and_then(|i| i.get("file_path").or_else(|| i.get("notebook_path"))).and_then(Json::str) {
+                                t.reads.retain(|x| x != f);
+                                t.reads.push(f.to_string());
+                            }
                         }
                         _ => {}
                     }
@@ -164,6 +275,7 @@ pub fn tail_in(text: &[u8]) -> Option<Tail> {
     keep(&mut t.said, SAID);
     keep(&mut t.files, FILES);
     keep(&mut t.commands, COMMANDS);
+    keep(&mut t.reads, READS);
     Some(t)
 }
 
