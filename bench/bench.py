@@ -441,7 +441,7 @@ RULES_SETUPS = ("fewer-rules",)
 # without them)
 NOSUB_SETUPS = ("fewer-nosub",)
 # (not in the main page's numbers) "fewer-auto": Fewer and its Claude Code plugin (plugin/ in this
-# repository, --plugin-dir) with `autoclear = on`: no /clear typed; once the chat re-reads the
+# repository, installed as a person installs it: plugin_run) with `autoclear = on`: no /clear typed; once the chat re-reads the
 # plugin's AUTO_AT tokens a reply, the plugin holds the next message back, clears the chat itself
 # and sends the message again in the fresh one. For the workday only (--tasks L3).
 # "fewer-trim": the same, with the plugin's history librarian (`trim = on`): once the chat re-reads
@@ -450,6 +450,15 @@ NOSUB_SETUPS = ("fewer-nosub",)
 TRIM_SETUPS = ("fewer-trim",)
 AUTO_SETUPS = ("fewer-auto",) + TRIM_SETUPS
 PLUGIN_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "plugin")
+# How a run loads Fewer's plugin (every setup of AUTO_SETUPS and PLUGIN_SETUPS; plugin_run): as a
+# person installs it, `claude plugin marketplace add` of this checkout's folder (MARKET_DIR, whose
+# .claude-plugin/marketplace.json names the marketplace PLUGIN_MARKET and its plugin), then `claude
+# plugin install fewer@fewer` (PLUGIN_ID; the user scope), in a Claude Code folder of those runs'
+# own (plugin_config). Never with --plugin-dir, as until 2026-12-09: in a session started with a
+# plugin folder Fewer reads nothing from the web (its hooks Fewer cannot see: search/src/web.rs),
+# and no person's session is started so; on Linux both web tasks then scored "no page read".
+MARKET_DIR = os.path.dirname(PLUGIN_DIR)
+PLUGIN_MARKET, PLUGIN_ID = "fewer", "fewer@fewer"
 AUTO_DROPPED = "Prompt dropped by a hook: Fewer:"
 # (not in the main page's numbers) "fewer-plugin": Fewer and its plugin as an install with the
 # plugin has them (its defaults: fresh chats and fresh helpers on), for any task: what the plugin
@@ -1345,6 +1354,102 @@ def no_split_rule(dest):
         f.write(lean.replace(rule, b""))
 
 
+def plugin_config(work):
+    """Claude Code's folder for the runs that load Fewer's plugin: a made-up one of their own in
+    WORK, beside the other runs' (clean_claude), so that no run of another setup has a plugin in
+    its Claude Code's folder. Fewer looks there too: with its plugin in Claude Code's list of
+    installed plugins it counts the line the plugin shows, and a plugin the settings there turn
+    on is turned on in the helper `fewer web` starts."""
+    return os.path.join(work, "claude-config-plugin")
+
+
+def plugin_differs(config):
+    """Why the Fewer plugin in CONFIG, a Claude Code folder, is not this checkout's, installed as
+    a person installs it; None when it is. Read from what `claude plugin marketplace add` and
+    `claude plugin install` leave there: the marketplace PLUGIN_MARKET is this checkout's folder;
+    the folder's settings.json turns PLUGIN_ID on; and its list of installed plugins holds
+    PLUGIN_ID once, for the user, at the version plugin/'s plugin.json says, and the copy it
+    names, where Fewer looks a plugin's hooks up, has this checkout's hooks files byte for byte
+    (so whether Claude Code loads the plugin from that folder or from the copy, its hooks are
+    plugin/'s as they are now)."""
+    def listed(*names):
+        try:
+            with open(os.path.join(config, *names), encoding="utf-8") as f:
+                j = json.load(f)
+        except (OSError, ValueError):
+            return dict()
+        return j if isinstance(j, dict) else dict()
+
+    def raw(*names):
+        try:
+            with open(os.path.join(*names), "rb") as f:
+                return f.read()
+        except OSError:
+            return None
+
+    def same(a, b):
+        return os.path.normcase(os.path.realpath(a)) == os.path.normcase(os.path.realpath(b))
+
+    installs = (listed("plugins", "installed_plugins.json").get("plugins") or dict()).get(PLUGIN_ID)
+    if not installs or not isinstance(installs, list):
+        return "not installed"
+    market = (listed("plugins", "known_marketplaces.json").get(PLUGIN_MARKET) or dict()).get("source") or dict()
+    if market.get("source") != "directory" or not same(str(market.get("path")), MARKET_DIR):
+        return "its marketplace %s is %s, not this checkout's folder" % (PLUGIN_MARKET, json.dumps(market))
+    if (listed("settings.json").get("enabledPlugins") or dict()).get(PLUGIN_ID) is not True:
+        return "that folder's settings.json does not turn it on"
+    if len(installs) != 1 or installs[0].get("scope") != "user":
+        return "it is installed %d times (%s), not once for the user" % (len(installs), ", ".join(str(i.get("scope")) for i in installs))
+    with open(os.path.join(PLUGIN_DIR, ".claude-plugin", "plugin.json"), encoding="utf-8") as f:
+        version = json.load(f).get("version")
+    if installs[0].get("version") != version:
+        return "its version is %s, this checkout's %s" % (installs[0].get("version"), version)
+    for name in ("hooks.json", "fewer.mjs"):
+        mine = raw(PLUGIN_DIR, "hooks", name)
+        if mine is None or raw(str(installs[0].get("installPath")), "hooks", name) != mine:
+            return "its hooks/%s is not this checkout's, byte for byte" % name
+    return None
+
+
+def install_plugin(work, claude):
+    """Fewer's plugin for the runs that load it, installed as a person installs it into those
+    runs' own Claude Code folder (plugin_config), which it returns: `claude plugin marketplace
+    add` of this checkout's folder, then `claude plugin install fewer@fewer`, once in a WORK.
+    Stops when the plugin there is not this checkout's (plugin_differs: a WORK begun with another
+    checkout, or with plugin/ as it was before a change): its setups would measure another
+    plugin. Only with a login token: without one Claude Code's own folder holds your login, and
+    nothing is installed into yours."""
+    if not clean_claude(work):
+        die("Fewer's plugin is installed as a person installs it, into a Claude Code folder of the runs' own: its setups run only with a login token (CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_API_KEY), so that none of your own Claude Code is touched")
+    config = plugin_config(work)
+    if plugin_differs(config) == "not installed":
+        os.makedirs(config, exist_ok=True)
+        env = clean_env()
+        env["CLAUDE_CONFIG_DIR"] = config
+        # (no input: with its caller's open `claude plugin marketplace add` waits)
+        for words in (["plugin", "marketplace", "add", MARKET_DIR], ["plugin", "install", PLUGIN_ID]):
+            r = subprocess.run([claude] + words, cwd=work, env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=600)
+            if r.returncode != 0:
+                die("Fewer's plugin could not be installed into %s: `claude %s` ended with %d: %s %s" % (config, " ".join(words), r.returncode, r.stdout[-600:], r.stderr[-600:]))
+    if why := plugin_differs(config):
+        die("Fewer's plugin in %s is not this checkout's (%s): %s. Its setups would not measure what they say: use a new folder" % (config, PLUGIN_DIR, why))
+    return config
+
+
+def plugin_run(work, claude, args, env):
+    """A run's arguments and environment changed, in place, so that it loads Fewer's plugin as a
+    person's session does: Claude Code's folder is the one the plugin is installed in
+    (install_plugin, which stops when the plugin there is not this checkout's), and the user's
+    settings, where `claude plugin install` turns the plugin on, are read with the project's.
+    Fewer is told the same folder as Claude Code's (prepare_fewer names the run's own .claude
+    for a web task): a person's Fewer finds the plugin there, in the settings and in the list of
+    installed plugins, and holds `fewer web` to what it finds."""
+    env["CLAUDE_CONFIG_DIR"] = env["FEWER_CLAUDE_DIR"] = install_plugin(work, claude)
+    at = args.index("--setting-sources") + 1
+    if "user" not in args[at].split(","):
+        args[at] = "user," + args[at]
+
+
 def fewer_env(dest, store, fewer):
     """The environment Fewer is installed, turned on and turned off with, in a run's folder."""
     home = os.path.join(store, "home")
@@ -2081,6 +2186,10 @@ def run(work, argv):
     fewer = os.environ.get("FEWER_BIN") or shutil.which("fewer")
     if any(s.startswith("fewer") for s in setups) and not fewer:
         die("Fewer (fewer) is not on PATH: install it, or name it with FEWER_BIN")
+    # (Fewer's plugin, installed for its setups' runs before anything is made: only with a login
+    # token, and a folder whose plugin is another checkout's stops here; each run checks again)
+    if any(s in AUTO_SETUPS + PLUGIN_SETUPS for s in setups):
+        install_plugin(work, claude)
     # (fewer-compact: the plugin the runs load holds the compact start, said before any run)
     if any(s in COMPACT_SETUPS for s in setups) and COMPACT_NOTE not in open(os.path.join(PLUGIN_DIR, "hooks", "fewer.mjs"), encoding="utf-8").read():
         die("Fewer's plugin in %s does not send the start compact (no \"%s\" in its hooks/fewer.mjs): fewer-compact would not measure what it says" % (PLUGIN_DIR, COMPACT_NOTE))
@@ -2480,12 +2589,12 @@ def run_all(work, tasks, runs, setups, model, claude, fewer, project, facts):
                             f.write(cfg if re.search(r"(?m)^sessions = on$", cfg) else cfg + "sessions = on\n")
                     if s in AUTO_SETUPS:
                         # (Fewer's plugin, and its own /clear turned on in Fewer's config)
-                        args += ["--plugin-dir", PLUGIN_DIR]
+                        plugin_run(work, claude, args, env)
                         with open(os.path.join(store, "config"), "a") as f:
                             f.write("autoclear = on\n" + ("trim = on\n" if s in TRIM_SETUPS else ""))
                     if s in PLUGIN_SETUPS:
                         # (Fewer's plugin with its defaults; elephant memory on for fewer-elephant)
-                        args += ["--plugin-dir", PLUGIN_DIR]
+                        plugin_run(work, claude, args, env)
                         if s in ELEPHANT_SETUPS + NOMEMORY_SETUPS:
                             with open(os.path.join(store, "config"), "a") as f:
                                 f.write("agent_memory = %s\n" % ("on" if s in ELEPHANT_SETUPS else "off"))
@@ -2539,8 +2648,9 @@ def run_all(work, tasks, runs, setups, model, claude, fewer, project, facts):
                         allow += other_setup(s, work, store, args, env)
                     args += ["--allowedTools", *allow]
                 # (where the run's chats are read from: the runs' own Claude Code folder; Headroom's
-                # runs have one of their own, other_setup. And Headroom's proxy, warm before its run)
-                own = env["CLAUDE_CONFIG_DIR"] if s == "headroom" else clean_claude(work).get("CLAUDE_CONFIG_DIR")
+                # runs have one of their own, other_setup, and so have the runs with Fewer's
+                # plugin, plugin_run. And Headroom's proxy, warm before its run)
+                own = env["CLAUDE_CONFIG_DIR"] if s == "headroom" or s in AUTO_SETUPS + PLUGIN_SETUPS else clean_claude(work).get("CLAUDE_CONFIG_DIR")
                 if s == "headroom" and not headroom_warm(work, args, env):
                     print("%s: stopped: your plan's usage limit. Run again later: it goes on from here." % name, flush=True)
                     return 3

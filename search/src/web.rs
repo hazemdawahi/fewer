@@ -2883,6 +2883,39 @@ fn watches(entries: &Json, tools: &[&str]) -> bool {
     })
 }
 
+/// FNV-1a (64 bits) of some bytes: a module told apart from another without keeping it.
+const fn fnv1a(bytes: &[u8]) -> u64 {
+    let (mut h, mut i) = (0xcbf2_9ce4_8422_2325_u64, 0);
+    while i < bytes.len() {
+        h = (h ^ bytes[i] as u64).wrapping_mul(0x0100_0000_01b3);
+        i += 1;
+    }
+    h
+}
+
+/// The hooks module of Fewer's own Claude Code plugin, as this fewer was built with it: its
+/// length and its FNV-1a, worked out when fewer is built (the program does not carry the module).
+const OWN_PLUGIN_MODULE: (usize, u64) = {
+    let m = include_bytes!("../../plugin/hooks/fewer.mjs");
+    (m.len(), fnv1a(m))
+};
+
+/// Whether a plugin's hooks.json (`hooks`: what it holds) names one JavaScript module and no
+/// other hook, ./fewer.mjs, and that file is byte for byte the module of Fewer's own plugin as
+/// this fewer was built with it. What that module does with a web call is known: once Claude
+/// Code has decided and run a WebFetch or WebSearch of the main chat, it gives a long answer in
+/// short (web_short), as fewer gives a page it reads; it refuses no call and changes none, so
+/// nothing in it has to see a page fewer reads itself. Any other module, an older or a newer
+/// fewer.mjs too, is one whose hooks cannot be told. Without this, the plugin turned every
+/// `fewer web` of a person who has it into a helper session with Claude Code's own WebFetch
+/// (seen 2026-12-09: of RFC 9110 that is its first 100,000 characters, where the status codes
+/// asked for are not).
+fn fewers_own_module(plugin: &Path, hooks: &Json) -> bool {
+    hooks.obj().is_some_and(|keys| keys.len() == 1)
+        && hooks.get("modules").and_then(Json::arr).is_some_and(|m| m.len() == 1 && m[0].str() == Some("./fewer.mjs"))
+        && std::fs::read(plugin.join("hooks").join("fewer.mjs")).is_ok_and(|b| (b.len(), fnv1a(&b)) == OWN_PLUGIN_MODULE)
+}
+
 /// Whether a plugin turned on brings a hook that could watch these tools (its hooks/hooks.json,
 /// or plugin.json's "hooks": events, a list or a file of them); true when that cannot be told.
 fn plugin_watches(on: &[String], tools: &[&str]) -> bool {
@@ -2890,7 +2923,12 @@ fn plugin_watches(on: &[String], tools: &[&str]) -> bool {
         return false;
     }
     let Some(dir) = crate::defaults::setting("FEWER_CLAUDE_DIR") else { return true };
-    let Some(installed) = std::fs::read(Path::new(&dir).join("plugins").join("installed_plugins.json")).ok().and_then(|b| json::parse(&b).ok()) else { return true };
+    plugin_watches_in(Path::new(&dir), on, tools)
+}
+
+/// The same, with Claude Code's folder given (its list of installed plugins says where each is).
+fn plugin_watches_in(dir: &Path, on: &[String], tools: &[&str]) -> bool {
+    let Some(installed) = std::fs::read(dir.join("plugins").join("installed_plugins.json")).ok().and_then(|b| json::parse(&b).ok()) else { return true };
     on.iter().any(|id| {
         let installs: Vec<&Json> = match installed.get("plugins").and_then(|p| p.get(id)) {
             Some(Json::Arr(a)) => a.iter().collect(),
@@ -2910,8 +2948,9 @@ fn plugin_watches(on: &[String], tools: &[&str]) -> bool {
                             None => return false,
                         };
                         match hooks {
-                            // (hooks of JavaScript modules: what they watch cannot be told)
-                            Json::Obj(_) if hooks.get("modules").is_some() => true,
+                            // (hooks of JavaScript modules: what they watch cannot be told, but
+                            // for the module of Fewer's own plugin, in its hooks.json)
+                            Json::Obj(_) if hooks.get("modules").is_some() => !(*top && fewers_own_module(p, hooks)),
                             Json::Obj(evs) => evs.iter().any(|(_, entries)| watches(entries, tools)),
                             Json::Null => false,
                             _ => true,
@@ -4260,5 +4299,173 @@ mod tests {
         assert!(watches(&Json::Arr(vec![Json::o(vec![("hooks", Json::Arr(vec![]))])]), &t));
         // (fewer's own handoff hook watches no web tool: `fewer web` keeps its own reading)
         assert!(!watches(&e(crate::savers::AGENT_SIZE_TOOLS), &t));
+    }
+
+    #[test]
+    fn fewers_own_plugin_is_no_hook_that_could_watch_the_web() {
+        // Claude Code's folder with its list of installed plugins, each plugin in a folder of its
+        // own: a hooks.json, the module beside it, a plugin.json
+        let d = crate::capture::tests::tmpdir("web-own-plugin");
+        let claude = d.join("claude");
+        let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("plugin");
+        let (hooks, module) = (std::fs::read(repo.join("hooks").join("hooks.json")).unwrap(), std::fs::read(repo.join("hooks").join("fewer.mjs")).unwrap());
+        assert_eq!((module.len(), fnv1a(&module)), OWN_PLUGIN_MODULE);
+        // (a byte changed anywhere is another module; FNV-1a's own test value)
+        assert_eq!(fnv1a(b"a"), 0xaf63_dc4c_8601_ec8c);
+        let changed = [module.as_slice(), b"\n// one line more\n"].concat();
+        let mut list: Vec<(String, Json)> = Vec::new();
+        let mut plugin = |id: &str, hooks: Option<&[u8]>, module: &[u8], manifest: &str| {
+            let p = d.join("plugins").join(id.replace('@', "-"));
+            std::fs::create_dir_all(p.join("hooks")).unwrap();
+            std::fs::create_dir_all(p.join(".claude-plugin")).unwrap();
+            if let Some(h) = hooks {
+                std::fs::write(p.join("hooks").join("hooks.json"), h).unwrap();
+            }
+            std::fs::write(p.join("hooks").join("fewer.mjs"), module).unwrap();
+            std::fs::write(p.join(".claude-plugin").join("plugin.json"), manifest).unwrap();
+            list.push((id.to_string(), Json::Arr(vec![Json::o(vec![("scope", "user".into()), ("installPath", p.to_string_lossy().as_ref().into())])])));
+        };
+        let plain = r#"{"name":"fewer","version":"1.0.0"}"#;
+        // the plugin as the repository has it, which is how Claude Code's install copies it
+        plugin("fewer@fewer", Some(&hooks), &module, plain);
+        // the same from another marketplace: what it is, not what it is called
+        plugin("fewer@elsewhere", Some(&hooks), &module, plain);
+        // another module under the same name (an older or a newer plugin too)
+        plugin("changed@m", Some(&hooks), &changed, plain);
+        // a module beside it; an event's hooks beside it; the module named in plugin.json
+        plugin("two@m", Some(br#"{ "modules": ["./fewer.mjs", "./other.mjs"] }"#), &module, plain);
+        plugin("events@m", Some(br#"{ "modules": ["./fewer.mjs"], "PreToolUse": [{ "matcher": "Bash", "hooks": [] }] }"#), &module, plain);
+        plugin("manifest@m", None, &module, r#"{"name":"m","hooks":{"modules":["./fewer.mjs"]}}"#);
+        // no hooks at all
+        plugin("none@m", None, &module, plain);
+        std::fs::create_dir_all(claude.join("plugins")).unwrap();
+        std::fs::write(claude.join("plugins").join("installed_plugins.json"), Json::o(vec![("version", Json::Num("2".to_string())), ("plugins", Json::Obj(list))]).to_string()).unwrap();
+        let t = ["WebFetch", "WebSearch"];
+        let watched = |ids: &[&str]| plugin_watches_in(&claude, &ids.iter().map(|i| i.to_string()).collect::<Vec<_>>(), &t);
+        // Fewer's own, as this fewer was built with it: fewer reads the page itself
+        assert!(!watched(&["fewer@fewer"]) && !watched(&["fewer@elsewhere"]) && !watched(&["none@m"]));
+        for id in ["changed@m", "two@m", "events@m", "manifest@m"] {
+            assert!(watched(&[id]), "{id}");
+        }
+        // one that cannot be told beside it is enough; and so is no list of installed plugins
+        assert!(watched(&["fewer@fewer", "changed@m"]) && !watched(&["fewer@fewer", "none@m"]));
+        assert!(plugin_watches_in(&d.join("nowhere"), &["fewer@fewer".to_string()], &t));
+    }
+
+    #[test]
+    fn the_benchmark_loads_fewers_plugin_as_a_person_installs_it() {
+        // bench.py starts no run with Fewer's plugin as a folder on Claude Code's command line
+        // (fewer reads nothing from the web then: session_flags_of): each setup that loads the
+        // plugin goes through plugin_run, which installs it as a person does
+        let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let bench = std::fs::read_to_string(repo.join("bench/bench.py")).unwrap();
+        assert!(session_flags_of(&["claude".to_string(), "--plugin-dir".to_string(), "/p".to_string()]).is_err());
+        assert!(!bench.contains("[\"--plugin-dir\", PLUGIN_DIR]"));
+        for (setups, note) in [("AUTO_SETUPS", "Fewer's plugin, and its own /clear turned on in Fewer's config"), ("PLUGIN_SETUPS", "Fewer's plugin with its defaults; elephant memory on for fewer-elephant")] {
+            let block = format!("                    if s in {setups}:\n                        # ({note})\n                        plugin_run(work, claude, args, env)\n");
+            assert!(bench.contains(&block), "{setups}");
+        }
+        assert!(bench.contains("\nPLUGIN_MARKET, PLUGIN_ID = \"fewer\", \"fewer@fewer\"\n"));
+        // (the names are the marketplace's own, in the repository's .claude-plugin)
+        let market = json::parse(&std::fs::read(repo.join(".claude-plugin").join("marketplace.json")).unwrap()).unwrap();
+        let listed = market.get("plugins").and_then(Json::arr).unwrap();
+        assert_eq!((market.get("name").and_then(Json::str), listed.len(), listed[0].get("name").and_then(Json::str), listed[0].get("source").and_then(Json::str)), (Some("fewer"), 1, Some("fewer"), Some("./plugin")));
+        let Some(python) = ["/usr/bin/python3", "/bin/python3"].into_iter().find(|p| Path::new(p).exists()) else {
+            eprintln!("no python3 in /usr/bin or /bin: bench.py's plugin install not run");
+            return;
+        };
+        // its install, with a stand-in for claude that leaves in Claude Code's folder what Claude
+        // Code 2.1.332 left there on 2026-12-09 (settings.json, known_marketplaces.json,
+        // installed_plugins.json, a copy of the plugin): the two commands once, in the plugin
+        // runs' own folder; a run's arguments and environment after it; and each way the plugin
+        // found there is not this checkout's, where bench.py stops
+        let program = r##"import importlib.util, json, os, shutil, sys
+spec = importlib.util.spec_from_file_location("bench", sys.argv[1])
+b = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(b)
+work, python = sys.argv[2], sys.argv[3]
+os.makedirs(os.path.join(work, "bin"))
+claude, log = os.path.join(work, "bin", "claude"), os.path.join(work, "bin", "calls.log")
+with open(claude, "w") as f:
+    f.write("#!" + python + r'''
+import json, os, shutil, sys
+cfg, w = os.environ["CLAUDE_CONFIG_DIR"], sys.argv[1:]
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "calls.log"), "a") as f:
+    f.write(json.dumps([w, cfg, os.getcwd(), sys.stdin.read()]) + "\n")
+def put(name, j):
+    os.makedirs(os.path.dirname(os.path.join(cfg, name)), exist_ok=True)
+    with open(os.path.join(cfg, name), "w") as f:
+        json.dump(j, f)
+if w[:3] == ["plugin", "marketplace", "add"]:
+    source = dict(source="directory", path=w[3])
+    put("plugins/known_marketplaces.json", dict(fewer=dict(source=source, installLocation=w[3])))
+    put("settings.json", dict(extraKnownMarketplaces=dict(fewer=dict(source=source))))
+elif w[:2] == ["plugin", "install"]:
+    market = json.load(open(os.path.join(cfg, "plugins", "known_marketplaces.json")))["fewer"]["source"]["path"]
+    version = json.load(open(os.path.join(market, "plugin", ".claude-plugin", "plugin.json")))["version"]
+    copy = os.path.join(cfg, "plugins", "cache", "fewer", "fewer", version)
+    shutil.copytree(os.path.join(market, "plugin"), copy)
+    put("plugins/installed_plugins.json", dict(version=2, plugins=dict([(w[2], [dict(scope="user", installPath=copy, version=version)])])))
+    put("settings.json", dict(json.load(open(os.path.join(cfg, "settings.json"))), enabledPlugins=dict([(w[2], True)])))
+else:
+    sys.exit(2)
+''')
+os.chmod(claude, 0o755)
+def stopped(f):
+    try:
+        f()
+    except SystemExit as e:
+        return str(e)
+    return "went on"
+print("no login token: stopped, saying so: %s" % ("run only with a login token (CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_API_KEY)" in stopped(lambda: b.install_plugin(work, claude))))
+os.environ["ANTHROPIC_API_KEY"] = "made-up"
+cfg = b.install_plugin(work, claude)
+calls = [json.loads(l) for l in open(log)]
+print("installed into WORK/%s: %s" % (os.path.relpath(cfg, work), [(" ".join(c[0]).replace(b.MARKET_DIR, "CHECKOUT"), c[1] == cfg, c[2] == work, c[3]) for c in calls]))
+args, env = ["claude", "-p", "a message", "--output-format", "json", "--max-turns", "30", "--setting-sources", "project,local", "--strict-mcp-config"], dict(FEWER_CLAUDE_DIR="the run's own")
+b.plugin_run(work, claude, args, env)
+print("a run: %s; Claude Code's folder and Fewer's the plugin runs' own: %s; installed again: %s" % (" ".join(args[3:]), env == dict(CLAUDE_CONFIG_DIR=cfg, FEWER_CLAUDE_DIR=cfg), len(open(log).readlines()) > 2))
+print("this checkout's: %s" % b.plugin_differs(cfg))
+def changed(name, change):
+    p = os.path.join(cfg, name)
+    was = open(p, "rb").read()
+    with open(p, "wb") as f:
+        f.write(change(was))
+    why = b.plugin_differs(cfg)
+    stop = stopped(lambda: b.plugin_run(work, claude, list(args), dict()))
+    with open(p, "wb") as f:
+        f.write(was)
+    return "%s; a run stops: %s" % (why.replace(b.MARKET_DIR, "CHECKOUT"), stop.startswith("bench.py: Fewer's plugin in ") and why in stop and stop.endswith(": use a new folder"))
+version = json.load(open(os.path.join(b.PLUGIN_DIR, ".claude-plugin", "plugin.json")))["version"]
+swap = lambda a, c: lambda was: was.replace(a, c) if a in was else b"the test's change found nothing to change"
+copy = os.path.join("plugins", "cache", "fewer", "fewer", version, "hooks")
+print("a byte more in the copy's module: " + changed(os.path.join(copy, "fewer.mjs"), lambda was: was + b"\n"))
+print("another hooks.json: " + changed(os.path.join(copy, "hooks.json"), lambda was: b'{ "modules": ["./fewer.mjs", "./more.mjs"] }'))
+print("another version: " + changed(os.path.join("plugins", "installed_plugins.json"), swap(b'"version": "' + version.encode(), b'"version": "0.0.1')))
+print("for a project: " + changed(os.path.join("plugins", "installed_plugins.json"), swap(b'"scope": "user"', b'"scope": "project"')))
+print("turned off: " + changed("settings.json", swap(b'"fewer@fewer": true', b'"fewer@fewer": false')))
+print("another folder's marketplace: " + changed(os.path.join("plugins", "known_marketplaces.json"), lambda was: b'{"fewer": {"source": {"source": "directory", "path": "/elsewhere"}}}'))
+print("from GitHub: " + changed(os.path.join("plugins", "known_marketplaces.json"), lambda was: b'{"fewer": {"source": {"source": "github", "repo": "hazemdawahi/fewer"}}}'))
+shutil.rmtree(cfg)
+print("nothing there: %s" % b.plugin_differs(cfg))
+"##;
+        let d = crate::capture::tests::tmpdir("web-bench-plugin");
+        let out = Command::new(python).args(["-I", "-B", "-c", program]).arg(repo.join("bench/bench.py")).arg(d.join("work")).arg(python).env_clear().env("PATH", "/usr/bin:/bin").stdin(Stdio::null()).output().unwrap();
+        let version = json::parse(&std::fs::read(repo.join("plugin/.claude-plugin/plugin.json")).unwrap()).unwrap().get("version").and_then(Json::str).unwrap().to_string();
+        let want = format!(
+            "no login token: stopped, saying so: True\n\
+             installed into WORK/claude-config-plugin: [('plugin marketplace add CHECKOUT', True, True, ''), ('plugin install fewer@fewer', True, True, '')]\n\
+             a run: --output-format json --max-turns 30 --setting-sources user,project,local --strict-mcp-config; Claude Code's folder and Fewer's the plugin runs' own: True; installed again: False\n\
+             this checkout's: None\n\
+             a byte more in the copy's module: its hooks/fewer.mjs is not this checkout's, byte for byte; a run stops: True\n\
+             another hooks.json: its hooks/hooks.json is not this checkout's, byte for byte; a run stops: True\n\
+             another version: its version is 0.0.1, this checkout's {version}; a run stops: True\n\
+             for a project: it is installed 1 times (project), not once for the user; a run stops: True\n\
+             turned off: that folder's settings.json does not turn it on; a run stops: True\n\
+             another folder's marketplace: its marketplace fewer is {{\"source\": \"directory\", \"path\": \"/elsewhere\"}}, not this checkout's folder; a run stops: True\n\
+             from GitHub: its marketplace fewer is {{\"source\": \"github\", \"repo\": \"hazemdawahi/fewer\"}}, not this checkout's folder; a run stops: True\n\
+             nothing there: not installed\n"
+        );
+        assert_eq!(String::from_utf8_lossy(&out.stdout), want, "{}", String::from_utf8_lossy(&out.stderr));
     }
 }
