@@ -544,8 +544,11 @@ export function register(on) {
     // share, tools and system prompt, is ~1.5K tokens of each ~6K; the rest is each one's own job
     // and file parts. Runs 47570731680/47570734731, 12-05: M1 $0.26-0.27 with or without it)
     // (the start: its tool descriptions compact first, so what elephant memory sends, and sends
-    // again after a refusal, is the compact one)
-    return sendOn($, await compactStart($, e, next), next)
+    // again after a refusal of its own, is the compact one; refused still, Claude Code's own)
+    const notes = []
+    const r = await passCompact(e, await compactStart($, e, next), (x) => sendOn($, x, next), { refuse: () => (compactRefused = true), notes })
+    for (const what of notes) await logNote($, what)
+    return r
   })
 
   // After each reply of the main conversation, the chat's size (a subagent's turn raises none)
@@ -977,8 +980,14 @@ export async function guarded($, platform) {
   }
 }
 
-// The start: Claude Code's own tool descriptions sent compact (`compact_tools = on` in Fewer's
-// config, off by default; only with Fewer on, and never where the guard applies). Every request
+// The start's switch where Fewer's config has no `compact_tools` line: the ONE place its default
+// is said. 'on' since 1.3.0 (`compact_tools = off` in Fewer's config turns it off); 'off' here
+// sends every chat's start as Claude Code wrote it again, for everyone who set no word
+export const COMPACT_TOOLS_DEFAULT = 'on'
+
+// The start: Claude Code's own tool descriptions sent compact (on with Fewer's plugin unless
+// `compact_tools = off` in Fewer's config: COMPACT_TOOLS_DEFAULT; only with Fewer on, never where
+// the guard applies, and no more in a session once the API refused a request sent so). Every request
 // of Claude Code's that carries a tool list gets the same ones, a chat's first and each later
 // one, the main chat's and a helper's alike: a description that changed between two requests of
 // one chat would lose its prompt cache (and, with message threads on, its thread: Claude Code
@@ -989,10 +998,11 @@ export async function guarded($, platform) {
 // nothing a chat holds decides how its tools are sent (while the whole request was written
 // anew, a helper's third request, which held a number with 16 digits after its point, went as
 // it came, its tool list whole: plugin_check.py, 2026-12-09). No tool is taken out; a tool's
-// name, input schema and every other field stay as they came, as do an MCP server's tools and
-// every line the table does not know (a user's own setup adds lines; another Claude Code words
-// them anew). Kept word for word: what asks for the user's yes, and what guards the user's
-// files, account and secrets.
+// name, input schema and every other field stay as they came, as do an MCP server's tools, a
+// plugin's, and every description that is not exactly one Fewer knows whole (COMPACT_FRAMES: a
+// user's own setup adds lines, another Claude Code words them anew: as it came, whole, never
+// half cut). Kept word for word: what asks for the user's yes; what guards the user's files,
+// account and secrets; destructive commands and git; limits; what a tool returns.
 //
 // COMPACT_LINES: each tool's known lines (Claude Code 2.1.332) by length and hash (lineHash),
 // with the line sent in its place ('': the line goes)
@@ -1033,6 +1043,50 @@ const COMPACT_LINES = {
     '435:1aavm8hf7d9': "Deferred tools appear by name in a message from the system; until fetched, one has no parameter schema and cannot be invoked. This tool matches a query against the deferred tool list and returns the matched tools' complete JSONSchema definitions inside a <functions> block. Once a tool's schema appears in that result, it is callable exactly like any tool defined at the top of the prompt.",
     '225:553filq1gz': '',
   },
+  Workflow: {
+    '263:1kg0vx1mwwb': 'Execute a workflow script that orchestrates multiple subagents deterministically. Workflows run in the background — this tool returns immediately with a task ID, and a <task-notification> arrives when the workflow completes.',
+    // (the example script and the line before it go: the workflow-authoring skill, which the
+    // description says to load before writing a script, holds the script API and worked examples)
+    '113:1z62bzaliup': '',
+    '23:hghrakjdnj': '',
+    '27:103o6ngp86p': '',
+    '79:oeh4dycwow': '',
+    '55:2ezd1nbkwu6': '',
+    '3:10xpubjxjfb': '',
+    '81:25sx3zodw40': '',
+    '33:n8m1dio5fp': '',
+    '15:x3kl8wj3qv': '',
+    '95:1sjmtll9z02': '',
+    '53:bm97r563v1': '',
+    '117:2fbje3ec2tk': '',
+    '40:3ad0j6fhjo': '',
+    '6:m33eefu45x': '',
+    '3:2cgybd5zwx2': '',
+    '81:vz7d2ociyj': '',
+    '22:8g2rrlptq3': '',
+    '102:7t6ta1jh56': '',
+  },
+}
+
+// COMPACT_FRAMES: each description of a tool above that Fewer knows whole (Claude Code 2.1.332,
+// as each kind of chat gets it), by length and hash: only one of these is sent compact. Bash's
+// is its part before its "# Git" line (COMPACT_TAIL): from there on it names the model and the
+// user's own attribution settings, and goes as it came, never compared, never changed
+const COMPACT_FRAMES = {
+  // (a helper's SendMessage line, or the one of a chat that cannot continue one)
+  Agent: ['3175:62uf2ux4ds', '3225:1dm0ol7cwrr'],
+  Bash: ['1268:18ctwz42dea'],
+  ReportFindings: ['574:1c03gz6ef7z'],
+  ScheduleWakeup: ['3396:g5t3ty7rql'],
+  Skill: ['1417:1ql8cfz26fu'],
+  ToolSearch: ['952:o6auscc0rj'],
+  Workflow: ['3496:pwnmhiveu6'],
+}
+const COMPACT_TAIL = { Bash: '# Git' }
+
+// A text's length and hash, as the tables above name a line or a description
+function lineKey(s) {
+  return `${s.length}:${lineHash(s).toString(36)}`
 }
 
 // A line's hash (cyrb53: 53 bits, the same on every machine)
@@ -1049,23 +1103,27 @@ function lineHash(s) {
   return 4294967296 * (2097151 & h2) + (h1 >>> 0)
 }
 
-// A tool's description, compact: each line the table knows for that tool replaced or taken out,
-// every other line as it came (then no more than one empty line in a row, none at its ends). A
-// tool the table does not name, or with no line it knows: the description itself, untouched
+// A tool's description, compact: when it is exactly one Fewer knows whole (COMPACT_FRAMES; Bash's
+// part before its tail), each line the table knows for that tool replaced or taken out, every
+// other line as it came (then no more than one empty line in a row, none at its ends), and the
+// tail after it as it came. A tool the table does not name, or any other description: the
+// description itself, untouched
 export function compactDescription(name, description) {
   if (typeof name !== 'string' || typeof description !== 'string' || !Object.hasOwn(COMPACT_LINES, name)) return description
   const known = COMPACT_LINES[name]
-  let changed = false
+  const all = description.split('\n')
+  const cut = Object.hasOwn(COMPACT_TAIL, name) ? all.indexOf(COMPACT_TAIL[name]) : -1
+  if (cut < 0 && Object.hasOwn(COMPACT_TAIL, name)) return description
+  const head = cut < 0 ? all : all.slice(0, cut)
+  if (!(COMPACT_FRAMES[name] ?? []).includes(lineKey(head.join('\n')))) return description
   const lines = []
-  for (const l of description.split('\n')) {
-    const key = `${l.length}:${lineHash(l).toString(36)}`
+  for (const l of head) {
+    const key = lineKey(l)
     if (!Object.hasOwn(known, key)) lines.push(l)
-    else {
-      changed = true
-      if (known[key]) lines.push(known[key])
-    }
+    else if (known[key]) lines.push(known[key])
   }
-  return changed ? lines.join('\n').replace(/\n{3,}/g, '\n\n').trim() : description
+  const short = lines.join('\n').replace(/\n{3,}/g, '\n\n').trim()
+  return cut < 0 ? short : `${short}\n\n${all.slice(cut).join('\n')}`
 }
 
 // JSON text read in place, no value built. The index after the text in double quotes that
@@ -1180,15 +1238,18 @@ export function withCompactTools(e) {
   }
 }
 
-// Whether the start is compact by Fewer's config (`compact_tools = on`, off by default; with
-// Fewer on; a # note after the word left out)
+// Whether the start is compact by Fewer's config (with Fewer on: `compact_tools = on` or `off`,
+// and with no word COMPACT_TOOLS_DEFAULT; a # note after the word left out)
 export function compactToolsSwitchOn(cfg) {
-  return stateOf(cfg) === 'on' && setting(cfg, 'compact_tools').split('#')[0].trim().toLowerCase() === 'on'
+  const word = setting(cfg, 'compact_tools').split('#')[0].trim().toLowerCase()
+  return stateOf(cfg) === 'on' && (word || COMPACT_TOOLS_DEFAULT) === 'on'
 }
 
 // The switch as the first request found it (a promise, asked for once: session.start reads its
-// own switches too late for a chat's first request); whose compact requests were noted
+// own switches too late for a chat's first request); whether the API refused a request sent
+// compact (none sent so again this session); whose compact requests were noted
 let compactToolsOn = null
+let compactRefused = false
 const compactNoted = new Set()
 
 async function compactToolsRead($) {
@@ -1210,7 +1271,7 @@ async function compactStart($, e, next) {
   if (next.origin?.plugin !== 'engine') return e
   try {
     compactToolsOn ??= compactToolsRead($)
-    if (!(await compactToolsOn)) return e
+    if (compactRefused || !(await compactToolsOn)) return e
     const sent = withCompactTools(e)
     const agent = Object.keys(e.init?.headers ?? {}).some((h) => h.toLowerCase() === 'x-claude-code-agent-id')
     const who = agent ? 'a helper' : 'the main chat'
@@ -1222,6 +1283,21 @@ async function compactStart($, e, next) {
   } catch {
     return e
   }
+}
+
+// One request through the start: `sent` (the request with its start compact, or `e` itself) on
+// through `send`; refused with its start compact (400), the request as Claude Code made it once
+// more, and when that one goes through, the compact start was the cause: `at.refuse()`, and none
+// is sent compact again this session
+export async function passCompact(e, sent, send, at) {
+  const r = await send(sent)
+  if (sent === e || r?.value?.status !== 400) return r
+  const again = await send(e)
+  if (again?.value?.status !== 400) {
+    at.refuse()
+    at.notes?.push(`the start: the API refused the compact tool descriptions (400), none sent compact again this session: ${String(r?.value?.text ?? '').slice(0, 300)}`)
+  }
+  return again
 }
 
 // A request on from the http.fetch hook: elephant memory's part (noted: Claude Code's requests

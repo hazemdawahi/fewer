@@ -164,7 +164,7 @@ Each one is a line you add to Fewer's config, `~/.fewer/config`.
 | `learn = on` | The python3 program a helper ran with success is kept, and offered to the next helper with the same kind of job | Off |
 | `pick = on` | A helper that only reads gets, of its job's files, the lines the job asks about; the rest are named, with the command that shows them | Off |
 | `review_jobs = on` | A helper told "do not edit any file" counts as one that only reads, so it gets the parts of its files its job asks about | Off |
-| `compact_tools = on` | Claude Code's own tool descriptions go in shorter at a chat's start: the same tools (Fewer's plugin) | Off |
+| `compact_tools = off` | Claude Code's own tool descriptions go in shorter at every chat's start, a helper's and a workflow agent's too: the same tools, each with its name and inputs as Claude Code wrote them. What asks for your yes, guards your files, account and secrets, destructive commands, git, limits and what a tool returns stay word for word; MCP and plugin tools, and any description Fewer does not know exactly, go as they came. `off` sends them all as Claude Code wrote them (Fewer's plugin) | On |
 | `helper_model = haiku` | Fewer's helpers and workflow agents run on the model you name (an alias, or a model's id), from your next `fewer on` | Off |
 | `handoff_at = off` | A long helper hands its job to a fresh one at 60K tokens, or 40K past its own start where that is more. `off` stops that; a number (30000 or more) sets the point for every helper | On, at that point |
 

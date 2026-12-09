@@ -59,12 +59,13 @@ stand-in on PATH, which prints a stand-in install script (or fails as curl does 
 - compact tool descriptions (1.3), with `claude -p` as the benchmark runs Claude Code: one prompt
   whose reply asks for a helper, which reads a file and asks ToolSearch for a number of results
   with 16 digits after its point, so the main chat asks twice and the helper three times. Without
-  the plugin; with it and Fewer on, where each request has the tools, the system and every other
-  field it has without the plugin; with `compact_tools = on`, where every tool is there with its
-  name, its input schema and every field but the description as they were, six descriptions
-  whole and the others shorter, what asks for the user's yes or guards the user's work word for
-  word and Bash's part on git untouched; and with message threads on
-  (CLAUDE_CODE_TETHER_LIVE=1), without the plugin and with the switch on, where each request
+  the plugin; with it, Fewer on and `compact_tools = off`, where each request has the tools, the
+  system and every other field it has without the plugin; with the switch not set (on by
+  default, 1.3.0), where every tool is there with its name, its input schema and every field but
+  the description as they were, five descriptions whole and the others shorter, what asks for
+  the user's yes or guards the user's work word for word and Bash's part on git untouched; and
+  with message threads on (CLAUDE_CODE_TETHER_LIVE=1), without the plugin and with the switch
+  not set, where each request
   starts or continues its thread as without the plugin. In every run each request of the main
   chat holds one tool list, character for character, and each request of the helper another,
   whatever the chat holds; the first requests' sizes before and after are printed;
@@ -1122,13 +1123,14 @@ ok(not s["asked"] and not ran() and re.search(r"\), and turned off\. To turn it 
 reset()
 
 # ---------------------------------------------------------------------------- compact tool descriptions
-# (1.3; `claude -p`, as the benchmark runs Claude Code) With `compact_tools = on` in Fewer's config
-# the plugin sends Claude Code's own tool descriptions compact, in every request alike: a
-# description that changed between two requests of one chat would lose the chat its prompt cache.
-# One prompt, five times: without the plugin; with the plugin and Fewer on, the switch not set;
-# with the switch on; and, with message threads on (CLAUDE_CODE_TETHER_LIVE=1: a chat's first
-# request starts a thread and a later one continues it with the newest message alone, the system
-# and the whole tool list again), without the plugin and with the switch on. In each, the main
+# (1.3; `claude -p`, as the benchmark runs Claude Code) With Fewer on the plugin sends Claude
+# Code's own tool descriptions compact unless Fewer's config says `compact_tools = off` (on by
+# default since 1.3.0), in every request alike: a description that changed between two requests
+# of one chat would lose the chat its prompt cache. One prompt, five times: without the plugin;
+# with the plugin and Fewer on, `compact_tools = off`; with the switch not set; and, with message
+# threads on (CLAUDE_CODE_TETHER_LIVE=1: a chat's first request starts a thread and a later one
+# continues it with the newest message alone, the system and the whole tool list again), without
+# the plugin and with the switch not set. In each, the main
 # chat asks twice (for a helper, then with its report) and the helper three times (a Read, a
 # ToolSearch for a number of results with 16 digits after its point, the end). Each request's
 # tool list is compared as its body wrote it, character for character. The made-up API refuses
@@ -1138,19 +1140,21 @@ COMPACT_PROMPT = "PLUGIN-CHECK-COMPACT COMPACT-SPAWN: ask a helper to read the f
 COMPACT_ON = "savers.on = 2026-11-30T21:00:00\n"
 # (the tools whose descriptions the plugin leaves whole; and, in the ones it sends compact, what
 # stays word for word: what asks for the user's yes and what guards the user's work)
-COMPACT_WHOLE = ("DeferredToolPlaceholder", "Edit", "ListAgents", "Read", "Workflow", "Write")
+COMPACT_WHOLE = ("DeferredToolPlaceholder", "Edit", "ListAgents", "Read", "Write")
 COMPACT_KEPT = (("Agent", "Never fabricate or predict a pending agent's results"), ("Bash", "can trigger a permission prompt"), ("Bash", "Foreground `sleep` is blocked"),
                 ("Bash", "Commit or push only when the user asks. If on the default branch, branch first."),
+                ("Workflow", "ONLY call this tool when the user has explicitly opted into multi-agent orchestration."), ("Workflow", "do NOT call this tool."),
+                ("Workflow", "(shown in the permission dialog)"), ("Workflow", "load the `workflow-authoring` skill"), ("Workflow", "this tool returns immediately with a task ID"),
                 ("ScheduleWakeup", "Do NOT schedule a short-interval wakeup to poll for background work you started"),
                 ("Skill", "Only names from the listing (or that the user typed explicitly) are valid."))
 # (the plugin's own note of the first request it sent compact, the main chat's and a helper's:
 # what bench.py's setup fewer-compact looks for after each of its runs)
 COMPACT_NOTE = "tool descriptions are sent compact"
 COMPACT_RUNS = (("plain", "without the plugin", [], COMPACT_ON, dict()),
-                ("off", "the switch not set", PLUG, COMPACT_ON, dict()),
-                ("on", "the switch on", PLUG, COMPACT_ON + "compact_tools = on\n", dict()),
+                ("off", "compact_tools = off", PLUG, COMPACT_ON + "compact_tools = off\n", dict()),
+                ("on", "the switch not set (on by default)", PLUG, COMPACT_ON, dict()),
                 ("threads-plain", "message threads on, without the plugin", [], COMPACT_ON, dict(CLAUDE_CODE_TETHER_LIVE="1")),
-                ("threads", "the switch on, message threads on", PLUG, COMPACT_ON + "compact_tools = on\n", dict(CLAUDE_CODE_TETHER_LIVE="1")))
+                ("threads", "the switch not set, message threads on", PLUG, COMPACT_ON, dict(CLAUDE_CODE_TETHER_LIVE="1")))
 compact_ran = dict()
 with open(os.path.join(proj, COMPACT_FILE), "w") as f:
     f.write("a line of the made-up project\n")
@@ -1223,10 +1227,10 @@ for name, what, plug, config, env in COMPACT_RUNS:
         ok(kinds == [[None, None], [None, None, None]] and asked[2:] == [[COMPACT_NUMBER]] and repr(COMPACT_NUMBER) == "2.0000000000000004",
            "compact tool descriptions, %s: each request holds its whole chat, the helper's third with the number of 16 digits after its point: %r %r" % (what, kinds, asked))
 
-# the switch not set: the requests Claude Code makes without the plugin
+# compact_tools = off: the requests Claude Code makes without the plugin
 ok(compact_differs("off", "plain") == [] and all([x[3] for x in compact_ran["off"][who]] == [x[3] for x in compact_ran["plain"][who]] for who in ("main", "helper")) and not [n for n in compact_ran["off"]["notes"] if COMPACT_NOTE in n],
-   "compact tool descriptions, the switch not set: each request has the tools, character for character, the system and every other field it has without the plugin, and the plugin notes no compact start: %r %r" % (compact_differs("off", "plain"), compact_ran["off"]["notes"][:4]))
-# the switch on: the same tools, six descriptions whole and the others shorter
+   "compact tool descriptions, compact_tools = off: each request has the tools, character for character, the system and every other field it has without the plugin, and the plugin notes no compact start: %r %r" % (compact_differs("off", "plain"), compact_ran["off"]["notes"][:4]))
+# the switch not set (on by default): the same tools, five descriptions whole and the others shorter
 ok(compact_differs("on", "plain") == [], "compact tool descriptions, the switch on: each request has the system and every field but its tools as without the plugin: %r" % compact_differs("on", "plain"))
 for who, whose in (("main", "the main chat"), ("helper", "the helper")):
     was, now = (compact_first(run, who)[1].get("tools") or [] for run in ("plain", "on"))

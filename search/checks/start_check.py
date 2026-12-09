@@ -35,7 +35,8 @@ is not counted there: LEAST, below).
   and its system and tools are the same in two chats;
 - the same with 1.3's switches on in fewer's config (compact_tools, remember, short_report,
   learn, pick, review_jobs), a helper of Claude Code's own kind: the tools, sent compact by the
-  plugin, and the system are the same in two chats, and what the switches add to the job
+  plugin (as with none set: compact_tools is on by default since 1.3.0), and the system are the
+  same in two chats, and what the switches add to the job
   (fewer's ask for the helper's notes, with the job's key) is in the helper's first message.
 Claude Code's own first system block is its billing line, which it writes from the letters of
 what is asked (2.1.332; it carries no cache mark): the same in the three chats, which ask the
@@ -572,7 +573,11 @@ if switched and three_chats:
     m1, h1, _ = switched
     ok(text(system_of(m1, False)) == text(system_of(one, False)), "1.3's switches on: the main chat's system prompt is the one without them")
     plain, compact = dict((t.get("name"), t) for t in one["body"]["tools"]), dict((t.get("name"), t) for t in m1["body"]["tools"])
-    ok(list(plain) == list(compact) and size(m1["body"], "tools") < size(one["body"], "tools"), "1.3's switches on: the same tools, sent compact by the plugin (it knows Claude Code 2.1.332's descriptions, and this is %s): %d characters, %d without" % (version, size(m1["body"], "tools"), size(one["body"], "tools")))
+    # (compact_tools is on by default since 1.3.0: chat one's tools were sent compact already, as
+    # the switch sends them; the lines it cuts are gone from them, what it keeps is there)
+    cut = [(n, s) for n, s in (("Bash", "Outside them the shell returns to the start folder"), ("Workflow", "The canonical multi-stage pattern")) if s in (plain.get(n) or dict()).get("description", "")]
+    kept = [(n, s) for n, s in (("Bash", "can trigger a permission prompt"), ("Workflow", "ONLY call this tool when the user has explicitly opted into multi-agent orchestration.")) if s not in (plain.get(n) or dict()).get("description", "")]
+    ok(list(plain) == list(compact) and size(m1["body"], "tools") == size(one["body"], "tools") and not cut and not kept, "1.3's switches on: the same tools as with none set, sent compact by the plugin by default (it knows Claude Code 2.1.332's descriptions, and this is %s): %d characters, %d with none set; cut lines still there %r, kept lines lost %r" % (version, size(m1["body"], "tools"), size(one["body"], "tools"), cut, kept))
     lines = "\n".join(l for _, l in message_lines(h1))
     ok(AGENT_LINES in lines and AGENT_LINES not in text(h1["body"].get("system")), "1.3's switches on: fewer's tool lines for a helper of Claude Code's own kind are in its messages, not its system prompt")
 ok(open(lean_file).read() == lean if os.path.exists(lean_file) else False, "the lean agent's file is as install wrote it after every chat")
