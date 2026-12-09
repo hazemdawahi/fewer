@@ -1,0 +1,221 @@
+{
+ "alone": {
+  "checkpoint": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8
+  ],
+  "folder": "claude_code-2.1.332_just-solve_none_20261209T2121",
+  "harness_output": [
+   10309,
+   5208,
+   17008,
+   6876,
+   13851,
+   12086,
+   16199,
+   2646
+  ],
+  "harness_tokens": [
+   216472,
+   251065,
+   583749,
+   297102,
+   432910,
+   712419,
+   529514,
+   565375
+  ],
+  "model": "opus-5.5",
+  "output": [
+   10309,
+   5208,
+   17008,
+   6876,
+   13851,
+   12086,
+   16199,
+   65656
+  ],
+  "passed": [
+   36,
+   99,
+   171,
+   384,
+   404,
+   455,
+   476,
+   511
+  ],
+  "problem": "circuit_eval",
+  "replies": [
+   5,
+   6,
+   11,
+   7,
+   8,
+   13,
+   9,
+   44
+  ],
+  "tokens": [
+   216472,
+   251065,
+   583749,
+   297102,
+   432910,
+   712419,
+   529514,
+   5331379
+  ],
+  "total": [
+   36,
+   99,
+   205,
+   430,
+   457,
+   508,
+   529,
+   566
+  ],
+  "totals": {
+   "harness_tokens": 3588606,
+   "output": 147193,
+   "passed_last": 511,
+   "replies": 103,
+   "tokens": 8354610,
+   "total_last": 566,
+   "usd": 7.535571
+  },
+  "usd": [
+   0.6388678000000001,
+   0.2986662,
+   0.7360944,
+   0.3730652,
+   0.6892448,
+   0.6974045999999999,
+   0.8272151999999999,
+   3.2750130000000013
+  ]
+ },
+ "benchmark": "SlopCodeBench",
+ "checkpoints": 8,
+ "counted": "tokens: every assistant message id once in the chat's records (input + cache write + cache read), output apart; dollars and tests: checkpoint_results.jsonl",
+ "fewer": {
+  "checkpoint": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8
+  ],
+  "folder": "claude_code-2.1.332_just-solve_none_20261209T2121",
+  "harness_output": [
+   9377,
+   4535,
+   15721,
+   5835,
+   10543,
+   11912,
+   13154,
+   61628
+  ],
+  "harness_tokens": [
+   47904,
+   69486,
+   106350,
+   96403,
+   306409,
+   401164,
+   360052,
+   2480028
+  ],
+  "model": "opus-5.5",
+  "output": [
+   9377,
+   4535,
+   15721,
+   5835,
+   10543,
+   11912,
+   13154,
+   61628
+  ],
+  "passed": [
+   36,
+   99,
+   205,
+   430,
+   457,
+   508,
+   529,
+   564
+  ],
+  "problem": "circuit_eval",
+  "replies": [
+   2,
+   3,
+   3,
+   3,
+   9,
+   10,
+   8,
+   26
+  ],
+  "tokens": [
+   47904,
+   69486,
+   106350,
+   96403,
+   306409,
+   401164,
+   360052,
+   2480028
+  ],
+  "total": [
+   36,
+   99,
+   205,
+   430,
+   457,
+   508,
+   529,
+   566
+  ],
+  "totals": {
+   "harness_tokens": 3867796,
+   "output": 132705,
+   "passed_last": 564,
+   "replies": 64,
+   "tokens": 3867796,
+   "total_last": 566,
+   "usd": 5.906701
+  },
+  "usd": [
+   0.31588000000000005,
+   0.2334402,
+   0.5768328,
+   0.3378318,
+   0.492793,
+   0.6307550000000001,
+   0.7140793999999999,
+   2.6050884
+  ]
+ },
+ "model": "opus-5.5",
+ "notes": [
+  "Alone, checkpoint 8: 5,331,379 tokens in the chat's records, 565,375 in checkpoint_results.jsonl (input + cache_read + cache_write); this table takes the chat's records, the dollars ($3.28) are the harness's"
+ ],
+ "problem": "circuit_eval",
+ "run": "48407563040",
+ "tokens_less": 53.7,
+ "usd_less": 21.6
+}
