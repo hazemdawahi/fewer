@@ -16,6 +16,11 @@
 //! mostly on one model before fewer and another since (their own replies' `message.model`: not
 //! their helpers', which run on models of their own), the card names each side's model and its
 //! share of those replies' tokens, so that a change of model is not read as fewer's doing.
+//! When one chat of two or more holds half or more of the tokens with fewer, the card says its
+//! share (1.3), and why it never moved to a fresh chat when its own counts say it for sure: after
+//! it started work in the background (a command run in the background or a monitor: up to 1.2.20
+//! Fewer's plugin then never moved it) its main thread went on for LONG_CHAT replies or more of
+//! HEAVY tokens or more each, and Fewer's fresh chats are on now (fresh_chats_on).
 //! Tokens: input + cache writes + cache reads; each reply once, by its message id.
 //!
 //! Where the counts come from (1.2.7): each chat from Claude Code's own files (its transcript,
@@ -77,6 +82,21 @@ pub struct Totals {
     /// when they differ. Not their helpers': Claude Code's own run on models of their own (its
     /// Explore on Haiku), fewer's runs name none, and neither is the model the person chose.
     pub models: BTreeMap<String, u64>,
+    /// the one of these chats with the most tokens on this side (of two alike, the one held
+    /// longer: the same whatever the order they are added in). The card says its share when it
+    /// is half of the side's tokens or more (one_chat_line)
+    pub top: Top,
+}
+
+/// One chat's part of a side, as the card's line about one chat needs it: numbers only.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Top {
+    /// its tokens on this side: its own replies', its helpers' and those of fewer's runs it started
+    pub tokens: u64,
+    /// its main thread's replies on this side after the one that first started work in the
+    /// background there (starts_background), and their tokens; (0, 0): none, or not known (counts
+    /// kept before 1.3: Kept::held)
+    pub held: (u64, u64),
 }
 
 /// How many spots `Totals::at` has (the last holds every message from about 55,000 on).
@@ -138,6 +158,7 @@ impl Totals {
         for (m, n) in &o.models {
             *self.models.entry(m.clone()).or_default() += n;
         }
+        self.top = self.top.max(o.top);
     }
 
     /// A message at spot `k`, of `tokens` tokens and `replies` main-thread replies.
@@ -401,6 +422,24 @@ enum Ev {
     Workflows(String, u64),
     /// a reply: its time, message id, (input, cache writes, cache reads, output) and model
     Reply(String, String, [u64; 4], Option<String>),
+    /// work started in the background (starts_background), after the reply that started it
+    Background(String),
+}
+
+/// Whether a part of a main-thread reply started work in the background, as Fewer's plugin saw it
+/// up to 1.2.20 and then never moved that chat to a fresh one: a command run in the background
+/// (Bash with `run_in_background` true) or a monitor. (Not a helper, which held its chat back only
+/// while it ran, nor a workflow, which did not: the card says why a chat never moved only where
+/// that is sure. Read from the call's name and that one switch: never a chat's words.)
+fn starts_background(p: &Json) -> bool {
+    if p.get("type").and_then(Json::str) != Some("tool_use") {
+        return false;
+    }
+    match p.get("name").and_then(Json::str) {
+        Some("Monitor") => true,
+        Some("Bash") => p.get("input").and_then(|i| i.get("run_in_background")).and_then(Json::bool) == Some(true),
+        _ => false,
+    }
 }
 
 impl Chat {
@@ -443,13 +482,20 @@ impl Chat {
             Some("assistant") => {
                 let helper = o.get("isSidechain").and_then(Json::bool) == Some(true);
                 let Some(m) = o.get("message") else { return };
+                let mut background = false;
                 if !helper && let Some(Json::Arr(content)) = m.get("content") {
                     let n = content.iter().filter(|p| p.get("type").and_then(Json::str) == Some("tool_use") && p.get("name").and_then(Json::str) == Some("Workflow")).count() as u64;
                     if n > 0 {
                         self.main.push(Ev::Workflows(ts.clone(), n));
                     }
+                    background = content.iter().any(starts_background);
                 }
-                let (Some(id), Some(u)) = (m.get("id").and_then(Json::str), m.get("usage")) else { return };
+                let (Some(id), Some(u)) = (m.get("id").and_then(Json::str), m.get("usage")) else {
+                    if background {
+                        self.main.push(Ev::Background(ts));
+                    }
+                    return;
+                };
                 let n = |k: &str| u.get(k).and_then(Json::int).unwrap_or(0).max(0) as u64;
                 let c = [n("input_tokens"), n("cache_creation_input_tokens"), n("cache_read_input_tokens"), n("output_tokens")];
                 if helper {
@@ -457,7 +503,10 @@ impl Chat {
                 } else {
                     // (the model that answered; "<synthetic>": Claude Code's own row)
                     let model = m.get("model").and_then(Json::str).filter(|x| !x.is_empty() && !x.starts_with('<')).map(str::to_string);
-                    self.main.push(Ev::Reply(ts, id.to_string(), c, model));
+                    self.main.push(Ev::Reply(ts.clone(), id.to_string(), c, model));
+                    if background {
+                        self.main.push(Ev::Background(ts));
+                    }
                 }
             }
             _ => {}
@@ -492,6 +541,11 @@ impl Chat {
         let (mut n, mut started) = (0u64, false);
         let mut main = [(0u64, 0u64); 2];
         let mut used = [false; 2];
+        // (each side's tokens as they were, for this chat's own (Top); whether its main thread
+        // started work in the background on a side, and its replies and their tokens since)
+        let was = [before.tokens(), after.tokens()];
+        let mut began = [false; 2];
+        let mut held = [(0u64, 0u64); 2];
         for ev in self.main {
             match ev {
                 Ev::Sent(ts) => {
@@ -504,6 +558,7 @@ impl Chat {
                     n = 0;
                 }
                 Ev::Workflows(ts, k) => side(mode.with_at(&ts, periods), before, after).workflows += k,
+                Ev::Background(ts) => began[usize::from(mode.with_at(&ts, periods))] = true,
                 Ev::Reply(ts, id, c, model) => {
                     // (each reply once by its message id: one line a content block)
                     if !seen.insert(id) {
@@ -536,6 +591,10 @@ impl Chat {
                     }
                     main[usize::from(late)].0 += 1;
                     main[usize::from(late)].1 += tok;
+                    if began[usize::from(late)] {
+                        held[usize::from(late)].0 += 1;
+                        held[usize::from(late)].1 += tok;
+                    }
                     used[usize::from(late)] = true;
                 }
             }
@@ -596,6 +655,14 @@ impl Chat {
             if k >= LONG_CHAT {
                 let t = side(late, before, after);
                 t.heaviest = t.heaviest.max(tok / k);
+            }
+        }
+        // (this chat as the one with the most tokens of a side, where it has some)
+        for (late, (was, held)) in [false, true].into_iter().zip(was.into_iter().zip(held)) {
+            let t = side(late, before, after);
+            let tokens = t.tokens() - was;
+            if tokens > 0 {
+                t.top = t.top.max(Top { tokens, held });
             }
         }
         mode
@@ -709,12 +776,46 @@ fn models_line(before: &Totals, after: &Totals) -> Option<String> {
     (a != b).then(|| format!("  your chats' model changed too: {a} now ({ap}% of their own replies' tokens), {b} before ({bp}%); some of the difference is the model's, not fewer's\n"))
 }
 
+/// Why a long chat that had started work in the background never moved to a fresh one (1.3: Fewer's
+/// plugin moves it once that work has ended; up to 1.2.20 it never did).
+const HELD_WHY: &str = "it never moved to a fresh chat because it had started work in the background; from Fewer 1.3 such a chat moves once that work has ended";
+
+/// Whether a chat was held back long: after it first started work in the background, its main
+/// thread went on for LONG_CHAT replies or more that re-read HEAVY tokens each or more, far past
+/// where Fewer starts a fresh chat.
+fn held_long(top: &Top) -> bool {
+    let (replies, tokens) = top.held;
+    replies >= LONG_CHAT && tokens / replies >= HEAVY
+}
+
+/// Whether a chat with these counts on a side can have been held back long there (held_long): it
+/// has the replies and the tokens for it. (One that cannot needs no count of them.)
+fn may_be_held(t: &Totals) -> bool {
+    t.replies >= LONG_CHAT && t.tokens() / LONG_CHAT >= HEAVY
+}
+
+/// The card's line when one chat holds half or more of the tokens with fewer, of two chats or
+/// more: its share in whole percent (never 100 while another has some), and why when its own
+/// counts say it for sure: it was held back long (held_long). Else its share alone; with one chat,
+/// or none past half, no line.
+fn one_chat_line(after: &Totals) -> Option<String> {
+    let (all, top) = (after.tokens(), &after.top);
+    if after.sessions < 2 || top.tokens == 0 || (top.tokens as u128) * 2 < all as u128 {
+        return None;
+    }
+    let share = (top.tokens as u128) * 100 / all as u128;
+    let why = if held_long(top) { format!(": {HELD_WHY}") } else { String::new() };
+    Some(format!("  one chat is {share}% of your tokens with fewer{why}\n"))
+}
+
 /// The token card: a few lines on top of the table, for people (and for a screenshot): how many
 /// fewer tokens a message costs since fewer went on, at the same point in a chat, how many replies
 /// Claude takes to answer one, and about how many tokens that saved (the messages compared, times
 /// what each costs less); only when each side has MIN_CHATS chats and those spots hold most
 /// messages since. Else why not yet, what is known so far and the benchmark's result. When the two
-/// sides ran mostly different models, each one's (models_line). A chat with fewer that re-reads
+/// sides ran mostly different models, each one's (models_line). One chat with half or more of the
+/// tokens with fewer: its share, and why it never moved to a fresh chat when that is sure
+/// (one_chat_line). A chat with fewer that re-reads
 /// HEAVY tokens a reply is named. `saving`: whether Claude Code's chats are being saved now (when
 /// not, the card says so: it does not grow).
 #[cfg(test)]
@@ -811,6 +912,9 @@ pub fn card_with(scope: &str, periods: &[(String, Option<String>)], before: &Tot
                 out.push_str(&format!("  {BENCH_LINE}\n"));
             }
             if let Some(l) = models_line(before, after) {
+                out.push_str(&l);
+            }
+            if let Some(l) = one_chat_line(after) {
                 out.push_str(&l);
             }
             if after.heaviest >= HEAVY {
@@ -956,6 +1060,16 @@ pub fn plugin_installed(claude_dir: Option<&Path>) -> bool {
     claude_dir.and_then(|d| std::fs::read(d.join("plugins").join("installed_plugins.json")).ok()).is_some_and(|b| b.windows(7).any(|w| w == b"\"fewer@"))
 }
 
+/// Whether Fewer's fresh chats are on now, as its plugin has them (autoOn in
+/// plugin/hooks/fewer.mjs; autoclear_on in install.rs): fewer on, its plugin in Claude Code, and
+/// `autoclear` not off in the store's config (a # note after the word left out). Without them no
+/// chat moves to a fresh one, so the card says of none that it never moved because of work in the
+/// background.
+fn fresh_chats_on(cfg: &[(String, String)], periods: &[(String, Option<String>)], claude_dir: Option<&Path>) -> bool {
+    let off = config::get(cfg, "autoclear").is_some_and(|v| v.split('#').next().unwrap_or_default().trim().eq_ignore_ascii_case("off"));
+    is_on(periods) && !off && plugin_installed(claude_dir)
+}
+
 /// The start hook's part: when the line is due and the plugin is installed, `fewer tokens
 /// --line` started in the background (it saves Claude Code's newest chats first, after the save
 /// the hook started, then counts); never waited for. Whether one was started.
@@ -1070,7 +1184,10 @@ pub const BEFORE: &str = "tokens-before.jsonl";
 /// One chat's counts as kept: its sources then (`sig`), the folder it began in ("" for one from
 /// the store), its counts on each side, its Mode, and whether they hold each side's models (a
 /// line kept before the card named them has none: its chat is counted again while its files are
-/// there; its other counts still hold when they are not).
+/// there; its other counts still hold when they are not). And whether they hold what its main
+/// thread re-read after it started work in the background (Top::held; a line kept before 1.3 has
+/// none: it loads with its other counts as they are, and its chat is counted again, while its
+/// files are there, only when it can have been held back long with fewer: may_be_held).
 #[derive(Clone, Debug, PartialEq)]
 struct Kept {
     sig: String,
@@ -1079,6 +1196,15 @@ struct Kept {
     after: Totals,
     mode: Mode,
     models: bool,
+    held: bool,
+}
+
+impl Kept {
+    /// Whether these counts hold all the card reads from this chat: while they do and its sources
+    /// are as they were, it is not read again.
+    fn whole(&self) -> bool {
+        self.models && (self.held || !may_be_held(&self.after))
+    }
 }
 
 /// fewer's periods as one line: the kept counts hold only for the same periods.
@@ -1124,6 +1250,7 @@ fn totals_of(j: &Json) -> Option<Totals> {
         since: since.str()?.to_string(),
         // (kept beside the counts: read_kept)
         models: BTreeMap::new(),
+        top: Top::default(),
     })
 }
 
@@ -1135,6 +1262,18 @@ fn models_json(m: &BTreeMap<String, u64>) -> Json {
 
 fn models_of(j: &Json) -> Option<BTreeMap<String, u64>> {
     j.obj()?.iter().map(|(k, n)| Some((k.clone(), n.int().filter(|&i| i >= 0)? as u64))).collect()
+}
+
+/// A side's replies after work started in the background, and their tokens, as kept: [replies,
+/// tokens]. (Beside the counts, as the models are.)
+fn held_json(h: (u64, u64)) -> Json {
+    Json::Arr(vec![Json::from(h.0), Json::from(h.1)])
+}
+
+fn held_of(j: &Json) -> Option<(u64, u64)> {
+    let [replies, tokens] = j.arr()? else { return None };
+    let n = |x: &Json| x.int().filter(|&i| i >= 0).map(|i| i as u64);
+    Some((n(replies)?, n(tokens)?))
 }
 
 fn mode_json(m: &Mode) -> Option<Json> {
@@ -1185,7 +1324,16 @@ fn read_kept(home: &Path, name: &str, v: i64, periods: &[(String, Option<String>
             }
             _ => false,
         };
-        out.insert(k.to_string(), Kept { sig: sig.to_string(), cwd, before, after, mode, models });
+        // (each side's part as one chat's: its tokens there, and what its main thread re-read after
+        // it started work in the background; none of that in a line kept before 1.3)
+        let marks = o.get("bh").and_then(held_of).zip(o.get("ah").and_then(held_of));
+        let (bh, ah) = marks.unwrap_or_default();
+        for (t, held) in [(&mut before, bh), (&mut after, ah)] {
+            if t.tokens() > 0 {
+                t.top = Top { tokens: t.tokens(), held };
+            }
+        }
+        out.insert(k.to_string(), Kept { sig: sig.to_string(), cwd, before, after, mode, models, held: marks.is_some() });
     }
     out
 }
@@ -1203,6 +1351,9 @@ fn write_kept(home: &Path, name: &str, v: i64, periods: &[(String, Option<String
         let mut line: Vec<(&str, Json)> = vec![("k", k.as_str().into()), ("sig", e.sig.as_str().into()), ("cwd", e.cwd.as_str().into()), ("b", totals_json(&e.before)), ("a", totals_json(&e.after)), ("m", m)];
         if e.models {
             line.extend([("bm", models_json(&e.before.models)), ("am", models_json(&e.after.models))]);
+        }
+        if e.held {
+            line.extend([("bh", held_json(e.before.top.held)), ("ah", held_json(e.after.top.held))]);
         }
         text.push_str(&Json::o(line).to_string());
         text.push('\n');
@@ -1244,7 +1395,7 @@ fn gather(sessions: &[(Project, String, Vec<RunRec>)], periods: &[(String, Optio
         let sig = pieces.iter().map(|r| format!("{}:{}:{}:{}", r.id(), r.i("lines").unwrap_or(0), r.i("bytes").unwrap_or(0), r.i("end").unwrap_or(0))).collect::<Vec<_>>().join(",") + "|" + &runs_sig(chat_runs);
         let key = format!("{}/{name}", p.pid);
         seen.insert(key.clone());
-        if let Some(k) = kept.as_deref().and_then(|k| k.get(&key)).filter(|k| k.sig == sig && k.models) {
+        if let Some(k) = kept.as_deref().and_then(|k| k.get(&key)).filter(|k| k.sig == sig && k.whole()) {
             before.add(&k.before);
             after.add(&k.after);
             continue;
@@ -1273,7 +1424,7 @@ fn gather(sessions: &[(Project, String, Vec<RunRec>)], periods: &[(String, Optio
         // (a piece that could not be read: counted without it, as before, and not kept)
         if let Some(k) = kept.as_deref_mut() {
             if whole {
-                k.insert(key, Kept { sig, cwd: String::new(), before: b, after: a, mode, models: true });
+                k.insert(key, Kept { sig, cwd: String::new(), before: b, after: a, mode, models: true, held: true });
             } else {
                 k.remove(&key);
             }
@@ -1381,11 +1532,12 @@ pub fn cmd_tokens(args: Vec<OsString>) -> i32 {
     let claude: Vec<(String, Vec<PathBuf>)> = claude.into_iter().filter(|(id, _)| !runs.sessions.contains(id)).collect();
     let had = chats.len();
     chats.retain(|id, _| !runs.sessions.contains(id));
-    // (1) each chat from Claude Code's own files, unless kept as it is (with its models)
+    // (1) each chat from Claude Code's own files, unless kept as it is (with all the card reads
+    // from it: Kept::whole)
     let mut todo: Vec<(&String, &Vec<PathBuf>, String)> = Vec::new();
     for (id, files) in &claude {
         let sig = files_sig(files) + "|" + &runs_sig(runs.by_chat.get(id).map_or(&[][..], Vec::as_slice));
-        if chats.get(id).is_none_or(|k| k.sig != sig || !k.models) {
+        if chats.get(id).is_none_or(|k| k.sig != sig || !k.whole()) {
             todo.push((id, files, sig));
         }
     }
@@ -1398,7 +1550,7 @@ pub fn cmd_tokens(args: Vec<OsString>) -> i32 {
         let cwd = c.cwd.clone().unwrap_or_default();
         let (mut b, mut a) = (Totals::default(), Totals::default());
         let mode = c.count(&periods, by_mode, runs.by_chat.get(id).map_or(&[][..], Vec::as_slice), &mut b, &mut a);
-        chats.insert(id.clone(), Kept { sig, cwd, before: b, after: a, mode, models: true });
+        chats.insert(id.clone(), Kept { sig, cwd, before: b, after: a, mode, models: true, held: true });
     }
     if by_mode && saving {
         if changed {
@@ -1439,6 +1591,13 @@ pub fn cmd_tokens(args: Vec<OsString>) -> i32 {
     }
     // (3) fewer's runs without a parent, by their time
     add_loose(&runs, &periods, root.as_deref(), &mut before, &mut after);
+    // (the one chat's line is about fewer's side: none with a time of the person's own to split
+    // at; and why that chat never moved only where the reason holds: fresh_chats_on)
+    if !by_mode {
+        after.top = Top::default();
+    } else if !fresh_chats_on(&cfg, &periods, crate::defaults::setting("FEWER_CLAUDE_DIR").map(PathBuf::from).as_deref()) {
+        after.top.held = (0, 0);
+    }
     // (what the map says Fewer saved: all projects only, while Claude Code's chats are read)
     let saved = if !here && by_mode && saving { saved_now(&home, line_only) } else { None };
     // (the line above the prompt, from the card's own numbers: all projects only)
@@ -1582,11 +1741,11 @@ mod tests {
         // (the message: m1, m2 and the helper's h1 that ran in it)
         assert_eq!(
             b,
-            Totals { sessions: 1, messages: 1, replies: 3, helper_replies: 1, input: 16, cache_write: 70_500, cache_read: 40_010, output: 600, helper_tokens: 30_005, starts: vec![40_010], compactions: 0, workflows: 1, at: vec![(1, 110_526, 2)], heaviest: 0, since: "2026-11-20T10:00:00Z".into(), models: BTreeMap::new() }
+            Totals { sessions: 1, messages: 1, replies: 3, helper_replies: 1, input: 16, cache_write: 70_500, cache_read: 40_010, output: 600, helper_tokens: 30_005, starts: vec![40_010], compactions: 0, workflows: 1, at: vec![(1, 110_526, 2)], heaviest: 0, since: "2026-11-20T10:00:00Z".into(), models: BTreeMap::new(), top: Top { tokens: 110_526, held: (0, 0) } }
         );
         // (on the other side of the split, m3 is a message of its own; the compaction started
         // the count again: message 1)
-        assert_eq!(a, Totals { sessions: 1, messages: 1, replies: 1, input: 2, cache_write: 1_000, cache_read: 30_000, output: 50, compactions: 1, at: vec![(1, 31_002, 1)], since: "2026-11-24T09:00:01Z".into(), ..Totals::default() });
+        assert_eq!(a, Totals { sessions: 1, messages: 1, replies: 1, input: 2, cache_write: 1_000, cache_read: 30_000, output: 50, compactions: 1, at: vec![(1, 31_002, 1)], since: "2026-11-24T09:00:01Z".into(), top: Top { tokens: 31_002, held: (0, 0) }, ..Totals::default() });
         // no split: one column
         let (mut all, mut none) = (Totals::default(), Totals::default());
         add_session(text.as_bytes(), &[], false, &[], &mut all, &mut none);
@@ -1734,6 +1893,159 @@ mod tests {
         assert!(card("all projects", &on, &before, &early, true).contains(&format!(" tokens per message you send since {}, ", day_words("2026-11-20T08:00:00"))));
         // the counts kept in the store come back the same
         assert_eq!(totals_of(&totals_json(&early)), Some(early.clone()));
+    }
+
+    // ---- one chat with half or more of the tokens with fewer (1.3): its share, and why
+
+    /// A reply of `tokens` tokens (a helper's with `side`) that calls the tool `name` with `input`.
+    fn calling(id: &str, ts: &str, side: bool, tokens: u64, name: &str, input: &str) -> String {
+        format!(
+            r#"{{"type":"assistant","timestamp":"{ts}","isSidechain":{side},"message":{{"id":"{id}","content":[{{"type":"tool_use","id":"t-{id}","name":"{name}","input":{input}}}],"usage":{{"input_tokens":0,"cache_creation_input_tokens":0,"cache_read_input_tokens":{tokens},"output_tokens":1}}}}}}"#
+        )
+    }
+
+    /// A made-up chat with fewer: a message, then `n` main-thread replies of `each` tokens. With
+    /// `call` (reply number, in a helper's reply, the tool's name, its input): that reply calls
+    /// the tool, or a helper's reply of no tokens beside it does.
+    fn long_chat(tag: &str, n: u64, each: u64, call: Option<(u64, bool, &str, &str)>) -> String {
+        let mut lines = vec![user("2026-11-24T09:00:00Z")];
+        for k in 1..=n {
+            let (id, ts) = (format!("{tag}{k}"), format!("2026-11-24T09:{:02}:{:02}Z", k / 60, k % 60));
+            match call {
+                Some((at, false, name, input)) if at == k => lines.push(calling(&id, &ts, false, each, name, input)),
+                Some((at, true, name, input)) if at == k => {
+                    lines.push(reply(&id, &ts, false, 0, 0, each, 1, false));
+                    lines.push(calling(&format!("h-{id}"), &ts, true, 0, name, input));
+                }
+                _ => lines.push(reply(&id, &ts, false, 0, 0, each, 1, false)),
+            }
+        }
+        lines.join("\n")
+    }
+
+    /// The side with fewer of some made-up chats, counted as the card counts them (by how each
+    /// ran: all began in fewer's period).
+    fn with_fewer(chats: &[&str]) -> Totals {
+        let on = vec![("2026-11-23".to_string(), None)];
+        let (mut b, mut a) = (Totals::default(), Totals::default());
+        for c in chats {
+            assert_eq!(add_session(c.as_bytes(), &on, true, &[], &mut b, &mut a), Mode::Start(true));
+        }
+        assert_eq!(b, Totals::default());
+        a
+    }
+
+    const IN_BACKGROUND: &str = r#"{"command":"cargo test","run_in_background":true}"#;
+    const ONE_CHAT: &str = "  one chat is 95% of your tokens with fewer";
+    const LONGEST: &str = "  your longest chats re-read about 400K tokens every reply: a new chat for each new task saves the most\n";
+
+    #[test]
+    fn one_chat_with_most_of_the_tokens_is_said_and_why() {
+        let day = day_words("2026-11-23");
+        let on = vec![("2026-11-23".to_string(), None)];
+        let top_of = |t: &Totals| format!("fewer: your Claude Code tokens, all projects\n  too few chats before {day} to compare yet (0; it needs 10)\n  since {day}: {} chats, {} messages; a new chat starts at 400,000 tokens\n  {BENCH_LINE}\n", t.sessions, t.messages);
+        // a small chat of 3M tokens, and a long one of 60M: 150 replies of 400K each, of which the
+        // 20th ran a command in the background, so 130 replies of 400K came after it
+        let small = long_chat("s", 10, 300_000, None);
+        let held = with_fewer(&[&long_chat("b", 150, 400_000, Some((20, false, "Bash", IN_BACKGROUND))), &small]);
+        assert_eq!((held.sessions, held.tokens(), held.heaviest, held.top), (2, 63_000_000, 400_000, Top { tokens: 60_000_000, held: (130, 52_000_000) }));
+        let c = card("all projects", &on, &Totals::default(), &held, true);
+        assert_eq!(c, format!("{}{ONE_CHAT}: it never moved to a fresh chat because it had started work in the background; from Fewer 1.3 such a chat moves once that work has ended\n{LONGEST}", top_of(&held)));
+        // the same chat with no work in the background: its share alone, and the card's advice
+        let plain = with_fewer(&[&long_chat("b", 150, 400_000, None), &small]);
+        assert_eq!(plain.top, Top { tokens: 60_000_000, held: (0, 0) });
+        let alone = format!("{}{ONE_CHAT}\n{LONGEST}", top_of(&plain));
+        assert_eq!(card("all projects", &on, &Totals::default(), &plain, true), alone);
+        // what started work in the background, as Fewer's plugin held a chat back for it: a command
+        // run in the background, a monitor; not a command that was waited for, a workflow or a
+        // helper (those did not hold a chat back for good), nor a call in a helper's own reply
+        for (call, why) in [
+            ((20, false, "Monitor", r#"{"command":"tail -f log"}"#), true),
+            ((20, false, "Bash", r#"{"command":"cargo test","run_in_background":false}"#), false),
+            ((20, false, "Bash", r#"{"command":"cargo test"}"#), false),
+            ((20, false, "Workflow", r#"{"script":"x"}"#), false),
+            ((20, false, "Agent", r#"{"prompt":"x","run_in_background":true}"#), false),
+            ((20, true, "Bash", IN_BACKGROUND), false),
+            // (started late: 99 replies after it, one too few to say the chat was held back long)
+            ((51, false, "Bash", IN_BACKGROUND), false),
+            ((50, false, "Bash", IN_BACKGROUND), true),
+        ] {
+            let t = with_fewer(&[&long_chat("b", 150, 400_000, Some(call)), &small]);
+            let c = card("all projects", &on, &Totals::default(), &t, true);
+            assert_eq!(c.contains(HELD_WHY), why, "{call:?}: {c}");
+            assert!(c.contains(&format!("{ONE_CHAT}{}", if why { ": it never moved" } else { "\n" })) && c.ends_with(LONGEST), "{call:?}: {c}");
+        }
+        // held back, but its replies since re-read under HEAVY tokens each: its share alone (and no
+        // long chat for the card to name)
+        let light = with_fewer(&[&long_chat("b", 150, 199_999, Some((20, false, "Bash", IN_BACKGROUND))), &small]);
+        assert_eq!(light.top, Top { tokens: 150 * 199_999, held: (130, 130 * 199_999) });
+        assert!(card("all projects", &on, &Totals::default(), &light, true).ends_with(&format!("  {BENCH_LINE}\n  one chat is 90% of your tokens with fewer\n")));
+        // the call on a later line of its reply (one line a content block): the replies after it
+        let two_lines = [user("2026-11-24T09:00:00Z"), reply("m1", "2026-11-24T09:00:01Z", false, 0, 0, 7, 1, false), calling("m1", "2026-11-24T09:00:01Z", false, 7, "Bash", IN_BACKGROUND), reply("m2", "2026-11-24T09:00:02Z", false, 0, 0, 9, 1, false)].join("\n");
+        assert_eq!(with_fewer(&[&two_lines]).top, Top { tokens: 16, held: (1, 9) });
+        // before fewer: that side's own
+        let (mut b, mut a) = (Totals::default(), Totals::default());
+        add_session(two_lines.as_bytes(), &[("2026-12-01".to_string(), None)], true, &[], &mut b, &mut a);
+        assert_eq!((b.top, a), (Top { tokens: 16, held: (1, 9) }, Totals::default()));
+    }
+
+    #[test]
+    fn one_chat_is_said_only_past_half_and_the_same_each_time() {
+        let on = vec![("2026-11-23".to_string(), None)];
+        let said = |t: &Totals| card("all projects", &on, &Totals::default(), t, true);
+        let line = |t: &Totals| said(t).lines().find(|l| l.contains("one chat is")).map(str::to_string);
+        let big = long_chat("b", 150, 400_000, Some((20, false, "Bash", IN_BACKGROUND)));
+        // no chat with half of the tokens: no line (40M, 30M and 30M; then 49 against 51 in three)
+        let even = with_fewer(&[&long_chat("x", 100, 400_000, None), &long_chat("y", 100, 300_000, None), &long_chat("z", 100, 300_000, None)]);
+        assert_eq!((even.top.tokens, even.tokens(), line(&even)), (40_000_000, 100_000_000, None));
+        let under = with_fewer(&[&long_chat("x", 49, 1_000, None), &long_chat("y", 26, 1_000, None), &long_chat("z", 25, 1_000, None)]);
+        assert_eq!((under.top.tokens, under.tokens(), line(&under)), (49_000, 100_000, None));
+        // half, to the token: said; its share in whole percent, rounded down, never 100 while
+        // another chat has some
+        let half = with_fewer(&[&long_chat("x", 50, 1_000, None), &long_chat("y", 26, 1_000, None), &long_chat("z", 24, 1_000, None)]);
+        assert_eq!(line(&half).as_deref(), Some("  one chat is 50% of your tokens with fewer"));
+        let nearly = with_fewer(&[&long_chat("x", 1_999, 1_000, None), &long_chat("y", 1, 1_000, None)]);
+        assert_eq!(line(&nearly).as_deref(), Some("  one chat is 99% of your tokens with fewer"));
+        // one chat alone: all of the tokens are its own, which says nothing
+        assert_eq!(line(&with_fewer(&[&big])), None);
+        // never on the card of someone fewer was never on for, nor in the line above the prompt
+        let t = with_fewer(&[&big, &long_chat("s", 10, 300_000, None)]);
+        assert!(!card("all projects", &[], &t, &Totals::default(), true).contains("one chat") && !line_with(&on, &Totals::default(), &t, true, None).contains("one chat"));
+        // the same chats give the same card: each time, and in whatever order they are counted
+        let chats = [big.clone(), long_chat("s", 10, 300_000, None), long_chat("r", 40, 50_000, None)];
+        let first = said(&with_fewer(&[&chats[0], &chats[1], &chats[2]]));
+        assert!(first.contains(HELD_WHY), "{first}");
+        for order in [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]] {
+            assert_eq!(said(&with_fewer(&[&chats[order[0]], &chats[order[1]], &chats[order[2]]])), first, "{order:?}");
+        }
+        // (sides added up one by one, as the card adds each chat's kept counts)
+        let (mut ab, mut ba) = (Totals::default(), Totals::default());
+        let each: Vec<Totals> = chats.iter().map(|c| with_fewer(&[c])).collect();
+        each.iter().for_each(|t| ab.add(t));
+        each.iter().rev().for_each(|t| ba.add(t));
+        assert_eq!((said(&ab), said(&ba)), (first.clone(), first.clone()));
+        // two chats alike to the token, one of them held back: that one is told of, either way
+        let twin = long_chat("t", 150, 400_000, None);
+        let (one, two) = (said(&with_fewer(&[&big, &twin])), said(&with_fewer(&[&twin, &big])));
+        assert!(one == two && one.contains(&format!("  one chat is 50% of your tokens with fewer: {HELD_WHY}\n")), "{one}\n{two}");
+    }
+
+    #[test]
+    fn why_a_chat_never_moved_only_with_fresh_chats_on() {
+        let d = std::env::temp_dir().join(format!("fewer-fresh-{}-{}", std::process::id(), crate::times::now_ms()));
+        let claude = d.join("claude");
+        std::fs::create_dir_all(claude.join("plugins")).unwrap();
+        let (on, off) = (vec![("2026-11-23".to_string(), None)], vec![("2026-11-23".to_string(), Some("2026-11-25".to_string()))]);
+        let cfg = |word: &str| vec![("autoclear".to_string(), word.to_string())];
+        // without Fewer's plugin in Claude Code no chat moves to a fresh one
+        assert!(!fresh_chats_on(&[], &on, Some(&claude)) && !fresh_chats_on(&[], &on, None));
+        std::fs::write(claude.join("plugins").join("installed_plugins.json"), r#"{"version":2,"plugins":{"fewer@fewer":[{"scope":"user"}]}}"#).unwrap();
+        assert!(fresh_chats_on(&[], &on, Some(&claude)) && fresh_chats_on(&cfg("on"), &on, Some(&claude)));
+        // nor with `autoclear = off` (a # note after the word left out), nor while fewer is off, or
+        // was never on
+        assert!(!fresh_chats_on(&cfg("off"), &on, Some(&claude)) && !fresh_chats_on(&cfg("OFF # for now"), &on, Some(&claude)));
+        assert!(!fresh_chats_on(&[], &off, Some(&claude)) && !fresh_chats_on(&[], &[], Some(&claude)));
+        let _ = std::fs::remove_dir_all(d);
     }
 
     #[test]
@@ -2127,16 +2439,25 @@ mod tests {
         std::fs::create_dir_all(&d).unwrap();
         let periods = vec![("2026-11-23T18:00:00".to_string(), None)];
         let models = BTreeMap::from([("claude-opus-5-5".to_string(), 80_521), ("claude-haiku-5-5".to_string(), 30_005)]);
-        let t = Totals { sessions: 1, messages: 2, replies: 3, helper_replies: 1, input: 16, cache_write: 70_500, cache_read: 40_010, output: 600, helper_tokens: 30_005, starts: vec![40_010], compactions: 2, workflows: 1, at: vec![(1, 40_010, 1), (0, 0, 0), (1, 40_511, 2)], heaviest: 250_000, since: "2026-11-23T19:00:00Z".into(), models };
+        let t = Totals { sessions: 1, messages: 2, replies: 3, helper_replies: 1, input: 16, cache_write: 70_500, cache_read: 40_010, output: 600, helper_tokens: 30_005, starts: vec![40_010], compactions: 2, workflows: 1, at: vec![(1, 40_010, 1), (0, 0, 0), (1, 40_511, 2)], heaviest: 250_000, since: "2026-11-23T19:00:00Z".into(), models, top: Top { tokens: 110_526, held: (2, 80_521) } };
         let mut kept = HashMap::new();
-        kept.insert("proj-1a2b/s1".to_string(), Kept { sig: "1:10:900:5".into(), cwd: String::new(), before: t.clone(), after: Totals::default(), mode: Mode::Switches(vec![("2026-11-23T19:00:00Z".into(), true), ("2026-11-24T08:00:00Z".into(), false)]), models: true });
-        kept.insert("proj-1a2b/s2".to_string(), Kept { sig: "2:4:100:6,7:1:20:9|0::0".into(), cwd: "/p".into(), before: Totals::default(), after: t.clone(), mode: Mode::Start(true), models: true });
-        kept.insert("other-9f9f/?".to_string(), Kept { sig: "3:0:0:0".into(), cwd: String::new(), before: Totals::default(), after: Totals::default(), mode: Mode::Start(false), models: true });
+        kept.insert("proj-1a2b/s1".to_string(), Kept { sig: "1:10:900:5".into(), cwd: String::new(), before: t.clone(), after: Totals::default(), mode: Mode::Switches(vec![("2026-11-23T19:00:00Z".into(), true), ("2026-11-24T08:00:00Z".into(), false)]), models: true, held: true });
+        kept.insert("proj-1a2b/s2".to_string(), Kept { sig: "2:4:100:6,7:1:20:9|0::0".into(), cwd: "/p".into(), before: Totals::default(), after: t.clone(), mode: Mode::Start(true), models: true, held: true });
+        kept.insert("other-9f9f/?".to_string(), Kept { sig: "3:0:0:0".into(), cwd: String::new(), before: Totals::default(), after: Totals::default(), mode: Mode::Start(false), models: true, held: true });
         // (a chat kept before the card named models, Claude Code's files gone since: kept as it was)
-        kept.insert("proj-1a2b/s0".to_string(), Kept { sig: "0:1:2:3".into(), cwd: String::new(), before: Totals { messages: 4, ..Totals::default() }, after: Totals::default(), mode: Mode::Start(false), models: false });
+        kept.insert("proj-1a2b/s0".to_string(), Kept { sig: "0:1:2:3".into(), cwd: String::new(), before: Totals { messages: 4, ..Totals::default() }, after: Totals::default(), mode: Mode::Start(false), models: false, held: false });
+        // (a chat kept before 1.3: nothing of what it re-read after work started in the background)
+        let unheld = Totals { top: Top { tokens: 110_526, held: (0, 0) }, ..t.clone() };
+        kept.insert("proj-1a2b/s4".to_string(), Kept { sig: "4:1:2:3".into(), cwd: String::new(), before: unheld.clone(), after: unheld, mode: Mode::Start(true), models: true, held: false });
         for (name, v) in [(CACHE, CACHE_V), (CHATS, CHATS_V)] {
             write_kept(&d, name, v, &periods, &kept);
             assert_eq!(read_kept(&d, name, v, &periods), kept);
+            // (what each side re-read after work started in the background, beside the counts as the
+            // models are; none where none was kept)
+            let text = std::fs::read_to_string(d.join(name)).unwrap();
+            let of = |k: &str| text.lines().skip(1).map(|l| json::parse(l.as_bytes()).unwrap()).find(|o| o.get("k").and_then(Json::str) == Some(k)).unwrap();
+            assert_eq!((of("proj-1a2b/s1").get("bh").map(Json::to_string), of("proj-1a2b/s1").get("ah").map(Json::to_string)), (Some("[2,80521]".to_string()), Some("[0,0]".to_string())), "{text}");
+            assert!(["proj-1a2b/s0", "proj-1a2b/s4"].iter().all(|k| of(k).get("bh").is_none() && of(k).get("ah").is_none()), "{text}");
             // (each side's counts as a fewer from before reads them, 15 of them, the models beside
             // them: it reads this file as its own)
             for l in std::fs::read_to_string(d.join(name)).unwrap().lines().skip(1) {
@@ -2157,6 +2478,71 @@ mod tests {
             std::fs::write(d.join(name), cut).unwrap();
             assert_eq!(read_kept(&d, name, v, &periods), kept);
         }
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn counts_kept_before_1_3_still_load() {
+        let d = std::env::temp_dir().join(format!("fewer-kept-old-{}-{}", std::process::id(), crate::times::now_ms()));
+        std::fs::create_dir_all(&d).unwrap();
+        let periods = vec![("2026-11-23".to_string(), None)];
+        // two made-up chats with fewer, counted and kept as the card keeps them: a long one held
+        // back by a command in the background (60M tokens), a small one (3M)
+        let chats = [("big", long_chat("b", 150, 400_000, Some((20, false, "Bash", IN_BACKGROUND)))), ("small", long_chat("s", 10, 300_000, None))];
+        let mut kept = HashMap::new();
+        for (id, chat) in &chats {
+            let (mut b, mut a) = (Totals::default(), Totals::default());
+            let mode = add_session(chat.as_bytes(), &periods, true, &[], &mut b, &mut a);
+            kept.insert(id.to_string(), Kept { sig: "1:2:3".into(), cwd: "/p".into(), before: b, after: a, mode, models: true, held: true });
+        }
+        let said = |kept: &HashMap<String, Kept>| {
+            let (mut b, mut a) = (Totals::default(), Totals::default());
+            for k in kept.values() {
+                b.add(&k.before);
+                a.add(&k.after);
+            }
+            card("all projects", &periods, &b, &a, true)
+        };
+        let why = format!("  one chat is 95% of your tokens with fewer: {HELD_WHY}\n");
+        for (name, v) in [(CACHE, CACHE_V), (CHATS, CHATS_V)] {
+            // kept and read back: the same counts, the same card
+            write_kept(&d, name, v, &periods, &kept);
+            let back = read_kept(&d, name, v, &periods);
+            assert!(back == kept && said(&back) == said(&kept) && said(&back).contains(&why), "{}", said(&back));
+            // the same file as a fewer from before 1.3 wrote it: its version, no "bh" and "ah"
+            let text = std::fs::read_to_string(d.join(name)).unwrap();
+            let old: String = text
+                .lines()
+                .map(|l| {
+                    let mut o = json::parse(l.as_bytes()).unwrap();
+                    if let Json::Obj(f) = &mut o {
+                        f.retain(|(k, _)| k != "bh" && k != "ah");
+                    }
+                    format!("{o}\n")
+                })
+                .collect();
+            assert!(old.len() < text.len() && !old.contains("\"bh\"") && old.lines().next() == text.lines().next(), "{old}");
+            std::fs::write(d.join(name), &old).unwrap();
+            // every chat loads, with all its other counts as they were; the card from them says the
+            // one chat's share, and not why: that is not known of these counts
+            let loaded = read_kept(&d, name, v, &periods);
+            assert_eq!(loaded.len(), 2);
+            for (id, k) in &loaded {
+                let now = &kept[id];
+                assert!(!k.held && k.after.top == Top { tokens: now.after.tokens(), held: (0, 0) }, "{id}: {k:?}");
+                assert_eq!(Totals { top: now.after.top, ..k.after.clone() }, now.after, "{id}");
+                assert_eq!((&k.before, &k.mode, &k.sig, &k.cwd, k.models), (&now.before, &now.mode, &now.sig, &now.cwd, true), "{id}");
+            }
+            assert!(said(&loaded).contains("  one chat is 95% of your tokens with fewer\n") && said(&loaded).replace(&format!(": {HELD_WHY}"), "") == said(&kept).replace(&format!(": {HELD_WHY}"), "") && !said(&loaded).contains(HELD_WHY), "{}", said(&loaded));
+            // only the long chat is read again while its files are there (it can have been held
+            // back long); the small one's counts hold as they are
+            assert!(!loaded["big"].whole() && loaded["small"].whole() && kept["big"].whole() && kept["small"].whole());
+        }
+        // a chat kept before 1.3 is read again only with LONG_CHAT replies and LONG_CHAT times HEAVY
+        // tokens with fewer, or more; one kept before the card named models, as before
+        let old = |replies: u64, tokens: u64, held: bool| Kept { sig: String::new(), cwd: String::new(), before: Totals::default(), after: Totals { replies, cache_read: tokens, ..Totals::default() }, mode: Mode::Start(true), models: true, held };
+        assert!(old(99, 1 << 40, false).whole() && old(100, 19_999_999, false).whole() && !old(100, 20_000_000, false).whole() && old(100, 20_000_000, true).whole());
+        assert!(!Kept { models: false, ..old(1, 1, true) }.whole());
         let _ = std::fs::remove_dir_all(d);
     }
 
