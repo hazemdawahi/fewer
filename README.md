@@ -262,6 +262,13 @@ stays in a folder on your computer (`~/.fewer`). Claude Code talks to Anthropic 
 Fewer only makes what it sends shorter. `fewer --help all` lists what Fewer itself reads from the
 network: the web pages and web questions Claude asks it for, and its own update.
 
+**Does Fewer read a web page Claude Code would ask me about?** No. Inside a session Fewer reads a
+site by itself only when a rule that session surely loads already allows Claude Code's WebFetch
+for it (`WebFetch` or `WebFetch(domain:HOST)`; Claude Code's "Yes, and don't ask again" for a
+site saves one in the project's .claude/settings.local.json, which counts in a session started
+at the project's root); otherwise Claude uses Claude Code's own WebFetch, which asks
+you as always. A project's committed settings.json never counts for this.
+
 **How do I remove it?** `fewer uninstall` takes Fewer out of Claude Code and removes its programs.
 It asks before it deletes what Fewer saved.
 

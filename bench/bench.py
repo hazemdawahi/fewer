@@ -3108,7 +3108,7 @@ def run_all(work, tasks, runs, setups, model, claude, fewer, project, facts, sdk
                 args = [claude, "-p", msgs[0], "--output-format", "json", "--max-turns", TURNS.get(t, "30"), "--setting-sources", "project,local"] + ([] if s in OWN_MCP else ["--strict-mcp-config"]) + ["--model", model]
                 first = None
                 if s.startswith("fewer"):
-                    more, run_env = prepare_fewer(dest, store, fewer, claude, t in WEB_TOOLS, SHORT_WINDOW if s in SHORT_SETUPS else None, ALLOW_MORE.get(t, []) + (SDK_WEB if sdk and t in WEB_TOOLS else []), s in RULES_SETUPS, s in NOSUB_SETUPS, HELPER_MODEL.get(s), HELPER_WINDOW.get(s))
+                    more, run_env = prepare_fewer(dest, store, fewer, claude, t in WEB_TOOLS, SHORT_WINDOW if s in SHORT_SETUPS else None, ALLOW_MORE.get(t, []) + (SDK_WEB if t in WEB_TOOLS else []), s in RULES_SETUPS, s in NOSUB_SETUPS, HELPER_MODEL.get(s), HELPER_WINDOW.get(s))
                     args += more
                     env.update(run_env)
                     if t == "W2":
