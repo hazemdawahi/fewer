@@ -322,11 +322,11 @@ class Api(http.server.BaseHTTPRequestHandler):
             # (an id as the API makes them: Claude Code refuses ids it keeps for its own calls)
             block = dict(type="tool_use", id="toolu_01SizeCheckHelperCall000001", name=agent, input=dict(description="a helper", prompt="HELPER-TASK SIZE=%d: say ok" % HELPER_SIZE, subagent_type="general-purpose", run_in_background=False))
             stop = "tool_use"
-        elif "FRESH-HELPER-JOB" in said[0]:
+        elif "FRESH-HELPER-JOB" in said[0] or "SPLIT-HELPER-JOB" in said[0]:
             # (the fresh chat while work runs: the background helper's own chat runs a command that
-            # ends once the file WORK/gate-fresh-h is there, then reports)
+            # ends once the file WORK/gate-fresh-h is there, then reports; SPLIT-: WORK/gate-split-h)
             if "tool_result" not in last:
-                wait = "while [ ! -f '%s' ]; do sleep 0.2; done; echo the-gate-is-there" % os.path.join(WORK, "gate-fresh-h")
+                wait = "while [ ! -f '%s' ]; do sleep 0.2; done; echo the-gate-is-there" % os.path.join(WORK, "gate-split-h" if "SPLIT-HELPER-JOB" in said[0] else "gate-fresh-h")
                 block = dict(type="tool_use", id="toolu_01FreshCheckHelperWait%05d" % len(REQS), name="Bash", input=dict(command=wait, description="wait for the gate"))
                 stop = "tool_use"
             else:
@@ -337,6 +337,11 @@ class Api(http.server.BaseHTTPRequestHandler):
             BG_SENT.add(("agent", "fresh"))
             agent = "Agent" if "Agent" in [t.get("name") for t in req.get("tools") or []] else "Task"
             block = dict(type="tool_use", id="toolu_01FreshCheckAgentCall%06d" % len(REQS), name=agent, input=dict(description="the check's helper", prompt="FRESH-HELPER-JOB: wait for the gate, then report", subagent_type="general-purpose", run_in_background=True))
+            stop = "tool_use"
+        elif "SPLIT-AGENT" in last and ("agent", "split") not in BG_SENT and {"Agent", "Task"} & set(t.get("name") for t in req.get("tools") or []):
+            BG_SENT.add(("agent", "split"))
+            agent = "Agent" if "Agent" in [t.get("name") for t in req.get("tools") or []] else "Task"
+            block = dict(type="tool_use", id="toolu_01SplitCheckAgentCall%06d" % len(REQS), name=agent, input=dict(description="the split helper", prompt="SPLIT-HELPER-JOB: wait for the gate, then report", subagent_type="general-purpose", run_in_background=True))
             stop = "tool_use"
         elif "Web page content:" in last and not req.get("tools"):
             # (WebFetch's small model, asked about the page WebFetch read: its answer is the
@@ -976,6 +981,53 @@ except subprocess.TimeoutExpired:
 text, bad = problems(debug)
 bad = [l for l in bad if "skipped: re-entry (the plugin's own code raised it" not in l]
 ok(code == 0 and not bad, "the fresh chat while work runs: the session ended well, no error of the plugin in its debug log: %d %r %r" % (code, bad[:5], err[-300:]))
+
+# (1.3, kept: where a background helper's own chat file is after a /clear, Claude Code 2.1.332)
+# With `busy = fresh` and `busy_at = 80000` (which carry a helper into a fresh chat), a helper
+# runs across the plugin's /clear: its chat is SPLIT. Its lines from before stay in
+# <old chat>/subagents/agent-ID.jsonl (its job first); every line after goes to
+# <new chat>/subagents/agent-ID.jsonl, whose first line's parentUuid is the old part's last uuid
+# (a probe saw the helper's hooks after the /clear given the new chat's transcript_path, and
+# SubagentStop's agent_transcript_path the new part). A look for the helper's chat under one path
+# alone finds half of it: its job and first size in the old part, its last size and report in the new
+split_store = os.path.join(WORK, "split-store")
+write_line(split_store, SAVED)
+with open(os.path.join(split_store, "config"), "w") as f:
+    f.write("savers.on = 2026-12-04\nbusy = fresh\nbusy_at = 80000\n")
+debug = os.path.join(WORK, "debug-split.txt")
+c = Chat(PLUG, cenv(FEWER_HOME=split_store), debug)
+c.until("session.start", 1)
+first = len(REQS)
+c.prompt("PLUGIN-CHECK-SPLIT-OLD SPLIT-AGENT SIZE=90000: start the helper", "turn.complete")
+calm(c)
+moved = sent(c, "PLUGIN-CHECK-SPLIT MOVE-SPLIT SIZE=20000: now tell me about the parser module please", "MOVE-SPLIT")
+mark = len(REQS)
+with open(os.path.join(WORK, "gate-split-h"), "w"):
+    pass
+end = time.time() + 90
+while not [r for r in REQS[mark:] if r.get("tools") and "FRESH-HELPER-REPORT" in json.dumps(user_texts(r))] and time.time() < end:
+    c.wait(lambda j: j.get("type") == "result", 1)
+calm(c)
+try:
+    c.close()
+except subprocess.TimeoutExpired:
+    c.p.kill()
+    c.timer.cancel()
+every = [os.path.join(root, name) for root, dirs, files in os.walk(os.path.join(claude_dir, "projects")) for name in files if os.path.basename(root) == "subagents" and name.endswith(".jsonl")]
+# (the helper's file name: the one whose part holds its job; then each part of that name)
+names = set(os.path.basename(p) for p in every if "SPLIT-HELPER-JOB" in open(p).read())
+parts = [p for p in every if os.path.basename(p) in names]
+lines = dict((p, [json.loads(l) for l in open(p) if l.strip()]) for p in parts)
+old = [p for p in parts if lines[p] and lines[p][0].get("parentUuid") is None]
+new = [p for p in parts if p not in old]
+chained = len(old) == 1 and len(new) == 1 and lines[new[0]][0].get("parentUuid") == [l.get("uuid") for l in lines[old[0]] if l.get("uuid")][-1]
+# (the chat's own lines, user and assistant: Claude Code's api-request-blob lines of the new part
+# hold the job too, as the request it records sent it)
+said_in = lambda p: json.dumps([l for l in lines[p] if l.get("type") in ("user", "assistant")])
+ok(moved and "PLUGIN-CHECK-SPLIT-OLD" not in moved and len(names) == 1 and chained
+   and "SPLIT-HELPER-JOB" in said_in(old[0]) and "FRESH-HELPER-REPORT" not in said_in(old[0])
+   and "FRESH-HELPER-REPORT" in said_in(new[0]) and "SPLIT-HELPER-JOB" not in said_in(new[0]),
+   "a background helper across a /clear: its chat is split, the job and its lines before in the old chat's subagents/ folder, the lines after and its report in the new chat's, chained by parentUuid: %r %r %r" % ([(os.path.relpath(p, claude_dir), len(lines[p])) for p in parts], bool(moved) and "PLUGIN-CHECK-SPLIT-OLD" not in moved, chained))
 
 # ---------------------------------------------------------------------------- the small chat while work runs
 # (1.3; `busy = compact`; the session as the VS Code extension runs it) A reply that read 160,000
