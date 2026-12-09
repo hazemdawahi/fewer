@@ -2,7 +2,8 @@
 //! ondemand.rs WORKFLOW_AHEAD): `fewer hook ahead`, as Claude Code runs it for a person's message,
 //! gives bench M2's job (bench/bench.py's own text) the card once, after what the job names; the
 //! card alone to a message that asks for a workflow and names nothing; no card to a message that
-//! only mentions one (GitHub's, a file); and with `ahead = off` in Fewer's config nothing at all.
+//! only mentions one (GitHub's, a file); with `ahead = off` in Fewer's config nothing at all; with
+//! `workflow_card = off` no card, the rest as without it.
 //! The words checks/workflow_card_check.py looks for in a real Claude Code's first request (its
 //! CARD_HEAD and CARD_END) are the card's.
 //!
@@ -143,5 +144,12 @@ fn a_workflow_job_gets_the_card_once_and_no_other_message_or_ahead_off_does() {
     for p in [m2.as_str(), "Run one workflow of four agents, each on five files.", "Read ledger/l01.py to ledger/l05.py and list each function that divides."] {
         assert_eq!(ahead(&t, "ahead = off\n", p), "", "{p}");
     }
+    // workflow_card = off: no card, what a message names as without the card (a message that
+    // asks for no workflow: byte for byte what it gets with the card on)
+    let plain = ahead(&t, "workflow_card = off\n", &m2);
+    assert!(plain.starts_with("fewer, before your first reply: what your message names") && plain.contains("l20.py") && !plain.contains(&head) && !plain.contains(&end), "{plain}");
+    assert_eq!(ahead(&t, "workflow_card = off\n", "Run one workflow of four agents, each on five files."), "");
+    let p = "Read ledger/l01.py to ledger/l05.py and list each function that divides.";
+    assert_eq!(ahead(&t, "workflow_card = off\n", p), ahead(&t, "", p));
     let _ = fs::remove_dir_all(&base);
 }

@@ -334,7 +334,9 @@ Fewer's way, fewer tokens:
 /// M2, 2026-12-08, 8 runs: in 6 Fewer's main chat first ran `fewer skill workflow-authoring`, a
 /// step of about 20K tokens (each step re-reads the whole chat), and in some it checked the
 /// agents' files itself after their reports. Under 1,200 characters: every later step of the
-/// chat re-reads it. `ahead = off` turns it off with the rest of read-ahead.
+/// chat re-reads it. It keeps no check from the main chat: each fact comes from one agent, so a
+/// report that may be wrong is checked. `workflow_card = off` turns it off; `ahead = off`, with
+/// the rest of read-ahead.
 pub const WORKFLOW_AHEAD: &str = concat!(
     "fewer, before your first reply: your message asks for a workflow. A plain fan-out script for Claude Code's Workflow tool:\n",
     fan_out!(),
@@ -344,7 +346,7 @@ pub const WORKFLOW_AHEAD: &str = concat!(
     "- Each agent's prompt: the facts it must find, its files named (Fewer reads them for it up front).\n",
     "- return the reports.\n",
     "Write the script now; this card is all a plain fan-out needs (for more: fewer skill workflow-authoring).\n",
-    "When the reports are back, answer from them; check a file yourself only where two reports disagree or one is missing."
+    "When the reports are back, answer from them; check a file yourself where a report is missing, unsure or may be wrong."
 );
 
 // ---------------------------------------------------------------------------- helpers

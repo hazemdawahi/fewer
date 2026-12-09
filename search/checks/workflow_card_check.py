@@ -14,7 +14,8 @@ project holds bench M2's twenty modules (ledger/l01.py to ledger/l20.py, made up
   the job, what it names read ahead (HEAD's line), and the card once, after them;
 - the same job, sent as a stream-json message: the same;
 - a message that asks for no workflow and names five modules: what it names read ahead, no card;
-- M2's job with `ahead = off` in Fewer's config: neither the card nor anything read ahead.
+- M2's job with `ahead = off` in Fewer's config: neither the card nor anything read ahead;
+- M2's job with `workflow_card = off`: what it names read ahead, no card.
 tests/workflow_card_cli.rs holds the hook to the words this check looks for (CARD_HEAD,
 CARD_END). It prints the Claude Code version it ran and the sizes it found.
 """
@@ -40,7 +41,7 @@ checks = 0
 
 # The card's first and last words (ondemand.rs WORKFLOW_AHEAD), and read-ahead's line (ahead.rs HEAD)
 CARD_HEAD = "fewer, before your first reply: your message asks for a workflow. A plain fan-out script for Claude Code's Workflow tool:"
-CARD_END = "check a file yourself only where two reports disagree or one is missing."
+CARD_END = "check a file yourself where a report is missing, unsure or may be wrong."
 AHEAD = "fewer, before your first reply: what your message names, read and run just now in this folder"
 M2 = json.loads(re.search(r'^    "M2": ("[^\n]*"),$', open(os.path.join(REPO, "bench", "bench.py")).read(), re.M).group(1))
 PLAIN = "Read ledger/l01.py to ledger/l05.py and list each function that divides."
@@ -217,6 +218,10 @@ with open(config, "w") as f:
     f.write(before + "ahead = off\n")
 r = plain_session(M2)
 ok(r is not None and CARD_HEAD not in messages_text(r) and AHEAD not in messages_text(r), "claude -p, M2's job with ahead = off: neither the card nor anything read ahead")
+with open(config, "w") as f:
+    f.write(before + "workflow_card = off\n")
+r = plain_session(M2)
+ok(r is not None and CARD_HEAD not in messages_text(r) and CARD_END not in messages_text(r) and AHEAD in messages_text(r) and "l20.py" in messages_text(r), "claude -p, M2's job with workflow_card = off: what it names read ahead, no card")
 with open(config, "w") as f:
     f.write(before)
 

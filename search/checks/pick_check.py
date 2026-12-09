@@ -13,8 +13,12 @@ switch off and once with it on:
   the first line of retry_policy() and of settle_batch(), the function that calls archive(),
   l04's RATE and l12's OWNER;
 - a job that changes files (A1 whole) is byte for byte the same with the switch on and off;
-- with BEFORE (a fewer built before PICK), every job with the switch off is byte for byte what
-  BEFORE gives (the benchmark's jobs name no file a Read rule refuses), but for the one thing
+- a job that asks for its files whole and gets the commands that read them all in one step
+  (ahead.rs whole_line, 1.3: M2's agents' when their five modules are past one output) has them
+  as its last line, and with `whole_reads = off` it has none;
+- with BEFORE (a fewer built before PICK), every job with the switch off and `whole_reads = off`
+  (1.3's commands left out) is byte for byte what BEFORE gives (the benchmark's jobs name no
+  file a Read rule refuses), but for the one thing
   two programs in two places differ in: PATH finds neither here, so each names itself in a
   command by its own whole path (savers.rs me), and that path is read as the word `fewer`.
 It prints the characters of each job after the hook, with the switch off and with it on: a job
@@ -23,7 +27,8 @@ Then review jobs (ahead.rs change_asked; 1.3: a workflow's agent's, without the 
 line; `review_jobs = off` turns that off): M2's four agents' jobs as a main chat often ends them,
 "Do not edit any file.", "Write one line per finding.", "Do not change any files." or "Change
 no files.". With `review_jobs = off` such a job counts as one that changes files and gets
-Fewer's recipe alone, with `pick = on` too (with BEFORE: what the program before PICK gives);
+Fewer's recipe and no text of its files, with `pick = on` too (with BEFORE, and `whole_reads =
+off` too: what the program before PICK gives);
 without the line, the parts with the job's terms, and with `pick = on` PICK's lines, every line
 of every scored fact in them; `review_jobs = on` gives a workflow's agent what no line gives. The
 benchmark's own jobs, and a job that changes files, are byte for byte the same with
@@ -153,6 +158,10 @@ def read_from(fact):
 PICK_HEAD = "fewer, before you started: of the files your job names, the lines that hold its terms,"
 READ_HEAD = "fewer, before you started: what your job names, read and run just now"
 TERMS = "\nthe job's terms: "
+# how the commands that read a job's files whole in one step begin (ahead.rs WHOLE_HEAD, 1.3), and
+# the config line that leaves them out
+WHOLE_HEAD = "fewer, before you started: the files your job names are more than the 28,000 characters one output shows"
+WHOLE_OFF = "whole_reads = off\n"
 
 
 def views_of(job, head=PICK_HEAD):
@@ -172,17 +181,25 @@ def views_of(job, head=PICK_HEAD):
 print("characters of each job after the hook, with the switch off and on%s" % ("; the program before PICK: %s" % BEFORE if BEFORE else ""))
 print("%-24s %9s %8s %8s" % ("job", "its words", "off", "on"), flush=True)
 looked = dict()
+whole_jobs = 0
 for name, prompt, kind, task, files in JOBS:
     off_raw, off = job_of(prompt, kind, "")
     on_raw, on = job_of(prompt, kind, "pick = on\n")
     said = "the same" if on == off else "%+d%%%s" % (round((len(on) - len(off)) * 100 / len(off)), "  BIGGER with PICK" if len(on) > len(off) else "")
     if BEFORE:
         before_raw, before = job_of(prompt, kind, "", BEFORE, HOME_B)
-        as_before = by_name(before_raw, BEFORE) == by_name(off_raw, SEARCH)
-        said += "; off is what the program before PICK gives" if as_before else "; off IS NOT what the program before PICK gives"
+        plain_raw, _ = job_of(prompt, kind, WHOLE_OFF)
+        as_before = by_name(before_raw, BEFORE) == by_name(plain_raw, SEARCH)
+        said += "; off (and whole_reads = off) is what the program before PICK gives" if as_before else "; off (and whole_reads = off) IS NOT what the program before PICK gives"
     print("%-24s %9d %8d %8d  %s" % (name, len(prompt), len(off), len(on), said), flush=True)
     if BEFORE:
-        ok(as_before, "%s: with the switch off the hook's output is byte for byte what the program before PICK gives, each program's own path read as `fewer` (%d and %d characters of job)" % (name, len(off), len(before)))
+        ok(as_before, "%s: with the switch off and whole_reads = off the hook's output is byte for byte what the program before PICK gives, each program's own path read as `fewer` (%d and %d characters of job)" % (name, len(off), len(before)))
+    # (1.3's whole_line: a job that asks for its files whole, past one output, ends with the
+    # commands that read them all in one step; `whole_reads = off` leaves them out)
+    if WHOLE_HEAD in off:
+        whole_off = job_of(prompt, kind, WHOLE_OFF)[1]
+        ok(off.rstrip("\n").split("\n")[-1].startswith(WHOLE_HEAD) and WHOLE_HEAD not in whole_off and whole_off.startswith(prompt), "%s: the commands that read its files whole are the job's last line, and whole_reads = off leaves them out" % name)
+        whole_jobs += 1
     ok(off.startswith(prompt) and on.startswith(prompt), "%s: the job's own words come first, as they were, with the switch off and on" % name)
     ok(PICK_HEAD not in off and TERMS not in off, "%s: with the switch off the job holds nothing of PICK" % name)
     if task is None:
@@ -203,6 +220,7 @@ for task in ("T9", "M1", "M2", "L1"):
     want = len(facts[task]) + len(facts[task + "_not"])
     ok(looked.get(task) == want, "every scored fact of %s was looked for in a job: %s of %d" % (task, looked.get(task), want))
 print("scored facts looked for, each line of each: T9 %s, M1 %s, M2 %s, A1 (scored as L1) %s" % tuple(looked.get(t) for t in ("T9", "M1", "M2", "L1")))
+print("jobs that end with the commands that read their files whole: %d" % whole_jobs)
 
 # review jobs: how the librarian's line begins (ahead.rs PARTS_HEAD), the ends of a job (the
 # last two as M2's main chat wrote them on 2026-12-08), and the switches' lines in Fewer's config
@@ -223,11 +241,12 @@ for name, prompt, kind, task, files in [j for j in JOBS if j[3] == "M2"]:
         both_raw, both = job_of(job, kind, "pick = on\n")
         both_on_raw, _ = job_of(job, kind, BOTH)
         print("%-46s %9d %8d %8d %8d" % (what, len(job), len(off), len(review), len(both)), flush=True)
-        ok(len(off) > len(job) and READ_HEAD not in off and PARTS_HEAD not in off and PICK_HEAD not in off, "%s: with review_jobs = off the job gets Fewer's recipe and nothing read ahead (%d characters)" % (what, len(off)))
+        ok(len(off) > len(job) and READ_HEAD not in off and PARTS_HEAD not in off and PICK_HEAD not in off, "%s: with review_jobs = off the job gets Fewer's recipe and no text of its files read ahead (%d characters)" % (what, len(off)))
         ok(pick_raw == off_raw, "%s: with review_jobs = off, `pick = on` changes nothing of the job" % what)
         if BEFORE:
             before_raw, _ = job_of(job, kind, "", BEFORE, HOME_B)
-            ok(by_name(before_raw, BEFORE) == by_name(off_raw, SEARCH), "%s: with review_jobs = off the hook's output is what the program before PICK gives" % what)
+            plain_raw, _ = job_of(job, kind, OFF + WHOLE_OFF)
+            ok(by_name(before_raw, BEFORE) == by_name(plain_raw, SEARCH), "%s: with review_jobs = off and whole_reads = off the hook's output is what the program before PICK gives" % what)
         ok(review.startswith(job) and PARTS_HEAD in review and PICK_HEAD not in review, "%s: without the review_jobs line the job holds the parts with its terms: %r" % (what, review[len(job):][:300]))
         ok(on_raw == review_raw, "%s: review_jobs = on gives a workflow's agent what no line gives" % what)
         ok(both.startswith(job) and PICK_HEAD in both and TERMS in both and len(both) < len(review), "%s: with pick too the job holds PICK's lines, fewer characters than the parts (%d and %d)" % (what, len(both), len(review)))
