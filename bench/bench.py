@@ -439,7 +439,14 @@ HANDOFF_SETUPS = tuple(HANDOFF_AT)
 # "fewer-deep": deep mode, the plugin's defaults with message threads off and the main chat's old
 # tool uses cleared too (`main_memory = on`), as observation masking does
 NOTHREADS_SETUPS = ("fewer-nothreads", "fewer-deep")
+# "fewer-helpers-haiku": the plugin's defaults with Fewer's helpers and workflow agents on a cheaper
+# model than the chat's: `helper_model = haiku` in Fewer's config (off unless set, never a default),
+# so the install writes `model: haiku` into fewer-worker's file; the main chat stays on --model.
+# Claude Code takes the aliases haiku, sonnet and opus in an agent's frontmatter, so the bench names
+# no Haiku id of its own: the Haiku is the one the Claude Code under test gives the alias.
+HELPER_MODEL = {"fewer-helpers-haiku": "haiku"}
 PLUGIN_SETUPS = ("fewer-plugin",) + ELEPHANT_SETUPS + NOMEMORY_SETUPS + HANDOFF_SETUPS + NOTHREADS_SETUPS
+PLUGIN_SETUPS = PLUGIN_SETUPS + tuple(HELPER_MODEL)
 ALL_SETUPS = SETUPS + OLD_SETUPS + SHORT_SETUPS + CLEAR_SETUPS + RULES_SETUPS + NOSUB_SETUPS + AUTO_SETUPS + PLUGIN_SETUPS + OTHER_SETUPS
 PROJECT_RULES = """# Working in this repository
 
@@ -1246,16 +1253,19 @@ def fewer_env(dest, store, fewer):
     return env
 
 
-def prepare_fewer(dest, store, fewer, claude, web, window=None, allow=(), rules=False, nosub=False):
+def prepare_fewer(dest, store, fewer, claude, web, window=None, allow=(), rules=False, nosub=False, helper_model=None):
     """Fewer installed into the run's own folder (its .claude), as `fewer install` writes it, and
     the environment and settings of the run; with `window`, Claude Code's autoCompactWindow set to
     it in both settings files (fewer-short); `allow`: the task's tools allowed in both setups
     (ALLOW_MORE); `rules`: Fewer's agents start with the CLAUDE.md files (fewer-rules: the config
     line `subagents_claude_md = on`, so the install writes fewer-worker without omitClaudeMd);
-    `nosub`: Fewer's SubagentStart hook taken out of the installed settings (fewer-nosub)."""
+    `nosub`: Fewer's SubagentStart hook taken out of the installed settings (fewer-nosub);
+    `helper_model`: the model Fewer's helpers and workflow agents run on (HELPER_MODEL: the config
+    line `helper_model = <model>`, so the install writes fewer-worker with that `model:` line; with
+    None no line, and the file names no model)."""
     os.makedirs(store, exist_ok=True)
     with open(os.path.join(store, "config"), "w") as f:
-        f.write("dna = off\nsessions = off\n" + ("subagents_claude_md = on\n" if rules else ""))
+        f.write("dna = off\nsessions = off\n" + ("subagents_claude_md = on\n" if rules else "") + ("helper_model = %s\n" % helper_model if helper_model else ""))
     claude_dir = os.path.join(dest, ".claude")
     env = fewer_env(dest, store, fewer)
     r = subprocess.run([fewer, "install", "claude", "--yes"], cwd=dest, env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=120)
@@ -1264,6 +1274,11 @@ def prepare_fewer(dest, store, fewer, claude, web, window=None, allow=(), rules=
     worker = os.path.join(claude_dir, "agents", "fewer-worker.md")
     if os.path.exists(worker) and rules == ("omitClaudeMd: true" in open(worker).read()):
         die("Fewer's install into %s wrote fewer-worker %s the CLAUDE.md files: the setup would not measure what it says" % (dest, "without" if rules else "with"))
+    # (the worker's model: its front matter's `model:` lines, the setup's one and no other, none
+    # unless the setup names one)
+    models = re.findall(r"(?m)^model: (.*)$", open(worker).read().split("---\n")[1]) if os.path.exists(worker) else []
+    if models != ([helper_model] if helper_model else []):
+        die("Fewer's install into %s wrote fewer-worker with the model %s, not %s: the setup would not measure what it says" % (dest, ", ".join(models) or "none", helper_model or "none"))
     if nosub:
         sp = os.path.join(claude_dir, "settings.json")
         s = json.load(open(sp))
@@ -1948,7 +1963,7 @@ def run_all(work, tasks, runs, setups, model, claude, fewer, project, facts):
                 args = [claude, "-p", msgs[0], "--output-format", "json", "--max-turns", TURNS.get(t, "30"), "--setting-sources", "project,local"] + ([] if s in OWN_MCP else ["--strict-mcp-config"]) + ["--model", model]
                 first = None
                 if s.startswith("fewer"):
-                    more, run_env = prepare_fewer(dest, store, fewer, claude, t in WEB_TOOLS, SHORT_WINDOW if s in SHORT_SETUPS else None, ALLOW_MORE.get(t, []), s in RULES_SETUPS, s in NOSUB_SETUPS)
+                    more, run_env = prepare_fewer(dest, store, fewer, claude, t in WEB_TOOLS, SHORT_WINDOW if s in SHORT_SETUPS else None, ALLOW_MORE.get(t, []), s in RULES_SETUPS, s in NOSUB_SETUPS, HELPER_MODEL.get(s))
                     args += more
                     env.update(run_env)
                     if t in ("L3", "W1"):
