@@ -228,8 +228,8 @@ later. After a no to the one-line install or install.sh (not run with sudo), whe
 is noted in the store's config, and while Fewer is not set up (never on, or uninstalled) fewer
 on makes these changes. Then it adds Fewer's Claude Code plugin with Claude Code's own commands
 (one line above the prompt with what Fewer saved, fresh chats once a chat grows long (fewer
-autoclear), and /fewer-install); --no-plugin skips it, an earlier no stands, and an update says
-how to add it in a chat. Run again (fewer update does),
+autoclear), and /fewer-install); --no-plugin skips it, an earlier no stands, and an update updates it when Claude Code
+has it (fewer update --no-plugin leaves it), else says how to add it in a chat. Run again (fewer update does),
 it brings fewer's files up to this version and leaves fewer on or off as you set it. Its last
 line is your Fewer map (fewer analyze): its page once you have 10 chats, else how many so far.
 Installed with Homebrew, Claude Code is given Homebrew's link (<prefix>/bin/fewer), which brew
@@ -803,11 +803,12 @@ pub fn get_line() -> String {
 /// to it (`--yes`: the update was asked for; fewer stays on or off as it was).
 pub fn cmd_update(args: Vec<OsString>) -> i32 {
     if args.iter().any(|a| a == "-h" || a == "--help") {
-        println!("usage: fewer update\n\nGets the new version of Fewer the way this one came: the ready-made programs downloaded from\nthe latest release ({GET_URL}), a git pull and a build in the\nfolder install.sh built it from, or brew update, then brew upgrade fewer, when Homebrew\ninstalled it (brew upgrade fewer alone with HOMEBREW_NO_AUTO_UPDATE set). Then it brings Claude\nCode's side up to it, except after a no to the installer's question (not run with sudo) given\nwhile Fewer was not set up (never on, or uninstalled), and with Homebrew while Fewer is not set\nup: Claude Code is then left as it is until fewer install or fewer on puts Fewer in. Your\nsettings and what Fewer saved are kept. It goes online only for that download, git pull or brew\nupdate and upgrade.");
+        println!("usage: fewer update [--no-plugin]\n\nGets the new version of Fewer the way this one came: the ready-made programs downloaded from\nthe latest release ({GET_URL}), a git pull and a build in the\nfolder install.sh built it from, or brew update, then brew upgrade fewer, when Homebrew\ninstalled it (brew upgrade fewer alone with HOMEBREW_NO_AUTO_UPDATE set). Then it brings Claude\nCode's side up to it (Fewer's plugin too, when Claude Code has it from Fewer's marketplace: claude plugin\nmarketplace update fewer, then claude plugin update fewer@fewer; --no-plugin leaves the plugin as it is), except after a no to the installer's question (not run with sudo) given\nwhile Fewer was not set up (never on, or uninstalled), and with Homebrew while Fewer is not set\nup: Claude Code is then left as it is until fewer install or fewer on puts Fewer in. Your\nsettings and what Fewer saved are kept. It goes online only for that download, git pull or brew\nupdate and upgrade.");
         return 0;
     }
-    if !args.is_empty() {
-        eprintln!("usage: fewer update");
+    let no_plugin = args.iter().any(|a| a == "--no-plugin");
+    if args.iter().any(|a| a != "--no-plugin") {
+        eprintln!("usage: fewer update [--no-plugin]");
         return 2;
     }
     let home = match store::home() {
@@ -823,7 +824,7 @@ pub fn cmd_update(args: Vec<OsString>) -> i32 {
     let brew = homebrew();
     let recorded = (cfg!(unix) && brew_recorded(&cfg)).then(|| config::get(&cfg, "install.bin").map(PathBuf::from)).flatten();
     if let Some(bin) = brew.as_ref().map(Brew::bin).or(recorded) {
-        return update_by_brew(brew.as_ref(), &bin);
+        return update_by_brew(brew.as_ref(), &bin, no_plugin);
     }
     // (the ready-made programs: downloaded again, to the folder they are in)
     if config::get(&cfg, "install.from") == Some("release") {
@@ -849,7 +850,7 @@ pub fn cmd_update(args: Vec<OsString>) -> i32 {
         }
         // (the install it runs knows it is an update: after a no to install's question, it leaves
         // Claude Code as it is)
-        sh.env("FEWER_UPDATE", "1");
+        sh.env("FEWER_UPDATE", "1").env(UPDATE_NO_PLUGIN, if no_plugin { "1" } else { "" });
         return match sh.status() {
             Ok(st) => st.code().unwrap_or(1),
             Err(e) => {
@@ -875,7 +876,7 @@ pub fn cmd_update(args: Vec<OsString>) -> i32 {
         }
     }
     let mut sh = std::process::Command::new("sh");
-    sh.arg(from.join("install.sh")).arg("--yes").env("FEWER_UPDATE", "1");
+    sh.arg(from.join("install.sh")).arg("--yes").env("FEWER_UPDATE", "1").env(UPDATE_NO_PLUGIN, if no_plugin { "1" } else { "" });
     if let Some(prefix) = config::get(&cfg, "install.bin").map(Path::new).and_then(Path::parent) {
         sh.arg(prefix);
     }
@@ -1077,7 +1078,7 @@ fn no_brew(prefix: &Path) -> String {
 /// Homebrew updating itself unasked, no brew update is run: that is said (NO_AUTO_UPDATE), and
 /// the upgrade runs with what Homebrew has. Without brew, what to run, exit 1; an upgrade that
 /// fails, exit 1 and nothing more is run.
-fn update_by_brew(brew: Option<&Brew>, bin: &Path) -> i32 {
+fn update_by_brew(brew: Option<&Brew>, bin: &Path, no_plugin: bool) -> i32 {
     let prefix = brew.map_or_else(|| bin.parent().unwrap_or(bin).to_path_buf(), |b| b.prefix.clone());
     let Some(brew_bin) = brew_program(&prefix, std::env::var_os("PATH").as_deref(), crate::defaults::dev()) else {
         eprintln!("{}", no_brew(&prefix));
@@ -1110,7 +1111,7 @@ fn update_by_brew(brew: Option<&Brew>, bin: &Path) -> i32 {
     }
     println!();
     let me = brew.and_then(Brew::link).unwrap_or_else(|| bin.join("fewer"));
-    match Command::new(&me).args(["install", "--yes"]).env("FEWER_UPDATE", "1").status() {
+    match Command::new(&me).args(["install", "--yes"]).env("FEWER_UPDATE", "1").env(UPDATE_NO_PLUGIN, if no_plugin { "1" } else { "" }).status() {
         Ok(st) => st.code().unwrap_or(1),
         Err(e) => {
             eprintln!("fewer update: {} could not be run: {e}", me.display());
@@ -1277,12 +1278,19 @@ const PLUGIN: &str = "fewer@fewer";
 const MARKETPLACE: &str = "fewer";
 const MARKETPLACE_SOURCE: &str = "hazemdawahi/fewer";
 
+/// Set to 1 by `fewer update --no-plugin` for the install the update runs: Fewer's plugin is
+/// left as it is (plugin_step).
+const UPDATE_NO_PLUGIN: &str = "FEWER_UPDATE_NO_PLUGIN";
+
+/// The two chat commands that update the plugin by hand, as the update says them (plugin_step).
+const PLUGIN_UPDATE_BY_HAND: &str = "/plugin marketplace update fewer, then /plugin update fewer@fewer";
+
 /// The two chat commands that add the plugin by hand (README.md).
 const PLUGIN_BY_HAND: &str = "/plugin marketplace add hazemdawahi/fewer, then /plugin install fewer@fewer";
 
 /// The chat commands fewer names for its plugin: kept whole on one line when a text holding them
 /// is wrapped (wrapped_whole), as a command to copy is never cut.
-const CHAT_COMMANDS: [&str; 4] = ["/plugin marketplace add hazemdawahi/fewer", "/plugin install fewer@fewer", "/plugin uninstall fewer@fewer", "/plugin marketplace remove fewer"];
+const CHAT_COMMANDS: [&str; 6] = ["/plugin marketplace add hazemdawahi/fewer", "/plugin install fewer@fewer", "/plugin uninstall fewer@fewer", "/plugin marketplace remove fewer", "/plugin marketplace update fewer", "/plugin update fewer@fewer"];
 
 /// `text` wrapped at WIDTH columns, each of CHAT_COMMANDS in it whole on one line.
 fn wrapped_whole(text: &str) -> String {
@@ -1338,6 +1346,17 @@ fn plugin_uninstall_args() -> Vec<OsString> {
 /// from the marketplace too, at every scope (2.1.332), so it runs only when none is left.
 fn marketplace_remove_args() -> Vec<OsString> {
     strings(&["plugin", "marketplace", "remove", "--scope", "user", MARKETPLACE])
+}
+
+/// `claude plugin marketplace update fewer`: Claude Code fetches the marketplace again (its
+/// clone of Fewer's repository), so the plugin's newest version is known.
+fn marketplace_update_args() -> Vec<OsString> {
+    strings(&["plugin", "marketplace", "update", MARKETPLACE])
+}
+
+/// `claude plugin update --scope user fewer@fewer`: the plugin to the marketplace's newest version.
+fn plugin_update_args() -> Vec<OsString> {
+    strings(&["plugin", "update", "--scope", "user", PLUGIN])
 }
 
 /// Why, for a Claude Code too old for a plugin command (2.0.11 has none). Not "claude update": a
@@ -1455,11 +1474,28 @@ fn plugin_parts_said(parts: &[&str]) -> &'static str {
 /// recorded as fewer's once added (PLUGIN_ADDED). A failure (no network, anything else) is said
 /// with the two chat commands; install still succeeds.
 fn plugin_step(o: Opts, t: &mut Talk, claude: &Path, home: &Path, updating: bool) -> io::Result<()> {
-    // (an answer given before, a yes or a no, stands: asked once, as until 1.2.17)
-    if config::get(&config::read(home), PLUGIN_ANSWER).is_some_and(|v| !v.is_empty()) {
+    // (fewer update --no-plugin: the plugin is left as it is, said nothing of)
+    if updating && std::env::var_os(UPDATE_NO_PLUGIN).is_some_and(|v| v == "1") {
         return Ok(());
     }
-    let had = plugins_installed(claude).map(|l| l.iter().any(|(id, _)| id.starts_with("fewer@")));
+    let answer = config::get(&config::read(home), PLUGIN_ANSWER).filter(|v| !v.is_empty()).map(str::to_string);
+    // (an update brings Fewer's plugin up to this version when Claude Code has it, unless the
+    // person said no to it: then their no stands)
+    let mut looked = None;
+    if updating && answer.as_deref() != Some("no") {
+        let l = plugins_installed(claude);
+        if let Ok(list) = &l {
+            if list.iter().any(|(id, _)| id.starts_with("fewer@")) {
+                return plugin_update(claude, list, t);
+            }
+        }
+        looked = Some(l.map(|l| l.iter().any(|(id, _)| id.starts_with("fewer@"))));
+    }
+    // (an answer given before, a yes or a no, stands: asked once, as until 1.2.17)
+    if answer.is_some() {
+        return Ok(());
+    }
+    let had = looked.unwrap_or_else(|| plugins_installed(claude).map(|l| l.iter().any(|(id, _)| id.starts_with("fewer@"))));
     if had == Ok(true) {
         return Ok(());
     }
@@ -1495,6 +1531,59 @@ fn plugin_step(o: Opts, t: &mut Talk, claude: &Path, home: &Path, updating: bool
     match added {
         Ok(()) => writeln!(t.out, "✓ Fewer's plugin is added: new chats show what Fewer saved above the prompt, and start fresh when one grows long."),
         Err(why) => writeln!(t.out, "{}", wrapped_whole(&format!("Fewer's plugin was not added. {why} To add it, type in a Claude Code chat: {PLUGIN_BY_HAND}"))),
+    }
+}
+
+/// The update's step for Fewer's plugin when fewer is registered already (the usual update): the
+/// plugin brought up (plugin_update) when Claude Code has it, unless the person said no to it
+/// at install or `fewer update --no-plugin` was run; else nothing, and nothing is installed.
+fn plugin_update_step(t: &mut Talk, claude: &Path, home: &Path) -> io::Result<()> {
+    if std::env::var_os(UPDATE_NO_PLUGIN).is_some_and(|v| v == "1") || config::get(&config::read(home), PLUGIN_ANSWER) == Some("no") {
+        return Ok(());
+    }
+    match plugins_installed(claude) {
+        Ok(list) if list.iter().any(|(id, _)| id.starts_with("fewer@")) => plugin_update(claude, &list, t),
+        _ => Ok(()),
+    }
+}
+
+/// An update's part for Fewer's plugin (plugin_step), which Claude Code has (`installed`: its
+/// list's id and scope): brought up with Claude Code's own commands, the marketplace's update
+/// then the plugin's, when it is fewer@fewer at user scope from Fewer's repository on GitHub
+/// (the marketplace's source github, its repo Fewer's: not one the person added by hand from a
+/// folder). One line says what was done (from which version to which, from Claude Code's list
+/// before and after), or, where it cannot be done (another scope or marketplace, a failure), the
+/// two chat commands. Nothing else of Claude Code's is touched, and nothing is installed.
+fn plugin_update(claude: &Path, installed: &[(String, String)], t: &mut Talk) -> io::Result<()> {
+    let by_hand = |t: &mut Talk, why: &str| writeln!(t.out, "{}", wrapped_whole(&format!("Fewer's plugin was not updated. {why} To update it, type in a Claude Code chat: {PLUGIN_UPDATE_BY_HAND}")));
+    if !installed.iter().any(|(id, scope)| id == PLUGIN && scope == "user") {
+        return by_hand(t, "Claude Code has it from another marketplace or at another scope than your user's.");
+    }
+    let version = || -> Result<String, String> {
+        let list = plugin_list(claude, &plugin_list_args())?;
+        let mine = list.iter().find(|p| p.get("id").and_then(crate::json::Json::str) == Some(PLUGIN) && p.get("scope").and_then(crate::json::Json::str) == Some("user"));
+        Ok(mine.and_then(|p| p.get("version")).and_then(crate::json::Json::str).unwrap_or("").to_string())
+    };
+    let ours = |m: &crate::json::Json| {
+        let field = |k: &str| m.get(k).and_then(crate::json::Json::str);
+        field("name") == Some(MARKETPLACE) && field("source") == Some("github") && field("repo").is_none_or(|r| r == MARKETPLACE_SOURCE)
+    };
+    let from = match plugin_list(claude, &marketplace_list_args()) {
+        Ok(l) if l.iter().any(ours) => version(),
+        Ok(_) => return by_hand(t, "It was not added from Fewer's marketplace (a folder of your own?)."),
+        Err(why) => Err(why),
+    };
+    let done = from.and_then(|from| {
+        writeln!(t.out, "Updating Fewer's plugin with Claude Code. This can take a minute…").and_then(|_| t.out.flush()).map_err(|e| e.to_string())?;
+        plugin_command(claude, &marketplace_update_args())?;
+        plugin_command(claude, &plugin_update_args())?;
+        Ok((from, version()?))
+    });
+    match done {
+        Ok((from, to)) if !from.is_empty() && !to.is_empty() && from != to => writeln!(t.out, "✓ Fewer's plugin is updated from {from} to {to}: new chats use it."),
+        Ok((_, to)) if !to.is_empty() => writeln!(t.out, "✓ Fewer's plugin is at the newest version ({to})."),
+        Ok(_) => writeln!(t.out, "✓ Fewer's plugin is updated: new chats use it."),
+        Err(why) => by_hand(t, &why),
     }
 }
 
@@ -1799,6 +1888,10 @@ fn install_as(s: &Setup, o: Opts, t: &mut Talk, by: By) -> io::Result<i32> {
                 // (an earlier no is forgotten, as below once install's changes are made)
                 if ok {
                     forget_no(home);
+                    // (an update: Fewer's plugin, when Claude Code has it, brought up too)
+                    if s.updating {
+                        plugin_update_step(t, claude, home)?;
+                    }
                 }
             }
             return Ok(if ok { 0 } else { 1 });
@@ -1815,6 +1908,10 @@ fn install_as(s: &Setup, o: Opts, t: &mut Talk, by: By) -> io::Result<i32> {
                 slash_step(s, t, me)?;
                 if ok {
                     forget_no(home);
+                    // (an update: Fewer's plugin, when Claude Code has it, brought up too)
+                    if s.updating {
+                        plugin_update_step(t, claude, home)?;
+                    }
                 }
             }
             return Ok(if ok { 0 } else { 1 });
@@ -4345,7 +4442,10 @@ mod tests {
         assert!(code == 0 && err.is_empty() && out.starts_with("Claude Code has an MCP server named fewer already (claude mcp get fewer):\n") && out.contains("fewer is on already in ") && !out.contains(UPDATE_AFTER_NO), "{out}");
         // (an update of an install answered yes: as before, FEWER_UPDATE or not)
         let (_, plain, _) = talk(install, &setup_again(&d), yes, false, "");
-        assert_eq!(talk(install, &update, yes, false, "").1, plain);
+        // (an update also says what it did with Fewer's plugin, when Claude Code has it)
+        let said = talk(install, &update, yes, false, "").1;
+        let rest: Vec<&str> = said.lines().filter(|l| !l.contains("Fewer's plugin")).collect();
+        assert_eq!(rest.join("\n") + "\n", plain, "{said}");
         fs::remove_dir_all(&d).unwrap();
     }
 

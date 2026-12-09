@@ -170,7 +170,7 @@ fewer - 86% fewer tokens in Claude Code, with the same answers as without it
 
 For you:
   fewer install                   put fewer into Claude Code (shows every change first, asks once)
-  fewer update                    get the new version, build it, bring Claude Code's side up to it
+  fewer update [--no-plugin]      get the new version, build it, bring Claude Code's side (and Fewer's plugin) up to it
   fewer uninstall                 take fewer out of Claude Code and remove it (asks before
                                   deleting what it saved)
   fewer on | off                  turn fewer on or off (install turns it on)

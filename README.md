@@ -128,7 +128,7 @@ To show your own number: `fewer badge` makes a badge for your README from your o
 | Command | What it does |
 |---|---|
 | `fewer memory` | What Fewer saved, its size, and delete what you want |
-| `fewer update` | Get the new version |
+| `fewer update` | Get the new version, and update Fewer's plugin in Claude Code if you have it (`--no-plugin` leaves it) |
 | `fewer subagents claude-md on` / `off` | Subagents, workflows and helpers start with your CLAUDE.md files, or not (the default) |
 | `fewer tools` / `fewer tools all` | Which Claude Code tools Fewer leaves out of a chat's start, or every tool back |
 | `fewer autoclear off` / `on` | Long chats: your next message goes to a fresh chat by itself, where you were carried over; long helpers and workflow agents forget their old outputs, elephant memory (Fewer's plugin; on by default) |
