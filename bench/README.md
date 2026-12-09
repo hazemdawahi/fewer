@@ -95,6 +95,12 @@ python3 bench/bench.py run ~/fewer-bench-rules --tasks M1,M2 --setups claude,few
 To measure Fewer's helpers and workflow agents on a cheaper model than the chat's, add the setup
 `fewer-helpers-haiku` beside `fewer-plugin`: the same with `helper_model = haiku` in Fewer's config.
 
+To measure PICK (a helper that only reads gets, of its job's files, the lines with the job's terms),
+add `fewer-pick` beside `fewer-plugin`: the same with `pick = on` (it stops where `fewer` does not know that line).
+
+To measure Claude Code's own tool descriptions sent compact (the same tools, a shorter start), add
+`fewer-compact` beside `fewer-plugin`: the same with `compact_tools = on` (it stops where a start was not sent so).
+
 If it hits your usage limit, it stops. Run the same command later and it picks up where it left off.
 
 Claude answers a little differently every time, so expect numbers close to ours, not the same.

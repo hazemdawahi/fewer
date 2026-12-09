@@ -464,6 +464,22 @@ NOTHREADS_SETUPS = ("fewer-nothreads", "fewer-deep")
 HELPER_MODEL = {"fewer-helpers-haiku": "haiku"}
 PLUGIN_SETUPS = ("fewer-plugin",) + ELEPHANT_SETUPS + NOMEMORY_SETUPS + HANDOFF_SETUPS + NOTHREADS_SETUPS
 PLUGIN_SETUPS = PLUGIN_SETUPS + tuple(HELPER_MODEL)
+# "fewer-pick": the plugin's defaults with PICK (`pick = on` in Fewer's config; off unless set): a
+# helper that only reads gets, of its job's files, the lines that hold the job's terms, each with
+# the definition around it and the lines not shown named, where fewer-plugin's gets the files as
+# `fewer read` shows them. For the helper tasks (E1, M1, M2, A1), against fewer-plugin in the same
+# hour. Before each of its runs bench.py asks the fewer under test whether the line changes what a
+# helper gets (pick_took), and stops where it does not.
+PICK_SETUPS = ("fewer-pick",)
+PLUGIN_SETUPS = PLUGIN_SETUPS + PICK_SETUPS
+# "fewer-compact": the plugin's defaults with Claude Code's own tool descriptions sent compact
+# (`compact_tools = on`; off unless set): the same tools, a shorter start of every chat and every
+# helper. The plugin reads the line once, at its first request, so it is in the config before
+# Claude Code starts. For any task, against fewer-plugin in the same hour. bench.py stops before
+# any run where the plugin has no such start, and after a run whose plugin did not note one
+# (compact_took).
+COMPACT_SETUPS = ("fewer-compact",)
+PLUGIN_SETUPS = PLUGIN_SETUPS + COMPACT_SETUPS
 ALL_SETUPS = SETUPS + OLD_SETUPS + SHORT_SETUPS + CLEAR_SETUPS + RULES_SETUPS + NOSUB_SETUPS + AUTO_SETUPS + PLUGIN_SETUPS + OTHER_SETUPS
 # "fewer-remember": the plugin's defaults with herd memory (`remember = on`; off unless set): a
 # helper's notes on the files it read whole are kept under the person's own message, and the next
@@ -1330,6 +1346,62 @@ def prepare_fewer(dest, store, fewer, claude, web, window=None, allow=(), rules=
     return ["--settings", perms], run_env
 
 
+# (fewer-pick's check, pick_took) the config line; a made-up module as the long tasks' own (70
+# pieces of varied code, about 3,000 tokens) with one line that holds the job's term; and a job
+# that only reads it
+PICK_LINE = "pick = on\n"
+PICK_FILE, PICK_TERM = "ledger/probe.py", "RATE"
+PICK_JOB = "Report the %s in %s. Change nothing." % (PICK_TERM, PICK_FILE)
+
+
+def pick_took(work, store, fewer):
+    """Whether PICK_LINE in a run's config (in `store`, the run's Fewer store) changes what this
+    fewer gives a helper that only reads. `fewer hook agent-job`, the hook Claude Code runs before
+    a helper starts, is asked twice for the same job (an Explore helper's, PICK_JOB, in a made-up
+    folder of one module): with the run's config, and with that config less the line. The same
+    answer twice: this fewer does not know the line, and the setup would measure fewer-plugin
+    again. Asked in folders of its own under WORK, a new store each time, all taken away after:
+    nothing of the run's project or store is touched, and no model is asked."""
+    probe = os.path.join(work, "probe")
+    project, own = os.path.join(probe, "project"), os.path.join(probe, "store")
+    config = open(os.path.join(store, "config")).read()
+    call = json.dumps({"hook_event_name": "PreToolUse", "tool_name": "Agent", "cwd": project, "permission_mode": "default",
+                       "tool_input": {"description": "the %s of a module" % PICK_TERM, "prompt": PICK_JOB, "subagent_type": "Explore"}})
+    said = []
+    for line in (PICK_LINE, ""):
+        if os.path.exists(probe):
+            shutil.rmtree(probe)
+        rnd = random.Random(4)
+        write(project, PICK_FILE, '"""ledger.probe: a made-up batch."""\nimport math\n\n%s = 384\n' % PICK_TERM + "".join("\n\n" + varied(rnd) for _ in range(70)))
+        os.makedirs(own)
+        with open(os.path.join(own, "config"), "w") as f:
+            f.write(config.replace(PICK_LINE, line))
+        r = subprocess.run([fewer, "hook", "agent-job"], cwd=project, env=fewer_env(project, own, fewer), input=call, capture_output=True, text=True, timeout=120)
+        said.append(r.stdout)
+    shutil.rmtree(probe)
+    return said[0] != said[1]
+
+
+# (fewer-compact's check, compact_took) the words of the plugin's own note of the first request
+# it sent compact (plugin/hooks/fewer.mjs, compactStart), and the most notes its log keeps
+# (PLUGIN_LOG_MOST there: the newest)
+COMPACT_NOTE = "tool descriptions are sent compact"
+PLUGIN_LOG_MOST = 80
+
+
+def compact_took(log):
+    """Whether Fewer's plugin sent a run's start compact, by its own notes (`log`: the run's
+    plugin-log.json as read): True with its note of the first request it changed, False without
+    it, None where the log cannot say (a log at its most notes may have let that one go)."""
+    if not isinstance(log, list):
+        # (no log: the plugin noted nothing at all; a log that could not be read cannot say)
+        return None if log else False
+    notes = [n.get("what") or "" for n in log if isinstance(n, dict)]
+    if any(COMPACT_NOTE in n for n in notes):
+        return True
+    return None if len(log) >= PLUGIN_LOG_MOST else False
+
+
 def old_chat(dest, store, fewer, first_args, env):
     """An old chat for an old-chat setup's task to reopen: Fewer turned off in the run's folder,
     the chat begun with Claude Code (first_args: its first message), Fewer turned on again. The
@@ -1755,6 +1827,9 @@ def run(work, argv):
     fewer = os.environ.get("FEWER_BIN") or shutil.which("fewer")
     if any(s.startswith("fewer") for s in setups) and not fewer:
         die("Fewer (fewer) is not on PATH: install it, or name it with FEWER_BIN")
+    # (fewer-compact: the plugin the runs load holds the compact start, said before any run)
+    if any(s in COMPACT_SETUPS for s in setups) and COMPACT_NOTE not in open(os.path.join(PLUGIN_DIR, "hooks", "fewer.mjs"), encoding="utf-8").read():
+        die("Fewer's plugin in %s does not send the start compact (no \"%s\" in its hooks/fewer.mjs): fewer-compact would not measure what it says" % (PLUGIN_DIR, COMPACT_NOTE))
     project = os.path.join(work, "project")
     if not os.path.exists(project):
         facts = make_project(project, long)
@@ -2164,6 +2239,15 @@ def run_all(work, tasks, runs, setups, model, claude, fewer, project, facts):
                         if s in HANDOFF_SETUPS:
                             with open(os.path.join(store, "config"), "a") as f:
                                 f.write("handoff_at = %d\n" % HANDOFF_AT[s])
+                        if s in PICK_SETUPS:
+                            with open(os.path.join(store, "config"), "a") as f:
+                                f.write(PICK_LINE)
+                            if not pick_took(work, store, fewer):
+                                die("%s: `pick = on` in Fewer's config changes nothing in what this fewer (%s) gives a helper that only reads (`fewer hook agent-job`, asked with the line and without it): fewer-pick would not measure what it says" % (name, fewer))
+                        if s in COMPACT_SETUPS:
+                            # (before Claude Code starts: the plugin reads the line once, at its first request)
+                            with open(os.path.join(store, "config"), "a") as f:
+                                f.write("compact_tools = on\n")
                         if s in NOTHREADS_SETUPS:
                             env["CLAUDE_CODE_TETHER_LIVE"] = "0"
                         if s == "fewer-deep":
@@ -2282,6 +2366,10 @@ def run_all(work, tasks, runs, setups, model, claude, fewer, project, facts):
                     res["_plugin_log"] = json.load(open(pl)) if os.path.exists(pl) else None
                 except ValueError:
                     res["_plugin_log"] = "unreadable"
+                # (fewer-compact: a run that went through, and whose plugin noted no compact start,
+                # did not measure the setup: no result of it is kept)
+                if s in COMPACT_SETUPS and not (res.get("error") or res.get("is_error")) and compact_took(res["_plugin_log"]) is False:
+                    die("%s: Fewer's plugin noted no compact start in this run (no \"%s\" in %s): `compact_tools = on` did not take, and fewer-compact would not measure what it says" % (name, COMPACT_NOTE, pl))
                 if t in MULTI + LONG_AGENTS + HELPER_KINDS:
                     # (every helper and agent of the run, both setups alike; and the main chat's
                     # replies, for an answer given before its last one: score_multi)
