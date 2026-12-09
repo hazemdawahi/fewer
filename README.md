@@ -13,15 +13,8 @@
 </p>
 
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/cartoon/hero-dark.svg">
-    <img src="assets/cartoon/hero-light.svg" alt="Claude Code, drawn as a small terminal, is buried in chat papers beside a goldfish in its bowl, while the elephant, Fewer, holds out the one exact page it needs." width="880">
-  </picture>
+  <img src="assets/cartoon.gif" alt="A cartoon: chat papers pile up on Claude Code, a small terminal, while a goldfish circles its bowl, lost; the elephant, Fewer, vacuums the papers up, and when the terminal asks for one page, hands back exactly that page." width="720">
 </p>
-
-<p align="center">The goldfish: a chat that reads everything again at every reply. The elephant: Fewer, which keeps it all and hands back the exact page.</p>
-
-<!-- The cartoon GIF goes here once it exists: assets/cartoon.gif, centered, width 720. -->
 
 ## Install
 
@@ -108,6 +101,15 @@ is left out). In dollars: <!--n:models-dollars-->82–96%<!--/n--> less. Haiku w
 **Check it:** Sonnet 5.5 [round 1](https://github.com/hazemdawahi/fewer/actions/runs/48381857745) · [round 2](https://github.com/hazemdawahi/fewer/actions/runs/48381883257) · Haiku 5.5 [round 1](https://github.com/hazemdawahi/fewer/actions/runs/48381865120) · [round 2](https://github.com/hazemdawahi/fewer/actions/runs/48381889490) · Fable 5.2 [round 1](https://github.com/hazemdawahi/fewer/actions/runs/48381871064)
 
 ## How it works
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/cartoon/hero-dark.svg">
+    <img src="assets/cartoon/hero-light.svg" alt="Claude Code, drawn as a small terminal, is buried in chat papers beside a goldfish in its bowl, while the elephant, Fewer, holds out the one exact page it needs." width="880">
+  </picture>
+</p>
+
+<p align="center">The goldfish: a chat that reads everything again at every reply. The elephant: Fewer, which keeps it all and hands back the exact page.</p>
 
 <p align="center">
   <picture>

@@ -1,0 +1,469 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fewer: the vacuum and the sneeze</title>
+<!-- The cartoon's 8 s loop, drawn from assets/cartoon (the elephant, the goldfish, the terminal).
+     loop.html?t=SECONDS draws that moment and runs no timer (make_gif.py takes one screenshot per
+     frame); without ?t it plays and loops. Nothing here comes from outside this file. -->
+<style>
+html,body{margin:0;height:100%;background:#EEF2FF;overflow:hidden}
+svg{display:block;width:100vw;height:100vh}
+.word{font-family:"Arial Rounded MT Bold","Arial Rounded MT","Nunito","Trebuchet MS",system-ui,sans-serif;font-weight:700;paint-order:stroke;stroke:#1E1B4B;stroke-linejoin:round;text-anchor:middle}
+</style>
+</head>
+<body>
+<svg id="scene" viewBox="0 0 800 450" preserveAspectRatio="xMidYMid meet" role="img" aria-labelledby="loop-t">
+<title id="loop-t">A chat's papers bury Claude Code while the goldfish forgets; the elephant (Fewer) vacuums them up, then sneezes back the one page asked for. Fewer tokens. Nothing forgotten.</title>
+<defs>
+  <g id="sheet">
+    <rect x="-35" y="-44" width="70" height="88" rx="8" fill="#FFFFFF" stroke="#1E1B4B" stroke-width="6"/>
+    <g stroke="none">
+      <rect x="-25" y="-31" width="34" height="11" rx="5.5" fill="#C7D2FE"/>
+      <rect x="-9" y="-13" width="34" height="11" rx="5.5" fill="#A5B4FC"/>
+      <rect x="-25" y="5" width="28" height="11" rx="5.5" fill="#C7D2FE"/>
+      <rect x="-3" y="23" width="28" height="11" rx="5.5" fill="#A5B4FC"/>
+    </g>
+  </g>
+  <g id="page">
+    <rect x="-55" y="-68" width="110" height="136" rx="10" fill="#FFFFFF" stroke="#1E1B4B" stroke-width="7"/>
+    <g stroke="none">
+      <rect x="-40" y="-51" width="50" height="13" rx="6.5" fill="#C7D2FE"/>
+      <rect x="-12" y="-29" width="52" height="13" rx="6.5" fill="#A5B4FC"/>
+      <rect x="-40" y="17" width="44" height="13" rx="6.5" fill="#C7D2FE"/>
+      <rect x="-6" y="39" width="46" height="13" rx="6.5" fill="#A5B4FC"/>
+    </g>
+    <rect x="-42" y="-8" width="84" height="17" rx="8.5" fill="#2DD4BF" stroke="#1E1B4B" stroke-width="3.5"/>
+  </g>
+  <path id="spark" d="M0 -14Q2 -2 14 0Q2 2 0 14Q-2 2 -14 0Q-2 -2 0 -14Z" stroke="#1E1B4B" stroke-width="3" stroke-linejoin="round"/>
+</defs>
+
+<rect width="800" height="450" fill="#EEF2FF"/>
+<rect y="372" width="800" height="78" fill="#E0E7FF"/>
+<g fill="#C7D2FE" opacity="0.7">
+  <ellipse cx="98" cy="374" rx="52" ry="7"/>
+  <ellipse cx="300" cy="374" rx="96" ry="8"/>
+  <ellipse id="el-sh" rx="80" ry="8"/>
+</g>
+
+<!-- the goldfish in its bowl: a chat's memory without Fewer -->
+<g transform="translate(98 318) scale(0.92)" stroke="#1E1B4B" stroke-linecap="round" stroke-linejoin="round" stroke-width="3.4">
+  <path d="M-36.5 -47.5A60 60 0 1 0 36.5 -47.5Z" fill="#FFFFFF"/>
+  <rect x="-44" y="-60" width="88" height="20" rx="10" fill="#FFFFFF"/>
+  <path d="M-48.3 -22.5Q-36.3 -30 -24 -22.5T0 -22.5T24 -22.5T48.3 -22.5A53.3 53.3 0 1 1 -48.3 -22.5Z" fill="#2DD4BF" stroke="none"/>
+  <g id="gf-fish"><g transform="translate(-2 6)" stroke-width="2.4">
+    <path d="M12.5 11.3C22.5 -1.3 31.3 -8.8 38.8 -7.5C35 3.8 35 18.8 38.8 30C31.3 31.3 22.5 23.8 12.5 11.3Z" fill="#FB923C"/>
+    <path d="M-15 -2C-10 -16 5 -17 11 -3Z" fill="#EA580C"/>
+    <ellipse cx="-5" cy="11.3" rx="25" ry="17.5" fill="#FB923C"/>
+    <path d="M-1 12C5 7 13 9 16 16C10 19 3 18 -1 12Z" fill="#EA580C"/>
+    <circle cx="-15" cy="5" r="8.5" fill="#FFFFFF"/><circle cx="-16.5" cy="2.5" r="4.6" fill="#1E1B4B" stroke="none"/><circle cx="-14.8" cy="0.8" r="1.6" fill="#FFFFFF" stroke="none"/>
+    <circle cx="-28" cy="15" r="2.6" fill="#EA580C" stroke-width="1.8"/>
+  </g></g>
+  <path d="M33.8 33.8A40 40 0 0 0 42 2.5" fill="none" stroke="#FFFFFF" stroke-width="5" opacity="0.8"/>
+  <g fill="#FFFFFF" stroke-width="1.8">
+    <circle id="gf-b0" r="3.4"/><circle id="gf-b1" r="3.4"/><circle id="gf-b2" r="3.4"/>
+  </g>
+</g>
+<text id="gf-q" class="word" font-size="40" fill="#FB923C" stroke-width="6" dy="14">?</text>
+
+<!-- Claude Code, drawn as a small terminal window -->
+<g id="tm" stroke="#1E1B4B" stroke-linecap="round" stroke-linejoin="round">
+  <g id="tm-arm-l">
+    <path d="M-94 20C-120 24 -128 42 -124 60" fill="none" stroke-width="28"/>
+    <path d="M-94 20C-120 24 -128 42 -124 60" fill="none" stroke="#C7D2FE" stroke-width="15"/>
+    <circle cx="-124" cy="68" r="14" fill="#C7D2FE" stroke-width="6.5"/>
+  </g>
+  <g id="tm-arm-r">
+    <path d="M94 10C120 6 132 -14 132 -36" fill="none" stroke-width="28"/>
+    <path d="M94 10C120 6 132 -14 132 -36" fill="none" stroke="#C7D2FE" stroke-width="15"/>
+    <circle cx="133" cy="-44" r="14" fill="#C7D2FE" stroke-width="6.5"/>
+  </g>
+  <rect x="-100" y="-78" width="200" height="156" rx="20" fill="#C7D2FE" stroke-width="7"/>
+  <path d="M-100 -44V-58A20 20 0 0 1 -80 -78H80A20 20 0 0 1 100 -58V-44Z" fill="#A5B4FC" stroke-width="7"/>
+  <g stroke-width="3">
+    <circle cx="-76" cy="-61" r="6" fill="#FB923C"/><circle cx="-56" cy="-61" r="6" fill="#FFFFFF"/><circle cx="-36" cy="-61" r="6" fill="#2DD4BF"/>
+  </g>
+  <rect x="-86" y="-32" width="172" height="98" rx="12" fill="#1E1B4B" stroke="none"/>
+  <g stroke="#2DD4BF">
+    <path d="M-74 -24l8 6-8 6" fill="none" stroke="#818CF8" stroke-width="4"/>
+    <path id="tm-brows" d="M-46 -20L-27 -27M27 -27L46 -20" fill="none" stroke-width="5"/>
+    <g id="tm-eye-l"><rect x="-42" y="-14" width="16" height="26" rx="5" fill="#2DD4BF" stroke="none"/><rect x="-37" y="-10" width="4" height="7" rx="2" fill="#FFFFFF" stroke="none"/></g>
+    <g id="tm-eye-r"><rect x="26" y="-14" width="16" height="26" rx="5" fill="#2DD4BF" stroke="none"/><rect x="31" y="-10" width="4" height="7" rx="2" fill="#FFFFFF" stroke="none"/></g>
+    <path id="tm-mouth" d="M-18 28Q0 42 18 28" fill="none" stroke-width="5"/>
+  </g>
+</g>
+
+<!-- the chat's papers: every reply drops the whole pile again -->
+<g id="papers"><use href="#sheet"/></g>
+<g id="sigh" fill="#FFFFFF" stroke="#1E1B4B" stroke-width="2.5">
+  <circle r="7"/><circle cx="-9" cy="-6" r="5"/><circle cx="-15" cy="3" r="4"/>
+</g>
+<g id="zip" stroke="#A5B4FC" stroke-width="6" stroke-linecap="round">
+  <path/><path/><path/>
+</g>
+
+<!-- the elephant: Fewer -->
+<g id="el" stroke="#1E1B4B" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round">
+  <rect x="-46" y="70" width="19" height="34" rx="8" fill="#A5B4FC"/>
+  <rect x="27" y="70" width="19" height="34" rx="8" fill="#A5B4FC"/>
+  <rect x="-27" y="66" width="21" height="42" rx="9" fill="#C7D2FE"/>
+  <rect x="6" y="66" width="21" height="42" rx="9" fill="#C7D2FE"/>
+  <path d="M-38 16C-54 40 -54 84 -34 88H34C54 84 54 40 38 16Z" fill="#C7D2FE"/>
+  <g fill="#FFFFFF" stroke-width="1.8">
+    <circle cx="-22" cy="104" r="2.6"/><circle cx="-16.5" cy="104.5" r="2.6"/><circle cx="-11" cy="104" r="2.6"/>
+    <circle cx="11" cy="104" r="2.6"/><circle cx="16.5" cy="104.5" r="2.6"/><circle cx="22" cy="104" r="2.6"/>
+  </g>
+  <g id="el-ear-l">
+    <path d="M-23 -20C-37 -40 -65 -32 -65 -4C-65 20 -45 31 -25 18Z" fill="#818CF8"/>
+    <path d="M-29 -13C-39 -25 -54 -20 -54 -3C-54 12 -42 18 -31 12Z" fill="#A5B4FC" stroke="none"/>
+  </g>
+  <g id="el-ear-r">
+    <path d="M23 -20C37 -40 65 -32 65 -4C65 20 45 31 25 18Z" fill="#818CF8"/>
+    <path d="M29 -13C39 -25 54 -20 54 -3C54 12 42 18 31 12Z" fill="#A5B4FC" stroke="none"/>
+  </g>
+  <ellipse rx="34" ry="29.5" fill="#C7D2FE"/>
+  <g fill="none">
+    <path d="M-9 22C-11 31 -17 36 -26 36M9 22C11 31 17 36 26 36" stroke-width="13.8"/>
+    <path d="M-9 22C-11 31 -17 36 -26 36M9 22C11 31 17 36 26 36" stroke="#FFFFFF" stroke-width="7"/>
+  </g>
+  <path id="tr-o" fill="none" stroke-width="24.8"/>
+  <g id="tr-bo" fill="#1E1B4B" stroke="none"><circle/></g>
+  <path id="tr-i" fill="none" stroke="#C7D2FE" stroke-width="18"/>
+  <g id="tr-bi" fill="#C7D2FE" stroke="none"><circle/></g>
+  <ellipse cy="5" rx="17" ry="12" fill="#C7D2FE" stroke="none"/>
+  <path id="tr-w" fill="none" stroke-width="2.2"/>
+  <ellipse id="tr-tip" rx="3" ry="7" fill="#1E1B4B" stroke="none"/>
+  <g fill="#FB923C" stroke="none" opacity="0.45">
+    <ellipse cx="-25" cy="9" rx="5.5" ry="3.2"/><ellipse cx="25" cy="9" rx="5.5" ry="3.2"/>
+  </g>
+  <path d="M14 15Q19 21 24 16" fill="none" stroke-width="2.4"/>
+  <path d="M-24 -14Q-18 -18.5 -12 -15.5M12 -15.5Q18 -18.5 24 -14" fill="none" stroke-width="2.4"/>
+  <g id="el-eye-l" stroke="none">
+    <circle cx="-17.5" cy="-3" r="6.8" fill="#2DD4BF"/><circle cx="-17" cy="-2" r="4.1" fill="#1E1B4B"/><circle cx="-15.4" cy="-4.5" r="1.7" fill="#FFFFFF"/>
+  </g>
+  <g id="el-eye-r" stroke="none">
+    <circle cx="17.5" cy="-3" r="6.8" fill="#2DD4BF"/><circle cx="18" cy="-2" r="4.1" fill="#1E1B4B"/><circle cx="19.6" cy="-4.5" r="1.7" fill="#FFFFFF"/>
+  </g>
+</g>
+
+<!-- the terminal asks for one page -->
+<g id="bub" stroke="#1E1B4B" stroke-linejoin="round" stroke-width="4">
+  <rect x="-48" y="-38" width="96" height="76" rx="18" fill="#FFFFFF"/>
+  <path d="M-28 35L-58 66L-6 35" fill="#FFFFFF"/>
+  <use href="#page" transform="scale(0.36)"/>
+</g>
+<g id="puffs" fill="#FFFFFF" stroke="#1E1B4B" stroke-width="2.5">
+  <circle r="10"/><circle r="10"/><circle r="10"/><circle r="10"/>
+</g>
+<g id="fly"><use href="#page"/></g>
+<g id="sparks">
+  <use href="#spark" fill="#2DD4BF"/><use href="#spark" fill="#FB923C"/><use href="#spark" fill="#2DD4BF"/><use href="#spark" fill="#FB923C"/>
+</g>
+<g id="w-shloop"><text class="word" font-size="58" fill="#2DD4BF" stroke-width="9" dy="20">SHLOOP</text></g>
+<g id="w-achoo">
+  <path id="burst" fill="#FFFFFF" stroke="#1E1B4B" stroke-width="4" stroke-linejoin="round"/>
+  <text class="word" font-size="46" fill="#FB923C" stroke-width="8" dy="16">ACHOO</text>
+</g>
+<g id="tag">
+  <rect x="-290" y="-29" width="580" height="58" rx="29" fill="#FFFFFF" stroke="#1E1B4B" stroke-width="4"/>
+  <text class="word" font-size="31" fill="#1E1B4B" stroke="none" dy="11">Fewer tokens. Nothing forgotten.</text>
+</g>
+</svg>
+<script>
+(function () {
+  var L = 8;
+  var $ = function (id) { return document.getElementById(id); };
+  var clamp = function (x, a, b) { return x < a ? a : x > b ? b : x; };
+  var seg = function (t, a, b) { return clamp((t - a) / (b - a), 0, 1); };
+  var lerp = function (a, b, p) { return a + (b - a) * p; };
+  var eio = function (p) { return p < 0.5 ? 2 * p * p : 1 - 2 * (1 - p) * (1 - p); };
+  var eout = function (p) { return 1 - Math.pow(1 - p, 3); };
+  var back = function (p) { var c = 1.70158; return 1 + (c + 1) * Math.pow(p - 1, 3) + c * Math.pow(p - 1, 2); };
+  // an impact: squash at once, then a quick wobble that dies away
+  var imp = function (t, t0) { return t < t0 ? 0 : Math.exp(-(t - t0) * 9) * Math.cos((t - t0) * 22); };
+  var f = function (n) { return Math.round(n * 100) / 100; };
+  var tf = function (el, v) { el.setAttribute('transform', v); };
+  var show = function (el, on) { el.setAttribute('visibility', on ? 'visible' : 'hidden'); };
+  var pt = function (m, x, y) { return m.transformPoint(new DOMPoint(x, y)); };
+
+  // the papers' resting places around the terminal: x, y, turn, which reply drops them
+  var P = [[252, 352, -16, 0], [350, 356, 14, 0], [300, 366, 3, 0],
+    [214, 328, -26, 1], [386, 324, 24, 1], [262, 250, -20, 1], [340, 246, 18, 1], [300, 350, -6, 1],
+    [230, 296, -10, 2], [372, 292, 12, 2], [300, 238, -4, 2], [262, 342, 9, 2], [338, 340, -12, 2], [204, 362, 20, 2]];
+  var WAVES = [0.6, 1.35, 2.1];
+  var nth = []; var count = [0, 0, 0];
+  P.forEach(function (p) { nth.push(count[p[3]]++); });
+  var VAC0 = 3.2, VSTEP = 0.075, VDUR = 0.3;
+  var vacAt = function (i) { return VAC0 + VSTEP * (P.length - 1 - i); };
+
+  var papersG = $('papers'), papers = [papersG.firstElementChild];
+  for (var i = 1; i < P.length; i++) papers.push(papersG.appendChild(papers[0].cloneNode(true)));
+  var BO = [$('tr-bo').firstElementChild], BI = [$('tr-bi').firstElementChild];
+  for (i = 1; i <= P.length; i++) { BO.push($('tr-bo').appendChild(BO[0].cloneNode())); BI.push($('tr-bi').appendChild(BI[0].cloneNode())); }
+  var d = '';
+  for (i = 0; i < 18; i++) {
+    var a = Math.PI * 2 * i / 18 - Math.PI / 2, r = i % 2 ? 50 : 70;
+    d += (i ? 'L' : 'M') + f(Math.cos(a) * r * 1.6) + ' ' + f(Math.sin(a) * r) + ' ';
+  }
+  $('burst').setAttribute('d', d + 'Z');
+
+  // the trunk: two cubic curves from the face down to the tip (x0 y0, c1, c2, x1 y1, c3, c4, x2 y2)
+  var REST = [0, 4, 0, 32, -4, 60, 8, 76, 18, 90, 34, 88, 40, 76];
+  var VAC = [0, 4, 0, 40, -22, 64, -58, 64, -92, 64, -122, 54, -144, 52];
+  var UP = [0, 4, 0, 36, -16, 50, -38, 38, -56, 26, -64, 4, -58, -20];
+  var ACH = [0, 4, 0, 34, -20, 50, -46, 44, -66, 39, -84, 30, -98, 22];
+  var mix = function (A, B, p) { return A.map(function (v, k) { return v + (B[k] - v) * p; }); };
+  function pose(t) {
+    var Q;
+    if (t >= 2.95 && t < 3.25) return mix(REST, VAC, back(seg(t, 2.95, 3.25)));
+    if (t >= 3.25 && t < 4.5) { Q = VAC.slice(); var w = Math.sin(t * 22); Q[7] += 3 * w; Q[9] += 3 * w; Q[13] += 2 * Math.sin(t * 22 + 1); return Q; }
+    if (t >= 4.5 && t < 4.85) return mix(VAC, REST, eio(seg(t, 4.5, 4.85)));
+    if (t >= 5.4 && t < 5.85) return mix(REST, UP, eio(seg(t, 5.4, 5.85)));
+    if (t >= 5.85 && t < 5.95) return mix(UP, ACH, eout(seg(t, 5.85, 5.95)));
+    if (t >= 5.95 && t < 6.45) return ACH;
+    if (t >= 6.45 && t < 6.85) return mix(ACH, REST, eio(seg(t, 6.45, 6.85)));
+    if (t >= 6.95 && t < 7.5) {
+      Q = mix(REST, UP, eio(seg(t, 6.95, 7.15)));
+      var wv = 9 * Math.sin((t - 6.95) * 15) * seg(t, 7.0, 7.12) * (1 - seg(t, 7.35, 7.5));
+      Q[12] += wv; Q[10] += wv * 0.6; return Q;
+    }
+    if (t >= 7.5 && t < 7.7) return mix(UP, REST, eio(seg(t, 7.5, 7.7)));
+    return REST;
+  }
+  function bz(Q, s) {
+    var o = 0, u = s * 2;
+    if (u > 1) { o = 6; u -= 1; }
+    var A = (1 - u) * (1 - u) * (1 - u), B = 3 * (1 - u) * (1 - u) * u, C = 3 * (1 - u) * u * u, D = u * u * u;
+    return [A * Q[o] + B * Q[o + 2] + C * Q[o + 4] + D * Q[o + 6], A * Q[o + 1] + B * Q[o + 3] + C * Q[o + 5] + D * Q[o + 7]];
+  }
+
+  function elState(t) {
+    var ex = 640, ey = 218, rot = 0, sx = 1, sy = 1 + 0.012 * Math.sin(Math.PI * t + 1), p;
+    if (t < 2.5) ex = 960;
+    else if (t < 2.95) {
+      p = seg(t, 2.5, 2.95); ex = lerp(960, 640, eout(p));
+      ey = 218 - 14 * Math.abs(Math.sin(Math.PI * p * 3)) * (1 - p); rot = -5 * Math.sin(Math.PI * p * 3) * (1 - p);
+    }
+    var k = imp(t, 2.95); sy -= 0.09 * k; sx += 0.06 * k;
+    var va = seg(t, 3.0, 3.25) * (1 - seg(t, 4.45, 4.7)); rot -= 3 * va; ex -= 6 * va;
+    if (t >= 5.4 && t < 5.85) { p = eio(seg(t, 5.4, 5.85)); sy += 0.07 * p; sx -= 0.03 * p; rot += 5 * p; }
+    else if (t >= 5.85 && t < 7.0) { var dd = t - 5.85, am = Math.exp(-dd * 5), c = Math.cos(dd * 16); sy -= 0.12 * am * c; sx += 0.09 * am * c; rot -= 7 * am; }
+    if (t >= 7.42 && t < 7.55) { p = eio(seg(t, 7.42, 7.55)); rot -= 5 * p; sy -= 0.06 * p; sx += 0.04 * p; }
+    else if (t >= 7.55) { p = seg(t, 7.55, 7.9); ex = lerp(640, 960, p * p); rot = lerp(-5, 7, seg(t, 7.55, 7.65)); sx = 1 + 0.16 * seg(t, 7.55, 7.68); sy = 0.95; }
+    var m = new DOMMatrix().translate(ex, ey).scale(1.4).translate(0, 108).rotate(rot).scale(sx, sy).translate(0, -108);
+    return { m: m, ex: ex, sx: sx };
+  }
+  function tipW(t) { var q = bz(pose(t), 1); return pt(elState(t).m, q[0], q[1]); }
+
+  function tmState(t) {
+    var sink = 0, im = 0;
+    if (t < 4.5) WAVES.forEach(function (w0) { sink += 8 * eout(seg(t, w0, w0 + 0.18)); im += imp(t, w0); });
+    else sink = 24 * (1 - back(seg(t, 4.5, 4.85)));
+    var sx = 1, sy = 1 + 0.015 * Math.sin(Math.PI * t);
+    sy -= 0.12 * im; sx += 0.07 * im;
+    var br = Math.sin(Math.PI * seg(t, 4.5, 4.95)); sy += 0.1 * br; sx -= 0.05 * br;
+    var ci = imp(t, 6.55); sy -= 0.08 * ci; sx += 0.05 * ci;
+    var m = new DOMMatrix().translate(300, 292 + sink).scale(0.8).translate(0, 78).scale(sx, sy).translate(0, -78);
+    return { m: m, sink: sink };
+  }
+  var hand = function (t) { var h = pt(tmState(t).m, 133, -44); return { x: h.x + 6, y: h.y - 30 }; };
+
+  function draw(t) {
+    t = ((t % L) + L) % L;
+    var i, p, k;
+
+    // the goldfish circles its bowl: in front swimming left, behind swimming right
+    var fish = function (tt) {
+      var sn = Math.sin(Math.PI * tt + 0.6), cs = Math.cos(Math.PI * tt + 0.6);
+      return { x: 17 * cs, y: 8 + 5 * sn, s: 0.62 * (0.9 + 0.1 * sn), face: clamp(3 * sn, -1, 1) };
+    };
+    var F = fish(t);
+    tf($('gf-fish'), 'translate(' + f(F.x) + ' ' + f(F.y) + ') scale(' + f(F.s * F.face) + ' ' + f(F.s) + ')');
+    for (k = 0; k < 3; k++) {
+      var u = ((t + k * 2 / 3) % 2) / 2, R = fish(t - 2 * u), b = $('gf-b' + k);
+      var mx = R.x - 19 * R.s * R.face, my = R.y + 13 * R.s;
+      tf(b, 'translate(' + f(mx + 4 * Math.sin(u * 12)) + ' ' + f(my - 95 * u) + ') scale(' + f(0.5 + 0.8 * u) + ')');
+      b.setAttribute('opacity', u > 0.85 ? f((1 - u) / 0.15) : 1);
+    }
+    var q = Math.max(0, back(seg(t, 0.35, 0.6)) * (1 - Math.pow(seg(t, 2.4, 2.65), 3)));
+    show($('gf-q'), q > 0.01);
+    tf($('gf-q'), 'translate(150 ' + f(236 - 4 * Math.sin(t * 6)) + ') rotate(' + f(12 * Math.sin(t * 3)) + ') scale(' + f(q) + ')');
+
+    // the terminal: sinks under each reply's pile, breathes out, asks, catches
+    var TM = tmState(t);
+    tf($('tm'), TM.m.toString());
+    var fl = seg(t, 0.5, 0.7) * (1 - seg(t, 4.35, 4.65));
+    var aL = lerp(0, 95 + 16 * Math.sin(t * 13), fl), aR = lerp(90, -4 + 16 * Math.sin(t * 13 + 1.4), fl);
+    var ask = back(seg(t, 4.95, 5.2)) * (1 - eio(seg(t, 7.0, 7.35)));
+    aR = lerp(aR, 0, ask) + (t > 5.2 && t < 5.9 ? 7 * Math.sin((t - 5.2) * 14) : 0);
+    tf($('tm-arm-l'), 'rotate(' + f(aL) + ' -94 20)');
+    tf($('tm-arm-r'), 'rotate(' + f(aR) + ' 94 10)');
+    var worried = t > 0.62 && t < 4.5, sigh = t >= 4.5 && t < 4.95, asking = t >= 4.95 && t < 6.55, happy = t >= 6.55 && t < 7.45;
+    $('tm-brows').setAttribute('opacity', worried ? 1 : 0);
+    var gx = 0, gy = 0, gs = 1;
+    if (worried) { gy = -3; gs = 1.08; if (t > 3.0) { gx = 5; gy = 0; } }
+    if (sigh) gs = 0.15;
+    if (asking) { gx = 6; gy = -3; }
+    if (happy) { gs = 0.5; gy = -2; }
+    [3.0, 7.7].forEach(function (b0) { var pb = seg(t, b0, b0 + 0.14); if (pb > 0 && pb < 1) gs *= 1 - 0.9 * Math.sin(Math.PI * pb); });
+    tf($('tm-eye-l'), 'translate(' + f(gx - 34) + ' ' + f(gy - 1) + ') scale(1 ' + f(gs) + ') translate(34 1)');
+    tf($('tm-eye-r'), 'translate(' + f(gx + 34) + ' ' + f(gy - 1) + ') scale(1 ' + f(gs) + ') translate(-34 1)');
+    var md = 'M-18 28Q0 42 18 28', mf = 'none';
+    if (worried) md = 'M-20 32Q-10 24 0 32T20 32';
+    if (sigh) { md = 'M-8 32a8 8 0 1 0 16 0a8 8 0 1 0 -16 0'; mf = '#2DD4BF'; }
+    if (asking) { md = 'M-8 31a8 6 0 1 0 16 0a8 6 0 1 0 -16 0'; mf = '#2DD4BF'; }
+    if (happy) { md = 'M-26 22Q0 58 26 22Z'; mf = '#2DD4BF'; }
+    $('tm-mouth').setAttribute('d', md); $('tm-mouth').setAttribute('fill', mf);
+
+    // the elephant
+    var E = elState(t);
+    tf($('el'), E.m.toString());
+    tf($('el-sh'), 'translate(' + f(E.ex) + ' 374) scale(' + f(E.sx) + ' 1)');
+    var ea = 0, es = 1;
+    if (t >= 2.5 && t < 2.95) ea = 10 * Math.sin(t * 30);
+    if (t >= 5.85 && t < 6.6) { var de = t - 5.85; es = 1 + 0.22 * Math.exp(-de * 5) * Math.cos(de * 20); }
+    if (t >= 7.55) ea = 12 * Math.sin(t * 40);
+    tf($('el-ear-l'), 'rotate(' + f(-ea) + ' -24 -4) translate(-24 -4) scale(' + f(es) + ') translate(24 4)');
+    tf($('el-ear-r'), 'rotate(' + f(ea) + ' 24 -4) translate(24 -4) scale(' + f(es) + ') translate(-24 4)');
+    var ee = 1;
+    [4.25, 7.25].forEach(function (b0) { var pb = seg(t, b0, b0 + 0.14); if (pb > 0 && pb < 1) ee = 1 - 0.9 * Math.sin(Math.PI * pb); });
+    if (t >= 5.45 && t < 5.95) ee = lerp(1, 0.1, eio(seg(t, 5.45, 5.65)));
+    if (t >= 5.95 && t < 6.3) ee = lerp(1.2, 1, seg(t, 5.95, 6.3));
+    tf($('el-eye-l'), 'translate(-17.5 -3) scale(1 ' + f(ee) + ') translate(17.5 3)');
+    tf($('el-eye-r'), 'translate(17.5 -3) scale(1 ' + f(ee) + ') translate(-17.5 3)');
+
+    var TP = pose(t);
+    var td = 'M' + TP.slice(0, 2).map(f).join(' ') + 'C' + TP.slice(2, 8).map(f).join(' ') + 'C' + TP.slice(8, 14).map(f).join(' ');
+    $('tr-o').setAttribute('d', td); $('tr-i').setAttribute('d', td);
+    var wd = '';
+    [0.3, 0.37, 0.44].forEach(function (s) {
+      var a0 = bz(TP, s), a1 = bz(TP, s + 0.01), nx = -(a1[1] - a0[1]), ny = a1[0] - a0[0], n = Math.hypot(nx, ny) || 1;
+      nx /= n; ny /= n;
+      wd += 'M' + f(a0[0] - nx * 6) + ' ' + f(a0[1] - ny * 6) + 'L' + f(a0[0] + nx * 6) + ' ' + f(a0[1] + ny * 6);
+    });
+    $('tr-w').setAttribute('d', wd);
+    var tp = bz(TP, 1), tq = bz(TP, 0.98), ang = Math.atan2(tp[1] - tq[1], tp[0] - tq[0]) * 180 / Math.PI;
+    var flare = 0;
+    if (t >= 3.0 && t < 4.6) flare = seg(t, 3.0, 3.2) * (1 - seg(t, 4.45, 4.6)) * (1 + 0.15 * Math.sin(t * 30));
+    if (t >= 5.86 && t < 6.5) flare = 1.2 * (1 - seg(t, 6.3, 6.5));
+    tf($('tr-tip'), 'translate(' + f(tp[0]) + ' ' + f(tp[1]) + ') rotate(' + f(ang) + ') translate(4 0) scale(' + f(0.6 + 0.5 * flare) + ')');
+    var bulge = function (n, s, rad) {
+      var on = rad > 0.5; show(BO[n], on); show(BI[n], on);
+      if (!on) return;
+      var c = bz(TP, s);
+      [BO[n], BI[n]].forEach(function (el, j) { el.setAttribute('cx', f(c[0])); el.setAttribute('cy', f(c[1])); el.setAttribute('r', f(rad + (j ? 0 : 3.4))); });
+    };
+    bulge(P.length, 0.975, flare > 0.05 ? 9 + 5 * flare : 0);
+
+    // the papers: fall and flutter, pile up, get vacuumed one by one
+    var T = null;
+    for (i = 0; i < P.length; i++) {
+      var x = P[i][0], y = P[i][1], rr = P[i][2], j = nth[i];
+      var land = WAVES[P[i][3]] + 0.05 * j, v = vacAt(i), el = papers[i];
+      var g = (t - v - VDUR) / 0.3;
+      bulge(i, 1 - g, g > 0 && g < 1 ? 11 : 0);
+      if (t < land - 0.5 || t >= v + VDUR) { show(el, false); continue; }
+      show(el, true);
+      var yr = y + TM.sink * (y < 300 ? 1 : 0.5), px, py, pr, ps = 0.58, psx = 1;
+      if (t < land) {
+        p = seg(t, land - 0.5, land);
+        px = lerp(x + 40 * Math.sin(i * 2.3), x, p) + 10 * Math.sin(9 * t + i) * (1 - p);
+        py = lerp(-50 - 22 * j, yr, p * p);
+        pr = rr + 35 * Math.sin(6 * t + i) * (1 - p);
+        psx = 0.7 + 0.3 * Math.cos(8 * t + i * 1.7) * (1 - p) + 0.3 * p;
+      } else if (t < v) {
+        var tug = seg(t, 2.95, v);
+        px = x + 5 * tug;
+        py = yr - 7 * Math.max(0, Math.exp(-(t - land) * 9) * Math.sin((t - land) * 18));
+        pr = rr + 5 * Math.sin(45 * t + i) * tug;
+      } else {
+        p = seg(t, v, v + VDUR); var pe = p * p;
+        T = T || tipW(t);
+        var cx = (x + T.x) / 2, cy = Math.min(yr, T.y) - 60;
+        px = (1 - pe) * (1 - pe) * x + 2 * (1 - pe) * pe * cx + pe * pe * T.x;
+        py = (1 - pe) * (1 - pe) * yr + 2 * (1 - pe) * pe * cy + pe * pe * T.y;
+        pr = rr + 300 * pe; ps = 0.58 * (1 - 0.8 * pe); psx = 1 + 0.7 * Math.sin(Math.PI * p);
+      }
+      tf(el, 'translate(' + f(px) + ' ' + f(py) + ') rotate(' + f(pr) + ') scale(' + f(ps * psx) + ' ' + f(ps) + ')');
+    }
+
+    // SHLOOP
+    var sh = Math.max(0, back(seg(t, 3.25, 3.45)) * (1 - Math.pow(seg(t, 4.35, 4.5), 3)));
+    show($('w-shloop'), sh > 0.01);
+    tf($('w-shloop'), 'translate(505 160) rotate(-7) scale(' + f(sh * (1 + 0.06 * Math.sin(t * 20))) + ' ' + f(sh * (1 - 0.04 * Math.sin(t * 20))) + ')');
+
+    // the terminal breathes out
+    var sg = seg(t, 4.55, 5.0);
+    show($('sigh'), sg > 0 && sg < 1);
+    var mo = pt(TM.m, 0, 34);
+    tf($('sigh'), 'translate(' + f(mo.x - 34 * sg) + ' ' + f(mo.y - 30 * sg) + ') scale(' + f(0.6 + 0.8 * sg) + ')');
+    $('sigh').setAttribute('opacity', f(1 - sg * sg));
+
+    // asks for one page; the sneeze sends exactly that page
+    var bb = Math.max(0, back(seg(t, 5.0, 5.2)) * (1 - Math.pow(seg(t, 5.88, 5.98), 3)));
+    show($('bub'), bb > 0.01);
+    tf($('bub'), 'translate(440 ' + f(150 - 3 * Math.sin(t * 8)) + ') scale(' + f(bb) + ')');
+    var ac = Math.max(0, back(seg(t, 5.88, 6.02)) * (1 - Math.pow(seg(t, 6.5, 6.65), 3)));
+    show($('w-achoo'), ac > 0.01);
+    tf($('w-achoo'), 'translate(590 92) rotate(' + f(-6 + 3 * Math.sin(t * 40) * (1 - seg(t, 5.9, 6.2))) + ') scale(' + f(ac) + ')');
+    var pp = seg(t, 5.9, 6.35), S = tipW(5.96);
+    show($('puffs'), pp > 0 && pp < 1);
+    Array.prototype.forEach.call($('puffs').children, function (c, n) {
+      var an = [-150, -180, -205, -125][n] * Math.PI / 180, dist = 12 + 55 * eout(pp);
+      c.setAttribute('cx', f(S.x + Math.cos(an) * dist)); c.setAttribute('cy', f(S.y + Math.sin(an) * dist));
+      c.setAttribute('r', f(4 + 10 * pp));
+    });
+    $('puffs').setAttribute('opacity', f(1 - pp));
+    var fly = $('fly');
+    show(fly, t >= 5.96 && t < 7.35);
+    if (t >= 5.96 && t < 7.35) {
+      var fx, fy, fr, fs;
+      if (t < 6.55) {
+        p = seg(t, 5.96, 6.55);
+        var H = hand(6.55), qx = (S.x + H.x) / 2, qy = Math.min(S.y, H.y) - 120;
+        fx = (1 - p) * (1 - p) * S.x + 2 * (1 - p) * p * qx + p * p * H.x;
+        fy = (1 - p) * (1 - p) * S.y + 2 * (1 - p) * p * qy + p * p * H.y;
+        fr = -8 - 360 * (1 - eout(p)); fs = 0.2 + 0.22 * eout(p);
+      } else if (t < 7.0) {
+        var H2 = hand(t); fx = H2.x; fy = H2.y; fr = -8 + 3 * Math.sin(t * 10); fs = 0.42;
+      } else {
+        p = eio(seg(t, 7.0, 7.35));
+        var H3 = hand(7.0), C = pt(TM.m, 0, 16);
+        fx = lerp(H3.x, C.x, p); fy = lerp(H3.y, C.y, p); fr = lerp(-8, 0, p); fs = 0.42 * (1 - p);
+      }
+      tf(fly, 'translate(' + f(fx) + ' ' + f(fy) + ') rotate(' + f(fr) + ') scale(' + f(fs) + ')');
+    }
+    var sp = $('sparks').children, Hs = hand(6.55), Cs = pt(TM.m, 104, -86);
+    var spk = Math.max(0, back(seg(t, 6.55, 6.7)) * (1 - Math.pow(seg(t, 6.85, 7.0), 3)));
+    [[-40, -34], [38, -44], [44, 12]].forEach(function (o, n) {
+      show(sp[n], spk > 0.01);
+      tf(sp[n], 'translate(' + f(Hs.x + o[0]) + ' ' + f(Hs.y + o[1]) + ') rotate(' + f(t * 180) + ') scale(' + f(spk * (n === 1 ? 1.2 : 0.9)) + ')');
+    });
+    var sk = Math.max(0, back(seg(t, 7.3, 7.42)) * (1 - Math.pow(seg(t, 7.5, 7.65), 3)));
+    show(sp[3], sk > 0.01);
+    tf(sp[3], 'translate(' + f(Cs.x) + ' ' + f(Cs.y) + ') rotate(' + f(t * 120) + ') scale(' + f(sk * 1.3) + ')');
+
+    // the elephant zips off, and the line of the end
+    var zp = seg(t, 7.55, 7.62);
+    show($('zip'), t >= 7.55);
+    Array.prototype.forEach.call($('zip').children, function (ln, n) {
+      var y0 = 250 + n * 40, x1 = E.ex - 120 - n * 10;
+      ln.setAttribute('d', 'M' + f(x1 - 60 - 30 * zp) + ' ' + y0 + 'H' + f(x1));
+    });
+    var ty = null;
+    if (t >= 6.9) ty = lerp(-50, 64, back(seg(t, 6.9, 7.15)));
+    else if (t < 0.35) ty = lerp(64, -60, Math.pow(seg(t, 0.08, 0.35), 3));
+    show($('tag'), ty !== null);
+    if (ty !== null) tf($('tag'), 'translate(400 ' + f(ty) + ')');
+  }
+
+  var at = new URLSearchParams(location.search).get('t');
+  if (at !== null) { draw(parseFloat(at) || 0); return; }
+  if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) { draw(7.6); return; }
+  var t0 = performance.now();
+  (function tick(now) { draw((now - t0) / 1000); requestAnimationFrame(tick); })(t0);
+})();
+</script>
+</body>
+</html>
