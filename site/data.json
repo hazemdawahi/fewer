@@ -1,0 +1,175 @@
+{
+ "defaults": {
+  "mix": {
+   "coding": 25,
+   "everyday": 25,
+   "helpers": 25,
+   "long": 25
+  },
+  "spend": 100
+ },
+ "headline": "Fewer, an elephant's memory for Claude Code: up to 97% fewer tokens, up to 30 Claude Code sessions for the price of 1 (in API dollars). Same answers, nothing forgotten.",
+ "install": "curl -fsSL https://github.com/hazemdawahi/fewer/releases/latest/download/install.sh | sh",
+ "kinds": [
+  {
+   "about": "review 20 files one by one, in one long chat",
+   "id": "long",
+   "jobs": 1,
+   "label": "Long reviews",
+   "measured": true,
+   "ratio": 0.03200347804850543,
+   "rounds": [
+    "linux-1",
+    "linux-2",
+    "windows-1",
+    "windows-2"
+   ],
+   "runs": 24,
+   "runs_each": 12,
+   "tokens_less": 97,
+   "usd_alone": 1.89,
+   "usd_fewer": 0.06,
+   "usd_less": 97
+  },
+  {
+   "about": "the 9 everyday jobs of the benchmark, together",
+   "id": "everyday",
+   "jobs": 9,
+   "label": "Everyday jobs",
+   "measured": true,
+   "ratio": 0.16339010432276035,
+   "rounds": [
+    "linux-1",
+    "linux-2",
+    "windows-1",
+    "windows-2"
+   ],
+   "runs": 216,
+   "runs_each": 12,
+   "tokens_less": 86,
+   "usd_alone": 2.78,
+   "usd_fewer": 0.453,
+   "usd_less": 84
+  },
+  {
+   "about": "long jobs with helpers (subagents and workflows), with Fewer's plugin",
+   "id": "helpers",
+   "label": "Helper jobs",
+   "measured": false
+  },
+  {
+   "about": "the two short coding jobs: fix a bug and run its test, find why the tests fail",
+   "id": "coding",
+   "jobs": 2,
+   "label": "Pure coding",
+   "measured": true,
+   "ratio": 0.5078002805038547,
+   "rounds": [
+    "linux-1",
+    "linux-2",
+    "windows-1",
+    "windows-2"
+   ],
+   "runs": 48,
+   "runs_each": 12,
+   "tokens_less": 60,
+   "usd_alone": 0.213,
+   "usd_fewer": 0.108,
+   "usd_less": 49
+  }
+ ],
+ "pictures": {
+  "before-after": "One job, before and after: review 20 files one by one (a long chat). Claude Code alone: 633,204 tokens, $1.90, 39.7 s, 40 tool calls; With Fewer: 18,807 tokens, $0.062, 6.4 s, 0 tool calls. Same answer under both.",
+  "headline": "Fewer in numbers: up to 97% fewer tokens on a long review; on the 9 everyday jobs together 86% fewer tokens, 84% less in dollars, 70% less time; 216 of 216 answers right. Claude Opus 5.5, Claude Code 2.1.332, measured on GitHub's machines: 216 real runs."
+ },
+ "plans": [
+  {
+   "id": "pro",
+   "label": "Pro",
+   "usd": 20
+  },
+  {
+   "id": "max5",
+   "label": "Max 5x",
+   "usd": 100
+  },
+  {
+   "id": "max20",
+   "label": "Max 20x",
+   "usd": 200
+  }
+ ],
+ "rows": [
+  {
+   "name": "Review 20 files one by one (a long chat)",
+   "plugin": false,
+   "tokens_less": 97,
+   "usd_less": 97
+  },
+  {
+   "name": "Find two status codes in a web page",
+   "plugin": false,
+   "tokens_less": 94,
+   "usd_less": 70
+  },
+  {
+   "name": "Add up the totals in a CSV file",
+   "plugin": false,
+   "tokens_less": 79,
+   "usd_less": 77
+  },
+  {
+   "name": "Count the errors in a log",
+   "plugin": false,
+   "tokens_less": 75,
+   "usd_less": 44
+  },
+  {
+   "name": "A web search: when Rust 1.0 came out",
+   "plugin": false,
+   "tokens_less": 72,
+   "usd_less": 51
+  },
+  {
+   "name": "Read 13 files and answer 5 questions",
+   "plugin": false,
+   "tokens_less": 72,
+   "usd_less": 35
+  },
+  {
+   "name": "Explain the last commit",
+   "plugin": false,
+   "tokens_less": 70,
+   "usd_less": 46
+  },
+  {
+   "name": "Fix a bug, then run its test",
+   "plugin": false,
+   "tokens_less": 60,
+   "usd_less": 44
+  },
+  {
+   "name": "Find why the tests fail",
+   "plugin": false,
+   "tokens_less": 59,
+   "usd_less": 55
+  }
+ ],
+ "source": {
+  "bench_url": "https://github.com/hazemdawahi/fewer/tree/main/bench",
+  "claude_code": "2.1.332",
+  "model": "Opus 5.5",
+  "results_url": "https://github.com/hazemdawahi/fewer/tree/main/bench/results",
+  "rounds": [
+   "linux-1",
+   "linux-2",
+   "windows-1",
+   "windows-2"
+  ],
+  "runs": 216,
+  "systems": [
+   "Linux",
+   "Windows"
+  ]
+ }
+}

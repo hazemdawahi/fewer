@@ -1,0 +1,173 @@
+#!/usr/bin/env python3
+"""The website's numbers and its generated parts, from the committed benchmark results.
+
+    python3 site/build.py            write site/data.json, the generated parts of site/index.html, and site/assets/
+    python3 site/build.py --check    change nothing; exit 1 naming what is stale
+    (--results DIR, --root DIR as bench/pictures.py has them; bench/pictures.py runs this after its own work)
+
+Every number comes through bench/pictures.py's own functions (scan, Group) and bench.py's (median_of,
+summed, NAMES): nothing is counted again here. A kind of work with no committed row is "measured": false
+and the page says "not measured yet". Standard library only.
+"""
+import json, os, re, shutil, sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+sys.path.insert(0, os.path.join(ROOT, "bench"))
+import bench  # noqa: E402
+import pictures  # noqa: E402
+
+REPO_URL = "https://github.com/hazemdawahi/fewer"
+
+# The kinds of work the calculator has sliders for: (id, label, what it is, its tasks, the setup with Fewer).
+# A kind is measured only when every one of its tasks has runs both alone and with Fewer.
+KINDS = [
+    ("long", "Long reviews", "review 20 files one by one, in one long chat", ("T9",), "fewer"),
+    ("everyday", "Everyday jobs", "the 9 everyday jobs of the benchmark, together", tuple(bench.MAIN), "fewer"),
+    ("helpers", "Helper jobs", "long jobs with helpers (subagents and workflows), with Fewer's plugin", ("A1", "A2", "A3", "M1", "M2", "W1"), "fewer-plugin"),
+    ("coding", "Pure coding", "the two short coding jobs: fix a bug and run its test, find why the tests fail", ("T1", "T6"), "fewer"),
+]
+# What a visitor can pick instead of typing: list prices (inputs, not measurements).
+PLANS = [("pro", "Pro", 20), ("max5", "Max 5x", 100), ("max20", "Max 20x", 200)]
+DEFAULTS = dict(spend=100, mix=dict(long=25, everyday=25, helpers=25, coding=25))
+# Copied from assets/ into site/assets/ when they are there (by file name: a new logo changes the site with no edit here).
+COPY = ["logo-light.svg", "logo-dark.svg", "logo-mark-light.svg", "logo-mark-dark.svg", "logo-small-light.svg", "logo-small-dark.svg",
+        "headline-light.svg", "headline-dark.svg", "before-after-light.svg", "before-after-dark.svg"]
+
+MARK = re.compile(r"<!--g:([a-z-]+)-->(.*?)<!--/g-->", re.S)
+
+
+def usd_say(x):
+    return float(bench.usd(x).lstrip("$"))
+
+
+def readme_bits(text):
+    """The README's headline words, install line and the alt text of its pictures."""
+    h3 = re.search(r'<h3 align="center">(.*?)</h3>', text, re.S).group(1)
+    headline = re.sub(r"<!--.*?-->", "", h3).strip()
+    install = re.search(r"## Install.*?```sh\n(.*?)\n```", text, re.S).group(1).strip()
+    alts = dict((m.group(1), m.group(2).replace("&quot;", '"')) for m in re.finditer(r'<img src="assets/([a-z-]+)-light\.svg" alt="([^"]*)"', text))
+    return headline, install, alts
+
+
+def kind_row(g, kid, label, about, tasks, setup):
+    k = dict(id=kid, label=label, about=about, measured=False)
+    if not g.has(tasks, ("claude", setup)):
+        return k
+    ca, cm = (bench.summed(g.got, tasks, s, bench.DOLLARS) for s in ("claude", setup))
+    ta, tm = (bench.summed(g.got, tasks, s) for s in ("claude", setup))
+    if not (ca and cm and ta and tm):
+        return k
+    rounds = g.of_rounds(tasks, ("claude", setup))
+    each = pictures.runs_each(g, tasks, "claude")
+    k.update(measured=True, ratio=cm / ca, usd_alone=usd_say(ca), usd_fewer=usd_say(cm), usd_less=pictures.pct(ca, cm), tokens_less=pictures.pct(ta, tm),
+             jobs=len(tasks), runs=g.runs(tasks, ("claude", setup)), runs_each=each, rounds=[r.name for r in rounds])
+    return k
+
+
+def build_data(results, root):
+    rounds, notes = pictures.scan(results)
+    g = pictures.Group(pictures.OPUS, rounds, [])
+    headline, install, alts = readme_bits(pictures.slurp(os.path.join(root, "README.md")))
+    rows = []
+    for t in sorted(set(k[0] for k in g.got)):
+        setup = "fewer" if g.has((t,), ("claude", "fewer")) else "fewer-plugin" if g.has((t,), ("claude", "fewer-plugin")) else None
+        if not setup:
+            continue
+        ta, tm = bench.summed(g.got, (t,), "claude"), bench.summed(g.got, (t,), setup)
+        ca, cm = bench.summed(g.got, (t,), "claude", bench.DOLLARS), bench.summed(g.got, (t,), setup, bench.DOLLARS)
+        rows.append(dict(name=bench.NAMES.get(t, t), tokens_less=pictures.pct(ta, tm), usd_less=pictures.pct(ca, cm), plugin=setup == "fewer-plugin"))
+    rows.sort(key=lambda r: (-r["tokens_less"], r["name"]))
+    data = dict(
+        headline=headline, install=install,
+        source=dict(model=pictures.short_name(g.model), claude_code=g.version, systems=g.systems, rounds=[r.name for r in g.rounds],
+                    runs=sum(len(v) for v in g.got.values()), bench_url=REPO_URL + "/tree/main/bench", results_url=REPO_URL + "/tree/main/bench/results"),
+        kinds=[kind_row(g, *k) for k in KINDS], rows=rows,
+        plans=[dict(id=i, label=l, usd=u) for i, l, u in PLANS], defaults=DEFAULTS,
+        pictures=dict((k, v) for k, v in alts.items() if k in ("headline", "before-after")))
+    return data
+
+
+def esc(s):
+    return str(s).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;")
+
+
+def pct_say(p, word_less, word_more):
+    return "%d%% %s" % (p, word_less) if p >= 0 else "%d%% %s" % (-p, word_more)
+
+
+def parts(data, assets):
+    """name -> the text between <!--g:NAME--> marks in index.html."""
+    s = data["source"]
+    systems = " and ".join(s["systems"])
+    out = dict()
+    out["headline"] = esc(data["headline"])
+    out["install"] = esc(data["install"])
+    out["source"] = "Claude %s, Claude Code %s: %s runs on GitHub's clean %s machines." % (esc(s["model"]), s["claude_code"], s["runs"], systems)
+    trs = []
+    for r in data["rows"]:
+        trs.append('<tr><td>%s%s</td><td class="n">%s</td><td class="n">%s</td></tr>' % (
+            esc(r["name"]), " <small>(Fewer's plugin)</small>" if r["plugin"] else "",
+            pct_say(r["tokens_less"], "fewer", "more"), pct_say(r["usd_less"], "less", "more")))
+    out["table"] = "\n".join(trs)
+    pics = []
+    for k in ("headline", "before-after"):
+        if k + "-light.svg" in assets and k in data["pictures"]:
+            pics.append('<picture><source media="(prefers-color-scheme: dark)" srcset="assets/%s-dark.svg"><img src="assets/%s-light.svg" alt="%s" loading="lazy"></picture>' % (k, k, esc(data["pictures"][k])))
+    out["pictures"] = "\n".join(pics)
+    out["data"] = '<script type="application/json" id="data">\n%s\n</script>' % json.dumps(data, indent=1, sort_keys=True).replace("</", "<\\/")
+    icon = [f for f in ("logo-mark-light.svg", "logo-small-light.svg") if f in assets]
+    out["icon"] = '<link rel="icon" href="assets/%s" type="image/svg+xml">' % icon[0] if icon else ""
+    return out
+
+
+def main(argv):
+    check = "--check" in argv
+    results = argv[argv.index("--results") + 1] if "--results" in argv else os.path.join(ROOT, "bench", "results")
+    root = argv[argv.index("--root") + 1] if "--root" in argv else ROOT
+    site = os.path.join(root, "site")
+    data = build_data(results, root)
+    assets = [f for f in COPY if os.path.exists(os.path.join(root, "assets", f))]
+    want = dict()
+    want[os.path.join(site, "data.json")] = json.dumps(data, indent=1, sort_keys=True) + "\n"
+    ip = os.path.join(site, "index.html")
+    html = pictures.slurp(ip)
+    new = parts(data, assets)
+    used = set()
+
+    def put(m):
+        used.add(m.group(1))
+        return "<!--g:%s-->%s<!--/g-->" % (m.group(1), new[m.group(1)]) if m.group(1) in new else m.group(0)
+
+    want[ip] = MARK.sub(put, html)
+    bad = [k for k in used if k not in new]
+    stale = []
+    for p, text in sorted(want.items()):
+        old = pictures.slurp(p) if os.path.exists(p) else None
+        if old != text:
+            stale.append(os.path.relpath(p, root))
+            if not check:
+                with open(p, "w") as fh:
+                    fh.write(text)
+    os.makedirs(os.path.join(site, "assets"), exist_ok=True)
+    for f in assets:
+        src, dst = os.path.join(root, "assets", f), os.path.join(site, "assets", f)
+        if not os.path.exists(dst) or open(src, "rb").read() != open(dst, "rb").read():
+            stale.append(os.path.relpath(dst, root))
+            if not check:
+                shutil.copyfile(src, dst)
+    for b in bad:
+        print("index.html has a mark g:%s that build.py does not know" % b)
+    for k in data["kinds"]:
+        print("%s: %s" % (k["id"], "%d%% less in dollars, %d%% fewer tokens (%d runs)" % (k["usd_less"], k["tokens_less"], k["runs"]) if k["measured"] else "not measured yet"))
+    if check:
+        for p in stale:
+            print("stale: %s" % p)
+        print("site: green, all as the results give" if not stale and not bad else "site: %d stale: run python3 site/build.py" % len(stale))
+        return 1 if stale or bad else 0
+    print("site: written %s" % (", ".join(stale) if stale else "nothing (all as the results give)"))
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

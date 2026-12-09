@@ -124,6 +124,10 @@ CLAUDE.md too, as Claude Code's own agents always do):
 python3 bench/bench.py run ~/fewer-bench-rules --tasks M1,M2 --setups claude,fewer,fewer-rules --claude-md
 ```
 
+To measure Claude Code as the VS Code extension and the Agent SDK run it (the message goes in as stream-json, and
+`fewer web` cannot run there, so Fewer's web answers in short apply), add `--sdk` (the workflow's `sdk: yes`): every
+setup starts that way, nothing else differs. Its runs need a folder of their own (setup.json: `sdk: true`).
+
 To measure Fewer's helpers and workflow agents on a cheaper model than the chat's, add the setup
 `fewer-helpers-haiku` beside `fewer-plugin`: the same with `helper_model = haiku` in Fewer's config.
 
