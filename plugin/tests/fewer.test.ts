@@ -1211,6 +1211,48 @@ test("the smaller main chat: off unless Fewer's config says short_report = on, a
   expect(m.runs.length).toBe(1)
 })
 
+test("a background helper's report goes to Fewer's hook with remember = on or learn = on alone too (its notes or programs kept), and reaches the main chat byte for byte as its helper wrote it; with none of the three switches, or Fewer off, the hook is not run", async ($, on) => {
+  mock.clock(on)
+  const files: Files = { '/home/u/.fewer': '', '/home/u/.fewer/config': 'savers.on = 2026-12-04\n' }
+  const m = shortMachine(on, files, SHORT_FEWER)
+  // (Fewer's own hook with remember or learn and no short_report: it keeps, and prints nothing)
+  m.hook = () => shortPrinted('')
+  chat(on)
+  helpers(on, $, () => ({ size: 1000, text: 'x' }))
+  await start($)
+  const report = async (config: string) => {
+    files['/home/u/.fewer/config'] = config
+    const { agentId } = await $.agent.spawn(spawnOf('SK-JOB review a.py and b.py'))
+    return { agentId, r: await $.agent.report(reportOf(SHORT_REVIEWED, agentId) as any) }
+  }
+  // none of the three: the report as it is, Fewer's program not run (not set; set to off; Fewer
+  // turned off; Fewer never set up)
+  const offs = ['savers.on = 2026-12-04\n', 'savers.on = 2026-12-04\nremember = off\nlearn = off # mine\nshort_report = off\n', 'savers.on = 2026-12-04\nsavers.off = 2026-12-05\nremember = on\nlearn = on\n', 'remember = on\nlearn = on\n']
+  // (each report's own helper's id left out)
+  const same = (r: any) => JSON.stringify({ ...r, agentId: undefined })
+  const asIs: string[] = []
+  for (const config of offs) asIs.push(same((await report(config)).r))
+  expect(m.runs).toEqual([])
+  expect(m.looks).toBe(0)
+  // remember alone, learn alone: the hook run with the input of a foreground helper's result, and
+  // the report the same object as with no switch, byte for byte
+  const ons = ['savers.on = 2026-12-04\nremember = on\n', 'savers.on = 2026-12-04\nlearn = ON # mine\n']
+  for (const [i, config] of ons.entries()) {
+    const { agentId, r } = await report(config)
+    expect(r.text).toBe(SHORT_REVIEWED)
+    expect(same(r)).toBe(asIs[0])
+    expect(m.runs.length).toBe(i + 1)
+    expect(m.runs[i]).toEqual({
+      argv: [SHORT_FEWER, 'hook', 'agent-done'],
+      cwd: '/work',
+      input: { hook_event_name: 'PostToolUse', tool_name: 'Agent', transcript_path: SHORT_TRANSCRIPT, cwd: '/work', tool_response: { status: 'completed', agentId, content: [{ type: 'text', text: SHORT_REVIEWED }] } },
+    })
+  }
+  expect(asIs.every((a) => a === asIs[0])).toBe(true)
+  // (nothing written down: the hook gave nothing back, as it does for a report it leaves)
+  expect(m.noted()).toEqual([])
+})
+
 test("the smaller main chat: where Fewer's program is not found, or its hook fails, prints no answer or does not end in time, the report goes on as its helper wrote it", async ($, on) => {
   mock.clock(on)
   const m = shortMachine(on, { '/home/u/.fewer': '', '/home/u/.fewer/config': SHORT_ON }, null)
