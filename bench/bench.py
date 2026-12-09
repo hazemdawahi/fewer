@@ -7,6 +7,11 @@ and checks the answer; a web task's answer counts only when the run read the web
 WebSearch or `fewer web`), not one given from memory. The only difference between the two setups
 is Fewer.
 
+The report says three numbers of every row, beside Claude Code alone's on the same tasks: tokens,
+dollars (at Claude Code's list prices) and time: the wait, by this program's own clock from
+starting Claude Code with the task until it exits with the answer. Each is the median of a
+task's runs; a row of several tasks adds the tasks' medians.
+
   python3 bench/bench.py run WORK [--tasks T1,T3] [--runs 3] [--setups claude,fewer] [--model M]
                                   [--claude-code VERSION]
   python3 bench/bench.py report WORK [WORK...]   (several of one Claude Code version: their runs
@@ -1809,9 +1814,14 @@ def cost(res):
     return (res.get("total_cost_usd") or 0) + sum(h.get("cost_usd") or 0 for h in res.get("_helpers") or [])
 
 
+# (where load's tuples hold the three numbers the report says of every row)
+TOKENS, DOLLARS, SECONDS = 0, 2, 6
+
+
 def load(work):
-    """WORK's runs: (task, setup) -> [(tokens, right, dollars)], every answer checked again here
-    against the project's facts (a fix to the check counts for runs made before it)."""
+    """WORK's runs: (task, setup) -> [(tokens, right, dollars, ...)], every answer checked again
+    here against the project's facts (a fix to the check counts for runs made before it). A run's
+    tokens, dollars and time are at TOKENS, DOLLARS and SECONDS."""
     rd = os.path.join(work, "results")
     if not os.path.isdir(rd):
         die("no results in %s yet: run first" % work)
@@ -1826,47 +1836,94 @@ def load(work):
             right = not res.get("error") and score(t, res, facts) == "right"
             # (whether a web task's run has the record of its calls the web check reads)
             checked = t not in WEB or res.get("_calls") is not None
-            # (and what the run took of the computer: seconds, CPU seconds, the most memory in MB)
+            # (and its time, the wait: _seconds, this program's clock from starting Claude Code with
+            # the task until it exits with the answer, every message of a chat of many, a fewer-old
+            # chat's first message not; None in a result without it. Not Claude Code's own
+            # duration_ms: that leaves out its start and exit (0.5 to 1.6 s of each committed
+            # run), and a chat of many messages keeps only its last message's result.
+            # Then what the run took of the computer: CPU seconds, the most memory in MB)
             got.setdefault((t, s), []).append((tokens(res), right, cost(res), checked, res.get("_compactions"), res.get("_agents"),
                                               res.get("_seconds"), res.get("_cpu_seconds"), res.get("_peak_mb")))
     return got
 
 
-def totals(got, x, field=0):
-    """The sums of each task's medians (field 0: tokens, 2: dollars) with Claude Code alone and
+def median_of(v, field=TOKENS):
+    """The median of one number (TOKENS, DOLLARS, SECONDS) over a row's runs: of the runs that
+    have it (a result without its time has None there), None when none has."""
+    xs = [x[field] for x in v if len(x) > field and x[field] is not None]
+    return statistics.median(xs) if xs else None
+
+
+def summed(got, ts, s, field=TOKENS):
+    """Setup s's medians of one number added up over the tasks ts: None when a task's runs have
+    no such number."""
+    ms = [median_of(got[(t, s)], field) for t in ts]
+    return None if None in ms else sum(ms)
+
+
+def totals(got, x, field=TOKENS):
+    """The sums of each task's medians (TOKENS, DOLLARS or SECONDS) with Claude Code alone and
     with setup x, over the main page's tasks both ran."""
     ts = [t for t in MAIN if got.get((t, x)) and got.get((t, "claude"))]
-    alone = sum(statistics.median(v[field] for v in got[(t, "claude")]) for t in ts)
-    mine = sum(statistics.median(v[field] for v in got[(t, x)]) for t in ts)
-    return alone, mine
+    return summed(got, ts, "claude", field), summed(got, ts, x, field)
+
+
+def usd(x):
+    """Dollars as the report says them: to the cent, a smaller amount to its next digits (a short
+    task on a cheap model costs under a cent); "-" when not known."""
+    return "-" if x is None else "$%.2f" % x if x >= 1 else "$%.3f" % x if x >= 0.01 else "$%.4f" % x
+
+
+def secs(x):
+    """Seconds as the report says them; "-" for runs whose results have no time."""
+    return "-" if x is None else "{:,.0f} s".format(x) if x >= 100 else "%.1f s" % x
+
+
+def less(mine, alone, mark="**"):
+    """How much less than Claude Code alone's a number is, in words ("**43%** less"; more is said
+    as more, not as a negative less); "" when either is not known."""
+    if mine is None or not alone:
+        return ""
+    if mine <= alone:
+        return "%s%d%%%s less" % (mark, round(100 * (1 - mine / alone)), mark)
+    return "%s%d%%%s more" % (mark, round(100 * (mine / alone - 1)), mark)
+
+
+def cell(say, mine, alone=None, bold=False):
+    """A setup's dollars or time (say: usd or secs) and, given Claude Code alone's on the same
+    tasks, how much less it is: "$0.45 (**83%** less)"."""
+    vs = less(mine, alone)
+    return ("**%s**" % say(mine) if bold else say(mine)) + (" (%s)" % vs if vs else "")
 
 
 def old_chats(got):
-    """With old-chat runs: each task's median tokens in each setup there, and the right answers
-    (the task's part of the run: the reopened chat's)."""
+    """With old-chat runs: each task's median tokens, dollars and time in each setup there, and
+    the right answers (the task's part of the run: the reopened chat's)."""
     have = [s for s in SETUPS + OLD_SETUPS if any(s == k[1] for k in got)]
     if not any(s in OLD_SETUPS for s in have):
         return
-    print("\nfewer-old: a chat begun before Fewer was on, reopened with it for the task (it keeps Claude Code's own setup and gets Fewer's hooks):\n")
+    print("\nfewer-old: a chat begun before Fewer was on, reopened with it for the task (it keeps Claude Code's own setup and gets Fewer's hooks); each cell: tokens; dollars; time (medians of the task's runs):\n")
     print("| Task | %s |" % " | ".join(have))
     print("|---|%s" % ("--:|" * len(have)))
     both = [t for t in TASKS if all(got.get((t, s)) for s in have)]
+    three = lambda n, d, w, mark="": "%s%s%s; %s; %s" % (mark, "{:,}".format(int(n)), mark, usd(d), secs(w))
     for t in TASKS:
         if any(got.get((t, s)) for s in have):
-            print("| %s | %s |" % (NAMES[t], " | ".join("{:,}".format(int(statistics.median(x[0] for x in got[(t, s)]))) if got.get((t, s)) else "-" for s in have)))
+            print("| %s | %s |" % (NAMES[t], " | ".join(three(*[median_of(got[(t, s)], i) for i in (TOKENS, DOLLARS, SECONDS)]) if got.get((t, s)) else "-" for s in have)))
     if both:
-        print("| **Tasks every setup ran (%d)** | %s |" % (len(both)," | ".join("**{:,}**".format(int(sum(statistics.median(x[0] for x in got[(t, s)]) for t in both))) for s in have)))
+        print("| **Tasks every setup ran (%d)** | %s |" % (len(both), " | ".join(three(*[summed(got, both, s, i) for i in (TOKENS, DOLLARS, SECONDS)], mark="**") for s in have)))
     print("\nRight answers: %s." % ", ".join("%s %d of %d" % (s, sum(x[1] for t in TASKS for x in got.get((t, s), [])), sum(len(got.get((t, s), [])) for t in TASKS)) for s in have))
 
 
 def long_chats(got):
-    """With long-task runs: each long task's median tokens in each setup, how much fewer than
-    Claude Code alone, the right answers and the median compactions of its runs."""
+    """With long-task runs: each long task's median tokens, dollars and time in each setup, how
+    much less each is than Claude Code alone's, the right answers and the median compactions of
+    its runs."""
     have = [s for s in SETUPS + SHORT_SETUPS + CLEAR_SETUPS + AUTO_SETUPS + PLUGIN_SETUPS if any(k[1] == s and k[0] in LONG for k in got)]
     ts = [t for t in LONG if any(got.get((t, s)) for s in have)]
     if not ts:
         return
-    print("\nThe long tasks (the workday, L3, is the main page's long chat); fewer-short: Fewer with Claude Code's autoCompactWindow at %s; fewer-clear: Fewer, with /clear typed before each new task of the workday; fewer-auto: Fewer's plugin clears long chats itself, nothing typed:\n" % "{:,}".format(SHORT_WINDOW))
+    print("\nThe long tasks (the workday, L3, is the main page's long chat); fewer-short: Fewer with Claude Code's autoCompactWindow at %s; fewer-clear: Fewer, with /clear typed before each new task of the workday; fewer-auto: Fewer's plugin clears long chats itself, nothing typed; each cell: tokens; dollars; time (medians of the task's runs); right answers; compactions:\n" % "{:,}".format(SHORT_WINDOW))
     print("| Task | %s |" % " | ".join(have))
     print("|---|%s" % ("--:|" * len(have)))
     for t in ts:
@@ -1883,23 +1940,26 @@ def long_chats(got):
             gaps = [c["min_gap"] for c in comp if c.get("min_gap") is not None]
             said = "compacted %g times%s%s" % (statistics.median(c["n"] for c in comp), ", at least %d replies apart" % min(gaps) if gaps else "",
                                                ", THRASHING" if any(c.get("thrash") or (c.get("min_gap") is not None and c["min_gap"] < 5) for c in comp) else "") if comp else "compactions unknown"
-            cells.append("%s%s; %d of %d right; %s" % ("{:,}".format(int(m)), "" if s == "claude" or not mb else " (**%d%%** fewer)" % round(100 * (1 - m / mb)),
-                                                       sum(x[1] for x in v), len(v), said))
+            # (the dollars and the time beside Claude Code alone's, as the tokens are)
+            alone = lambda i: median_of(base, i) if base and s != "claude" else None
+            cells.append("%s%s; %s; %s; %d of %d right; %s" % ("{:,}".format(int(m)), "" if s == "claude" or not mb else " (**%d%%** fewer)" % round(100 * (1 - m / mb)),
+                                                               cell(usd, median_of(v, DOLLARS), alone(DOLLARS)), cell(secs, median_of(v, SECONDS), alone(SECONDS)),
+                                                               sum(x[1] for x in v), len(v), said))
         print("| %s | %s |" % (NAMES[t], " | ".join(cells)))
 
 
 def many_helpers(got):
-    """With M1 or M2 runs: each setup's median tokens (every helper's and agent's in them) and how
-    much fewer than Claude Code alone, the helpers' share of them, how many agents ran and the
+    """With M1 or M2 runs: each setup's median tokens (every helper's and agent's in them), dollars
+    and time, and how much less each is than Claude Code alone's, the helpers' share of the tokens, how many agents ran and the
     most at once (medians of the runs: ? when the runs' chats were not found), the right answers,
     M2's runs that ran no workflow (a Claude Code without the Workflow tool, or it not used) and
     the runs of either that ran no helpers at all (Claude did the work itself)."""
     ts = [t for t in MULTI + LONG_AGENTS + HELPER_KINDS if any(k[0] == t for k in got)]
     if not ts:
         return
-    print("\nMany helpers at once (not in the main page's numbers): each helper's and agent's tokens are in the task's; helpers' share: theirs of those; agents: subagents, workflow agents (Fewer's workflow runs' too) and Fewer's own helper runs:\n")
-    print("| Task | Setup | Tokens | Helpers' share | Agents | Most at once | Right | Time | CPU | Most memory |")
-    print("|---|---|--:|--:|--:|--:|--:|--:|--:|--:|")
+    print("\nMany helpers at once (not in the main page's numbers): each helper's and agent's tokens are in the task's; helpers' share: theirs of those; agents: subagents, workflow agents (Fewer's workflow runs' too) and Fewer's own helper runs; tokens, dollars and time: medians of the task's runs:\n")
+    print("| Task | Setup | Tokens | Dollars | Helpers' share | Agents | Most at once | Right | Time | CPU | Most memory |")
+    print("|---|---|--:|--:|--:|--:|--:|--:|--:|--:|--:|")
     med = lambda xs: "?" if not xs else "%g" % statistics.median(xs)
     # (what the runs took of the computer, medians: "-" for runs made before it was recorded, and
     # on a system that has no such count: CPU on Windows, memory off Linux)
@@ -1918,18 +1978,20 @@ def many_helpers(got):
             said = ("; %d ran no workflow" % bare if bare else "") + ("; %d ran no helpers" % alone if alone else "")
             # (more than alone: said as more, not as negative fewer)
             vs = "" if s == "claude" or not mb else " (**%d%%** fewer)" % round(100 * (1 - m / mb)) if m <= mb else " (**%d%%** more)" % round(100 * (m / mb - 1))
-            print("| %s | %s | %s%s | %s | %s | %s | %d of %d%s | %s | %s | %s |" % (NAMES[t], s, "{:,}".format(int(m)), vs,
+            # (the dollars and the time beside Claude Code alone's, as the tokens are)
+            alone_of = lambda i: median_of(base, i) if base and s != "claude" else None
+            print("| %s | %s | %s%s | %s | %s | %s | %s | %d of %d%s | %s | %s | %s |" % (NAMES[t], s, "{:,}".format(int(m)), vs, cell(usd, median_of(v, DOLLARS), alone_of(DOLLARS)),
                                                              share + ("%" if share != "?" else ""), med([a["n"] for a in ags]),
                                                              med([a["most_at_once"] for a in ags if a.get("most_at_once") is not None]),
-                                                             sum(x[1] for x in v), len(v), said, took(v, 6, " s"), took(v, 7, " s"), took(v, 8, " MB")))
+                                                             sum(x[1] for x in v), len(v), said, cell(secs, median_of(v, SECONDS), alone_of(SECONDS)), took(v, 7, " s"), took(v, 8, " MB")))
     unc = sum(1 for k, v in got.items() if k[0] in MULTI for x in v if isinstance(x[5], dict) and x[5].get("uncounted"))
     if unc:
         print("\n%d runs had agents' replies their result's modelUsage left out: added to their tokens." % unc)
 
 
 def report(*works):
-    """Each task's median tokens with Claude Code alone and with Fewer, the dollars, and how many
-    answers were right; given several WORK folders (rounds, systems), all their runs together,
+    """Each task's median tokens, dollars and time with Claude Code alone and with Fewer, and how
+    many answers were right; given several WORK folders (rounds, systems), all their runs together,
     and each folder's own result (the range). Folders made with different Claude Code versions
     are not added together: each version's runs are reported on their own (a folder from before
     setup.json named it, bench.py before 1.1.0, is of a version not known: not added to another's)."""
@@ -1947,8 +2009,8 @@ def report(*works):
         for k, v in g.items():
             got.setdefault(k, []).extend(v)
     if any(got.get((t, "claude")) and got.get((t, "fewer")) for t in MAIN):
-        print("\n| Task | Claude Code alone | With Fewer | Fewer tokens |")
-        print("|---|--:|--:|--:|")
+        print("\n| Task | Claude Code alone | With Fewer | Fewer tokens | Dollars alone | With Fewer | Time alone | With Fewer |")
+        print("|---|--:|--:|--:|--:|--:|--:|--:|")
     right = [0, 0]
     count = [0, 0]
     for t in MAIN:
@@ -1959,38 +2021,51 @@ def report(*works):
         for i, side in enumerate((a, f)):
             right[i] += sum(x[1] for x in side)
             count[i] += len(side)
-        print("| %s | %s | %s | **%d%%** |" % (NAMES[t], "{:,}".format(int(ma)), "{:,}".format(int(mf)), round(100 * (1 - mf / ma))))
+        da, sa = median_of(a, DOLLARS), median_of(a, SECONDS)
+        print("| %s | %s | %s | **%d%%** | %s | %s | %s | %s |" % (NAMES[t], "{:,}".format(int(ma)), "{:,}".format(int(mf)), round(100 * (1 - mf / ma)),
+                                                               usd(da), cell(usd, median_of(f, DOLLARS), da), secs(sa), cell(secs, median_of(f, SECONDS), sa)))
     ta, tf = totals(got, "fewer")
     if ta:
-        print("| **All tasks** | **%s** | **%s** | **%d%%** |" % ("{:,}".format(int(ta)), "{:,}".format(int(tf)), round(100 * (1 - tf / ta))))
-        da, df = totals(got, "fewer", 2)
+        da, df = totals(got, "fewer", DOLLARS)
+        sa, sf = totals(got, "fewer", SECONDS)
+        print("| **All tasks** | **%s** | **%s** | **%d%%** | **%s** | %s | **%s** | %s |" % ("{:,}".format(int(ta)), "{:,}".format(int(tf)), round(100 * (1 - tf / ta)),
+                                                                                usd(da), cell(usd, df, da, True), secs(sa), cell(secs, sf, sa, True)))
         runs = max(count[0], count[1]) // max(1, len([t for t in MAIN if got.get((t, "fewer")) and got.get((t, "claude"))]))
-        print("\nMedians of each task's %d runs. Right answers: %d of %d with Claude Code alone, %d of %d with Fewer." % (runs, right[0], count[0], right[1], count[1]))
+        print("\nMedians of each task's %d runs: its tokens, its dollars and its time, each on its own; All tasks adds the tasks' medians. Right answers: %d of %d with Claude Code alone, %d of %d with Fewer." % (runs, right[0], count[0], right[1], count[1]))
         blind = sum(1 for (t, s), v in got.items() if s in ("claude", "fewer") for x in v if not x[3])
         if blind:
             print("%d web runs have no record of their calls (made without a login token, or before the record): whether they read the web is not checked." % blind)
         if da:
             print("Dollars at Claude Code's list prices, all tasks: $%.2f alone, $%.2f with Fewer (%d%% less)." % (da, df, round(100 * (1 - df / da))))
+        if sa and sf:
+            print("Time, all tasks: %s alone, %s with Fewer (%s): the wait, by bench.py's own clock from starting Claude Code with the task until it exits with the answer." % (secs(sa), secs(sf), less(sf, sa, "")))
+        else:
+            print("Time: not in these runs' results.")
         if len(each) > 1:
             parts = []
             for w, g in each:
                 a1, f1 = totals(g, "fewer")
                 if a1:
-                    parts.append("%s %d%%" % (os.path.basename(os.path.normpath(w)), round(100 * (1 - f1 / a1))))
-            print("Each folder on its own: %s." % ", ".join(parts))
+                    # (and its dollars and time: the time is a machine's, so each folder's says most)
+                    more = ", ".join("%s %s" % (word, less(*reversed(totals(g, "fewer", i)), "")) for word, i in (("dollars", DOLLARS), ("time", SECONDS)) if less(*reversed(totals(g, "fewer", i))))
+                    parts.append("%s %d%%%s" % (os.path.basename(os.path.normpath(w)), round(100 * (1 - f1 / a1)), " (%s)" % more if more else ""))
+            print("Each folder on its own, fewer tokens: %s." % ", ".join(parts))
     # (with runs of the other tools: each setup against Claude Code alone on the tasks both ran)
     compared = [x for x in ("fewer",) + OTHER_SETUPS if any(got.get((t, x)) and got.get((t, "claude")) for t in MAIN)]
     if any(x in OTHERS for x in compared):
-        print("\n| Setup | Tokens | Claude Code alone, same tasks | Fewer tokens | Dollars | Alone, same tasks | Right answers |")
-        print("|---|--:|--:|--:|--:|--:|--:|")
+        print("\n| Setup | Tokens | Claude Code alone, same tasks | Fewer tokens | Dollars | Alone, same tasks | Time | Alone, same tasks | Right answers |")
+        print("|---|--:|--:|--:|--:|--:|--:|--:|--:|")
         for x in compared:
             alone, mine = totals(got, x)
-            da, dx = totals(got, x, 2)
+            da, dx = totals(got, x, DOLLARS)
+            sa, sx = totals(got, x, SECONDS)
             ts = [t for t in MAIN if got.get((t, x)) and got.get((t, "claude"))]
             ok, n = sum(sum(v[1] for v in got[(t, x)]) for t in ts), sum(len(got[(t, x)]) for t in ts)
-            print("| %s | %s | %s | **%d%%** | $%.2f | $%.2f | %d of %d |" % ("Fewer" if x == "fewer" else OTHERS[x], "{:,}".format(int(mine)), "{:,}".format(int(alone)),
-                                                                        round(100 * (1 - mine / alone)) if alone else 0, dx, da, ok, n))
-        print("\nSums of each task's medians, over the tasks each setup ran; each tool on its defaults, loaded for its runs only.")
+            # (more tokens than alone: said as more, as the dollars and the time are, not as a negative fewer)
+            fewer_tokens = "**0%**" if not alone else "**%d%%**" % round(100 * (1 - mine / alone)) if mine <= alone else "**%d%%** more" % round(100 * (mine / alone - 1))
+            print("| %s | %s | %s | %s | %s | %s | %s | %s | %d of %d |" % ("Fewer" if x == "fewer" else OTHERS[x], "{:,}".format(int(mine)), "{:,}".format(int(alone)),
+                                                                     fewer_tokens, cell(usd, dx, da), usd(da), cell(secs, sx, sa), secs(sa), ok, n))
+        print("\nSums of each task's medians (tokens, dollars and time, each on its own), over the tasks each setup ran; each tool on its defaults, loaded for its runs only.")
     old_chats(got)
     long_chats(got)
     many_helpers(got)
