@@ -44,19 +44,20 @@ on:
           - key
           - token
         default: key
-  # (TEMPORARY, taken out again in the next commit: the free oracle step started by a push of
+  # (TEMPORARY, taken out again in the next commit: the free wiring check started by a push of
   # rel13-j's marker file, since a run by hand needs the file on the default branch first; a run
-  # started so is the oracle and nothing else: the trial job, the one a login can reach, runs by
-  # hand only)
+  # started so is the wiring check and nothing else: the plan and the trials, the only job a login
+  # can reach, run by hand only)
   push:
     branches:
       - rel13-j
     paths:
-      - bench/skb/oracle.trigger
+      - bench/skb/wiring.trigger
 permissions:
   contents: read
 jobs:
   plan:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
@@ -65,14 +66,14 @@ jobs:
       - name: The inputs and the trials
         id: plan
         env:
-          SKB_STEP: ${{ github.event_name == 'workflow_dispatch' && inputs.step || 'oracle' }}
-          SKB_EFFORT: ${{ inputs.effort || 'low' }}
-          SKB_MODEL: ${{ inputs.model || 'claude-sonnet-5' }}
+          SKB_STEP: ${{ inputs.step }}
+          SKB_EFFORT: ${{ inputs.effort }}
+          SKB_MODEL: ${{ inputs.model }}
           SKB_TASKS: ${{ inputs.tasks }}
-          SKB_LOGIN: ${{ inputs.login || 'key' }}
+          SKB_LOGIN: ${{ inputs.login }}
         run: python3 bench/skb/plan.py >>"$GITHUB_OUTPUT"
       - name: Build Fewer (Linux, static, as the release builds it)
-        if: github.event_name == 'workflow_dispatch' && inputs.step != 'oracle'
+        if: inputs.step != 'oracle'
         run: |
           sudo apt-get update && sudo apt-get install -y musl-tools
           rustup target add x86_64-unknown-linux-musl
@@ -82,35 +83,39 @@ jobs:
           cp target/x86_64-unknown-linux-musl/release/fewer-pack search/target/x86_64-unknown-linux-musl/release/fewer "$RUNNER_TEMP/fewer-bin/"
           "$RUNNER_TEMP/fewer-bin/fewer" --version
       - uses: actions/upload-artifact@v4
-        if: github.event_name == 'workflow_dispatch' && inputs.step != 'oracle'
+        if: inputs.step != 'oracle'
         with:
           name: fewer-bin
           path: ${{ runner.temp }}/fewer-bin
-  oracle-by-push:
-    # (TEMPORARY, with the push above: the oracle's trials, no login named anywhere in the job)
-    needs: plan
+  wiring-by-push:
+    # (TEMPORARY, with the push above: bench/skb/wiring.py, one task's Fewer side against a
+    # made-up API on the runner; no login named anywhere in the job)
     if: github.event_name == 'push'
-    strategy:
-      fail-fast: false
-      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
-    name: ${{ matrix.task }} ${{ matrix.side }} ${{ matrix.run }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 240
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
+      - name: Build Fewer (Linux, static, as the release builds it)
+        run: |
+          sudo apt-get update && sudo apt-get install -y musl-tools
+          rustup target add x86_64-unknown-linux-musl
+          cargo build --release --locked --target x86_64-unknown-linux-musl
+          (cd search && cargo build --release --locked --target x86_64-unknown-linux-musl)
+          mkdir -p "$RUNNER_TEMP/fewer-bin"
+          cp target/x86_64-unknown-linux-musl/release/fewer-pack search/target/x86_64-unknown-linux-musl/release/fewer "$RUNNER_TEMP/fewer-bin/"
+          "$RUNNER_TEMP/fewer-bin/fewer" --version
       - name: uv
         run: |
           curl -LsSf https://astral.sh/uv/install.sh | sh
           echo "$HOME/.local/bin" >>"$GITHUB_PATH"
-      - name: SkillsBench, ${{ matrix.task }}, the oracle
+      - name: The wiring check
         env:
-          SKB_TASK: ${{ matrix.task }}
-          SKB_STEP: oracle
-        run: bash bench/skb/run.sh oracle "$SKB_TASK" 1
+          FEWER_BIN: ${{ runner.temp }}/fewer-bin
+        run: python3 bench/skb/wiring.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: skb-${{ matrix.task }}-oracle-1
+          name: skb-wiring
           path: ${{ runner.temp }}/skb/out
   trial:
     needs: plan
@@ -195,7 +200,7 @@ jobs:
           name: skb-${{ matrix.task }}-${{ matrix.side }}-${{ matrix.run }}
           path: ${{ runner.temp }}/skb/out
   report:
-    needs: [plan, oracle-by-push, trial]
+    needs: [plan, trial]
     if: always() && needs.plan.result == 'success'
     runs-on: ubuntu-24.04
     steps:
