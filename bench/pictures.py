@@ -279,7 +279,7 @@ def rng(vals, suffix="%"):
 
 
 def slurp(path, as_json=False):
-    with open(path) as fh:
+    with open(path, encoding="utf-8") as fh:
         return json.load(fh) if as_json else fh.read()
 
 
@@ -958,11 +958,11 @@ def main(argv):
         if old != text:
             differs.append(path)
             if not check:
-                with open(path, "w") as fh:
+                with open(path, "w", encoding="utf-8", newline="\n") as fh:
                     fh.write(text)
     for m in msgs:
         print(m)
-    rel = lambda p: os.path.relpath(p, root)
+    rel = lambda p: os.path.relpath(p, root).replace(os.sep, "/")
     site = os.path.join(root, "site", "build.py")
     site_args = [sys.executable, site, "--results", results, "--root", root]
     if check:

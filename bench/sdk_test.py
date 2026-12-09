@@ -52,9 +52,10 @@ class Sdk(unittest.TestCase):
 
     def test_runs_named_apart(self):
         with tempfile.TemporaryDirectory() as d:
-            fake = os.path.join(d, "claude")
+            # (on Windows a claude.cmd, as bench.py's stub() makes: a script with a #! line does not run there)
+            fake = os.path.join(d, "claude.cmd" if os.name == "nt" else "claude")
             with open(fake, "w") as f:
-                f.write("#!/bin/sh\necho 2.1.332\n")
+                f.write("@echo 2.1.332\n" if os.name == "nt" else "#!/bin/sh\necho 2.1.332\n")
             os.chmod(fake, 0o755)
             plain, sdk = os.path.join(d, "plain"), os.path.join(d, "sdk")
             os.makedirs(plain)
