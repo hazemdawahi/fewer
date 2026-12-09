@@ -493,6 +493,49 @@ fn the_claude_md_switch_by_its_command() {
 }
 
 #[test]
+fn the_helper_window_line_by_the_config() {
+    // `helper_window = N` in the store's config, end to end: install writes fewer-worker's file
+    // with `autoCompactWindow: N`, the last of its front matter (after helper_model's line), and
+    // nothing else changes; `fewer on` brings a worker's file written before the line to it; a
+    // value it does not take writes no line and is said once; with no line the three agents' files
+    // are byte for byte an install's without it; uninstall takes them out
+    let c = Case::new("helper-window");
+    let claude = c.base.join("claude");
+    let agents = claude.join("agents");
+    let cmd = |args: &[&str]| c.cmd(args).env("FEWER_CLAUDE_DIR", &claude).output().unwrap();
+    let flat = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ");
+    let files = || ["fewer-lean.md", "fewer-lean-workflow.md", "fewer-worker.md"].map(|n| fs::read_to_string(agents.join(n)).unwrap());
+    let config = c.home.join("config");
+    fs::create_dir_all(&c.home).unwrap();
+    fs::write(&config, "dna = off\n").unwrap();
+    ok(&cmd(&["install", "claude", "--yes"]));
+    let plain = files();
+    assert!(plain.iter().all(|t| !t.contains("autoCompactWindow")), "{}", plain[2]);
+    ok(&cmd(&["uninstall", "claude", "--yes"]));
+    assert!(!agents.join("fewer-worker.md").exists());
+    // set before the install, beside helper_model: the worker's file alone gains both lines
+    fs::write(&config, "dna = off\nhelper_model = haiku\nhelper_window = 150000\n").unwrap();
+    ok(&cmd(&["install", "claude", "--yes"]));
+    let with = files();
+    assert_eq!((&with[0], &with[1]), (&plain[0], &plain[1]));
+    assert!(with[2].contains("\ntools: Bash, Read, Edit, Write\nomitClaudeMd: true\nmodel: haiku\nautoCompactWindow: 150000\n---\n"), "{}", with[2]);
+    assert_eq!(with[2].replacen("model: haiku\nautoCompactWindow: 150000\n", "", 1), plain[2]);
+    // a worker's file as an install from before the line wrote it: `fewer on` brings it to the line
+    fs::write(agents.join("fewer-worker.md"), &plain[2]).unwrap();
+    ok(&cmd(&["on"]));
+    assert_eq!(files(), with);
+    // a value it does not take: no line (the files as without the switch), said once
+    let config_now = fs::read_to_string(&config).unwrap().replace("helper_model = haiku\n", "").replace("helper_window = 150000", "helper_window = 100k");
+    fs::write(&config, config_now).unwrap();
+    let out = ok(&cmd(&["on"]));
+    assert_eq!(flat(&out).matches("`helper_window = 100k` is not a whole number of tokens of 100000 or more, so fewer-worker's file gets no compaction point (autoCompactWindow) of its own.").count(), 1, "{out}");
+    assert_eq!(files(), plain);
+    ok(&cmd(&["uninstall", "claude", "--yes"]));
+    assert!(!agents.join("fewer-worker.md").exists());
+    c.done();
+}
+
+#[test]
 fn autoclear_by_its_command() {
     // `fewer autoclear [on|off]` (1.2.17): the line set in the store's config, every other line
     // kept; with it on, what it still needs (Fewer's plugin in Claude Code's list, Fewer on); a
