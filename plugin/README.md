@@ -71,6 +71,8 @@ helpers you stop are left alone.
 And when Claude starts several helpers in the background at once, the plugin holds their reports
 until the last one is done and hands them over in one message, each as its helper wrote it, so
 the main chat reads its whole chat once instead of once a helper.
+With `short_report = on` in Fewer's config (off by default), a background helper's report comes
+without the notes Fewer kept on each file it read: `fewer notes KEY` prints them, word for word.
 
 ## Elephant memory for agents (on unless you turn it off)
 
