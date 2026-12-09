@@ -24,13 +24,19 @@ stand-in on PATH, which prints a stand-in install script (or fails as curl does 
   not count; a compaction takes the size away (the mod's 30-second look), /clear at once, and the
   next reply brings its own; each change asks for a redraw; a resumed chat (--continue) shows its
   size before its first reply; with Fewer off, no line whatever the size;
-- fresh chats after background work (1.3), in such a session with `autoclear = on` and a chat
-  that re-reads 90,000 tokens a reply: while a command its reply started in the background runs,
+- fresh chats after background work (1.3), in such a session with `autoclear = on`, `busy = off`
+  and a chat that re-reads 90,000 tokens a reply: while a command its reply started in the background runs,
   the next message stays in the chat; once the command has ended and Claude Code's notification
   of it is in the chat, the next message goes to a fresh chat (its request holds nothing of the
   chat before); the same when the command ended while Claude was still working; and once a
   monitor was stopped at its time limit, of which no notification comes (Claude Code no longer
   lists it at the next reply's end);
+- the fresh chat while work runs (1.3, the default: no `busy` line), in such a session: a reply
+  read 90,000 tokens while a command and a helper started in the background run; the next message
+  goes to a fresh chat holding nothing of the chat before, told of both; its first request read
+  120,000 tokens, so the next message typed there stays; the command's end comes into it; then the
+  next message goes to a second fresh chat told of the helper alone, whose report comes into that
+  one; the plugin's log has each fresh chat's sizes;
 - the small chat while work runs (1.3), in such a session with `busy = compact`: a reply that read
   160,000 tokens started a command in the background, and right after it the plugin's /compact
   compacts the chat (Claude Code's own summary, the made-up API's); the command goes on, its
@@ -314,6 +320,22 @@ class Api(http.server.BaseHTTPRequestHandler):
             agent = "Agent" if "Agent" in [t.get("name") for t in req.get("tools") or []] else "Task"
             # (an id as the API makes them: Claude Code refuses ids it keeps for its own calls)
             block = dict(type="tool_use", id="toolu_01SizeCheckHelperCall000001", name=agent, input=dict(description="a helper", prompt="HELPER-TASK SIZE=%d: say ok" % HELPER_SIZE, subagent_type="general-purpose", run_in_background=False))
+            stop = "tool_use"
+        elif "FRESH-HELPER-JOB" in said[0]:
+            # (the fresh chat while work runs: the background helper's own chat runs a command that
+            # ends once the file WORK/gate-fresh-h is there, then reports)
+            if "tool_result" not in last:
+                wait = "while [ ! -f '%s' ]; do sleep 0.2; done; echo the-gate-is-there" % os.path.join(WORK, "gate-fresh-h")
+                block = dict(type="tool_use", id="toolu_01FreshCheckHelperWait%05d" % len(REQS), name="Bash", input=dict(command=wait, description="wait for the gate"))
+                stop = "tool_use"
+            else:
+                block = dict(type="text", text="FRESH-HELPER-REPORT: the job is done")
+        elif "FRESH-AGENT" in last and ("agent", "fresh") not in BG_SENT and {"Agent", "Task"} & set(t.get("name") for t in req.get("tools") or []):
+            # (FRESH-AGENT in the newest message, which may hold the last tool's result too: the
+            # reply starts a helper in the background, once)
+            BG_SENT.add(("agent", "fresh"))
+            agent = "Agent" if "Agent" in [t.get("name") for t in req.get("tools") or []] else "Task"
+            block = dict(type="tool_use", id="toolu_01FreshCheckAgentCall%06d" % len(REQS), name=agent, input=dict(description="the check's helper", prompt="FRESH-HELPER-JOB: wait for the gate, then report", subagent_type="general-purpose", run_in_background=True))
             stop = "tool_use"
         elif "Web page content:" in last and not req.get("tools"):
             # (WebFetch's small model, asked about the page WebFetch read: its answer is the
@@ -731,14 +753,15 @@ code, err = c.close()
 ok(code == 0 and done == "success" and not [t for t in got if "Fewer" in t or "/clear" in t], "Fewer off: no line at 180K tokens a reply: %r %d %r" % (got, code, err[-300:]))
 
 # ---------------------------------------------------------------------------- fresh chats after background work
-# (1.3; the session as the VS Code extension runs it) With autoclear on and a chat that re-reads
-# 90,000 tokens a reply: a message stays in the chat while a command the reply started in the
-# background still runs; once it has ended and Claude Code's notification of it is in the chat,
-# the next message goes to a fresh chat. The same when it ended while Claude was still working.
+# (1.3; the session as the VS Code extension runs it) With autoclear on, `busy = off`, and a chat
+# that re-reads 90,000 tokens a reply: a message stays in the chat while a command the reply
+# started in the background still runs; once it has ended and Claude Code's notification of it is
+# in the chat, the next message goes to a fresh chat. The same when it ended while Claude was still
+# working. (`busy = off`: by default a message goes to a fresh chat while work runs too, below)
 auto_store = os.path.join(WORK, "auto-store")
 write_line(auto_store, SAVED)
 with open(os.path.join(auto_store, "config"), "w") as f:
-    f.write("autoclear = on\n")
+    f.write("autoclear = on\nbusy = off\n")
 
 
 def user_texts(req):
@@ -842,6 +865,103 @@ text, bad = problems(debug)
 # (the plugin's own /clear and its sending the message again do not run its own hooks: no fault)
 bad = [l for l in bad if "skipped: re-entry (the plugin's own code raised it" not in l]
 ok(code == 0 and not bad, "fresh chats after background work: the session ended well, no error of the plugin in its debug log: %d %r %r" % (code, bad[:5], err[-300:]))
+
+# ---------------------------------------------------------------------------- the fresh chat while work runs
+# (1.3, the default: no `busy` line; the session as the VS Code extension runs it) A reply read
+# 90,000 tokens while a command and a helper the chat started in the background still run: the
+# next message goes to a fresh chat, whose first request holds nothing of the chat before and the
+# plugin's lines naming both. That request read 120,000 tokens (as a long carry-over would), so the
+# next message typed there stays (one fresh chat after another, none). The command's end comes into
+# the fresh chat; then, that message answered with a reply of 90,000 tokens, the next goes to a
+# second fresh chat, told of the helper alone (Claude Code still lists it there, and the plugin
+# still counts it), and the helper's report comes into that one
+fresh_store = os.path.join(WORK, "fresh-store")
+write_line(fresh_store, SAVED)
+with open(os.path.join(fresh_store, "config"), "w") as f:
+    f.write("savers.on = 2026-12-04\n")
+FRESH_OLD = "PLUGIN-CHECK-FRESH-OLD"
+
+
+def took(mark):
+    """The main chat's request that took a message holding `mark` (the first with tools whose newest
+    message holds it); None while none came."""
+    for req in REQS:
+        texts = user_texts(req)
+        if req.get("tools") and texts and mark in texts[-1]:
+            return req
+    return None
+
+
+def sent(c, text, mark, seconds=90):
+    """Sends a prompt and waits until a request took it, then until no turn has ended for 3 seconds:
+    that request's messages, as text ('' if none came)."""
+    c.send(dict(type="user", message=dict(role="user", content=[dict(type="text", text=text)])))
+    end = time.time() + seconds
+    while took(mark) is None and time.time() < end:
+        c.wait(lambda j: j.get("type") == "result", 1)
+    calm(c)
+    return json.dumps(took(mark) or "")
+
+
+def told(req_text):
+    """The plugin's lines in a fresh chat's first request: the kinds of the work it names."""
+    m = re.search(r"Fewer: this fresh chat goes on from a longer one[^\"]*", req_text)
+    return sorted(re.findall(r"\\n- (\w+) ", m.group(0))) if m else None
+
+
+debug = os.path.join(WORK, "debug-fresh.txt")
+c = Chat(PLUG, cenv(FEWER_HOME=fresh_store), debug)
+c.until("session.start", 1)
+first = len(REQS)
+started = [c.prompt("%s BG-COMMAND GATE=gate-fresh-c SIZE=50000: start the command" % FRESH_OLD, "turn.complete"),
+           c.prompt("%s FRESH-AGENT SIZE=90000: start the helper" % FRESH_OLD, "turn.complete")]
+calm(c)
+moved = sent(c, "PLUGIN-CHECK-FRESH MOVE-FRESH SIZE=120000: now tell me about the parser module please", "MOVE-FRESH")
+ok(started == ["success", "success"] and moved and FRESH_OLD not in moved and told(moved) == ["shell", "subagent"] and not notices(first),
+   "the fresh chat while work runs (the default): from 90K a reply, with a command and a helper running, the next message goes to a fresh chat that holds nothing of the chat before and is told of both: %r %r %r" % (started, told(moved), sorted(notices(first))))
+stayed = sent(c, "PLUGIN-CHECK-FRESH STAY-FRESH SIZE=90000: say what the parser module does", "STAY-FRESH")
+ok("MOVE-FRESH" in stayed, "the fresh chat while work runs: its first request read 120K, and the next message typed there stays in it (one fresh chat after another, none): %r" % ("MOVE-FRESH" in stayed,))
+# the command ends: its notification comes into the fresh chat
+mark = len(REQS)
+with open(os.path.join(WORK, "gate-fresh-c"), "w"):
+    pass
+end = time.time() + 60
+while not notices(mark) and time.time() < end:
+    c.wait(lambda j: j.get("type") == "result", 1)
+calm(c)
+ended = [json.dumps(r.get("messages")) for r in REQS[mark:] if "<task-notification>" in json.dumps(user_texts(r)[-1:]) and "FRESH-HELPER-JOB" not in json.dumps(user_texts(r)[:1])]
+ok(len(notices(mark)) == 1 and ended and "MOVE-FRESH" in ended[0] and FRESH_OLD not in ended[0], "the fresh chat while work runs: the command's end came into the fresh chat: %r %r" % (sorted(notices(mark)), [("MOVE-FRESH" in t, FRESH_OLD in t) for t in ended]))
+# the helper still runs: the next message, after a reply of 90K, goes to a second fresh chat told of it alone
+again = sent(c, "PLUGIN-CHECK-FRESH AGAIN-FRESH SIZE=20000: now look at the lexer module please", "AGAIN-FRESH")
+ok(again and "MOVE-FRESH" not in again and FRESH_OLD not in again and told(again) == ["subagent"], "the fresh chat while work runs: with the helper still running, the next message goes to a second fresh chat, told of the helper alone: %r" % (told(again),))
+# the helper ends: its report comes into the second fresh chat
+mark = len(REQS)
+with open(os.path.join(WORK, "gate-fresh-h"), "w"):
+    pass
+end = time.time() + 90
+reports = []
+while not reports and time.time() < end:
+    c.wait(lambda j: j.get("type") == "result", 1)
+    reports = [json.dumps(r.get("messages")) for r in REQS[mark:] if r.get("tools") and "FRESH-HELPER-REPORT" in json.dumps(user_texts(r))]
+calm(c)
+ok(reports and "AGAIN-FRESH" in reports[0] and "MOVE-FRESH" not in reports[0] and FRESH_OLD not in reports[0], "the fresh chat while work runs: the helper's report came into the second fresh chat: %r" % ([("AGAIN-FRESH" in t, "MOVE-FRESH" in t) for t in reports],))
+try:
+    log = [n.get("what") for n in json.load(open(os.path.join(fresh_store, "plugin-log.json"))) if n.get("what", "").startswith("busy ")]
+except (OSError, ValueError):
+    log = []
+ok(log == ["busy fresh: 90000 tokens a reply before, 120000 after", "busy fresh: 90000 tokens a reply before, 20000 after"], "the fresh chat while work runs: the plugin's log has each fresh chat's sizes before and after: %r" % log)
+with open(os.path.join(WORK, "fresh-requests.jsonl"), "w") as f:
+    for i, req in enumerate(REQS[first:]):
+        f.write(json.dumps(dict(request=first + i, agent=bool(user_texts(req)) and "FRESH-HELPER-JOB" in user_texts(req)[0], messages=req.get("messages"))) + "\n")
+try:
+    code, err = c.close()
+except subprocess.TimeoutExpired:
+    c.p.kill()
+    c.timer.cancel()
+    code, err = -9, "the session did not end within 60 seconds of its input closing"
+text, bad = problems(debug)
+bad = [l for l in bad if "skipped: re-entry (the plugin's own code raised it" not in l]
+ok(code == 0 and not bad, "the fresh chat while work runs: the session ended well, no error of the plugin in its debug log: %d %r %r" % (code, bad[:5], err[-300:]))
 
 # ---------------------------------------------------------------------------- the small chat while work runs
 # (1.3; `busy = compact`; the session as the VS Code extension runs it) A reply that read 160,000

@@ -2842,8 +2842,9 @@ usage: fewer autoclear [on|off]
   autoclear off   long chats stay as they are: /clear when you start your next task
 Every reply of a chat reads the whole chat again, so a long chat costs the most. Left in the chat:
 a short reply (under 4 words, such as \"yes\"), a slash command, a message with a picture or an
-@file, one sent while Claude works, and any message while work the chat started in the background
-still runs (once it has all ended, the next message goes to a fresh chat). Fewer keeps
+@file, and one sent while Claude works. While work the chat started in the background still runs,
+the message goes to a fresh chat too, told of each task still running, which reports there when
+it ends (`busy = off` in the config keeps it in the chat until the work has ended). Fewer keeps
 the chat before word for word: its history and search tools find anything in it. It needs Fewer's
 plugin in Claude Code (/plugin marketplace add hazemdawahi/fewer, then /plugin install
 fewer@fewer). It sets autoclear in the store's config (FEWER_HOME's, default ~/.fewer/config).";
