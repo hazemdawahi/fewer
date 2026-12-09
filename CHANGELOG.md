@@ -10,6 +10,13 @@
   its result in the chat, your next message goes to a fresh chat as any other. A command you
   moved to the background yourself counts too; work whose end cannot be told keeps the chat
   where it is, as before.
+- New, opt-in: `fewer threads off`. With Claude Code's message threads on, only a chat's newest
+  message is sent after its first request, and Anthropic's API then refuses to leave old tool
+  outputs out of a long chat. `fewer threads off` writes `CLAUDE_CODE_TETHER_LIVE=0` into the
+  `env` part of Claude Code's settings (a copy of the file is kept), so elephant memory can work
+  on long helpers; `fewer threads on` takes it out again, and `fewer threads` says which it is.
+  Fewer never sets it by itself, and `fewer off` and uninstall take the line out only when
+  `fewer threads off` put it there.
 
 ## 1.2.20 (2026-12-04)
 

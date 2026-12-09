@@ -179,6 +179,9 @@ For you:
   fewer autoclear [on | off]      on (the default): once a chat grows long, your next message
                                   goes to a fresh chat, where you were carried over (Fewer's
                                   plugin does it); off: long chats stay as they are
+  fewer threads [on | off]        off: Claude Code's message threads off in its settings, so
+                                  Fewer's elephant memory can leave a long helper's old outputs
+                                  out (never set by itself); on: Claude Code's default again
   fewer tokens                    the tokens fewer saved
   fewer analyze                   the Fewer map: where your tokens go, what fewer saved and
                                   what could save more (opens it in your browser)
@@ -455,6 +458,7 @@ fn main() {
         "tools" => install::cmd_tools(rest),
         // Fewer's own /clear, done by its plugin: on or off
         "autoclear" => install::cmd_autoclear(rest),
+        "threads" => install::cmd_threads(rest),
         "sessions" => sessions::cmd_sessions(rest),
         // a developer command for checks/sessions_check.py: the server's sweep alone
         "sweep-serve" => dev::sweep_serve(rest),

@@ -2390,6 +2390,15 @@ fn take_back_plan(s: &Setup) -> Option<TakeBack> {
     let mut said = savers::remove(&mut after);
     said.extend(savers::remove_start(&mut after, &record));
     said.extend(savers::remove_lean(&mut after, &lean));
+    // (message threads turned off by `fewer threads off`: the line goes out with fewer, by the
+    // store's record of it; one the person wrote themselves stays)
+    if s.home.as_ref().is_ok_and(|h| threads_set(h))
+        && threads_off_in(&after)
+        && let Ok(without) = with_threads(&after, false)
+    {
+        after = without;
+        said.push(format!("message threads back on ({THREADS_VAR}=0 out of env)"));
+    }
     if window_out {
         said.push(format!("{} removed", savers::WINDOW_KEY));
     }
@@ -2423,9 +2432,15 @@ fn without_fewers_plugin(settings: &crate::json::Json, parts: &[&str]) -> crate:
 /// settings written (a copy kept). The copy's path, or why it failed.
 fn take_back(s: &Setup, (file, was, after, said, _): &TakeBack) -> Result<Option<PathBuf>, String> {
     let made = s.home.as_ref().map(|h| config::read(h)).unwrap_or_default();
-    let made_file = config::get(&made, "savers.made") == Some("settings.json");
+    let made_file = config::get(&made, "savers.made") == Some("settings.json") || config::get(&made, THREADS_MADE) == Some("settings.json");
     let made_agents = config::get(&made, "savers.made_agents") == Some("agents");
     if let Ok(h) = &s.home {
+        // (the line `fewer threads off` wrote goes out with the rest: take_back_plan; its records
+        // only where there are any, so that a store without them is left as it is)
+        if config::get(&made, THREADS_SET).is_some() || config::get(&made, THREADS_MADE).is_some() {
+            let _ = config::set(h, THREADS_SET, "");
+            let _ = config::set(h, THREADS_MADE, "");
+        }
         // (the period fewer was on, kept for the token card: each period on counts, when it
         // was turned off and on again)
         let cfg = config::read(h);
@@ -2797,6 +2812,154 @@ fn autoclear_step(s: &Setup, set: Option<bool>, t: &mut Talk) -> io::Result<i32>
     if set.is_none() {
         let other = if on { "off" } else { "on" };
         writeln!(t.out, "To turn it {other}: fewer autoclear {other}")?;
+    }
+    Ok(0)
+}
+
+/// Claude Code's message threads (1.3; opt-in, the founder's decision of 2026-12-07): the line in
+/// its settings' `env` that turns them off, and the store's records that `fewer threads off`
+/// wrote that line (THREADS_SET: when) and made the settings file for it (THREADS_MADE). fewer
+/// never writes the line by itself, and takes it out again (fewer threads on, fewer off,
+/// uninstall) only where the record says fewer wrote it, or the person asks by name.
+const THREADS_VAR: &str = "CLAUDE_CODE_TETHER_LIVE";
+const THREADS_SET: &str = "threads.set";
+const THREADS_MADE: &str = "threads.made";
+
+/// `fewer threads`'s help and usage (cmd_threads).
+const THREADS_HELP: &str = "\
+usage: fewer threads [on|off]
+  threads         whether Claude Code's message threads are on, as its settings say
+  threads off     turn them off: CLAUDE_CODE_TETHER_LIVE=0 goes into the env part of Claude
+                  Code's settings.json (a copy of the file is kept), for chats started after
+  threads on      take that line out again (Claude Code's default)
+With message threads on, Claude Code sends only a chat's newest message after its first request,
+and Anthropic's API then refuses to leave old tool outputs out of a long chat. With them off every
+request carries the whole chat, so Fewer's elephant memory can ask the API to leave a long
+helper's old outputs out of what Claude reads: fewer tokens, about the same dollars in our tests.
+Fewer never sets this by itself. fewer off and fewer uninstall take the line out only when
+fewer threads off put it there; a line you wrote yourself stays. Settings (environment):
+FEWER_CLAUDE_DIR (Claude Code's folder, holding settings.json, default ~/.claude).";
+
+/// `fewer threads [on|off]`.
+pub fn cmd_threads(args: Vec<OsString>) -> i32 {
+    let words: Vec<String> = args.iter().map(|a| a.to_string_lossy().to_ascii_lowercase()).collect();
+    let set = match words.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
+        ["-h" | "--help"] => {
+            println!("{THREADS_HELP}");
+            return 0;
+        }
+        [] => None,
+        ["on"] => Some(true),
+        ["off"] => Some(false),
+        _ => {
+            eprintln!("fewer threads: unknown arguments '{}'\n{THREADS_HELP}", words.join(" "));
+            return 2;
+        }
+    };
+    let s = Setup::from_env();
+    with_terminal(|t| threads_step(&s, set, t))
+}
+
+/// Whether `settings` turn Claude Code's message threads off: THREADS_VAR is "0" in their `env`.
+fn threads_off_in(settings: &crate::json::Json) -> bool {
+    settings.get("env").and_then(|e| e.get(THREADS_VAR)).and_then(crate::json::Json::str) == Some("0")
+}
+
+/// Whether the store records that `fewer threads off` wrote the line.
+fn threads_set(home: &Path) -> bool {
+    config::get(&config::read(home), THREADS_SET).is_some_and(|v| !v.is_empty())
+}
+
+/// `settings` with message threads turned off (`off`: THREADS_VAR = "0" in `env`, which is made
+/// when there is none) or the line taken out (an `env` left empty goes with it). Why not, when
+/// the settings or their `env` are not an object: the file is then left as it is.
+fn with_threads(settings: &crate::json::Json, off: bool) -> Result<crate::json::Json, String> {
+    use crate::json::Json;
+    let mut after = settings.clone();
+    let Json::Obj(top) = &mut after else { return Err("it is not a JSON object, so it is left as it is".into()) };
+    match top.iter().position(|(k, _)| k == "env") {
+        None if off => top.push(("env".into(), Json::Obj(vec![(THREADS_VAR.into(), Json::Str("0".into()))]))),
+        None => {}
+        Some(i) => {
+            let Json::Obj(env) = &mut top[i].1 else { return Err("its env is not an object, so it is left as it is".into()) };
+            env.retain(|(k, _)| k != THREADS_VAR);
+            if off {
+                env.push((THREADS_VAR.into(), Json::Str("0".into())));
+            }
+            let empty = env.is_empty();
+            if empty {
+                top.remove(i);
+            }
+        }
+    }
+    Ok(after)
+}
+
+/// What `fewer threads [on|off]` does. off: the line written into Claude Code's settings (a copy
+/// of the file kept, as with every change of fewer's to it) and the store's record that fewer
+/// wrote it; on: the line taken out, whoever wrote it (the person asks by name), and the record
+/// cleared; no word: which it is and who set it. What is so already is left: nothing written,
+/// and a line fewer did not write is not recorded as fewer's.
+fn threads_step(s: &Setup, set: Option<bool>, t: &mut Talk) -> io::Result<i32> {
+    let read = savers::settings_file(&s.places).and_then(|f| savers::read(&f).map(|r| (f.clone(), r)).map_err(|e| format!("{}: {e}", f.display())));
+    let (file, (was, now)) = match read {
+        Ok(r) => r,
+        Err(e) => {
+            writeln!(t.err, "fewer threads: {e}")?;
+            return Ok(1);
+        }
+    };
+    let off = threads_off_in(&now);
+    let mine = s.home.as_ref().is_ok_and(|h| threads_set(h));
+    let line = format!("{THREADS_VAR}=0");
+    let Some(on) = set else {
+        let text = if off {
+            let who = if mine { "fewer threads off put it there" } else { "you wrote it yourself" };
+            format!("Message threads are off: {line} in {} ({who}). Every request carries the whole chat, so Fewer's elephant memory can leave a long helper's old outputs out of what Claude reads.", tilde(&file))
+        } else {
+            "Message threads are on (Claude Code's default): after a chat's first request Claude Code sends only the newest message.".to_string()
+        };
+        writeln!(t.out, "{}", wrapped("", "", &text))?;
+        let other = if off { "on" } else { "off" };
+        writeln!(t.out, "To turn them {other}: fewer threads {other}")?;
+        return Ok(0);
+    };
+    if on != off {
+        // (so already; a record of a line the person has since taken out themselves is dropped)
+        if !off && mine && let Ok(h) = &s.home {
+            let _ = config::set(h, THREADS_SET, "");
+            let _ = config::set(h, THREADS_MADE, "");
+        }
+        let text = if off { format!("Message threads are off already: {line} is in {}.", tilde(&file)) } else { "Message threads are on already (Claude Code's default).".to_string() };
+        writeln!(t.out, "{}", wrapped("", "", &text))?;
+        return Ok(0);
+    }
+    // (a settings file fewer made for this line alone, empty again: removed, not left as "{}")
+    let made = s.home.as_ref().is_ok_and(|h| config::get(&config::read(h), THREADS_MADE).is_some_and(|v| !v.is_empty()));
+    let wrote = with_threads(&now, !on).and_then(|after| {
+        if on && made && settings_empty(&after) { std::fs::remove_file(&file).map(|_| None).map_err(|e| e.to_string()) } else { savers::write(&file, was.as_deref(), &after) }
+    });
+    let copy = match wrote {
+        Ok(c) => c,
+        Err(e) => {
+            writeln!(t.err, "fewer threads: {}: {e}", file.display())?;
+            return Ok(1);
+        }
+    };
+    if let Ok(h) = &s.home {
+        let _ = config::set(h, THREADS_SET, &if on { String::new() } else { now_utc() });
+        let _ = config::set(h, THREADS_MADE, if !on && was.is_none() { "settings.json" } else { "" });
+    }
+    let kept = copy.map(|c| format!(" (a copy of the file before this change: {})", tilde(&c))).unwrap_or_default();
+    let text = if on {
+        format!("Message threads are on again (Claude Code's default): {line} is out of {}{kept}.", tilde(&file))
+    } else {
+        format!("Message threads are off: {line} is in the env part of {}{kept}. Every request now carries the whole chat, so Fewer's elephant memory can leave a long helper's old outputs out of what Claude reads.", tilde(&file))
+    };
+    writeln!(t.out, "{}", wrapped("✓ ", "  ", &text))?;
+    writeln!(t.out, "  It counts for chats you start from now on.")?;
+    if !on {
+        writeln!(t.out, "To turn them back on: fewer threads on")?;
     }
     Ok(0)
 }
