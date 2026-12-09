@@ -87,7 +87,10 @@ class Round:
 
     @property
     def fewer(self):
-        return " ".join(str(self.setup[k]) for k in ("fewer_version", "fewer_commit") if self.setup.get(k)) or None
+        # (bench.py's own names in a run's setup.json: "fewer", what fewer --version said, and
+        # "commit"; the commit said short)
+        said = [str(self.setup.get("fewer") or ""), str(self.setup.get("commit") or "")[:7]]
+        return " ".join(s for s in said if s and s != "unknown") or None
 
 
 def scan(results):
