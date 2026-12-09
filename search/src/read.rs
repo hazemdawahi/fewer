@@ -237,6 +237,32 @@ fn together_line(files: &[OsString], groups: &[Vec<usize>], max: usize, me: &str
     (line.len() <= STOP_FILES + 300).then_some(line)
 }
 
+/// The commands that read these files whole, each in one output of MAX_CHARS characters, to send
+/// together in one message: together_line's line ("read them with these N commands, sent
+/// together in one message, ..."), for read-ahead's helper whose job asks for its files whole
+/// (1.3, ahead.rs whole_line). Bench M2, 2026-12-08: a workflow's agent that read its five
+/// files with one `fewer read --max 28000` saw about two of them and read the rest in a step of
+/// its own, which read its whole chat again (13-14 steps for four agents against the 8 of Claude
+/// Code's own, which send their five Reads in one message). None when the files fit in one
+/// output, when one of the outputs would not show its files whole (a file past one output),
+/// past OUTLINE_COMMANDS commands, or when the line is too long to name.
+pub fn whole_reads(files: &[OsString], me: &str) -> Option<String> {
+    let groups = groups_of(files, None, MAX_CHARS);
+    if groups.len() < 2 || groups.len() > OUTLINE_COMMANDS {
+        return None;
+    }
+    // (each command's output as `fewer read` shows it: whole, within one output)
+    let shown_whole = |g: &Vec<usize>| {
+        let group: Vec<OsString> = g.iter().map(|&i| files[i].clone()).collect();
+        let (view, _, stopped) = read_files(&group, None, 0, MAX_CHARS, me);
+        !stopped && view.len() <= MAX_CHARS && !view.lines().any(is_cut_line)
+    };
+    if !groups.iter().all(shown_whole) {
+        return None;
+    }
+    together_line(files, &groups, MAX_CHARS, me)
+}
+
 /// Several files past one output, by `fewer read` (2026-12-03: a workflow's 4 agents each read 5
 /// files of 56,516 bytes with one `fewer read --max 28000`; it stopped after 2, each read-on was
 /// a step of its own that read the agent's whole context again, and the job took 38% more tokens
