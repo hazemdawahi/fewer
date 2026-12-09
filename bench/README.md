@@ -274,11 +274,17 @@ same hour:
 gh workflow run scbench                      # all 8 checkpoints, Fewer as `fewer on` leaves it
 gh workflow run scbench -f checkpoints=3     # the first 3 only
 gh workflow run scbench -f setup=deep        # deep mode
+gh workflow run scbench -f setup=deep-thinking   # deep mode, the old thinking cleared too
 ```
 
 | Input | |
 |---|---|
-| `setup` | The Fewer side. `default`: Fewer as `fewer on` leaves it. `deep`: deep mode, which is Fewer's plugin too, `main_memory = on` in Fewer's config and Claude Code's message threads off. The harness sets CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS=1, so Claude Code sends no context-management beta; deep mode's plugin adds it to the main chat's requests that carry its edit (from 40,000 tokens, `main_memory_at`), on api.anthropic.com alone. |
+| `setup` | The Fewer side. `default`: Fewer as `fewer on` leaves it. `deep`: deep mode, which is Fewer's plugin too, `main_memory = on` in Fewer's config (the main chat's old tool uses cleared from `main_memory_at`, 40,000 tokens unless set) and Claude Code's message threads off. `deep-thinking`: deep mode and `main_thinking = 1` too: the main chat's old thinking cleared with its old tool uses, its newest thinking turn kept. The harness sets CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS=1, so Claude Code sends no context-management beta; deep mode's plugin adds it itself to the main chat's requests that carry its edit, on api.anthropic.com alone. |
+
+`deep` and `deep-thinking` are never what Fewer does by itself: they are what a person turns on,
+`fewer threads off` and then, in Fewer's config (`~/.fewer/config`), `main_memory = on` (and
+`main_thinking = 1` for `deep-thinking`). The starter ([scb/base/claude-fewer](scb/base/claude-fewer))
+does the same in the container: message threads off, then those lines.
 | `checkpoints` | The first 1 to 8 checkpoints, the same on both sides. 8 unless you say. |
 
 It needs the repository's secret `CLAUDE_CODE_OAUTH_TOKEN` (`claude setup-token`) and uses that
@@ -290,10 +296,13 @@ still runs to its end.
 
 Each side's results are a file of the run (`scb-alone`, `scb-fewer`): the harness's own outputs
 (each checkpoint's tests, tokens, dollars and Claude Code's transcript), the end of its log
-(`run.log`) and what was run (`run.txt`). With `deep`, `plugin-log/` holds what Fewer's plugin
-noted in each checkpoint: the `plugin-log.json` of Fewer's store, moved out of the container
-after each run of Claude Code, since the store is gone with the container. A `deep` run that
-ends without one fails: nothing would show that deep mode was on. Before the upload, every file
+(`run.log`) and what was run (`run.txt`, the setup named). With `deep` and `deep-thinking`,
+`plugin-log/` holds what Fewer's plugin noted in each checkpoint: the `plugin-log.json` of Fewer's
+store, moved out of the container after each run of Claude Code, since the store is gone with the
+container. A `deep` or `deep-thinking` run that goes through fails when those logs show no
+clearing: no log at all, no "the main chat: the edit added" note, or the API refused the edit. A
+`deep-thinking` run fails too when no log notes that the API took the old-thinking edit, or one
+notes that it refused it. The run's log says how many requests carried the edit. Before the upload, every file
 is read and the login token is cut out of any that holds it.
 
 The harness and the problems are fetched at pinned commits ([scb/run.sh](scb/run.sh)). The
