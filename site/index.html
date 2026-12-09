@@ -1,0 +1,291 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fewer: an elephant's memory for Claude Code</title>
+<meta name="description" content="Fewer makes Claude Code use far fewer tokens, with the same answers. Work out what it would save you.">
+<meta name="color-scheme" content="light dark">
+<!--g:icon--><link rel="icon" href="assets/logo-mark-light.svg" type="image/svg+xml"><!--/g-->
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/logo-dark.svg">
+    <img class="logo" src="assets/logo-light.svg" alt="Fewer: an elephant holding up a goldfish in its bowl" width="340">
+  </picture>
+</header>
+
+<main>
+<section class="hero">
+  <h1><!--g:headline-->Fewer, an elephant's memory for Claude Code: up to 97% fewer tokens, up to 30 Claude Code sessions for the price of 1 (in API dollars). Same answers, nothing forgotten.<!--/g--></h1>
+  <p class="story">Claude Code has a goldfish memory. Fewer gives it an elephant's.</p>
+
+  <div class="install">
+    <code id="install"><!--g:install-->curl -fsSL https://github.com/hazemdawahi/fewer/releases/latest/download/install.sh | sh<!--/g--></code>
+    <button id="copy" type="button">Copy</button>
+  </div>
+  <p class="small">Works on macOS, Linux and Windows. It shows every change and asks you first. <code>fewer uninstall</code> takes it all out. Nothing leaves your computer.</p>
+</section>
+
+<section id="calculator" class="card wide">
+  <h2>What would it save you?</h2>
+  <noscript><p>The calculator needs JavaScript. The measured rows are in the table below.</p></noscript>
+  <div class="inputs">
+    <label for="spend">You spend on Claude Code a month, in dollars</label>
+    <div class="spend"><span aria-hidden="true">$</span><input id="spend" type="number" min="0" step="1" inputmode="decimal"></div>
+  </div>
+  <h3>Your mix of work</h3>
+  <p class="small">The four sliders always add up to a whole.</p>
+  <div id="sliders" class="sliders"></div>
+
+  <div class="versus">
+    <div class="who fish">
+      <svg viewBox="0 0 100 100" role="img" aria-label="A friendly goldfish in its bowl, looking a little lost" width="84" height="84">
+        <g stroke="#1E1B4B" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3" y="3" width="94" height="94" rx="24" fill="#E0E7FF"/>
+          <path d="M33 25A31 31 0 1 0 67 25Z" fill="#EEF2FF"/>
+          <rect x="29" y="18" width="42" height="9" rx="4.5" fill="#EEF2FF"/>
+          <path d="M23 46H77A29 29 0 0 1 23 46Z" fill="#2DD4BF" stroke="none"/>
+          <path d="M33 25A31 31 0 1 0 67 25" fill="none"/>
+          <g fill="#FB923C"><ellipse cx="46" cy="59" rx="14" ry="9"/><path d="M58 59L71 48V70Z"/></g>
+          <circle cx="39" cy="57" r="2.6" fill="#1E1B4B" stroke="none"/>
+          <path d="M37 64Q41 67 45 64" fill="none" stroke-width="2.6"/>
+          <g fill="#FFFFFF" stroke-width="2.6"><circle cx="30" cy="40" r="3"/><circle cx="36" cy="32" r="2"/></g>
+        </g>
+      </svg>
+      <span>without Fewer</span>
+    </div>
+    <div class="who ele">
+      <svg viewBox="0 0 100 100" role="img" aria-label="Fewer's elephant, calm and kind" width="84" height="84">
+        <g stroke="#1E1B4B" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3" y="3" width="94" height="94" rx="24" fill="#E0E7FF"/>
+          <g transform="translate(50 42) scale(0.72)">
+            <path d="M-23 -20C-37 -40 -65 -32 -65 -4C-65 20 -45 31 -25 18Z" fill="#818CF8"/>
+            <path d="M23 -20C37 -40 65 -32 65 -4C65 20 45 31 25 18Z" fill="#818CF8"/>
+            <path d="M-29 -13C-39 -25 -54 -20 -54 -3C-54 12 -42 18 -31 12Z" fill="#A5B4FC" stroke="none"/>
+            <path d="M29 -13C39 -25 54 -20 54 -3C54 12 42 18 31 12Z" fill="#A5B4FC" stroke="none"/>
+            <ellipse rx="34" ry="29.5" fill="#C7D2FE"/>
+            <path d="M-12 6C-12 26 -14 44 -6 54C2 63 16 60 18 50A7 7 0 0 0 5 46C4 50 0 49 -1 46C-4 38 12 21 12 6Z" fill="#C7D2FE"/>
+            <ellipse cy="5" rx="17" ry="12" fill="#C7D2FE" stroke="none"/>
+            <g stroke="none">
+              <circle cx="-17.5" cy="-3" r="6.8" fill="#2DD4BF"/><circle cx="17.5" cy="-3" r="6.8" fill="#2DD4BF"/>
+              <circle cx="-15.9" cy="-2" r="4.1" fill="#1E1B4B"/><circle cx="19.1" cy="-2" r="4.1" fill="#1E1B4B"/>
+              <circle cx="-14.3" cy="-4.5" r="1.7" fill="#FFFFFF"/><circle cx="20.7" cy="-4.5" r="1.7" fill="#FFFFFF"/>
+            </g>
+          </g>
+        </g>
+      </svg>
+      <span>with Fewer</span>
+    </div>
+  </div>
+
+  <div id="answer" class="answer" aria-live="polite"></div>
+  <p class="small">Every number comes from the benchmark's measured jobs, below, and only from those: a kind of work with no measured row says "not measured yet" and is left out of the sum. Your own saving depends on your own work: <code>fewer tokens</code> says yours. Dollars are at Claude Code's own list prices.</p>
+</section>
+
+<section id="benchmark" class="card wide">
+  <h2>The benchmark</h2>
+  <p>Measured on GitHub's clean machines; the runs are in the repository. <!--g:source-->Claude Opus 5.5, Claude Code 2.1.332: 216 runs on GitHub's clean Linux and Windows machines.<!--/g--> <a href="https://github.com/hazemdawahi/fewer/tree/main/bench">The benchmark and its runs, on GitHub</a>.</p>
+  <table>
+    <thead><tr><th scope="col">Job</th><th scope="col" class="n">Tokens</th><th scope="col" class="n">Dollars</th></tr></thead>
+    <tbody>
+<!--g:table--><tr><td>Review 20 files one by one (a long chat)</td><td class="n">97% fewer</td><td class="n">97% less</td></tr>
+<tr><td>Find two status codes in a web page</td><td class="n">94% fewer</td><td class="n">70% less</td></tr>
+<tr><td>Add up the totals in a CSV file</td><td class="n">79% fewer</td><td class="n">77% less</td></tr>
+<tr><td>Count the errors in a log</td><td class="n">75% fewer</td><td class="n">44% less</td></tr>
+<tr><td>A web search: when Rust 1.0 came out</td><td class="n">72% fewer</td><td class="n">51% less</td></tr>
+<tr><td>Read 13 files and answer 5 questions</td><td class="n">72% fewer</td><td class="n">35% less</td></tr>
+<tr><td>Explain the last commit</td><td class="n">70% fewer</td><td class="n">46% less</td></tr>
+<tr><td>Fix a bug, then run its test</td><td class="n">60% fewer</td><td class="n">44% less</td></tr>
+<tr><td>Find why the tests fail</td><td class="n">59% fewer</td><td class="n">55% less</td></tr><!--/g-->
+    </tbody>
+  </table>
+  <p class="small">Every measured job is here, the weak ones too. Short coding jobs save the least.</p>
+  <div class="pics">
+<!--g:pictures--><picture><source media="(prefers-color-scheme: dark)" srcset="assets/headline-dark.svg"><img src="assets/headline-light.svg" alt="Fewer in numbers: up to 97% fewer tokens on a long review; on the 9 everyday jobs together 86% fewer tokens, 84% less in dollars, 70% less time; 216 of 216 answers right. Claude Opus 5.5, Claude Code 2.1.332, measured on GitHub's machines: 216 real runs." loading="lazy"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="assets/before-after-dark.svg"><img src="assets/before-after-light.svg" alt="One job, before and after: review 20 files one by one (a long chat). Claude Code alone: 633,204 tokens, $1.90, 39.7 s, 40 tool calls; With Fewer: 18,807 tokens, $0.062, 6.4 s, 0 tool calls. Same answer under both." loading="lazy"></picture><!--/g-->
+  </div>
+</section>
+
+<section id="how" class="card wide">
+  <h2>How it works</h2>
+  <ol>
+    <li>Every reply, Claude Code reads your whole chat again, so a long chat costs the most.</li>
+    <li>Fewer gives Claude short versions of long output, and reads ahead what your message names.</li>
+    <li>The full text stays on your computer, word for word, and Claude finds it when it needs it.</li>
+    <li>A fresh chat picks up where you left off.</li>
+  </ol>
+</section>
+</main>
+
+<footer>
+  <p><a class="button" href="https://github.com/hazemdawahi/fewer">Fewer on GitHub</a></p>
+  <p class="small">Free and open source, Apache 2.0.</p>
+</footer>
+
+<!--g:data--><script type="application/json" id="data">
+{
+ "defaults": {
+  "mix": {
+   "coding": 25,
+   "everyday": 25,
+   "helpers": 25,
+   "long": 25
+  },
+  "spend": 100
+ },
+ "headline": "Fewer, an elephant's memory for Claude Code: up to 97% fewer tokens, up to 30 Claude Code sessions for the price of 1 (in API dollars). Same answers, nothing forgotten.",
+ "install": "curl -fsSL https://github.com/hazemdawahi/fewer/releases/latest/download/install.sh | sh",
+ "kinds": [
+  {
+   "about": "review 20 files one by one, in one long chat",
+   "id": "long",
+   "jobs": 1,
+   "label": "Long reviews",
+   "measured": true,
+   "ratio": 0.03200347804850543,
+   "rounds": [
+    "linux-1",
+    "linux-2",
+    "windows-1",
+    "windows-2"
+   ],
+   "runs": 24,
+   "runs_each": 12,
+   "tokens_less": 97,
+   "usd_alone": 1.89,
+   "usd_fewer": 0.06,
+   "usd_less": 97
+  },
+  {
+   "about": "the 9 everyday jobs of the benchmark, together",
+   "id": "everyday",
+   "jobs": 9,
+   "label": "Everyday jobs",
+   "measured": true,
+   "ratio": 0.16339010432276035,
+   "rounds": [
+    "linux-1",
+    "linux-2",
+    "windows-1",
+    "windows-2"
+   ],
+   "runs": 216,
+   "runs_each": 12,
+   "tokens_less": 86,
+   "usd_alone": 2.78,
+   "usd_fewer": 0.453,
+   "usd_less": 84
+  },
+  {
+   "about": "jobs done by helpers: one helper for a whole job, four at once, a workflow of four, an Explore helper; with Fewer's plugin",
+   "id": "helpers",
+   "label": "Helper jobs",
+   "measured": false
+  },
+  {
+   "about": "the two short coding jobs: fix a bug and run its test, find why the tests fail",
+   "id": "coding",
+   "jobs": 2,
+   "label": "Short coding jobs",
+   "measured": true,
+   "ratio": 0.5078002805038547,
+   "rounds": [
+    "linux-1",
+    "linux-2",
+    "windows-1",
+    "windows-2"
+   ],
+   "runs": 48,
+   "runs_each": 12,
+   "tokens_less": 60,
+   "usd_alone": 0.213,
+   "usd_fewer": 0.108,
+   "usd_less": 49
+  }
+ ],
+ "pictures": {
+  "before-after": "One job, before and after: review 20 files one by one (a long chat). Claude Code alone: 633,204 tokens, $1.90, 39.7 s, 40 tool calls; With Fewer: 18,807 tokens, $0.062, 6.4 s, 0 tool calls. Same answer under both.",
+  "headline": "Fewer in numbers: up to 97% fewer tokens on a long review; on the 9 everyday jobs together 86% fewer tokens, 84% less in dollars, 70% less time; 216 of 216 answers right. Claude Opus 5.5, Claude Code 2.1.332, measured on GitHub's machines: 216 real runs."
+ },
+ "plans": [],
+ "rows": [
+  {
+   "name": "Review 20 files one by one (a long chat)",
+   "plugin": false,
+   "tokens_less": 97,
+   "usd_less": 97
+  },
+  {
+   "name": "Find two status codes in a web page",
+   "plugin": false,
+   "tokens_less": 94,
+   "usd_less": 70
+  },
+  {
+   "name": "Add up the totals in a CSV file",
+   "plugin": false,
+   "tokens_less": 79,
+   "usd_less": 77
+  },
+  {
+   "name": "Count the errors in a log",
+   "plugin": false,
+   "tokens_less": 75,
+   "usd_less": 44
+  },
+  {
+   "name": "A web search: when Rust 1.0 came out",
+   "plugin": false,
+   "tokens_less": 72,
+   "usd_less": 51
+  },
+  {
+   "name": "Read 13 files and answer 5 questions",
+   "plugin": false,
+   "tokens_less": 72,
+   "usd_less": 35
+  },
+  {
+   "name": "Explain the last commit",
+   "plugin": false,
+   "tokens_less": 70,
+   "usd_less": 46
+  },
+  {
+   "name": "Fix a bug, then run its test",
+   "plugin": false,
+   "tokens_less": 60,
+   "usd_less": 44
+  },
+  {
+   "name": "Find why the tests fail",
+   "plugin": false,
+   "tokens_less": 59,
+   "usd_less": 55
+  }
+ ],
+ "source": {
+  "bench_url": "https://github.com/hazemdawahi/fewer/tree/main/bench",
+  "claude_code": "2.1.332",
+  "model": "Opus 5.5",
+  "results_url": "https://github.com/hazemdawahi/fewer/tree/main/bench/results",
+  "rounds": [
+   "linux-1",
+   "linux-2",
+   "windows-1",
+   "windows-2"
+  ],
+  "runs": 216,
+  "systems": [
+   "Linux",
+   "Windows"
+  ]
+ }
+}
+</script><!--/g-->
+<script src="calc.js"></script>
+</body>
+</html>
