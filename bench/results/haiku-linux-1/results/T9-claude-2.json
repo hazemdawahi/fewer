@@ -1,0 +1,234 @@
+{
+ "duration_api_ms": 25809,
+ "stop_reason": "end_turn",
+ "session_id": "080104ae-7e42-4b2e-aaf7-3711a5eeced1",
+ "total_cost_usd": 0.26760567,
+ "usage": {
+  "input_tokens": 42,
+  "cache_creation_input_tokens": 221274,
+  "cache_read_input_tokens": 2426805,
+  "output_tokens": 2979,
+  "output_tokens_details": {
+   "thinking_tokens": 973
+  },
+  "server_tool_use": {
+   "web_search_requests": 0,
+   "web_fetch_requests": 0
+  },
+  "service_tier": "standard",
+  "cache_creation": {
+   "ephemeral_1h_input_tokens": 221274,
+   "ephemeral_5m_input_tokens": 0
+  },
+  "inference_geo": "global",
+  "iterations": [
+   {
+    "input_tokens": 2,
+    "output_tokens": 907,
+    "cache_read_input_tokens": 222427,
+    "cache_creation_input_tokens": 10684,
+    "cache_creation": {
+     "ephemeral_5m_input_tokens": 0,
+     "ephemeral_1h_input_tokens": 10684
+    },
+    "type": "message"
+   }
+  ],
+  "speed": "standard",
+  "fallback_credit": null
+ },
+ "modelUsage": {
+  "claude-haiku-5-5": {
+   "inputTokens": 42,
+   "outputTokens": 2979,
+   "cacheReadInputTokens": 2426805,
+   "cacheCreationInputTokens": 221274,
+   "webSearchRequests": 0,
+   "costUSD": 0.26760567,
+   "contextWindow": 1000000,
+   "maxOutputTokens": 128000,
+   "thinkingTokens": 973,
+   "cacheCreationEphemeral5mInputTokens": 0,
+   "cacheCreationEphemeral1hInputTokens": 221274,
+   "canonicalModel": "claude-haiku-5-5",
+   "provider": "firstParty",
+   "costBasis": "list"
+  }
+ },
+ "permission_denials": [],
+ "terminal_reason": "completed",
+ "fast_mode_state": "off",
+ "fast_mode_disabled_reason": "sdk_opt_in_required",
+ "subagent_stats": {
+  "spawned": 0,
+  "requested": {
+   "background": 0,
+   "foreground": 0,
+   "unset": 0
+  },
+  "started_in_background": 0,
+  "max_depth": 0,
+  "spawned_by_subagents": 0,
+  "completed": 0,
+  "failed": 0,
+  "killed": {
+   "parent": 0,
+   "user": 0,
+   "system": 0
+  },
+  "refused": {
+   "depth_limit": 0,
+   "concurrency_limit": 0,
+   "budget": 0
+  },
+  "by_type": {}
+ },
+ "safety_stops": 0,
+ "is_error": false,
+ "num_turns": 21,
+ "subtype": "success",
+ "api_error_status": null,
+ "result": "**Unguarded divisions:** five functions divide by `parts` without checking for zero. Each is a one-line `return total / parts`:\n\n- `share_n02` in `calc/n02.py` (line 5)\n- `share_n07` in `calc/n07.py` (line 5)\n- `share_n11` in `calc/n11.py` (line 5)\n- `share_n15` in `calc/n15.py` (line 5)\n- `share_n19` in `calc/n19.py` (line 5)\n\nThe other fifteen modules (n01, n03\u2013n06, n08\u2013n10, n12\u2013n14, n16\u2013n18, n20) have the same `share_nXX` function, but each starts with `if parts == 0: return 0`, so they are guarded. No other function in n01\u2013n20 divides.\n\n**Answers:**\n\n- **(a)** `MAX_BATCH = 384`, defined at `calc/n04.py:9`.\n- **(b)** `retry_policy()` is defined in `calc/n13.py` (line 9). No other module in the range defines it.\n- **(c)** `close_books()` in `calc/n17.py` (line 14) calls `archive()`. `archive` is defined at line 9 of the same file, and no step function calls it.",
+ "ttft_ms": 1368,
+ "type": "result",
+ "duration_ms": 26131,
+ "uuid": "df9c2aaf-38d3-482d-b681-55863eeabebd",
+ "ttft_stream_ms": 673,
+ "time_to_request_ms": 99,
+ "first_content_frame_ms": 673,
+ "queued_turn_count": 0,
+ "result_index": 0,
+ "_seconds": 26.7,
+ "_cpu_seconds": 2.0,
+ "_peak_mb": 241,
+ "_compactions": {
+  "n": 0,
+  "min_gap": null,
+  "thrash": false
+ },
+ "_helpers": [],
+ "_plugin_log": null,
+ "_calls": [
+  {
+   "tool": "Read",
+   "input": "/home/runner/work/_temp/bench/runs/T9-claude-2/calc/n01.py",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Read",
+   "input": "/home/runner/work/_temp/bench/runs/T9-claude-2/calc/n02.py",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Read",
+   "input": "/home/runner/work/_temp/bench/runs/T9-claude-2/calc/n03.py",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Read",
+   "input": "/home/runner/work/_temp/bench/runs/T9-claude-2/calc/n04.py",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Read",
+   "input": "/home/runner/work/_temp/bench/runs/T9-claude-2/calc/n05.py",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Read",
+   "input": "/home/runner/work/_temp/bench/runs/T9-claude-2/calc/n06.py",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Read",
+   "input": "/home/runner/work/_temp/bench/runs/T9-claude-2/calc/n07.py",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Read",
+   "input": "/home/runner/work/_temp/bench/runs/T9-claude-2/calc/n08.py",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Read",
+   "input": "/home/runner/work/_temp/bench/runs/T9-claude-2/calc/n09.py",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Read",
+   "input": "/home/runner/work/_temp/bench/runs/T9-claude-2/calc/n10.py",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Read",
+   "input": "/home/runner/work/_temp/bench/runs/T9-claude-2/calc/n11.py",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Read",
+   "input": "/home/runner/work/_temp/bench/runs/T9-claude-2/calc/n12.py",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Read",
+   "input": "/home/runner/work/_temp/bench/runs/T9-claude-2/calc/n13.py",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Read",
+   "input": "/home/runner/work/_temp/bench/runs/T9-claude-2/calc/n14.py",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Read",
+   "input": "/home/runner/work/_temp/bench/runs/T9-claude-2/calc/n15.py",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Read",
+   "input": "/home/runner/work/_temp/bench/runs/T9-claude-2/calc/n16.py",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Read",
+   "input": "/home/runner/work/_temp/bench/runs/T9-claude-2/calc/n17.py",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Read",
+   "input": "/home/runner/work/_temp/bench/runs/T9-claude-2/calc/n18.py",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Read",
+   "input": "/home/runner/work/_temp/bench/runs/T9-claude-2/calc/n19.py",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Read",
+   "input": "/home/runner/work/_temp/bench/runs/T9-claude-2/calc/n20.py",
+   "error": false,
+   "read": false
+  }
+ ],
+ "_score": "right"
+}

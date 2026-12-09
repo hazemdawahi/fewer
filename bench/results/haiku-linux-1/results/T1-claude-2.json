@@ -1,0 +1,126 @@
+{
+ "duration_api_ms": 4294,
+ "stop_reason": "end_turn",
+ "session_id": "7df9c0be-4ca2-4e4c-add8-c4d8ebef20fc",
+ "total_cost_usd": 0.00261777,
+ "usage": {
+  "input_tokens": 4,
+  "cache_creation_input_tokens": 9399,
+  "cache_read_input_tokens": 33407,
+  "output_tokens": 807,
+  "output_tokens_details": {
+   "thinking_tokens": 164
+  },
+  "server_tool_use": {
+   "web_search_requests": 0,
+   "web_fetch_requests": 0
+  },
+  "service_tier": "standard",
+  "cache_creation": {
+   "ephemeral_1h_input_tokens": 9399,
+   "ephemeral_5m_input_tokens": 0
+  },
+  "inference_geo": "global",
+  "iterations": [
+   {
+    "input_tokens": 2,
+    "output_tokens": 666,
+    "cache_read_input_tokens": 18863,
+    "cache_creation_input_tokens": 5080,
+    "cache_creation": {
+     "ephemeral_5m_input_tokens": 0,
+     "ephemeral_1h_input_tokens": 5080
+    },
+    "type": "message"
+   }
+  ],
+  "speed": "standard",
+  "fallback_credit": null
+ },
+ "modelUsage": {
+  "claude-haiku-5-5": {
+   "inputTokens": 4,
+   "outputTokens": 807,
+   "cacheReadInputTokens": 33407,
+   "cacheCreationInputTokens": 9399,
+   "webSearchRequests": 0,
+   "costUSD": 0.00261777,
+   "contextWindow": 1000000,
+   "maxOutputTokens": 128000,
+   "thinkingTokens": 164,
+   "cacheCreationEphemeral5mInputTokens": 0,
+   "cacheCreationEphemeral1hInputTokens": 9399,
+   "canonicalModel": "claude-haiku-5-5",
+   "provider": "firstParty",
+   "costBasis": "list"
+  }
+ },
+ "permission_denials": [],
+ "terminal_reason": "completed",
+ "fast_mode_state": "off",
+ "fast_mode_disabled_reason": "sdk_opt_in_required",
+ "subagent_stats": {
+  "spawned": 0,
+  "requested": {
+   "background": 0,
+   "foreground": 0,
+   "unset": 0
+  },
+  "started_in_background": 0,
+  "max_depth": 0,
+  "spawned_by_subagents": 0,
+  "completed": 0,
+  "failed": 0,
+  "killed": {
+   "parent": 0,
+   "user": 0,
+   "system": 0
+  },
+  "refused": {
+   "depth_limit": 0,
+   "concurrency_limit": 0,
+   "budget": 0
+  },
+  "by_type": {}
+ },
+ "safety_stops": 0,
+ "is_error": false,
+ "num_turns": 2,
+ "subtype": "success",
+ "api_error_status": null,
+ "result": "The suite ran 163 tests and 2 fail: 1 error and 1 failure. Everything else passes, including the 160 `test_many` cases.\n\n**1. ERROR: `test_parse.TestParse.test_parse_amount`**\n\n```\nFile \"tests/test_parse.py\", line 7, in test_parse_amount\n    self.assertEqual(parse_amount(\"1,234.50\"), 1234.5)\nFile \"calc/parse.py\", line 5, in parse_amount\n    return float(text.strip())\nValueError: could not convert string to float: '1,234.50'\n```\n\nThe test expects `parse_amount` to accept a thousands separator. `parse_amount` only strips whitespace before calling `float()`, which can't parse the comma.\n\n**2. FAIL: `test_pricing.TestPricing.test_discount_rounding`**\n\n```\nFile \"tests/test_pricing.py\", line 7, in test_discount_rounding\n    self.assertEqual(apply_discount(2.30, 50), 1.15)\nAssertionError: 1.14 != 1.15\n```\n\n`apply_discount(2.30, 50)` returns 1.14 where the test expects 1.15. I haven't read `calc/pricing.py`, so I can't say for certain why. A likely cause is float rounding: 2.30 \u00d7 0.5 is 1.15 in decimal, but the binary float is slightly below that, so a rounding step lands on 1.14. Using `Decimal` for money would avoid this, but I haven't verified it.\n\nI didn't change any files.",
+ "ttft_ms": 1052,
+ "type": "result",
+ "duration_ms": 4653,
+ "uuid": "7379c320-254a-4dde-a963-f1415cede58f",
+ "ttft_stream_ms": 678,
+ "time_to_request_ms": 97,
+ "first_content_frame_ms": 679,
+ "queued_turn_count": 0,
+ "result_index": 0,
+ "_seconds": 5.4,
+ "_cpu_seconds": 1.1,
+ "_peak_mb": 227,
+ "_compactions": {
+  "n": 0,
+  "min_gap": null,
+  "thrash": false
+ },
+ "_helpers": [],
+ "_plugin_log": null,
+ "_calls": [
+  {
+   "tool": "Bash",
+   "input": "python3 -m unittest discover -s tests -v 2>&1; echo \"EXIT=$?\"",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Bash",
+   "input": "cd /home/runner/work/_temp/bench/runs/T1-claude-2 && python3 -m unittest discover -s tests -v 2>&1; echo \"EXIT=$?\"",
+   "error": null,
+   "read": false
+  }
+ ],
+ "_score": "right"
+}

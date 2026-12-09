@@ -7,8 +7,8 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
 <title>Fewer map</title>
 <style>
-:root{--bg:#F6F6FB;--card:#FFFFFF;--line:#E4E4EF;--ink:#1E1B4B;--text:#1F2937;--muted:#5B6474;--brand:#4F46E5;--save:#0F766E;--mark:#1E1B4B;--more:#B91C1C;--pick:rgba(15,118,110,.07);--code:#F1F1F8}
-@media (prefers-color-scheme: dark){:root{--bg:#0B0A1A;--card:#15142E;--line:#2A2850;--ink:#EEF2FF;--text:#E5E7EB;--muted:#A3ACC2;--brand:#A5B4FC;--save:#2DD4BF;--mark:#312E81;--more:#FCA5A5;--pick:rgba(45,212,191,.08);--code:#0E0D22}}
+:root{--bg:#F6F6FB;--card:#FFFFFF;--line:#E4E4EF;--ink:#1E1B4B;--text:#1F2937;--muted:#5B6474;--brand:#4F46E5;--save:#0F766E;--mark:#1E1B4B;--more:#B91C1C;--pick:rgba(15,118,110,.07);--code:#F1F1F8;--o0:#4F46E5;--o1:#0F766E;--o2:#D97706;--o3:#B91C1C}
+@media (prefers-color-scheme: dark){:root{--bg:#0B0A1A;--card:#15142E;--line:#2A2850;--ink:#EEF2FF;--text:#E5E7EB;--muted:#A3ACC2;--brand:#A5B4FC;--save:#2DD4BF;--mark:#312E81;--more:#FCA5A5;--pick:rgba(45,212,191,.08);--code:#0E0D22;--o0:#A5B4FC;--o1:#2DD4BF;--o2:#FBBF24;--o3:#FCA5A5}}
 *,*::before,*::after{box-sizing:border-box}
 [hidden]{display:none!important}
 html,body{margin:0;background:var(--bg)}
@@ -197,6 +197,67 @@ button.mrow:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
 .mfoot{margin:0;font-size:12px;line-height:1.5;color:var(--muted);overflow-wrap:anywhere}
 .foot{display:flex;flex-wrap:wrap;justify-content:center;gap:6px 14px;font-size:13px;line-height:1.5;color:var(--muted);text-align:center}
 .none{max-width:640px;margin:48px auto;padding:0 16px;font-size:16px;line-height:1.5;color:var(--text)}
+.obs{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:20px 22px 18px;display:flex;flex-direction:column;gap:20px;min-width:0;animation:tmRise .5s ease-out .1s backwards}
+.obs h2{margin:0;font-size:18px;line-height:1.3;color:var(--ink)}
+.obs h3{margin:0 0 8px;font-size:14px;line-height:1.3;color:var(--ink)}
+.obs p{margin:0;font-size:14px;line-height:1.45;color:var(--muted);overflow-wrap:anywhere}
+.obs-head{display:flex;flex-direction:column;gap:4px}
+.obs-part{display:flex;flex-direction:column;gap:8px;min-width:0}
+.obs-part h3{margin:0}
+.obs-facts{display:flex;flex-direction:column;gap:6px}
+.obs .obs-fact{font-size:15px;line-height:1.45;color:var(--text);padding-left:14px;position:relative;overflow-wrap:anywhere}
+.obs-fact::before{content:"";position:absolute;left:0;top:.6em;width:6px;height:6px;border-radius:50%;background:var(--brand)}
+.obs-legend{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:12px;color:var(--muted)}
+.obs-key{display:inline-flex;align-items:center;gap:6px}
+.obs-sw{display:inline-block;width:10px;height:10px;border-radius:3px;flex:none}
+.obs-sw.w0,.obs-seg.w0{background:var(--o0)}
+.obs-sw.w1,.obs-seg.w1{background:var(--o1)}
+.obs-sw.w2,.obs-seg.w2{background:var(--o2)}
+.obs-sw.mcode{background:var(--o2);border-radius:0;width:3px;height:14px}
+.obs-sw.mperson{background:var(--o1);border-radius:0;width:3px;height:14px}
+.obs-sw.mfewer{background:var(--o3);border-radius:0;width:3px;height:14px}
+.obs-days{display:flex;align-items:flex-end;gap:3px;height:150px;border-bottom:1px solid var(--line)}
+.obs-day{flex:1 1 0;min-width:0;height:100%;display:flex;flex-direction:column;justify-content:flex-end}
+.obs-seg{display:block;width:100%}
+.obs-axis{display:flex;justify-content:space-between;font-size:11px;color:var(--muted)}
+.obs-bands{display:flex;flex-direction:column;gap:10px}
+.obs-band{display:grid;grid-template-columns:110px minmax(0,1fr);gap:2px 12px;align-items:center}
+.obs-bn{font-size:13px;font-weight:700;color:var(--ink)}
+.obs-bt{display:block;height:12px;border-radius:6px;background:var(--line);overflow:hidden}
+.obs-bb{display:block;height:100%;border-radius:6px;background:var(--brand)}
+.obs-bs{grid-column:2;font-size:12px;line-height:1.4;color:var(--muted)}
+.obs-curves{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:16px}
+.obs-curve{display:flex;flex-direction:column;gap:6px;min-width:0}
+.obs-ct{font-size:13px;font-weight:700;color:var(--ink);overflow-wrap:anywhere}
+.obs-cs{font-size:12px;line-height:1.4;color:var(--muted);overflow-wrap:anywhere}
+.obs-spark{display:flex;align-items:flex-end;gap:2px;height:110px;padding:6px 6px 0;background:var(--code);border-radius:10px;overflow:hidden}
+.obs-spark.dense{gap:0}
+.obs-spark.dense .obs-mk{width:2px;margin:0;opacity:.75}
+.obs-pt{flex:1 1 0;min-width:1px;background:var(--brand);border-radius:1px 1px 0 0}
+.obs-mk{flex:none;align-self:stretch;width:3px;margin:0 1px;opacity:.9}
+.obs-mk.mcode{background:var(--o2)}
+.obs-mk.mperson{background:var(--o1)}
+.obs-mk.mfewer{background:var(--o3)}
+.obs-scroll{overflow-x:auto;min-width:0}
+.obs-table{min-width:720px;font-size:13px}
+.obs-tr{display:grid;gap:0 8px;align-items:baseline;padding:7px 4px;border-bottom:1px solid var(--line)}
+.obs-tr.head{padding-top:2px}
+.obs-c{min-width:0;text-align:right;color:var(--text);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.obs-c.name,.obs-c.w{text-align:left}
+.obs-tr.head .obs-c{font-size:11px;font-weight:700;line-height:1.3;color:var(--muted);align-self:end}
+.obs-tr:not(.head) .obs-c.name{font-weight:700;color:var(--ink)}
+@media (max-width:640px){
+.obs{padding:16px 14px}
+.obs-band{grid-template-columns:minmax(0,1fr)}
+.obs-bs{grid-column:1}
+.obs-table{min-width:0}
+.obs-tr.head{display:none!important}
+.obs-tr{display:flex!important;flex-direction:column;gap:3px;padding:10px 0;border-bottom:2px solid var(--line)}
+.obs-c{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;text-align:right}
+.obs-c::before{content:attr(data-label);text-align:left;font-size:12px;color:var(--muted)}
+.obs-c.name::before{display:none}
+.obs-c.name{display:block;font-size:14px;text-align:left}
+}
 @media (prefers-reduced-motion: reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
 </head>
@@ -296,6 +357,39 @@ button.mrow:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
 <p class="mfoot" id="fm-mfoot"></p>
 </section>
 
+<section class="obs" id="fm-observe" aria-labelledby="fm-observe-title" hidden>
+<div class="obs-head">
+<h2 id="fm-observe-title">Where your tokens go, in numbers</h2>
+<p id="fm-observe-lead"></p>
+</div>
+<div class="obs-facts" id="fm-obs-facts"></div>
+<div class="obs-part" id="fm-obs-daysbox">
+<h3>Each day, and who used the tokens</h3>
+<div class="obs-legend" id="fm-obs-legend"></div>
+<div class="obs-days" id="fm-obs-days" role="img"></div>
+<div class="obs-axis" id="fm-obs-axis"></div>
+</div>
+<div class="obs-part">
+<h3>How large a reply's re-read is</h3>
+<div class="obs-bands" id="fm-obs-bands"></div>
+</div>
+<div class="obs-part" id="fm-obs-curvebox">
+<h3>How your largest chats climb</h3>
+<p id="fm-obs-ckey"></p>
+<div class="obs-legend" id="fm-obs-ckeys"></div>
+<div class="obs-curves" id="fm-obs-curves"></div>
+</div>
+<div class="obs-part">
+<h3>Your largest chats</h3>
+<div class="obs-scroll"><div class="obs-table" id="fm-obs-table"></div></div>
+</div>
+<div class="obs-part" id="fm-obs-agentsbox">
+<h3>Agents by kind</h3>
+<div class="obs-scroll"><div class="obs-table" id="fm-obs-agents"></div></div>
+</div>
+<p class="mfoot" id="fm-obs-foot"></p>
+</section>
+
 <footer class="foot">
 <span>Made from your own chats on this computer. Nothing is sent anywhere.</span>
 <span id="fm-made" hidden></span>
@@ -348,7 +442,8 @@ button.mrow:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
       { "id": "fewer",    "tokens": 0,         "count": 0,  "saved": 0 },
       { "id": "own",      "tokens": 0,         "count": 0,  "saved": 0 }
     ]
-  }
+  },
+  "observe": {"kinds":["input","write","read","output"],"tokens":153600000,"chats":12,"days":[{"d":"2026-11-24","chat":[2952,199307,1968472,43798],"helper":[364,24579,242765,5401],"workflow":[18801,1269104,12534362,278889]},{"d":"2026-11-25","chat":[2706,182698,1804433,40148],"helper":[333,22531,222534,4951],"workflow":[17234,1163345,11489831,255648]},{"d":"2026-11-26","chat":[0,0,0,0],"helper":[0,0,0,0],"workflow":[0,0,0,0]},{"d":"2026-11-27","chat":[0,0,0,0],"helper":[0,0,0,0],"workflow":[0,0,0,0]},{"d":"2026-11-28","chat":[4921,332179,3280787,72997],"helper":[606,40966,404608,9002],"workflow":[31335,2115173,20890603,464815]},{"d":"2026-11-29","chat":[6643,448442,4429063,98546],"helper":[819,55304,546222,12153],"workflow":[42303,2855484,28202314,627501]},{"d":"2026-11-30","chat":[2214,149480,1476354,32848],"helper":[273,18434,182074,4051],"workflow":[14101,951828,9400771,209167]},{"d":"2026-12-01","chat":[5167,348788,3444826,76647],"helper":[637,43014,424839,9452],"workflow":[32902,2220932,21935133,488056]}],"who":[{"id":"chat","replies":69,"tokens":20504922},{"id":"helper","replies":123,"tokens":2528806},{"id":"workflow","replies":492,"tokens":130566272}],"bands":[{"id":"under60k","upto":60000,"replies":180,"tokens":7250491},{"id":"60to200k","upto":200000,"replies":192,"tokens":28181934},{"id":"200to500k","upto":500000,"replies":253,"tokens":82139652},{"id":"over500k","upto":null,"replies":59,"tokens":36027923}],"top":[{"name":"proj-a","first":"2026-11-10","id":"3f9a1c","replies":24,"tokens":13126131,"helperReplies":240,"helperTokens":60000000,"small":{"code":1,"person":1,"fewer":0},"told":10,"toldTokens":5250452,"busy":13,"busyTokens":7875678,"median":554420,"max":728350},{"name":"api-server","first":"2026-11-18","id":"b81d70","replies":20,"tokens":5906097,"helperReplies":112,"helperTokens":28000000,"small":{"code":1,"person":0,"fewer":0},"told":8,"toldTokens":2362438,"busy":11,"busyTokens":3543658,"median":302409,"max":450018},{"name":"docs","first":"2026-11-24","id":"0c5e2a","replies":16,"tokens":1135474,"helperReplies":6,"helperTokens":1500000,"small":{"code":0,"person":0,"fewer":0},"told":6,"toldTokens":454189,"busy":8,"busyTokens":681284,"median":71013,"max":95494},{"name":"tools","first":"2026-11-26","id":"e47b19","replies":9,"tokens":337220,"helperReplies":0,"helperTokens":0,"small":{"code":0,"person":0,"fewer":0},"told":3,"toldTokens":134888,"busy":5,"busyTokens":202332,"median":36776,"max":48063}],"curves":[{"chat":0,"replies":24,"points":[[1,362651],[2,406022],[3,466022],[4,513149],[5,568538],[6,620825],[7,670849],[8,728350],[9,345305],[10,406715],[11,449181],[12,512172],[13,554420],[14,616253],[15,660960],[16,719195],[17,349202],[18,402343],[19,456901],[20,504780],[21,564157],[22,607981],[23,670380],[24,712415]],"marks":[[9,"code"],[17,"person"]]},{"chat":1,"replies":20,"points":[[1,155800],[2,180584],[3,214869],[4,241799],[5,273450],[6,303328],[7,331913],[8,364771],[9,390660],[10,425751],[11,450018],[12,155995],[13,180136],[14,215469],[15,241016],[16,274293],[17,302409],[18,332775],[19,363952],[20,391311]],"marks":[[12,"code"]]},{"chat":2,"replies":16,"points":[[1,44102],[2,46941],[3,50870],[4,53956],[5,57582],[6,61006],[7,64281],[8,68046],[9,71013],[10,75034],[11,77814],[12,81939],[13,84705],[14,88753],[15,91681],[16,95494]],"marks":[]}],"agents":[{"id":"main","count":12,"replies":69,"tokens":20504922,"median":345305},{"id":"workflow","count":20,"replies":492,"tokens":130566272,"median":253000},{"id":"explore","count":4,"replies":61,"tokens":1264403,"median":41000},{"id":"general","count":3,"replies":62,"tokens":1264403,"median":52000}],"replies":69,"told":27,"busy":37,"chatTokens":20504922,"toldTokens":8201967,"busyTokens":12302952,"small":{"code":2,"person":1,"fewer":0},"chatMax":728350,"chatMedian":345305,"agentMedian":253000}
 }
 </script>
 
@@ -529,7 +624,7 @@ button.mrow:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
     return {
       days: Math.round(num(o.days)), chats: num(o.chats), messages: num(o.messages), replies: num(o.replies),
       made: parseDate(o.made), since: parseDate(o.fewerSince), estimate: o.estimate === true,
-      acts: acts, switches: switches, agents: agents, models: models
+      acts: acts, switches: switches, agents: agents, models: models, observe: parseObserve(o.observe)
     };
   }
 
@@ -913,6 +1008,7 @@ button.mrow:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
       if (inPanel) byId("fm-ptitle").focus();
     });
     buildModels(ui);
+    buildObserve(ui);
     return ui;
   }
 
@@ -958,6 +1054,245 @@ button.mrow:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
 
   // The model part, apart from the map: it never changes with a preview, and nothing in it is a
   // switch (Fewer never sets the model: the line is the person's to add).
+  // ---- Where the tokens go (the data's "observe": numbers and ids only). A chat is named by its
+  // project folder's last name, its first day and the first characters of its id: the only text of
+  // the data the page shows, cut to plain characters here. ----
+  const OBS_WHO = ["chat", "helper", "workflow"];
+  const OBS_WHO_NAME = { chat: "Your chats", helper: "Helpers", workflow: "Workflow agents" };
+  const OBS_BY = ["code", "person", "fewer"];
+  const OBS_BY_NAME = { code: "Claude Code", person: "you", fewer: "Fewer" };
+  const OBS_BANDS = [["under60k", "Under 60K"], ["60to200k", "60K to 200K"], ["200to500k", "200K to 500K"], ["over500k", "Over 500K"]];
+  const OBS_TOP = 10, OBS_POINTS = 200, OBS_BAR_DAYS = 31;
+  function obsWord(s, re, max) { return typeof s === "string" && re.test(s) ? s.slice(0, max) : ""; }
+  function obsName(s) { return typeof s === "string" ? s.replace(/[^A-Za-z0-9 ._+~-]/g, "").slice(0, 40) : ""; }
+  function obsKinds(a) {
+    const r = [0, 0, 0, 0];
+    if (Array.isArray(a)) for (let i = 0; i < 4; i++) r[i] = num(a[i]);
+    return r;
+  }
+  function obsSaved(x) { return isObj(x) && typeof x.saved === "number" && isFinite(x.saved) && x.saved >= 0 ? x.saved : null; }
+  function obsSmall(s) {
+    const r = {};
+    OBS_BY.forEach(function (b) { r[b] = own(s, b) ? num(s[b]) : 0; });
+    return r;
+  }
+  function parseObserve(x) {
+    if (!isObj(x) || !Array.isArray(x.days) || !Array.isArray(x.top)) return null;
+    const days = [];
+    x.days.slice(0, OBS_BAR_DAYS).forEach(function (r) {
+      const d = isObj(r) ? obsWord(r.d, /^\d{4}-\d\d-\d\d$/, 10) : "";
+      if (d) days.push({ d: d, v: OBS_WHO.map(function (w) { return obsKinds(r[w]); }), saved: obsSaved(r) });
+    });
+    const who = OBS_WHO.map(function (id) {
+      const w = x.who && Array.isArray(x.who) ? x.who.filter(function (y) { return isObj(y) && y.id === id; })[0] : null;
+      return { id: id, replies: w ? num(w.replies) : 0, tokens: w ? num(w.tokens) : 0 };
+    });
+    const bands = OBS_BANDS.map(function (b) {
+      const w = Array.isArray(x.bands) ? x.bands.filter(function (y) { return isObj(y) && y.id === b[0]; })[0] : null;
+      return { id: b[0], name: b[1], replies: w ? num(w.replies) : 0, tokens: w ? num(w.tokens) : 0 };
+    });
+    const top = [];
+    x.top.slice(0, OBS_TOP).forEach(function (c) {
+      if (!isObj(c)) return;
+      top.push({
+        name: obsName(c.name), first: obsWord(c.first, /^\d{4}-\d\d-\d\d$/, 10), id: obsWord(c.id, /^[0-9A-Za-z]{1,8}$/, 8),
+        replies: num(c.replies), tokens: num(c.tokens), helperReplies: num(c.helperReplies), helperTokens: num(c.helperTokens),
+        median: num(c.median), max: num(c.max), small: obsSmall(c.small), told: num(c.told), toldTokens: num(c.toldTokens),
+        busy: num(c.busy), busyTokens: num(c.busyTokens), saved: obsSaved(c)
+      });
+    });
+    const curves = [];
+    (Array.isArray(x.curves) ? x.curves : []).slice(0, 3).forEach(function (c) {
+      if (!isObj(c) || !Array.isArray(c.points)) return;
+      const points = [];
+      c.points.slice(0, OBS_POINTS).forEach(function (p) {
+        if (Array.isArray(p) && typeof p[0] === "number" && typeof p[1] === "number" && isFinite(p[0]) && isFinite(p[1]) && p[0] >= 1 && p[1] >= 0) points.push([p[0], p[1]]);
+      });
+      const marks = [];
+      (Array.isArray(c.marks) ? c.marks : []).slice(0, 100).forEach(function (m) {
+        if (Array.isArray(m) && typeof m[0] === "number" && isFinite(m[0]) && m[0] >= 1 && OBS_BY.indexOf(m[1]) >= 0) marks.push([m[0], m[1]]);
+      });
+      const chat = Math.round(num(c.chat));
+      if (points.length && chat < top.length) curves.push({ chat: chat, replies: Math.max(num(c.replies), points[points.length - 1][0]), points: points, marks: marks });
+    });
+    const agents = [];
+    (Array.isArray(x.agents) ? x.agents : []).forEach(function (a) {
+      if (isObj(a) && typeof a.id === "string" && own(KIND, a.id)) agents.push({ id: a.id, count: num(a.count), replies: num(a.replies), tokens: num(a.tokens), median: typeof a.median === "number" ? num(a.median) : null });
+    });
+    const total = who.reduce(function (s, w) { return s + w.tokens; }, 0);
+    if (!(total > 0)) return null;
+    return {
+      tokens: total, days: days, who: who, bands: bands, top: top, curves: curves, agents: agents,
+      replies: num(x.replies), told: num(x.told), busy: num(x.busy), chatTokens: num(x.chatTokens), toldTokens: num(x.toldTokens), busyTokens: num(x.busyTokens),
+      small: obsSmall(x.small), chatMax: num(x.chatMax), chatMedian: typeof x.chatMedian === "number" ? num(x.chatMedian) : null,
+      agentMedian: typeof x.agentMedian === "number" ? num(x.agentMedian) : null,
+      hasSaved: top.some(function (c) { return c.saved !== null; }) || days.some(function (r) { return r.saved !== null; })
+    };
+  }
+  // The largest facts, in words (the same the terminal's summary says).
+  function observeFacts(o) {
+    const out = [];
+    if (o.chatMedian !== null) {
+      let s = "Your chats' own replies re-read " + fmtTok(o.chatMedian) + " tokens each, the largest " + fmtTok(o.chatMax);
+      if (o.agentMedian !== null) s += "; an agent's reply " + fmtTok(o.agentMedian);
+      const made = OBS_BY.reduce(function (t, b) { return t + o.small[b]; }, 0);
+      if (made > 0) s += "; made small " + plural(made, "time", "times") + " (Claude Code " + o.small.code + ", you " + o.small.person + ")";
+      out.push(s);
+    }
+    out.push(wholePct(o.bands[2].tokens + o.bands[3].tokens, o.tokens) + "% of your tokens are in replies that re-read over 200K");
+    let held = 0, n = 0;
+    for (let i = 0; i < o.top.length; i++) {
+      held += o.top[i].tokens + o.top[i].helperTokens;
+      n = i + 1;
+      if (wholePct(held, o.tokens) >= 90) break;
+    }
+    if (n > 0) out.push((n === 1 ? "1 chat holds " : n + " chats hold ") + wholePct(held, o.tokens) + "% of your tokens");
+    const who = OBS_WHO.filter(function (id, i) { return o.who[i].tokens > 0; }).map(function (id) { return OBS_WHO_NAME[id].toLowerCase() + " " + wholePct(o.who[OBS_WHO.indexOf(id)].tokens, o.tokens) + "%"; });
+    if (who.length) out.push("Who used them: " + who.join(", "));
+    if (o.replies > 0) out.push(wholePct(o.told, o.replies) + "% of your chats' replies answer a notice, not a message you typed; " + wholePct(o.busyTokens, o.chatTokens) + "% of their tokens were read while work ran in the background");
+    return out;
+  }
+  function obsDay(d) {
+    const m = /^\d{4}-(\d\d)-(\d\d)$/.exec(d);
+    return m && Number(m[1]) >= 1 && Number(m[1]) <= 12 ? MONTHS[Number(m[1]) - 1] + " " + Number(m[2]) : d;
+  }
+  function obsChatName(c) { return (c.name || "chat") + (c.first ? " · " + obsDay(c.first) : "") + (c.id ? " · " + c.id : ""); }
+  function obsSmallText(s) {
+    const parts = OBS_BY.filter(function (b) { return s[b] > 0; }).map(function (b) { return s[b] + " by " + OBS_BY_NAME[b]; });
+    return parts.length ? parts.join(", ") : "never";
+  }
+
+  // A table made of plain parts (a row of columns each, the first column wider): the first row
+  // names the columns; a narrow screen shows each row as a card, each cell with its column's name.
+  function obsGrid(E, host, cols, rows) {
+    host.setAttribute("role", "table");
+    const tpl = cols.map(function (c, i) { return i === 0 ? "minmax(150px,2.2fr)" : "minmax(56px,1fr)"; }).join(" ");
+    const head = host.appendChild(E("div", "obs-tr head"));
+    head.setAttribute("role", "row");
+    head.style.gridTemplateColumns = tpl;
+    cols.forEach(function (c) { head.appendChild(E("span", "obs-c " + c[1], c[0])).setAttribute("role", "columnheader"); });
+    rows.forEach(function (cells) {
+      const tr = host.appendChild(E("div", "obs-tr"));
+      tr.setAttribute("role", "row");
+      tr.style.gridTemplateColumns = tpl;
+      cells.forEach(function (t, i) {
+        const td = tr.appendChild(E("span", "obs-c " + cols[i][1], t));
+        td.setAttribute("role", "cell");
+        td.setAttribute("data-label", cols[i][0]);
+      });
+    });
+  }
+
+  function buildObserve(ui) {
+    const o = ui.d.observe, sec = ui.byId("fm-observe"), E = ui.E;
+    sec.hidden = !o;
+    if (!o) return;
+    ui.byId("fm-observe-lead").textContent = "Counted from your own chats on this computer: who used the tokens, how large each reply's re-read was, and how a chat climbs until it is made small.";
+    const facts = ui.byId("fm-obs-facts");
+    observeFacts(o).forEach(function (t) { facts.appendChild(E("p", "obs-fact", t)); });
+
+    // each day, stacked by who used it
+    const box = ui.byId("fm-obs-daysbox");
+    box.hidden = !o.days.some(function (r) { return r.v.some(function (k) { return k.some(function (n) { return n > 0; }); }); });
+    if (!box.hidden) {
+      const sum = function (r) { return r.v.map(function (k) { return k.reduce(function (s, n) { return s + n; }, 0); }); };
+      const max = o.days.reduce(function (m, r) { return Math.max(m, sum(r).reduce(function (s, n) { return s + n; }, 0)); }, 0);
+      const bars = ui.byId("fm-obs-days");
+      o.days.forEach(function (r) {
+        const t = sum(r), all = t[0] + t[1] + t[2], col = E("span", "obs-day");
+        col.setAttribute("title", obsDay(r.d) + ": " + fmtTok(all) + " tokens (your chats " + fmtTok(t[0]) + ", helpers " + fmtTok(t[1]) + ", workflow agents " + fmtTok(t[2]) + ")" + (r.saved !== null ? "; Fewer saved " + fmtTok(r.saved) : ""));
+        [2, 1, 0].forEach(function (w) {
+          if (!(t[w] > 0)) return;
+          const seg = col.appendChild(E("span", "obs-seg w" + w));
+          seg.style.height = Math.max(0.6, (t[w] / max) * 100).toFixed(2) + "%";
+        });
+        bars.appendChild(col);
+      });
+      const ax = ui.byId("fm-obs-axis");
+      [o.days[0], o.days[Math.floor((o.days.length - 1) / 2)], o.days[o.days.length - 1]].forEach(function (r) { ax.appendChild(E("span", "", obsDay(r.d))); });
+      const lg = ui.byId("fm-obs-legend");
+      OBS_WHO.forEach(function (id, i) {
+        if (!(o.who[i].tokens > 0)) return;
+        const k = lg.appendChild(E("span", "obs-key"));
+        k.appendChild(E("span", "obs-sw w" + i));
+        k.appendChild(E("span", "", OBS_WHO_NAME[id] + " " + fmtTok(o.who[i].tokens) + " (" + wholePct(o.who[i].tokens, o.tokens) + "%)"));
+      });
+      bars.setAttribute("aria-label", "Tokens by day, " + obsDay(o.days[0].d) + " to " + obsDay(o.days[o.days.length - 1].d) + ", by who used them");
+    }
+
+    // the size bands
+    const bl = ui.byId("fm-obs-bands"), allReplies = o.bands.reduce(function (s, b) { return s + b.replies; }, 0);
+    o.bands.forEach(function (b) {
+      const row = bl.appendChild(E("div", "obs-band"));
+      row.appendChild(E("span", "obs-bn", b.name));
+      const t = row.appendChild(E("span", "obs-bt"));
+      t.setAttribute("aria-hidden", "true");
+      const f = t.appendChild(E("span", "obs-bb"));
+      f.style.width = (o.tokens > 0 ? (b.tokens / o.tokens) * 100 : 0).toFixed(2) + "%";
+      row.appendChild(E("span", "obs-bs", wholePct(b.tokens, o.tokens) + "% of the tokens (" + fmtTok(b.tokens) + ") in " + wholePct(b.replies, allReplies) + "% of the replies (" + fmtCount(b.replies) + ")"));
+    });
+
+    // how the largest chats climb: the re-read from reply to reply, one scale for all, a line where
+    // a chat was made small
+    const cbox = ui.byId("fm-obs-curvebox");
+    cbox.hidden = o.curves.length === 0;
+    if (o.curves.length) {
+      const top = o.curves.reduce(function (m, c) { return c.points.reduce(function (a, p) { return Math.max(a, p[1]); }, m); }, 0);
+      ui.byId("fm-obs-ckey").textContent = "Each line is the tokens one reply re-read, reply after reply (the same scale for all, 0 to " + fmtTok(top) + "). A mark is where the chat was made small:";
+      const key = ui.byId("fm-obs-ckeys");
+      OBS_BY.forEach(function (b) {
+        if (!o.curves.some(function (c) { return c.marks.some(function (m) { return m[1] === b; }); })) return;
+        const k = key.appendChild(E("span", "obs-key"));
+        k.appendChild(E("span", "obs-sw m" + b));
+        k.appendChild(E("span", "", "by " + OBS_BY_NAME[b]));
+      });
+      if (!key.firstChild) key.appendChild(E("span", "obs-cs", "none of them was made small in these days"));
+      const list = ui.byId("fm-obs-curves");
+      o.curves.forEach(function (c) {
+        const ch = o.top[c.chat], card = list.appendChild(E("div", "obs-curve"));
+        card.appendChild(E("span", "obs-ct", obsChatName(ch)));
+        // (a column for each point, as tall as its re-read, in the order of the replies; a thin
+        // tall column of the mark's color before the first reply after the chat was made small)
+        const spark = card.appendChild(E("div", "obs-spark" + (c.points.length > 60 ? " dense" : "")));
+        spark.setAttribute("role", "img");
+        spark.setAttribute("aria-label", "The re-read of " + obsChatName(ch) + ", reply after reply, largest " + fmtTok(ch.max) + "; made small: " + obsSmallText(ch.small));
+        const marks = c.marks.slice().sort(function (a, b) { return a[0] - b[0]; });
+        let next = 0;
+        c.points.forEach(function (p) {
+          while (next < marks.length && marks[next][0] <= p[0]) {
+            spark.appendChild(E("span", "obs-mk m" + marks[next][1])).setAttribute("title", "Made small by " + OBS_BY_NAME[marks[next][1]]);
+            next++;
+          }
+          const col = spark.appendChild(E("span", "obs-pt"));
+          col.style.height = Math.max(1.5, top > 0 ? (p[1] / top) * 100 : 0).toFixed(2) + "%";
+          col.setAttribute("title", "Reply " + fmtCount(p[0]) + ": " + fmtTok(p[1]) + " tokens re-read");
+        });
+        card.appendChild(E("span", "obs-cs", plural(ch.replies, "reply", "replies") + ", re-reading " + fmtTok(ch.median) + " at the median and " + fmtTok(ch.max) + " at the most; made small: " + obsSmallText(ch.small)));
+      });
+    }
+
+    // the largest chats
+    const tb = ui.byId("fm-obs-table");
+    const cols = [["Chat", "name"], ["Replies", "n"], ["Its tokens", "n"], ["Its helpers' tokens", "n"], ["Median re-read", "n"], ["Largest re-read", "n"], ["Made small", "w"], ["Replies that answer a notice", "n"], ["Tokens read while work ran", "n"]];
+    if (o.hasSaved) cols.push(["Fewer saved", "n"]);
+    obsGrid(E, tb, cols, o.top.map(function (c) {
+      const cells = [obsChatName(c), fmtCount(c.replies), fmtTok(c.tokens), fmtTok(c.helperTokens), fmtTok(c.median), fmtTok(c.max), obsSmallText(c.small), wholePct(c.told, c.replies) + "%", wholePct(c.busyTokens, c.tokens) + "%"];
+      if (o.hasSaved) cells.push(c.saved === null ? "" : fmtTok(c.saved));
+      return cells;
+    }));
+
+    // the agents by kind
+    const abox = ui.byId("fm-obs-agentsbox");
+    abox.hidden = o.agents.length === 0;
+    if (o.agents.length) {
+      obsGrid(E, ui.byId("fm-obs-agents"), [["Kind", "name"], ["How many", "n"], ["Replies", "n"], ["Tokens", "n"], ["Median re-read", "n"]], o.agents.map(function (a) {
+        return [KIND[a.id].name, fmtCount(a.count), fmtCount(a.replies), fmtTok(a.tokens), a.median === null ? "" : fmtTok(a.median)];
+      }));
+    }
+    ui.byId("fm-obs-foot").textContent = "A re-read is what a reply read again: its input, cache writes and cache reads together. Every reply is counted once. A chat made small by Claude Code is its own compaction; one by you is a /compact you ran (a /compact Fewer ran counts as yours until the records can tell them apart). A chat is named by its folder, its first day and the start of its id." +
+      (o.hasSaved ? "" : " What Fewer saved in each chat and each day is not in this data.");
+  }
+
   function buildModels(ui) {
     const d = ui.d, E = ui.E, v = modelsView(d);
     ui.byId("fm-models").hidden = !v;
@@ -1255,7 +1590,7 @@ button.mrow:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
     sums: sums, preview: preview, bannerView: bannerView, bars: bars, rowView: rowView, agentsInfo: agentsInfo,
     agentsLine: agentsLine, agentSpots: agentSpots, panelView: panelView, at: at, dOf: dOf, sizeScale: sizeScale,
     centerOnYou: centerOnYou, start: start, render: render, MODEL: MODEL, BENCHED: BENCHED, MODEL_FLOOR: MODEL_FLOOR, fmtUsd: fmtUsd, modelsView: modelsView,
-    wholePct: wholePct, wasView: wasView, savedView: savedView
+    wholePct: wholePct, wasView: wasView, savedView: savedView, parseObserve: parseObserve, observeFacts: observeFacts
   };
   root.FewerMap = api;
   if (root.document) api.ui = start(root.document);

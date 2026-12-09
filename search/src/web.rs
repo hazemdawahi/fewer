@@ -180,14 +180,51 @@ fn claude_above() -> Option<(u32, Vec<String>)> {
 /// them: an Agent SDK session (its permission callback is the program's own), a plugin folder
 /// given there (its hooks), settings given there that cannot be read.
 fn session_flags() -> Result<SessionFlags, String> {
+    session_flags_in(std::env::var("CLAUDE_CODE_ENTRYPOINT").ok().as_deref(), session_claude_args).map_err(|r| r.why)
+}
+
+/// Why fewer cannot hold to a session's rules: the words `fewer web` says, and whether a program
+/// drives the session and answers its permission questions itself (an Agent SDK program, a
+/// permission prompt tool, a driver speaking stream-json, as the VS Code extension starts it).
+struct Refused {
+    why: String,
+    driven: bool,
+}
+
+impl From<String> for Refused {
+    fn from(why: String) -> Refused {
+        Refused { why, driven: false }
+    }
+}
+
+impl From<&str> for Refused {
+    fn from(why: &str) -> Refused {
+        why.to_string().into()
+    }
+}
+
+/// Whether a program drives this session of Claude Code and answers its permission questions
+/// itself, so that `fewer web` refuses it (session_flags; the first reason it finds decides, as
+/// `fewer web` says it). False outside a session (CLAUDECODE unset: a command run by hand, a
+/// test, whose first claude above is not a session's own).
+pub fn program_drives() -> bool {
+    if std::env::var_os("CLAUDECODE").is_none_or(|v| v.is_empty()) {
+        return false;
+    }
+    session_flags_in(std::env::var("CLAUDE_CODE_ENTRYPOINT").ok().as_deref(), session_claude_args).is_err_and(|r| r.driven)
+}
+
+/// session_flags for Claude Code's entry point (CLAUDE_CODE_ENTRYPOINT) and the words of its
+/// command line (asked only when the entry point does not already refuse).
+fn session_flags_in(entry: Option<&str>, words: impl FnOnce() -> Option<Vec<String>>) -> Result<SessionFlags, Refused> {
     // (an Agent SDK program, TypeScript or Python, answers Claude Code's permission questions in
     // its own code, which fewer cannot see; plain `claude -p` is "sdk-cli": its rules are its
     // settings and its command line, read below, as in an interactive session)
-    if std::env::var("CLAUDE_CODE_ENTRYPOINT").is_ok_and(|e| sdk_program(&e)) {
-        return Err("this is an Agent SDK session, whose own permission callback fewer cannot see: not read (use WebFetch)".into());
+    if entry.is_some_and(sdk_program) {
+        return Err(Refused { why: "this is an Agent SDK session, whose own permission callback fewer cannot see: not read (use WebFetch)".into(), driven: true });
     }
-    let Some(words) = session_claude_args() else { return Ok(SessionFlags::default()) };
-    session_flags_of(&words)
+    let Some(words) = words() else { return Ok(SessionFlags::default()) };
+    flags_of(&words)
 }
 
 /// Whether Claude Code's entry point (CLAUDE_CODE_ENTRYPOINT) is an Agent SDK program, whose
@@ -225,7 +262,13 @@ fn rule_list(v: &str) -> Vec<String> {
     out
 }
 
+/// flags_of with the words `fewer web` says (the tests' view of it).
+#[cfg(test)]
 fn session_flags_of(words: &[String]) -> Result<SessionFlags, String> {
+    flags_of(words).map_err(|r| r.why)
+}
+
+fn flags_of(words: &[String]) -> Result<SessionFlags, Refused> {
     let mut f = SessionFlags::default();
     let mut i = 0;
     while i < words.len() {
@@ -238,9 +281,9 @@ fn session_flags_of(words: &[String]) -> Result<SessionFlags, String> {
             "--plugin-dir" | "--plugin-dirs" => return Err("Claude Code was started with a plugin folder (--plugin-dir), whose hooks fewer cannot see: not read (use WebFetch)".into()),
             // (a program answers the permission questions: a prompt tool, or a driver speaking
             // stream-json, which can carry a permission callback)
-            "--permission-prompt-tool" => return Err("Claude Code was started with a permission prompt tool (--permission-prompt-tool), whose answers fewer cannot see: not read (use WebFetch)".into()),
+            "--permission-prompt-tool" => return Err(Refused { why: "Claude Code was started with a permission prompt tool (--permission-prompt-tool), whose answers fewer cannot see: not read (use WebFetch)".into(), driven: true }),
             "--input-format" if inline.clone().or_else(|| words.get(i + 1).cloned()).as_deref() == Some("stream-json") => {
-                return Err("a program drives this session (--input-format stream-json), whose own permission callback fewer cannot see: not read (use WebFetch)".into());
+                return Err(Refused { why: "a program drives this session (--input-format stream-json), whose own permission callback fewer cannot see: not read (use WebFetch)".into(), driven: true });
             }
             "--disallowedTools" | "--disallowed-tools" | "--disallowed_tools" | "--allowedTools" | "--allowed-tools" | "--allowed_tools" => {
                 // (its values up to the next option: rules apart by commas or spaces)
@@ -278,7 +321,7 @@ fn session_flags_of(words: &[String]) -> Result<SessionFlags, String> {
                             break j;
                         }
                         if k >= words.len() {
-                            return Err(unreadable());
+                            return Err(unreadable().into());
                         }
                         text.push(' ');
                         text.push_str(&words[k]);
@@ -4082,6 +4125,29 @@ mod tests {
         let p = job_part(&t, "how do zebras sleep");
         // (0.2 s built for release; square time would take minutes)
         assert!(at.elapsed().as_secs_f64() < 10.0 && p.is_some(), "{:?}", at.elapsed());
+    }
+
+    #[test]
+    fn a_session_a_program_drives_is_told_apart_from_other_refusals() {
+        let w = |s: &str| Some(s.split_whitespace().map(str::to_string).collect::<Vec<_>>());
+        let driven = |r: Result<SessionFlags, Refused>| r.err().map(|r| r.driven);
+        // an Agent SDK program (its words never asked), a permission prompt tool, a driver
+        // speaking stream-json (the VS Code extension: both): a program answers the questions
+        assert_eq!(driven(session_flags_in(Some("sdk-ts"), || unreachable!())), Some(true));
+        assert_eq!(driven(session_flags_in(Some("sdk-py"), || unreachable!())), Some(true));
+        assert_eq!(driven(session_flags_in(None, || w("claude -p x --permission-prompt-tool mcp__p__ask"))), Some(true));
+        assert_eq!(driven(session_flags_in(None, || w("claude -p --input-format stream-json --output-format stream-json"))), Some(true));
+        assert_eq!(driven(session_flags_in(Some("claude-vscode"), || w("/x/claude --output-format stream-json --input-format=stream-json --permission-prompt-tool=stdio"))), Some(true));
+        // refused for another reason: no program drives it
+        assert_eq!(driven(session_flags_in(None, || w("claude --plugin-dir /p"))), Some(false));
+        assert_eq!(driven(session_flags_in(Some("cli"), || w("claude --settings /nonexistent/x.json"))), Some(false));
+        // not refused: plain `claude -p`, an interactive session, no claude above
+        assert_eq!(driven(session_flags_in(Some("sdk-cli"), || w("claude -p job --output-format stream-json"))), None);
+        assert_eq!(driven(session_flags_in(Some("cli"), || w("claude"))), None);
+        assert_eq!(driven(session_flags_in(None, || None)), None);
+        // the words `fewer web` says are today's
+        assert_eq!(session_flags_in(Some("sdk-ts"), || None).err().map(|r| r.why).as_deref(), Some("this is an Agent SDK session, whose own permission callback fewer cannot see: not read (use WebFetch)"));
+        assert_eq!(session_flags_in(None, || w("claude --plugin-dir /p")).err().map(|r| r.why), session_flags_of(&w("claude --plugin-dir /p").unwrap()).err());
     }
 
     #[test]

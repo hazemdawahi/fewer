@@ -1,0 +1,138 @@
+{
+ "duration_api_ms": 5196,
+ "stop_reason": "end_turn",
+ "session_id": "89bce468-473e-4655-a28e-8cb2edf7f7cc",
+ "total_cost_usd": 0.0023110500000000003,
+ "usage": {
+  "input_tokens": 6,
+  "cache_creation_input_tokens": 6559,
+  "cache_read_input_tokens": 53615,
+  "output_tokens": 925,
+  "output_tokens_details": {
+   "thinking_tokens": 123
+  },
+  "server_tool_use": {
+   "web_search_requests": 0,
+   "web_fetch_requests": 0
+  },
+  "service_tier": "standard",
+  "cache_creation": {
+   "ephemeral_1h_input_tokens": 6559,
+   "ephemeral_5m_input_tokens": 0
+  },
+  "inference_geo": "global",
+  "iterations": [
+   {
+    "input_tokens": 2,
+    "output_tokens": 182,
+    "cache_read_input_tokens": 20214,
+    "cache_creation_input_tokens": 889,
+    "cache_creation": {
+     "ephemeral_5m_input_tokens": 0,
+     "ephemeral_1h_input_tokens": 889
+    },
+    "type": "message"
+   }
+  ],
+  "speed": "standard",
+  "fallback_credit": null
+ },
+ "modelUsage": {
+  "claude-haiku-5-5": {
+   "inputTokens": 6,
+   "outputTokens": 925,
+   "cacheReadInputTokens": 53615,
+   "cacheCreationInputTokens": 6559,
+   "webSearchRequests": 0,
+   "costUSD": 0.0023110500000000003,
+   "contextWindow": 1000000,
+   "maxOutputTokens": 128000,
+   "thinkingTokens": 123,
+   "cacheCreationEphemeral5mInputTokens": 0,
+   "cacheCreationEphemeral1hInputTokens": 6559,
+   "canonicalModel": "claude-haiku-5-5",
+   "provider": "firstParty",
+   "costBasis": "list"
+  }
+ },
+ "permission_denials": [],
+ "terminal_reason": "completed",
+ "fast_mode_state": "off",
+ "fast_mode_disabled_reason": "sdk_opt_in_required",
+ "subagent_stats": {
+  "spawned": 0,
+  "requested": {
+   "background": 0,
+   "foreground": 0,
+   "unset": 0
+  },
+  "started_in_background": 0,
+  "max_depth": 0,
+  "spawned_by_subagents": 0,
+  "completed": 0,
+  "failed": 0,
+  "killed": {
+   "parent": 0,
+   "user": 0,
+   "system": 0
+  },
+  "refused": {
+   "depth_limit": 0,
+   "concurrency_limit": 0,
+   "budget": 0
+  },
+  "by_type": {}
+ },
+ "safety_stops": 0,
+ "is_error": false,
+ "num_turns": 3,
+ "subtype": "success",
+ "api_error_status": null,
+ "result": "Totals come from the `amount_cents` column, so they are exact to the cent. The file has 3,000 rows and none were malformed.\n\n**Total amount by region:**\n\n| Region | Total |\n|---|---|\n| east | $326,980.99 |\n| north | $361,168.15 |\n| south | $336,029.54 |\n| west | $341,411.07 |\n\n**Most units sold overall:** `anvil`, with 13,385 units. The next highest was `crank` at 12,796.",
+ "ttft_ms": 1087,
+ "type": "result",
+ "duration_ms": 5735,
+ "uuid": "a4f7f597-b969-4791-8fc1-2bd4613514c6",
+ "ttft_stream_ms": 724,
+ "time_to_request_ms": 134,
+ "first_content_frame_ms": 725,
+ "queued_turn_count": 0,
+ "result_index": 0,
+ "_seconds": 6.5,
+ "_cpu_seconds": 1.6,
+ "_peak_mb": 243,
+ "_compactions": {
+  "n": 0,
+  "min_gap": null,
+  "thrash": false
+ },
+ "_helpers": [],
+ "_plugin_log": null,
+ "_calls": [
+  {
+   "tool": "Bash",
+   "input": "cat data/sales.csv && echo \"---\" && ls -la data/",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Bash",
+   "input": "cd /home/runner/work/_temp/bench/runs/T5-claude-3 && cat data/sales.csv && echo \"---\" && ls -la data/",
+   "error": null,
+   "read": false
+  },
+  {
+   "tool": "Bash",
+   "input": "python3 -I -c '\nimport csv, collections\nrows = list(csv.DictReader(open(\"data/sales.csv\", newline=\"\")))\nprint(\"rows:\", len(rows), \"header:\", list(rows[0].keys()))\nbad = [r for r in rows if None in r or any(v is None or v.strip()==\"\" for v in r.values())]\nprint(\"malformed:\", len(bad))\nregions = colle",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Bash",
+   "input": "cd /home/runner/work/_temp/bench/runs/T5-claude-3 && python3 -I -c '\nimport csv, collections\nrows = list(csv.DictReader(open(\"data/sales.csv\", newline=\"\")))\nprint(\"rows:\", len(rows), \"header:\", list(rows[0].keys()))\nbad = [r for r in rows if None in r or any(v is None or v.strip()==\"\" for v in r.val",
+   "error": null,
+   "read": false
+  }
+ ],
+ "_score": "right"
+}

@@ -1,0 +1,176 @@
+{
+ "duration_api_ms": 26631,
+ "stop_reason": "end_turn",
+ "session_id": "d34b4552-64d4-4703-82bb-580308aace43",
+ "total_cost_usd": 0.13599999999999998,
+ "usage": {
+  "input_tokens": 14,
+  "cache_creation_input_tokens": 9289,
+  "cache_read_input_tokens": 130286,
+  "output_tokens": 1132,
+  "output_tokens_details": {
+   "thinking_tokens": 177
+  },
+  "server_tool_use": {
+   "web_search_requests": 0,
+   "web_fetch_requests": 0
+  },
+  "service_tier": "standard",
+  "cache_creation": {
+   "ephemeral_1h_input_tokens": 9289,
+   "ephemeral_5m_input_tokens": 0
+  },
+  "inference_geo": "global",
+  "iterations": [
+   {
+    "input_tokens": 2,
+    "output_tokens": 120,
+    "cache_read_input_tokens": 20745,
+    "cache_creation_input_tokens": 390,
+    "cache_creation": {
+     "ephemeral_5m_input_tokens": 0,
+     "ephemeral_1h_input_tokens": 390
+    },
+    "type": "message"
+   }
+  ],
+  "speed": "standard",
+  "fallback_credit": null
+ },
+ "modelUsage": {
+  "claude-opus-5-5": {
+   "inputTokens": 14,
+   "outputTokens": 1132,
+   "cacheReadInputTokens": 130286,
+   "cacheCreationInputTokens": 9289,
+   "webSearchRequests": 0,
+   "costUSD": 0.1230652,
+   "contextWindow": 1000000,
+   "maxOutputTokens": 128000,
+   "thinkingTokens": 177,
+   "cacheCreationEphemeral5mInputTokens": 0,
+   "cacheCreationEphemeral1hInputTokens": 9289,
+   "canonicalModel": "claude-opus-5-5",
+   "provider": "firstParty",
+   "costBasis": "list"
+  },
+  "claude-haiku-5-5": {
+   "inputTokens": 118018,
+   "outputTokens": 2266,
+   "cacheReadInputTokens": 0,
+   "cacheCreationInputTokens": 0,
+   "webSearchRequests": 0,
+   "costUSD": 0.0129348,
+   "contextWindow": 1000000,
+   "maxOutputTokens": 128000,
+   "thinkingTokens": 1759,
+   "cacheCreationEphemeral5mInputTokens": 0,
+   "cacheCreationEphemeral1hInputTokens": 0,
+   "canonicalModel": "claude-haiku-5-5",
+   "provider": "firstParty",
+   "costBasis": "list"
+  }
+ },
+ "permission_denials": [
+  {
+   "tool_name": "Bash",
+   "tool_use_id": "toolu_01RHBei4EVeACvniVhsYmBEM",
+   "tool_input": {
+    "command": "curl -s https://www.rfc-editor.org/rfc/rfc9110.txt | grep -nE '^ *15\\.5\\.(17|20)\\. |^15\\.5\\.(17|20)\\.'",
+    "description": "Fetch RFC 9110 text and find the two status-code headings"
+   }
+  }
+ ],
+ "terminal_reason": "completed",
+ "fast_mode_state": "off",
+ "fast_mode_disabled_reason": "sdk_opt_in_required",
+ "subagent_stats": {
+  "spawned": 0,
+  "requested": {
+   "background": 0,
+   "foreground": 0,
+   "unset": 0
+  },
+  "started_in_background": 0,
+  "max_depth": 0,
+  "spawned_by_subagents": 0,
+  "completed": 0,
+  "failed": 0,
+  "killed": {
+   "parent": 0,
+   "user": 0,
+   "system": 0
+  },
+  "refused": {
+   "depth_limit": 0,
+   "concurrency_limit": 0,
+   "budget": 0
+  },
+  "by_type": {}
+ },
+ "safety_stops": 0,
+ "is_error": false,
+ "num_turns": 7,
+ "subtype": "success",
+ "api_error_status": null,
+ "result": "Range Not Satisfiable is **416** and Misdirected Request is **421**. RFC 9110 lists them under \u00a715.5.17 \"416 Range Not Satisfiable\" and \u00a715.5.20 \"421 Misdirected Request\".",
+ "ttft_ms": 1040,
+ "type": "result",
+ "duration_ms": 27376,
+ "uuid": "3d33924b-7101-473b-b197-83a40b1c2f10",
+ "ttft_stream_ms": 838,
+ "time_to_request_ms": 132,
+ "first_content_frame_ms": 838,
+ "queued_turn_count": 0,
+ "result_index": 0,
+ "_seconds": 28.0,
+ "_cpu_seconds": 1.7,
+ "_peak_mb": 277,
+ "_compactions": {
+  "n": 0,
+  "min_gap": null,
+  "thrash": false
+ },
+ "_helpers": [],
+ "_plugin_log": null,
+ "_calls": [
+  {
+   "tool": "ToolSearch",
+   "input": "select:WebFetch",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "WebFetch",
+   "input": "https://www.rfc-editor.org/rfc/rfc9110",
+   "error": false,
+   "read": true
+  },
+  {
+   "tool": "WebFetch",
+   "input": "https://www.rfc-editor.org/rfc/rfc9110",
+   "error": false,
+   "read": true
+  },
+  {
+   "tool": "WebFetch",
+   "input": "https://www.rfc-editor.org/rfc/rfc9110",
+   "error": false,
+   "read": true
+  },
+  {
+   "tool": "Bash",
+   "input": "curl -s https://www.rfc-editor.org/rfc/rfc9110.txt | grep -nE '^ *15\\.5\\.(17|20)\\. |^15\\.5\\.(17|20)\\.'",
+   "error": true,
+   "read": false
+  },
+  {
+   "tool": "WebFetch",
+   "input": "https://www.rfc-editor.org/rfc/rfc9110.txt",
+   "error": false,
+   "read": true
+  }
+ ],
+ "_tool": "Claude Code's Concise output style",
+ "_score": "right"
+}

@@ -1,0 +1,150 @@
+{
+ "duration_api_ms": 8576,
+ "stop_reason": "end_turn",
+ "session_id": "46e178f6-89d9-42f4-b029-45560fa0e741",
+ "total_cost_usd": 0.00301879,
+ "usage": {
+  "input_tokens": 8,
+  "cache_creation_input_tokens": 7155,
+  "cache_read_input_tokens": 73449,
+  "output_tokens": 1705,
+  "output_tokens_details": {
+   "thinking_tokens": 243
+  },
+  "server_tool_use": {
+   "web_search_requests": 0,
+   "web_fetch_requests": 0
+  },
+  "service_tier": "standard",
+  "cache_creation": {
+   "ephemeral_1h_input_tokens": 7155,
+   "ephemeral_5m_input_tokens": 0
+  },
+  "inference_geo": "global",
+  "iterations": [
+   {
+    "input_tokens": 2,
+    "output_tokens": 402,
+    "cache_read_input_tokens": 20718,
+    "cache_creation_input_tokens": 981,
+    "cache_creation": {
+     "ephemeral_5m_input_tokens": 0,
+     "ephemeral_1h_input_tokens": 981
+    },
+    "type": "message"
+   }
+  ],
+  "speed": "standard",
+  "fallback_credit": null
+ },
+ "modelUsage": {
+  "claude-haiku-5-5": {
+   "inputTokens": 8,
+   "outputTokens": 1705,
+   "cacheReadInputTokens": 73449,
+   "cacheCreationInputTokens": 7155,
+   "webSearchRequests": 0,
+   "costUSD": 0.00301879,
+   "contextWindow": 1000000,
+   "maxOutputTokens": 128000,
+   "thinkingTokens": 243,
+   "cacheCreationEphemeral5mInputTokens": 0,
+   "cacheCreationEphemeral1hInputTokens": 7155,
+   "canonicalModel": "claude-haiku-5-5",
+   "provider": "firstParty",
+   "costBasis": "list"
+  }
+ },
+ "permission_denials": [],
+ "terminal_reason": "completed",
+ "fast_mode_state": "off",
+ "fast_mode_disabled_reason": "sdk_opt_in_required",
+ "subagent_stats": {
+  "spawned": 0,
+  "requested": {
+   "background": 0,
+   "foreground": 0,
+   "unset": 0
+  },
+  "started_in_background": 0,
+  "max_depth": 0,
+  "spawned_by_subagents": 0,
+  "completed": 0,
+  "failed": 0,
+  "killed": {
+   "parent": 0,
+   "user": 0,
+   "system": 0
+  },
+  "refused": {
+   "depth_limit": 0,
+   "concurrency_limit": 0,
+   "budget": 0
+  },
+  "by_type": {}
+ },
+ "safety_stops": 0,
+ "is_error": false,
+ "num_turns": 4,
+ "subtype": "success",
+ "api_error_status": null,
+ "result": "In `logs/app.log`, 1,592 requests returned a 5xx status (500, 502, or 503). Counts per endpoint, across all HTTP methods:\n\n| Endpoint | 5xx count |\n|---|---|\n| `/api/pay` | 416 |\n| `/api/login` | 402 |\n| `/api/cart` | 387 |\n| `/api/search` | 387 |\n| **Total** | **1,592** |\n\nPer method, the split is:\n\n| Endpoint | GET | POST |\n|---|---|---|\n| `/api/pay` | 202 | 214 |\n| `/api/login` | 187 | 215 |\n| `/api/cart` | 178 | 209 |\n| `/api/search` | 187 | 200 |\n\nThe total matches the file's 1,592 ERROR-level lines and the status-code tallies (500: 623, 502: 598, 503: 371). The file has 20,000 lines and no duplicate request IDs.",
+ "ttft_ms": 1079,
+ "type": "result",
+ "duration_ms": 9059,
+ "uuid": "2ac3fcaa-13a2-4e05-8788-7d75d71924e3",
+ "ttft_stream_ms": 749,
+ "time_to_request_ms": 92,
+ "first_content_frame_ms": 750,
+ "queued_turn_count": 0,
+ "result_index": 0,
+ "_seconds": 9.7,
+ "_cpu_seconds": 1.4,
+ "_peak_mb": 239,
+ "_compactions": {
+  "n": 0,
+  "min_gap": null,
+  "thrash": false
+ },
+ "_helpers": [],
+ "_plugin_log": null,
+ "_calls": [
+  {
+   "tool": "Bash",
+   "input": "ls -la logs/ && wc -l logs/app.log && head -n 5 logs/app.log",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Bash",
+   "input": "cd /home/runner/work/_temp/bench/runs/T3-claude-1 && ls -la logs/ && wc -l logs/app.log && head -n 5 logs/app.log",
+   "error": null,
+   "read": false
+  },
+  {
+   "tool": "Bash",
+   "input": "echo \"--- status tokens:\" && grep -o 'status=[^ ]*' logs/app.log | sort | uniq -c && echo \"--- lines not matching standard format:\" && grep -vcE '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]+ INFO req=[0-9]+ (GET|POST|PUT|DELETE|PATCH) /[^ ]+ status=[0-9]{3} dur_ms=[0-9]+$' logs/app.log; echo \"--- sample non-",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Bash",
+   "input": "cd /home/runner/work/_temp/bench/runs/T3-claude-1 && echo \"--- status tokens:\" && grep -o 'status=[^ ]*' logs/app.log | sort | uniq -c && echo \"--- lines not matching standard format:\" && grep -vcE '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]+ INFO req=[0-9]+ (GET|POST|PUT|DELETE|PATCH) /[^ ]+ status=[0-9]{3",
+   "error": null,
+   "read": false
+  },
+  {
+   "tool": "Bash",
+   "input": "echo \"--- levels:\" && awk '{print $2}' logs/app.log | sort | uniq -c && echo \"--- lines not matching general format:\" && grep -vcE '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]+ [A-Z]+ req=[0-9]+ (GET|POST|PUT|DELETE|PATCH) /[^ ]+ status=[0-9]{3} dur_ms=[0-9]+$' logs/app.log; echo \"--- 5xx counts per endpoint",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Bash",
+   "input": "cd /home/runner/work/_temp/bench/runs/T3-claude-1 && echo \"--- levels:\" && awk '{print $2}' logs/app.log | sort | uniq -c && echo \"--- lines not matching general format:\" && grep -vcE '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]+ [A-Z]+ req=[0-9]+ (GET|POST|PUT|DELETE|PATCH) /[^ ]+ status=[0-9]{3} dur_ms=[0-",
+   "error": null,
+   "read": false
+  }
+ ],
+ "_score": "right"
+}

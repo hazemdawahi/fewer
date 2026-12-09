@@ -1,0 +1,126 @@
+{
+ "duration_api_ms": 9781,
+ "stop_reason": "end_turn",
+ "session_id": "fea4b201-6efa-4658-8a7e-eb754d9c1284",
+ "total_cost_usd": 0.0361404,
+ "usage": {
+  "input_tokens": 6,
+  "cache_creation_input_tokens": 6716,
+  "cache_read_input_tokens": 48044,
+  "output_tokens": 446,
+  "output_tokens_details": {
+   "thinking_tokens": 0
+  },
+  "server_tool_use": {
+   "web_search_requests": 0,
+   "web_fetch_requests": 0
+  },
+  "service_tier": "standard",
+  "cache_creation": {
+   "ephemeral_1h_input_tokens": 6716,
+   "ephemeral_5m_input_tokens": 0
+  },
+  "inference_geo": "global",
+  "iterations": [
+   {
+    "input_tokens": 2,
+    "output_tokens": 153,
+    "cache_read_input_tokens": 18173,
+    "cache_creation_input_tokens": 380,
+    "cache_creation": {
+     "ephemeral_5m_input_tokens": 0,
+     "ephemeral_1h_input_tokens": 380
+    },
+    "type": "message"
+   }
+  ],
+  "speed": "standard",
+  "fallback_credit": null
+ },
+ "modelUsage": {
+  "claude-sonnet-5-5": {
+   "inputTokens": 6,
+   "outputTokens": 446,
+   "cacheReadInputTokens": 48044,
+   "cacheCreationInputTokens": 6716,
+   "webSearchRequests": 0,
+   "costUSD": 0.0361404,
+   "contextWindow": 1000000,
+   "maxOutputTokens": 128000,
+   "thinkingTokens": 0,
+   "cacheCreationEphemeral5mInputTokens": 0,
+   "cacheCreationEphemeral1hInputTokens": 6716,
+   "canonicalModel": "claude-sonnet-5-5",
+   "provider": "firstParty",
+   "costBasis": "list"
+  }
+ },
+ "permission_denials": [],
+ "terminal_reason": "completed",
+ "fast_mode_state": "off",
+ "fast_mode_disabled_reason": "sdk_opt_in_required",
+ "subagent_stats": {
+  "spawned": 0,
+  "requested": {
+   "background": 0,
+   "foreground": 0,
+   "unset": 0
+  },
+  "started_in_background": 0,
+  "max_depth": 0,
+  "spawned_by_subagents": 0,
+  "completed": 0,
+  "failed": 0,
+  "killed": {
+   "parent": 0,
+   "user": 0,
+   "system": 0
+  },
+  "refused": {
+   "depth_limit": 0,
+   "concurrency_limit": 0,
+   "budget": 0
+  },
+  "by_type": {}
+ },
+ "safety_stops": 0,
+ "is_error": false,
+ "num_turns": 3,
+ "subtype": "success",
+ "api_error_status": null,
+ "result": "Totals by region (the CSV's `amount_cents` column, summed and converted to dollars):\n\n| Region | Total |\n|---|---|\n| east | 326,980.99 |\n| north | 361,168.15 |\n| south | 336,029.54 |\n| west | 341,411.07 |\n\n**anvil** sold the most units, at 13,385. The next closest is crank at 12,796.\n\nAll 3,000 data rows parsed cleanly, and I found no malformed rows.",
+ "ttft_ms": 4246,
+ "type": "result",
+ "duration_ms": 10162,
+ "uuid": "85e89bf1-43db-4c3d-9192-f37a78926c84",
+ "ttft_stream_ms": 3849,
+ "time_to_request_ms": 88,
+ "first_content_frame_ms": 3850,
+ "queued_turn_count": 0,
+ "result_index": 0,
+ "_seconds": 10.7,
+ "_cpu_seconds": 1.2,
+ "_peak_mb": 240,
+ "_compactions": {
+  "n": 0,
+  "min_gap": null,
+  "thrash": false
+ },
+ "_helpers": [],
+ "_plugin_log": null,
+ "_calls": [
+  {
+   "tool": "Bash",
+   "input": "head -5 data/sales.csv; wc -l data/sales.csv",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Bash",
+   "input": "cd data; python3 -I - <<'E'\nimport csv,collections as c\nr=c.Counter();p=c.Counter();bad=0\nfor x in csv.DictReader(open('sales.csv')):\n    try:\n        r[x['region']]+=int(x['amount_cents']);p[x['product']]+=int(x['units'])\n    except Exception as e: bad+=1;print(x)\nfor k,v in sorted(r.items()):print",
+   "error": false,
+   "read": false
+  }
+ ],
+ "_score": "right"
+}

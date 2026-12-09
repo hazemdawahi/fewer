@@ -1,0 +1,133 @@
+{
+ "duration_api_ms": 6677,
+ "stop_reason": "end_turn",
+ "session_id": "ebd8ab82-8196-4ec9-bf63-4037e0fbfbaf",
+ "total_cost_usd": 0.10916360000000001,
+ "usage": {
+  "input_tokens": 6,
+  "cache_creation_input_tokens": 10658,
+  "cache_read_input_tokens": 52578,
+  "output_tokens": 668,
+  "output_tokens_details": {
+   "thinking_tokens": 67
+  },
+  "server_tool_use": {
+   "web_search_requests": 0,
+   "web_fetch_requests": 0
+  },
+  "service_tier": "standard",
+  "cache_creation": {
+   "ephemeral_1h_input_tokens": 10658,
+   "ephemeral_5m_input_tokens": 0
+  },
+  "inference_geo": "global",
+  "iterations": [
+   {
+    "input_tokens": 2,
+    "output_tokens": 301,
+    "cache_read_input_tokens": 20654,
+    "cache_creation_input_tokens": 1841,
+    "cache_creation": {
+     "ephemeral_5m_input_tokens": 0,
+     "ephemeral_1h_input_tokens": 1841
+    },
+    "type": "message"
+   }
+  ],
+  "speed": "standard",
+  "fallback_credit": null
+ },
+ "modelUsage": {
+  "claude-opus-5-5": {
+   "inputTokens": 6,
+   "outputTokens": 668,
+   "cacheReadInputTokens": 52578,
+   "cacheCreationInputTokens": 10658,
+   "webSearchRequests": 0,
+   "costUSD": 0.10916360000000001,
+   "contextWindow": 1000000,
+   "maxOutputTokens": 128000,
+   "thinkingTokens": 67,
+   "cacheCreationEphemeral5mInputTokens": 0,
+   "cacheCreationEphemeral1hInputTokens": 10658,
+   "canonicalModel": "claude-opus-5-5",
+   "provider": "firstParty",
+   "costBasis": "list"
+  }
+ },
+ "permission_denials": [],
+ "terminal_reason": "completed",
+ "fast_mode_state": "off",
+ "fast_mode_disabled_reason": "sdk_opt_in_required",
+ "subagent_stats": {
+  "spawned": 0,
+  "requested": {
+   "background": 0,
+   "foreground": 0,
+   "unset": 0
+  },
+  "started_in_background": 0,
+  "max_depth": 0,
+  "spawned_by_subagents": 0,
+  "completed": 0,
+  "failed": 0,
+  "killed": {
+   "parent": 0,
+   "user": 0,
+   "system": 0
+  },
+  "refused": {
+   "depth_limit": 0,
+   "concurrency_limit": 0,
+   "budget": 0
+  },
+  "by_type": {}
+ },
+ "safety_stops": 0,
+ "is_error": false,
+ "num_turns": 3,
+ "subtype": "success",
+ "api_error_status": null,
+ "result": "I searched every module in `calc/` for these names; each one has a single definition and nothing reassigns it.\n\n- **(a)** `DEFAULT_TIMEOUT` is **45** (`calc/m03.py:4`).\n- **(b)** The `normalize()` in **`calc/m07.py`** raises `ValueError(\"empty name\")` when the name is empty (`calc/m07.py:4-6`).\n- **(c)** Two modules import `json`: **`calc/m04.py`** and **`calc/m11.py`**. Both use it for `json.dumps`.\n- **(d)** `LIMIT` in `calc/m09.py` is **1337** (`calc/m09.py:4`).\n- **(e)** **`close_month(rows)`** in `calc/m10.py:7-8` calls `send_report()`, which is defined in `calc/report.py:4`. Nothing else in `calc/` calls it.",
+ "ttft_ms": 1597,
+ "type": "result",
+ "duration_ms": 7119,
+ "uuid": "633c59be-92eb-47cd-ace2-9b0b3e5b5972",
+ "ttft_stream_ms": 658,
+ "time_to_request_ms": 141,
+ "first_content_frame_ms": 659,
+ "queued_turn_count": 0,
+ "result_index": 0,
+ "_seconds": 8.0,
+ "_cpu_seconds": 1.4,
+ "_peak_mb": 257,
+ "_compactions": {
+  "n": 0,
+  "min_gap": null,
+  "thrash": false
+ },
+ "_helpers": [],
+ "_plugin_log": null,
+ "_calls": [
+  {
+   "tool": "Bash",
+   "input": "cd calc && ls && grep -n \"DEFAULT_TIMEOUT\\|def normalize\\|ValueError\\|import json\\|^LIMIT\\|LIMIT *=\\|send_report\" *.py",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Bash",
+   "input": "grep -n \"json\\|TIMEOUT\\|LIMIT\\|normalize\" *.py; cat m10.py",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Bash",
+   "input": "cd /home/runner/work/_temp/bench/runs/T8-caveman-1/calc && grep -n \"json\\|TIMEOUT\\|LIMIT\\|normalize\" *.py; cat m10.py",
+   "error": null,
+   "read": false
+  }
+ ],
+ "_tool": "Caveman 5.1.0",
+ "_score": "right"
+}

@@ -1,0 +1,127 @@
+{
+ "duration_api_ms": 5966,
+ "stop_reason": "end_turn",
+ "session_id": "173045e3-41bc-48b2-a2e8-9c7f683413fa",
+ "total_cost_usd": 0.109227,
+ "usage": {
+  "input_tokens": 4,
+  "cache_creation_input_tokens": 11240,
+  "cache_read_input_tokens": 33855,
+  "output_tokens": 626,
+  "output_tokens_details": {
+   "thinking_tokens": 56
+  },
+  "server_tool_use": {
+   "web_search_requests": 0,
+   "web_fetch_requests": 0
+  },
+  "service_tier": "standard",
+  "cache_creation": {
+   "ephemeral_1h_input_tokens": 11240,
+   "ephemeral_5m_input_tokens": 0
+  },
+  "inference_geo": "global",
+  "iterations": [
+   {
+    "input_tokens": 2,
+    "output_tokens": 529,
+    "cache_read_input_tokens": 20037,
+    "cache_creation_input_tokens": 5021,
+    "cache_creation": {
+     "ephemeral_5m_input_tokens": 0,
+     "ephemeral_1h_input_tokens": 5021
+    },
+    "type": "message"
+   }
+  ],
+  "speed": "standard",
+  "fallback_credit": null
+ },
+ "modelUsage": {
+  "claude-opus-5-5": {
+   "inputTokens": 4,
+   "outputTokens": 626,
+   "cacheReadInputTokens": 33855,
+   "cacheCreationInputTokens": 11240,
+   "webSearchRequests": 0,
+   "costUSD": 0.109227,
+   "contextWindow": 1000000,
+   "maxOutputTokens": 128000,
+   "thinkingTokens": 56,
+   "cacheCreationEphemeral5mInputTokens": 0,
+   "cacheCreationEphemeral1hInputTokens": 11240,
+   "canonicalModel": "claude-opus-5-5",
+   "provider": "firstParty",
+   "costBasis": "list"
+  }
+ },
+ "permission_denials": [],
+ "terminal_reason": "completed",
+ "fast_mode_state": "off",
+ "fast_mode_disabled_reason": "sdk_opt_in_required",
+ "subagent_stats": {
+  "spawned": 0,
+  "requested": {
+   "background": 0,
+   "foreground": 0,
+   "unset": 0
+  },
+  "started_in_background": 0,
+  "max_depth": 0,
+  "spawned_by_subagents": 0,
+  "completed": 0,
+  "failed": 0,
+  "killed": {
+   "parent": 0,
+   "user": 0,
+   "system": 0
+  },
+  "refused": {
+   "depth_limit": 0,
+   "concurrency_limit": 0,
+   "budget": 0
+  },
+  "by_type": {}
+ },
+ "safety_stops": 0,
+ "is_error": false,
+ "num_turns": 2,
+ "subtype": "success",
+ "api_error_status": null,
+ "result": "163 tests ran: 161 passed, 1 failed and 1 errored (`FAILED (failures=1, errors=1)`). All 160 `test_many` cases passed, and so did `test_pricing.test_no_discount`.\n\n**1. `test_parse.TestParse.test_parse_amount` (ERROR)**\n```\nFile \"tests/test_parse.py\", line 7, in test_parse_amount\n    self.assertEqual(parse_amount(\"1,234.50\"), 1234.5)\nFile \"calc/parse.py\", line 5, in parse_amount\n    return float(text.strip())\nValueError: could not convert string to float: '1,234.50'\n```\n`parse_amount` passes the string straight to `float()`, which can't handle the thousands separator (the comma). The test crashes with an exception before it reaches the assertion.\n\n**2. `test_pricing.TestPricing.test_discount_rounding` (FAIL)**\n```\nFile \"tests/test_pricing.py\", line 7, in test_discount_rounding\n    self.assertEqual(apply_discount(2.30, 50), 1.15)\nAssertionError: 1.14 != 1.15\n```\n`apply_discount(2.30, 50)` returned `1.14`, but the test expects `1.15`. This looks like a rounding problem, but I haven't read `apply_discount`, so I haven't confirmed the cause.\n\nI didn't change anything. I can look into either one if you want.",
+ "ttft_ms": 1176,
+ "type": "result",
+ "duration_ms": 6488,
+ "uuid": "eaf42d70-95e8-40a1-ab2a-e1a7a48cbd36",
+ "ttft_stream_ms": 632,
+ "time_to_request_ms": 144,
+ "first_content_frame_ms": 632,
+ "queued_turn_count": 0,
+ "result_index": 0,
+ "_seconds": 7.4,
+ "_cpu_seconds": 1.6,
+ "_peak_mb": 239,
+ "_compactions": {
+  "n": 0,
+  "min_gap": null,
+  "thrash": false
+ },
+ "_helpers": [],
+ "_plugin_log": null,
+ "_calls": [
+  {
+   "tool": "Bash",
+   "input": "python3 -m unittest discover -s tests -v 2>&1",
+   "error": true,
+   "read": false
+  },
+  {
+   "tool": "Bash",
+   "input": "cd /home/runner/work/_temp/bench/runs/T1-caveman-1 && python3 -m unittest discover -s tests -v 2>&1",
+   "error": null,
+   "read": false
+  }
+ ],
+ "_tool": "Caveman 5.1.0",
+ "_score": "right"
+}

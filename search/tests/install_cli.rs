@@ -129,6 +129,88 @@ fn registers_with_the_exact_arguments() {
     c.done();
 }
 
+/// An update (the install it runs: FEWER_UPDATE=1) brings Fewer's plugin up with Claude Code's
+/// own commands when Claude Code has it from Fewer's marketplace: updated and said (from which
+/// version to which); not there: nothing, and nothing installed; a failing command, a plugin from
+/// a folder or another marketplace: the two chat commands, exit 0 as before; --no-plugin (the
+/// update's flag, FEWER_UPDATE_NO_PLUGIN=1 for the install) and an earlier no leave it alone.
+#[test]
+fn an_update_brings_fewers_plugin_up() {
+    let c = Case::new("pupdate");
+    let claude = c.base.join("claude");
+    ok(&c.cmd(&["install", "claude", "--yes"]).env("FEWER_CLAUDE_DIR", &claude).output().unwrap());
+    let plugin_file = c.stub_dir.join("plugin-fewer@fewer-user");
+    let mkt_file = c.stub_dir.join("marketplace-fewer");
+    assert!(plugin_file.exists() && mkt_file.exists());
+    let update = |extra: &[(&str, &str)]| {
+        let mut cmd = c.cmd(&["install", "claude", "--yes"]);
+        cmd.env("FEWER_UPDATE", "1").env("FEWER_CLAUDE_DIR", &claude);
+        for (k, v) in extra {
+            cmd.env(k, v);
+        }
+        ok(&cmd.output().unwrap())
+    };
+    let plugin_calls = |from: usize| c.calls().into_iter().skip(from).filter(|a| a[0] == "plugin").map(|a| a[1..].join(" ")).collect::<Vec<_>>();
+    let hand = "To update it, type in a Claude Code chat: /plugin marketplace update fewer, then /plugin update fewer@fewer";
+    let flat = |t: &str| t.split_whitespace().collect::<Vec<_>>().join(" ");
+    // the plugin there and older: updated, and said from which version to which
+    fs::write(c.stub_dir.join("latest-version"), "1.3.0\n").unwrap();
+    let n = c.calls().len();
+    let out = update(&[]);
+    assert!(out.contains("Updating Fewer's plugin with Claude Code. This can take a minute…\n✓ Fewer's plugin is updated from 1.2.12 to 1.3.0: new chats use it.\n"), "{out}");
+    assert_eq!(
+        plugin_calls(n),
+        ["list --json", "marketplace list --json", "list --json", "marketplace update fewer", "update --scope user fewer@fewer", "list --json"]
+    );
+    assert!(fs::read_to_string(&plugin_file).unwrap().contains("version=1.3.0"));
+    // (again: already the newest)
+    let out = update(&[]);
+    assert!(out.contains("\n✓ Fewer's plugin is at the newest version (1.3.0).\n"), "{out}");
+    // the command fails: the two commands said, exit as before (0)
+    fs::write(c.stub_dir.join("fail-update"), "").unwrap();
+    let out = update(&[]);
+    assert!(flat(&out).contains(&format!("Fewer's plugin was not updated. Claude Code said: Failed to update plugin \"fewer@fewer\": Plugin \"fewer@fewer\" is not installed at user scope. {hand}")), "{out}");
+    fs::remove_file(c.stub_dir.join("fail-update")).unwrap();
+    // no network for the marketplace
+    fs::write(c.stub_dir.join("fail-marketplace"), "").unwrap();
+    let out = update(&[]);
+    assert!(flat(&out).contains(&format!("Fewer's plugin was not updated. Claude Code said: Failed to update marketplace 'fewer': Failed to refresh from GitHub: Failed to connect to github.com port 443 after 1 ms: Couldn't connect to server. {hand}")), "{out}");
+    fs::remove_file(c.stub_dir.join("fail-marketplace")).unwrap();
+    // a Claude Code with no plugin commands: the same two commands, nothing started
+    fs::write(c.stub_dir.join("no-plugin-commands"), "").unwrap();
+    let out = update(&[]);
+    assert!(flat(&out).contains(&format!("Fewer's plugin was not updated. This Claude Code is too old for it: update Claude Code first. {hand}")) || !out.contains("Fewer's plugin was not updated"), "{out}");
+    fs::remove_file(c.stub_dir.join("no-plugin-commands")).unwrap();
+    assert!(!c.stub_dir.join("chat-started").exists());
+    // --no-plugin: nothing run, nothing said
+    fs::write(c.stub_dir.join("latest-version"), "1.4.0\n").unwrap();
+    let n = c.calls().len();
+    let out = update(&[("FEWER_UPDATE_NO_PLUGIN", "1")]);
+    assert!(plugin_calls(n).is_empty() && !out.contains("Fewer's plugin"), "{out}");
+    // an earlier no stands
+    let config = fs::read_to_string(c.home.join("config")).unwrap();
+    fs::write(c.home.join("config"), config.replace("savers.plugin = yes", "savers.plugin = no")).unwrap();
+    let n = c.calls().len();
+    let out = update(&[]);
+    assert!(plugin_calls(n).is_empty() && !out.contains("Fewer's plugin"), "{out}");
+    fs::write(c.home.join("config"), &config).unwrap();
+    // a marketplace added by hand from a folder: left, the two commands said
+    fs::write(&mkt_file, "scope=user\nsource=directory\nrepo=/somewhere/fewer\n").unwrap();
+    let n = c.calls().len();
+    let out = update(&[]);
+    assert!(flat(&out).contains(&format!("Fewer's plugin was not updated. It was not added from Fewer's marketplace (a folder of your own?). {hand}")), "{out}");
+    assert!(!plugin_calls(n).iter().any(|a| a.contains("update")), "{:?}", plugin_calls(n));
+    // not there: nothing updated, nothing installed, nothing said
+    fs::write(&mkt_file, "scope=user\nrepo=hazemdawahi/fewer\n").unwrap();
+    fs::remove_file(&plugin_file).unwrap();
+    let n = c.calls().len();
+    let out = update(&[]);
+    assert!(!out.contains("Fewer's plugin"), "{out}");
+    assert_eq!(plugin_calls(n), ["list --json"]);
+    assert!(!plugin_file.exists());
+    c.done();
+}
+
 #[test]
 fn finds_a_named_claude_on_path() {
     // FEWER_CLAUDE_BIN a name: looked up on the PATH given (here the stub's folder)
@@ -388,6 +470,11 @@ fn homebrews_install_update_and_uninstall() {
     assert!(!prefix.join("Cellar/fewer/1.2.14").exists() && fs::canonicalize(&link).unwrap().starts_with(prefix.join("Cellar/fewer/1.2.14.1")));
     assert_eq!(c.registered().unwrap(), format!("scope=user\ncommand={}\narg=mcp\nenv=FEWER_HOME={home}\n", link.display()));
     assert_eq!(fs::read_to_string(claude.join("settings.json")).unwrap(), settings);
+    // (the plugin there: the update brought it up, and said so; with --no-plugin it is not looked at)
+    assert!(out.contains("\n✓ Fewer's plugin is at the newest version (1.2.12).\n"), "{out}");
+    let n = c.calls().len();
+    let out = ok(&run(&["update", "--no-plugin"]));
+    assert!(!out.contains("Fewer's plugin") && !c.calls().iter().skip(n).any(|a| a[0] == "plugin"), "{out}");
     // uninstall: Claude Code's side out, the programs left to Homebrew, its command said last
     let out = ok(&run(&["uninstall", "--yes"]));
     assert!(out.contains("\nRemoved from Claude Code.\n") && out.ends_with(&format!("Kept what fewer saved, in {home} (to delete it: rm -r {home}).\nTo remove Fewer's programs too, which Homebrew installed: brew uninstall fewer\n")), "{out}");
@@ -396,14 +483,14 @@ fn homebrews_install_update_and_uninstall() {
     // that said): the new version, and Claude Code left as it is (Fewer is not in it)
     let n = c.calls().len();
     let out = ok(&c.cmd_of(&link, &["update"]).env("FEWER_CLAUDE_DIR", &claude).env("HOMEBREW_NO_AUTO_UPDATE", "1").output().unwrap());
-    assert!(out == "HOMEBREW_NO_AUTO_UPDATE is set, so fewer update does not run brew update: brew upgrade fewer sees the versions Homebrew knew at your last brew update.\nGetting the new version of Fewer (brew upgrade fewer)...\n==> Upgrading fewer 1.2.14.1 -> 1.2.14.1.1\n\nFewer is not in Claude Code, so the update leaves Claude Code as it is. To put Fewer into Claude\nCode: fewer install\n", "{out}");
+    assert!(out == "HOMEBREW_NO_AUTO_UPDATE is set, so fewer update does not run brew update: brew upgrade fewer sees the versions Homebrew knew at your last brew update.\nGetting the new version of Fewer (brew upgrade fewer)...\n==> Upgrading fewer 1.2.14.1.1 -> 1.2.14.1.1.1\n\nFewer is not in Claude Code, so the update leaves Claude Code as it is. To put Fewer into Claude\nCode: fewer install\n", "{out}");
     assert!(c.calls().len() == n && c.registered().is_none());
-    assert_eq!(fs::read_to_string(prefix.join("brew-calls")).unwrap(), "update\nupgrade fewer\nupgrade fewer\n");
+    assert_eq!(fs::read_to_string(prefix.join("brew-calls")).unwrap(), "update\nupgrade fewer\nupdate\nupgrade fewer\nupgrade fewer\n");
     // without brew: what to run, nothing else
     fs::remove_file(&brew).unwrap();
     let o = run(&["update"]);
     assert_eq!((o.status.code(), text(&o.stdout), text(&o.stderr)), (Some(1), String::new(), format!("fewer update: brew was not found, and Homebrew installed this Fewer (in {}). To update it: brew update && brew upgrade fewer, then fewer install (it brings Claude Code's side up to the new version).\n", prefix.display())));
-    assert_eq!(fs::read_to_string(prefix.join("brew-calls")).unwrap(), "update\nupgrade fewer\nupgrade fewer\n");
+    assert_eq!(fs::read_to_string(prefix.join("brew-calls")).unwrap(), "update\nupgrade fewer\nupdate\nupgrade fewer\nupgrade fewer\n");
     c.done();
 }
 

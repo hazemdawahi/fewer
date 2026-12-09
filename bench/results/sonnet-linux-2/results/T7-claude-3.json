@@ -1,0 +1,120 @@
+{
+ "duration_api_ms": 12282,
+ "stop_reason": "end_turn",
+ "session_id": "1132f6e0-2730-4ab8-9b3d-6e5f85c1618d",
+ "total_cost_usd": 0.0348057,
+ "usage": {
+  "input_tokens": 4,
+  "cache_creation_input_tokens": 6683,
+  "cache_read_input_tokens": 29857,
+  "output_tokens": 508,
+  "output_tokens_details": {
+   "thinking_tokens": 0
+  },
+  "server_tool_use": {
+   "web_search_requests": 0,
+   "web_fetch_requests": 0
+  },
+  "service_tier": "standard",
+  "cache_creation": {
+   "ephemeral_1h_input_tokens": 6683,
+   "ephemeral_5m_input_tokens": 0
+  },
+  "inference_geo": "global",
+  "iterations": [
+   {
+    "input_tokens": 2,
+    "output_tokens": 456,
+    "cache_read_input_tokens": 18020,
+    "cache_creation_input_tokens": 500,
+    "cache_creation": {
+     "ephemeral_5m_input_tokens": 0,
+     "ephemeral_1h_input_tokens": 500
+    },
+    "type": "message"
+   }
+  ],
+  "speed": "standard",
+  "fallback_credit": null
+ },
+ "modelUsage": {
+  "claude-sonnet-5-5": {
+   "inputTokens": 4,
+   "outputTokens": 508,
+   "cacheReadInputTokens": 29857,
+   "cacheCreationInputTokens": 6683,
+   "webSearchRequests": 0,
+   "costUSD": 0.0348057,
+   "contextWindow": 1000000,
+   "maxOutputTokens": 128000,
+   "thinkingTokens": 0,
+   "cacheCreationEphemeral5mInputTokens": 0,
+   "cacheCreationEphemeral1hInputTokens": 6683,
+   "canonicalModel": "claude-sonnet-5-5",
+   "provider": "firstParty",
+   "costBasis": "list"
+  }
+ },
+ "permission_denials": [],
+ "terminal_reason": "completed",
+ "fast_mode_state": "off",
+ "fast_mode_disabled_reason": "sdk_opt_in_required",
+ "subagent_stats": {
+  "spawned": 0,
+  "requested": {
+   "background": 0,
+   "foreground": 0,
+   "unset": 0
+  },
+  "started_in_background": 0,
+  "max_depth": 0,
+  "spawned_by_subagents": 0,
+  "completed": 0,
+  "failed": 0,
+  "killed": {
+   "parent": 0,
+   "user": 0,
+   "system": 0
+  },
+  "refused": {
+   "depth_limit": 0,
+   "concurrency_limit": 0,
+   "budget": 0
+  },
+  "by_type": {}
+ },
+ "safety_stops": 0,
+ "is_error": false,
+ "num_turns": 2,
+ "subtype": "success",
+ "api_error_status": null,
+ "result": "The last commit (`51ff0f5`, \"retry longer; lower tax on big orders\") changed two functions.\n\n**`tax(price)` in `calc/pricing.py`**\n- Before, it always charged `TAX_RATE`: `round(price * TAX_RATE, 2)`.\n- Now it picks a rate first. Prices under 1000 still use `TAX_RATE`. Prices of 1000 or more use a flat 0.05.\n- This lowers the tax on big orders only if `TAX_RATE` is above 0.05. I didn't check its value.\n- The 1000 cutoff and the 0.05 rate are hardcoded in the function.\n- The rate applies to the whole price, not just the part above 1000. Tax therefore changes abruptly at exactly 1000.\n\n**`backoff(attempt)` in `calc/upload.py`**\n- It still returns an exponential delay of `2 ** attempt`, but the cap went from 30 to 60.\n- The delay now keeps doubling until it reaches 60 instead of stopping at 30. With the cap at 30, attempts 5 and up all waited 30. Now attempt 5 waits 32, and attempt 6 and up wait 60.\n- This is the \"retry longer\" half of the commit message. Retries wait longer, and the retry count (`MAX_UPLOAD_RETRIES`, default 7) is unchanged.",
+ "ttft_ms": 5064,
+ "type": "result",
+ "duration_ms": 12599,
+ "uuid": "25712818-8a8f-40e3-bf72-ecacdbf5039b",
+ "ttft_stream_ms": 4703,
+ "time_to_request_ms": 89,
+ "first_content_frame_ms": 4703,
+ "queued_turn_count": 0,
+ "result_index": 0,
+ "_seconds": 13.1,
+ "_cpu_seconds": 1.1,
+ "_peak_mb": 242,
+ "_compactions": {
+  "n": 0,
+  "min_gap": null,
+  "thrash": false
+ },
+ "_helpers": [],
+ "_plugin_log": null,
+ "_calls": [
+  {
+   "tool": "Bash",
+   "input": "git show HEAD",
+   "error": false,
+   "read": false
+  }
+ ],
+ "_score": "right"
+}

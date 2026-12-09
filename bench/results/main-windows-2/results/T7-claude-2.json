@@ -1,0 +1,126 @@
+{
+ "duration_api_ms": 8614,
+ "stop_reason": "end_turn",
+ "session_id": "425d319e-c575-43ff-ae80-624018063f0c",
+ "total_cost_usd": 0.0734944,
+ "usage": {
+  "input_tokens": 6,
+  "cache_creation_input_tokens": 5295,
+  "cache_read_input_tokens": 67052,
+  "output_tokens": 885,
+  "output_tokens_details": {
+   "thinking_tokens": 143
+  },
+  "server_tool_use": {
+   "web_search_requests": 0,
+   "web_fetch_requests": 0
+  },
+  "service_tier": "standard",
+  "cache_creation": {
+   "ephemeral_1h_input_tokens": 5295,
+   "ephemeral_5m_input_tokens": 0
+  },
+  "inference_geo": "global",
+  "iterations": [
+   {
+    "input_tokens": 2,
+    "output_tokens": 639,
+    "cache_read_input_tokens": 24156,
+    "cache_creation_input_tokens": 434,
+    "cache_creation": {
+     "ephemeral_5m_input_tokens": 0,
+     "ephemeral_1h_input_tokens": 434
+    },
+    "type": "message"
+   }
+  ],
+  "speed": "standard",
+  "fallback_credit": null
+ },
+ "modelUsage": {
+  "claude-opus-5-5": {
+   "inputTokens": 6,
+   "outputTokens": 885,
+   "cacheReadInputTokens": 67052,
+   "cacheCreationInputTokens": 5295,
+   "webSearchRequests": 0,
+   "costUSD": 0.0734944,
+   "contextWindow": 1000000,
+   "maxOutputTokens": 128000,
+   "thinkingTokens": 143,
+   "cacheCreationEphemeral5mInputTokens": 0,
+   "cacheCreationEphemeral1hInputTokens": 5295,
+   "canonicalModel": "claude-opus-5-5",
+   "provider": "firstParty",
+   "costBasis": "list"
+  }
+ },
+ "permission_denials": [],
+ "terminal_reason": "completed",
+ "fast_mode_state": "off",
+ "fast_mode_disabled_reason": "sdk_opt_in_required",
+ "subagent_stats": {
+  "spawned": 0,
+  "requested": {
+   "background": 0,
+   "foreground": 0,
+   "unset": 0
+  },
+  "started_in_background": 0,
+  "max_depth": 0,
+  "spawned_by_subagents": 0,
+  "completed": 0,
+  "failed": 0,
+  "killed": {
+   "parent": 0,
+   "user": 0,
+   "system": 0
+  },
+  "refused": {
+   "depth_limit": 0,
+   "concurrency_limit": 0,
+   "budget": 0
+  },
+  "by_type": {}
+ },
+ "safety_stops": 0,
+ "is_error": false,
+ "num_turns": 3,
+ "subtype": "success",
+ "api_error_status": null,
+ "result": "The last commit (`ac3b9ab`, \"retry longer; lower tax on big orders\") changed two functions, one in each of two files.\n\n**1. `tax(price)` in `calc/pricing.py:10`**\n- **Before:** Every price was taxed at `TAX_RATE` (0.08).\n- **After:** Prices under 1000 are still taxed at 8%. Prices of 1000 or more are taxed at 5%, which is written into the function as `0.05` rather than kept as a named constant like `TAX_RATE`.\n- **Effect:** Tax drops sharply at the threshold. A 999 order pays 79.92 in tax, but a 1000 order pays only 50.00.\n\n**2. `backoff(attempt)` in `calc/upload.py:8`**\n- **Before:** The wait between retries was `2 ** attempt` seconds, up to a maximum of 30.\n- **After:** The maximum wait is now 60 seconds.\n- **Effect:** The number of retries did not change. `MAX_UPLOAD_RETRIES` is still 7 by default. Only the longest waits get longer. With the default settings, the sleeps go from 1, 2, 4, 8, 16, 30, 30 (91s total) to 1, 2, 4, 8, 16, 32, 60 (123s total). So \"retry longer\" means longer waits between retries, not more retries. Also, `upload` sleeps after the last failed attempt too, so a failed upload now takes an extra 60s before it returns `False`.\n\nThe commit didn't change any other functions or any tests.",
+ "ttft_ms": 1320,
+ "type": "result",
+ "duration_ms": 9006,
+ "uuid": "cba4e091-c346-473f-8f30-85e7a427ab91",
+ "ttft_stream_ms": 682,
+ "time_to_request_ms": 161,
+ "first_content_frame_ms": 683,
+ "queued_turn_count": 0,
+ "result_index": 0,
+ "_seconds": 10.0,
+ "_cpu_seconds": null,
+ "_peak_mb": null,
+ "_compactions": {
+  "n": 0,
+  "min_gap": null,
+  "thrash": false
+ },
+ "_helpers": [],
+ "_plugin_log": null,
+ "_calls": [
+  {
+   "tool": "Bash",
+   "input": "cd \"D:/a/_temp/bench/runs/T7-claude-2\" && git show ac3b9ab",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Bash",
+   "input": "cd \"D:/a/_temp/bench/runs/T7-claude-2\" && cat calc/pricing.py calc/upload.py",
+   "error": false,
+   "read": false
+  }
+ ],
+ "_score": "right"
+}

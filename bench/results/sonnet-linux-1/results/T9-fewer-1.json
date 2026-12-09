@@ -1,0 +1,113 @@
+{
+ "duration_api_ms": 4887,
+ "stop_reason": "end_turn",
+ "session_id": "de78a89e-b38b-4653-95c7-f1a458f79b67",
+ "total_cost_usd": 0.006269200000000001,
+ "usage": {
+  "input_tokens": 2,
+  "cache_creation_input_tokens": 0,
+  "cache_read_input_tokens": 15952,
+  "output_tokens": 467,
+  "output_tokens_details": {
+   "thinking_tokens": 154
+  },
+  "server_tool_use": {
+   "web_search_requests": 0,
+   "web_fetch_requests": 0
+  },
+  "service_tier": "standard",
+  "cache_creation": {
+   "ephemeral_1h_input_tokens": 0,
+   "ephemeral_5m_input_tokens": 0
+  },
+  "inference_geo": "global",
+  "iterations": [
+   {
+    "input_tokens": 2,
+    "output_tokens": 467,
+    "cache_read_input_tokens": 15952,
+    "cache_creation_input_tokens": 0,
+    "cache_creation": {
+     "ephemeral_5m_input_tokens": 0,
+     "ephemeral_1h_input_tokens": 0
+    },
+    "type": "message"
+   }
+  ],
+  "speed": "standard",
+  "fallback_credit": null
+ },
+ "modelUsage": {
+  "claude-sonnet-5-5": {
+   "inputTokens": 2,
+   "outputTokens": 467,
+   "cacheReadInputTokens": 15952,
+   "cacheCreationInputTokens": 0,
+   "webSearchRequests": 0,
+   "costUSD": 0.006269200000000001,
+   "contextWindow": 1000000,
+   "maxOutputTokens": 128000,
+   "thinkingTokens": 154,
+   "cacheCreationEphemeral5mInputTokens": 0,
+   "cacheCreationEphemeral1hInputTokens": 0,
+   "canonicalModel": "claude-sonnet-5-5",
+   "provider": "firstParty",
+   "costBasis": "list"
+  }
+ },
+ "permission_denials": [],
+ "terminal_reason": "completed",
+ "fast_mode_state": "off",
+ "fast_mode_disabled_reason": "sdk_opt_in_required",
+ "subagent_stats": {
+  "spawned": 0,
+  "requested": {
+   "background": 0,
+   "foreground": 0,
+   "unset": 0
+  },
+  "started_in_background": 0,
+  "max_depth": 0,
+  "spawned_by_subagents": 0,
+  "completed": 0,
+  "failed": 0,
+  "killed": {
+   "parent": 0,
+   "user": 0,
+   "system": 0
+  },
+  "refused": {
+   "depth_limit": 0,
+   "concurrency_limit": 0,
+   "budget": 0
+  },
+  "by_type": {}
+ },
+ "safety_stops": 0,
+ "is_error": false,
+ "num_turns": 1,
+ "subtype": "success",
+ "api_error_status": null,
+ "result": "**Functions that divide without a zero check:**\n- `share_n02` in calc/n02.py\n- `share_n07` in calc/n07.py\n- `share_n11` in calc/n11.py\n- `share_n15` in calc/n15.py\n- `share_n19` in calc/n19.py\n\nEach is `return total / parts` with no check on `parts`. The other 15 modules' `share_nXX` functions return 0 when `parts == 0`.\n\nI did not read the files myself. I relied on the file listing that came with your request, which shows each file's top-level definitions and collapses repeated blocks. The repeated block (`step_*`) has no division. It only calls `math.sqrt`.\n\n**Answers:**\n- (a) `MAX_BATCH` in calc/n04.py is **384**.\n- (b) `retry_policy()` is defined in **calc/n13.py**.\n- (c) In calc/n17.py, **`close_books`** calls `archive()`.",
+ "ttft_ms": 3059,
+ "type": "result",
+ "duration_ms": 5061,
+ "uuid": "0ab48222-eba4-40e6-9e7d-43a86c42d501",
+ "ttft_stream_ms": 1711,
+ "time_to_request_ms": 174,
+ "first_content_frame_ms": 1711,
+ "queued_turn_count": 0,
+ "result_index": 0,
+ "_seconds": 5.7,
+ "_cpu_seconds": 0.9,
+ "_peak_mb": 254,
+ "_compactions": {
+  "n": 0,
+  "min_gap": null,
+  "thrash": false
+ },
+ "_helpers": [],
+ "_plugin_log": null,
+ "_calls": [],
+ "_score": "right"
+}

@@ -1,0 +1,150 @@
+{
+ "duration_api_ms": 30291,
+ "stop_reason": "end_turn",
+ "session_id": "14988c82-8c08-46ed-a540-bb1a1d7e8e11",
+ "total_cost_usd": 0.02236468,
+ "usage": {
+  "input_tokens": 10,
+  "cache_creation_input_tokens": 7762,
+  "cache_read_input_tokens": 94378,
+  "output_tokens": 1767,
+  "output_tokens_details": {
+   "thinking_tokens": 570
+  },
+  "server_tool_use": {
+   "web_search_requests": 0,
+   "web_fetch_requests": 0
+  },
+  "service_tier": "standard",
+  "cache_creation": {
+   "ephemeral_1h_input_tokens": 7762,
+   "ephemeral_5m_input_tokens": 0
+  },
+  "inference_geo": "global",
+  "iterations": [
+   {
+    "input_tokens": 2,
+    "output_tokens": 330,
+    "cache_read_input_tokens": 21400,
+    "cache_creation_input_tokens": 906,
+    "cache_creation": {
+     "ephemeral_5m_input_tokens": 0,
+     "ephemeral_1h_input_tokens": 906
+    },
+    "type": "message"
+   }
+  ],
+  "speed": "standard",
+  "fallback_credit": null
+ },
+ "modelUsage": {
+  "claude-haiku-5-5": {
+   "inputTokens": 170225,
+   "outputTokens": 5692,
+   "cacheReadInputTokens": 94378,
+   "cacheCreationInputTokens": 7762,
+   "webSearchRequests": 0,
+   "costUSD": 0.02236468,
+   "contextWindow": 1000000,
+   "maxOutputTokens": 128000,
+   "thinkingTokens": 3435,
+   "cacheCreationEphemeral5mInputTokens": 0,
+   "cacheCreationEphemeral1hInputTokens": 7762,
+   "canonicalModel": "claude-haiku-5-5",
+   "provider": "firstParty",
+   "costBasis": "list"
+  }
+ },
+ "permission_denials": [],
+ "terminal_reason": "completed",
+ "fast_mode_state": "off",
+ "fast_mode_disabled_reason": "sdk_opt_in_required",
+ "subagent_stats": {
+  "spawned": 0,
+  "requested": {
+   "background": 0,
+   "foreground": 0,
+   "unset": 0
+  },
+  "started_in_background": 0,
+  "max_depth": 0,
+  "spawned_by_subagents": 0,
+  "completed": 0,
+  "failed": 0,
+  "killed": {
+   "parent": 0,
+   "user": 0,
+   "system": 0
+  },
+  "refused": {
+   "depth_limit": 0,
+   "concurrency_limit": 0,
+   "budget": 0
+  },
+  "by_type": {}
+ },
+ "safety_stops": 0,
+ "is_error": false,
+ "num_turns": 7,
+ "subtype": "success",
+ "api_error_status": null,
+ "result": "**416 Range Not Satisfiable** and **421 Misdirected Request**.\n\n- **416 Range Not Satisfiable** is defined in RFC 9110 \u00a715.5.17. It means the ranges in the request's Range header field can't be satisfied, for example because they fall outside the representation.\n- **421 Misdirected Request** is defined in RFC 9110 \u00a715.5.20. It means the request was directed at a server that can't produce an authoritative response for the target URI.\n\nI read these from the RFC 9110 plain-text version at rfc-editor.org, which the fetch tool returned in truncated excerpts. The section headings matched, but the tool cut off the full opening sentences, so the wording above is paraphrased rather than quoted.",
+ "ttft_ms": 1198,
+ "type": "result",
+ "duration_ms": 23482,
+ "uuid": "70a3724b-d4d5-4347-b4b4-049440e65907",
+ "ttft_stream_ms": 738,
+ "time_to_request_ms": 127,
+ "first_content_frame_ms": 738,
+ "queued_turn_count": 0,
+ "result_index": 0,
+ "_seconds": 24.1,
+ "_cpu_seconds": 1.9,
+ "_peak_mb": 271,
+ "_compactions": {
+  "n": 0,
+  "min_gap": null,
+  "thrash": false
+ },
+ "_helpers": [],
+ "_plugin_log": null,
+ "_calls": [
+  {
+   "tool": "ToolSearch",
+   "input": "select:WebFetch",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "WebFetch",
+   "input": "https://www.rfc-editor.org/rfc/rfc9110",
+   "error": false,
+   "read": true
+  },
+  {
+   "tool": "WebFetch",
+   "input": "https://www.rfc-editor.org/rfc/rfc9110",
+   "error": false,
+   "read": true
+  },
+  {
+   "tool": "WebFetch",
+   "input": "https://www.rfc-editor.org/rfc/rfc9110",
+   "error": false,
+   "read": true
+  },
+  {
+   "tool": "WebFetch",
+   "input": "https://www.rfc-editor.org/rfc/rfc9110",
+   "error": false,
+   "read": true
+  },
+  {
+   "tool": "WebFetch",
+   "input": "https://www.rfc-editor.org/rfc/rfc9110.txt",
+   "error": false,
+   "read": true
+  }
+ ],
+ "_score": "right"
+}

@@ -1,79 +1,192 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="880" height="600" viewBox="0 0 880 600" role="img" aria-labelledby="t d">
 <title id="t">One job, before and after: review 20 files one by one (a long chat)</title>
-<desc id="d">One job, before and after: review 20 files one by one (a long chat). Claude Code alone: 633,204 tokens, $1.90, 39.7 s; With Fewer: 18,807 tokens, $0.062, 6.4 s</desc>
+<desc id="d">One job, before and after: review 20 files one by one (a long chat). Claude Code alone: 1,116,089 tokens, $1.97, 24.1 s; With Fewer: 15,948 tokens, $0.011, 5.0 s</desc>
 <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
 <text x="20" y="32" font-size="20" font-weight="700" fill="#E6EDF3">One job, before and after: review 20 files one by one (a long chat)</text>
 <text x="20" y="56" font-size="13" fill="#9CA3AF">One real run of each: the median run by tokens, out of 12 alone and 12 with Fewer.</text>
-<text x="20" y="104" font-size="18" font-weight="700" fill="#E6EDF3">Claude Code alone</text>
-<text x="20" y="124" font-size="13" fill="#9CA3AF">633,204 tokens</text>
+<g transform="translate(20 70) scale(0.3500) translate(-0.0 -0.0)"><g id="terminal" transform="translate(114 125) scale(0.78)" stroke="#1E1B4B" stroke-linecap="round" stroke-linejoin="round">
+    <g id="arm-left">
+      <path d="M-94 20C-120 24 -128 42 -124 60" fill="none" stroke-width="28"/>
+      <path d="M-94 20C-120 24 -128 42 -124 60" fill="none" stroke="#C7D2FE" stroke-width="15"/>
+      <circle cx="-124" cy="68" r="14" fill="#C7D2FE" stroke-width="6.5"/>
+    </g>
+    <g id="arm-right">
+      <path d="M94 10C120 6 132 -14 132 -36" fill="none" stroke-width="28"/>
+      <path d="M94 10C120 6 132 -14 132 -36" fill="none" stroke="#C7D2FE" stroke-width="15"/>
+      <circle cx="133" cy="-44" r="14" fill="#C7D2FE" stroke-width="6.5"/>
+    </g>
+    <rect id="window" x="-100" y="-78" width="200" height="156" rx="20" fill="#C7D2FE" stroke-width="7"/>
+    <path id="title-bar" d="M-100 -44V-58A20 20 0 0 1 -80 -78H80A20 20 0 0 1 100 -58V-44Z" fill="#A5B4FC" stroke-width="7"/>
+    <g id="dots" stroke-width="3">
+      <circle cx="-76" cy="-61" r="6" fill="#FB923C"/>
+      <circle cx="-56" cy="-61" r="6" fill="#FFFFFF"/>
+      <circle cx="-36" cy="-61" r="6" fill="#2DD4BF"/>
+    </g>
+    <rect id="screen" x="-86" y="-32" width="172" height="98" rx="12" fill="#1E1B4B" stroke="none"/>
+    <g id="face" stroke="#2DD4BF">
+      <path id="prompt" d="M-74 -24l8 6-8 6" fill="none" stroke="#818CF8" stroke-width="4"/>
+      <g id="term-eye-left"><rect x="-42" y="-14" width="16" height="26" rx="5" fill="#2DD4BF" stroke="none"/><rect x="-37" y="-10" width="4" height="7" rx="2" fill="#FFFFFF" stroke="none"/></g>
+      <g id="term-eye-right"><rect x="26" y="-14" width="16" height="26" rx="5" fill="#2DD4BF" stroke="none"/><rect x="31" y="-10" width="4" height="7" rx="2" fill="#FFFFFF" stroke="none"/></g>
+      <path id="term-mouth" d="M-18 28Q0 44 18 28" fill="none" stroke-width="5"/>
+    </g>
+  </g></g>
+<g transform="translate(106 78) scale(0.2917) translate(-0.0 -0.0)"><g id="goldfish" transform="translate(120 136) scale(1.6)" stroke="#1E1B4B" stroke-linecap="round" stroke-linejoin="round" stroke-width="3.4">
+    <path id="bowl" d="M-36.5 -47.5A60 60 0 1 0 36.5 -47.5Z" fill="#FFFFFF"/>
+    <rect x="-44" y="-60" width="88" height="20" rx="10" fill="#FFFFFF"/>
+    <path id="water" d="M-48.3 -22.5Q-36.3 -30 -24 -22.5T0 -22.5T24 -22.5T48.3 -22.5A53.3 53.3 0 1 1 -48.3 -22.5Z" fill="#2DD4BF" stroke="none"/>
+    <path d="M33.8 33.8A40 40 0 0 0 42 2.5" fill="none" stroke="#FFFFFF" stroke-width="5" opacity="0.8"/>
+    <g id="fish" transform="translate(-2 6)" stroke-width="2.4">
+      <path id="tail" d="M12.5 11.3C22.5 -1.3 31.3 -8.8 38.8 -7.5C35 3.8 35 18.8 38.8 30C31.3 31.3 22.5 23.8 12.5 11.3Z" fill="#FB923C"/>
+      <path id="fin-top" d="M-15 -2C-10 -16 5 -17 11 -3Z" fill="#EA580C"/>
+      <ellipse cx="-5" cy="11.3" rx="25" ry="17.5" fill="#FB923C"/>
+      <path id="fin-side" d="M-1 12C5 7 13 9 16 16C10 19 3 18 -1 12Z" fill="#EA580C"/>
+      <g id="fish-eye"><circle cx="-15" cy="5" r="8.5" fill="#FFFFFF"/><circle cx="-16.5" cy="2.5" r="4.6" fill="#1E1B4B" stroke="none"/><circle cx="-14.8" cy="0.8" r="1.6" fill="#FFFFFF" stroke="none"/></g>
+      <circle id="fish-mouth" cx="-28" cy="15" r="2.6" fill="#EA580C" stroke-width="1.8"/>
+    </g>
+    <g id="bubbles" fill="#FFFFFF" stroke-width="1.8">
+      <circle id="bubble-1" cx="-36" cy="-2" r="3"/>
+      <circle id="bubble-2" cx="-41" cy="-14" r="4.2"/>
+      <circle id="bubble-3" cx="-30" cy="-70" r="5" stroke-width="2.6"/>
+    </g>
+  </g></g>
+<text x="190" y="104" font-size="18" font-weight="700" fill="#E6EDF3">Claude Code alone</text>
+<text x="190" y="124" font-size="13" fill="#9CA3AF">1,116,089 tokens</text>
 <text x="20" y="178" font-size="13" font-weight="400" fill="#E6EDF3">Input tokens</text>
-<text x="420" y="178" font-size="13" font-weight="400" text-anchor="end" fill="#E6EDF3">10</text>
+<text x="420" y="178" font-size="13" font-weight="400" text-anchor="end" fill="#E6EDF3">18</text>
 <line x1="20" y1="186" x2="420" y2="186" stroke="#30363D" stroke-width="1"/>
 <text x="20" y="204" font-size="13" font-weight="400" fill="#E6EDF3">Cache writes</text>
-<text x="420" y="204" font-size="13" font-weight="400" text-anchor="end" fill="#E6EDF3">220,271</text>
+<text x="420" y="204" font-size="13" font-weight="400" text-anchor="end" fill="#E6EDF3">218,291</text>
 <line x1="20" y1="212" x2="420" y2="212" stroke="#30363D" stroke-width="1"/>
 <text x="20" y="230" font-size="13" font-weight="400" fill="#E6EDF3">Cache reads</text>
-<text x="420" y="230" font-size="13" font-weight="400" text-anchor="end" fill="#E6EDF3">412,923</text>
+<text x="420" y="230" font-size="13" font-weight="400" text-anchor="end" fill="#E6EDF3">897,780</text>
 <line x1="20" y1="238" x2="420" y2="238" stroke="#30363D" stroke-width="1"/>
 <text x="20" y="256" font-size="13" font-weight="400" fill="#E6EDF3">Output tokens</text>
-<text x="420" y="256" font-size="13" font-weight="400" text-anchor="end" fill="#E6EDF3">2,665</text>
+<text x="420" y="256" font-size="13" font-weight="400" text-anchor="end" fill="#E6EDF3">2,442</text>
 <line x1="20" y1="264" x2="420" y2="264" stroke="#30363D" stroke-width="1"/>
 <text x="20" y="282" font-size="13" font-weight="700" fill="#E6EDF3">Tokens (input + cache)</text>
-<text x="420" y="282" font-size="13" font-weight="700" text-anchor="end" fill="#E6EDF3">633,204</text>
+<text x="420" y="282" font-size="13" font-weight="700" text-anchor="end" fill="#E6EDF3">1,116,089</text>
 <line x1="20" y1="290" x2="420" y2="290" stroke="#30363D" stroke-width="1"/>
 <text x="20" y="308" font-size="13" font-weight="400" fill="#E6EDF3">Dollars</text>
-<text x="420" y="308" font-size="13" font-weight="400" text-anchor="end" fill="#E6EDF3">$1.90</text>
+<text x="420" y="308" font-size="13" font-weight="400" text-anchor="end" fill="#E6EDF3">$1.97</text>
 <line x1="20" y1="316" x2="420" y2="316" stroke="#30363D" stroke-width="1"/>
 <text x="20" y="334" font-size="13" font-weight="400" fill="#E6EDF3">Seconds</text>
-<text x="420" y="334" font-size="13" font-weight="400" text-anchor="end" fill="#E6EDF3">39.7 s</text>
+<text x="420" y="334" font-size="13" font-weight="400" text-anchor="end" fill="#E6EDF3">24.1 s</text>
 <line x1="20" y1="342" x2="420" y2="342" stroke="#30363D" stroke-width="1"/>
 <text x="20" y="360" font-size="13" font-weight="400" fill="#E6EDF3">Tool calls</text>
-<text x="420" y="360" font-size="11" font-weight="400" text-anchor="end" fill="#E6EDF3">40: Read 40</text>
+<text x="420" y="360" font-size="11" font-weight="400" text-anchor="end" fill="#E6EDF3">39: Read 39</text>
 <line x1="20" y1="368" x2="420" y2="368" stroke="#30363D" stroke-width="1"/>
 <rect x="20" y="148" width="400.0" height="10" rx="3" fill="#484F58"/>
 <text x="20" y="408" font-size="12" font-weight="700" fill="#9CA3AF">The answer, its first 6 lines</text>
-<text x="20" y="428" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" fill="#E6EDF3">I read all 20 modules (`calc/n01.py` to `calc/n20.p…</text>
+<text x="20" y="428" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" fill="#E6EDF3">I read all 20 modules in full, in order, without gr…</text>
 <text x="20" y="445" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" fill="#E6EDF3">## Functions that divide without checking for zero</text>
-<text x="20" y="462" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" fill="#E6EDF3">Five functions do `return total / parts` with no `p…</text>
-<text x="20" y="479" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" fill="#E6EDF3">| Module | Function | Location |</text>
+<text x="20" y="462" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" fill="#E6EDF3">Five functions return `total / parts` without first…</text>
+<text x="20" y="479" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" fill="#E6EDF3">| Module | Function | Line |</text>
 <text x="20" y="496" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" fill="#E6EDF3">|---|---|---|</text>
 <text x="20" y="513" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" fill="#E6EDF3">| `calc/n02.py` | `share_n02(total, parts)` | `calc…</text>
-<text x="20" y="538" font-size="11" fill="#9CA3AF">linux-1/T9-claude-2</text>
-<text x="460" y="104" font-size="18" font-weight="700" fill="#2DD4BF">With Fewer</text>
-<text x="460" y="124" font-size="13" fill="#9CA3AF">18,807 tokens</text>
+<text x="20" y="538" font-size="11" fill="#9CA3AF">main-linux-1/T9-claude-1</text>
+<g transform="translate(460 70) scale(0.3500) translate(-0.0 -0.0)"><g id="terminal" transform="translate(114 125) scale(0.78)" stroke="#1E1B4B" stroke-linecap="round" stroke-linejoin="round">
+    <g id="arm-left">
+      <path d="M-94 20C-120 24 -128 42 -124 60" fill="none" stroke-width="28"/>
+      <path d="M-94 20C-120 24 -128 42 -124 60" fill="none" stroke="#C7D2FE" stroke-width="15"/>
+      <circle cx="-124" cy="68" r="14" fill="#C7D2FE" stroke-width="6.5"/>
+    </g>
+    <g id="arm-right">
+      <path d="M94 10C120 6 132 -14 132 -36" fill="none" stroke-width="28"/>
+      <path d="M94 10C120 6 132 -14 132 -36" fill="none" stroke="#C7D2FE" stroke-width="15"/>
+      <circle cx="133" cy="-44" r="14" fill="#C7D2FE" stroke-width="6.5"/>
+    </g>
+    <rect id="window" x="-100" y="-78" width="200" height="156" rx="20" fill="#C7D2FE" stroke-width="7"/>
+    <path id="title-bar" d="M-100 -44V-58A20 20 0 0 1 -80 -78H80A20 20 0 0 1 100 -58V-44Z" fill="#A5B4FC" stroke-width="7"/>
+    <g id="dots" stroke-width="3">
+      <circle cx="-76" cy="-61" r="6" fill="#FB923C"/>
+      <circle cx="-56" cy="-61" r="6" fill="#FFFFFF"/>
+      <circle cx="-36" cy="-61" r="6" fill="#2DD4BF"/>
+    </g>
+    <rect id="screen" x="-86" y="-32" width="172" height="98" rx="12" fill="#1E1B4B" stroke="none"/>
+    <g id="face" stroke="#2DD4BF">
+      <path id="prompt" d="M-74 -24l8 6-8 6" fill="none" stroke="#818CF8" stroke-width="4"/>
+      <g id="term-eye-left"><rect x="-42" y="-14" width="16" height="26" rx="5" fill="#2DD4BF" stroke="none"/><rect x="-37" y="-10" width="4" height="7" rx="2" fill="#FFFFFF" stroke="none"/></g>
+      <g id="term-eye-right"><rect x="26" y="-14" width="16" height="26" rx="5" fill="#2DD4BF" stroke="none"/><rect x="31" y="-10" width="4" height="7" rx="2" fill="#FFFFFF" stroke="none"/></g>
+      <path id="term-mouth" d="M-18 28Q0 44 18 28" fill="none" stroke-width="5"/>
+    </g>
+  </g></g>
+<g transform="translate(546 78) scale(0.2917) translate(-0.0 -0.0)"><g id="elephant" transform="translate(120 70) scale(1.45)" stroke="#1E1B4B" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round">
+    <g id="legs">
+      <rect x="-46" y="70" width="19" height="34" rx="8" fill="#A5B4FC"/>
+      <rect x="27" y="70" width="19" height="34" rx="8" fill="#A5B4FC"/>
+      <rect x="-27" y="66" width="21" height="42" rx="9" fill="#C7D2FE"/>
+      <rect x="6" y="66" width="21" height="42" rx="9" fill="#C7D2FE"/>
+    </g>
+    <path id="body" d="M-38 16C-54 40 -54 84 -34 88H34C54 84 54 40 38 16Z" fill="#C7D2FE"/>
+    <g id="toes" fill="#FFFFFF" stroke-width="1.8">
+      <circle cx="-22" cy="104" r="2.6"/><circle cx="-16.5" cy="104.5" r="2.6"/><circle cx="-11" cy="104" r="2.6"/>
+      <circle cx="11" cy="104" r="2.6"/><circle cx="16.5" cy="104.5" r="2.6"/><circle cx="22" cy="104" r="2.6"/>
+    </g>
+    <g id="ear-left">
+      <path d="M-23 -20C-37 -40 -65 -32 -65 -4C-65 20 -45 31 -25 18Z" fill="#818CF8"/>
+      <path d="M-29 -13C-39 -25 -54 -20 -54 -3C-54 12 -42 18 -31 12Z" fill="#A5B4FC" stroke="none"/>
+    </g>
+    <g id="ear-right">
+      <path d="M23 -20C37 -40 65 -32 65 -4C65 20 45 31 25 18Z" fill="#818CF8"/>
+      <path d="M29 -13C39 -25 54 -20 54 -3C54 12 42 18 31 12Z" fill="#A5B4FC" stroke="none"/>
+    </g>
+    <ellipse id="head" rx="34" ry="29.5" fill="#C7D2FE"/>
+    <g id="tusks" fill="none">
+      <path d="M-9 22C-11 31 -17 36 -26 36M9 22C11 31 17 36 26 36" stroke-width="13.8"/>
+      <path d="M-9 22C-11 31 -17 36 -26 36M9 22C11 31 17 36 26 36" stroke="#FFFFFF" stroke-width="7"/>
+    </g>
+    <g id="trunk">
+      <path d="M-13 6C-13 8.7 -13 17 -13 22.4C-13.1 27.7 -13.5 32.9 -13.5 38C-13.4 43.1 -13.5 48.2 -12.8 53C-12 57.8 -10.8 62.6 -8.8 66.8C-6.8 71 -4 75.2 -0.8 78.2C2.4 81.3 6.5 83.7 10.5 85.3C14.6 86.8 19.1 87.5 23.5 87.4C27.8 87.3 34.5 85 36.7 84.5A8 8 0 0 1 31.3 69.5C30.1 69.6 26.1 70.3 23.8 70.1C21.5 69.9 19.5 69.2 17.7 68.2C16 67.3 14.6 66 13.4 64.5C12.2 63 11.5 61.5 10.8 59.2C10.1 57 9.5 54.3 9.4 51C9.3 47.6 9.6 43.7 10 39.2C10.4 34.7 11.2 29.6 11.7 24.1C12.2 18.5 12.8 9 13 6Z" fill="#C7D2FE"/>
+      <ellipse cy="5" rx="17" ry="12" fill="#C7D2FE" stroke="none"/>
+      <path d="M-9 38.2Q-1.9 41.2 5.5 39M-8.9 48.7Q-1.8 50.9 5.1 48.2M-7.5 58.6Q-0.4 59.4 5.7 55.7" fill="none" stroke-width="2.2"/>
+    </g>
+    <g id="cheeks" fill="#FB923C" stroke="none" opacity="0.45">
+      <ellipse cx="-25" cy="9" rx="5.5" ry="3.2"/><ellipse cx="25" cy="9" rx="5.5" ry="3.2"/>
+    </g>
+    <path id="mouth" d="M14 15Q19 21 24 16" fill="none" stroke-width="2.4"/>
+    <path id="brows" d="M-24 -14Q-18 -18.5 -12 -15.5M12 -15.5Q18 -18.5 24 -14" fill="none" stroke-width="2.4"/>
+    <g id="eye-left" stroke="none">
+      <circle cx="-17.5" cy="-3" r="6.8" fill="#2DD4BF"/><circle cx="-17" cy="-2" r="4.1" fill="#1E1B4B"/><circle cx="-15.4" cy="-4.5" r="1.7" fill="#FFFFFF"/>
+    </g>
+    <g id="eye-right" stroke="none">
+      <circle cx="17.5" cy="-3" r="6.8" fill="#2DD4BF"/><circle cx="18" cy="-2" r="4.1" fill="#1E1B4B"/><circle cx="19.6" cy="-4.5" r="1.7" fill="#FFFFFF"/>
+    </g>
+  </g></g>
+<text x="630" y="104" font-size="18" font-weight="700" fill="#2DD4BF">With Fewer</text>
+<text x="630" y="124" font-size="13" fill="#9CA3AF">15,948 tokens</text>
 <text x="460" y="178" font-size="13" font-weight="400" fill="#E6EDF3">Input tokens</text>
 <text x="860" y="178" font-size="13" font-weight="400" text-anchor="end" fill="#E6EDF3">2</text>
 <line x1="460" y1="186" x2="860" y2="186" stroke="#30363D" stroke-width="1"/>
 <text x="460" y="204" font-size="13" font-weight="400" fill="#E6EDF3">Cache writes</text>
-<text x="860" y="204" font-size="13" font-weight="400" text-anchor="end" fill="#E6EDF3">6,371</text>
+<text x="860" y="204" font-size="13" font-weight="400" text-anchor="end" fill="#E6EDF3">0</text>
 <line x1="460" y1="212" x2="860" y2="212" stroke="#30363D" stroke-width="1"/>
 <text x="460" y="230" font-size="13" font-weight="400" fill="#E6EDF3">Cache reads</text>
-<text x="860" y="230" font-size="13" font-weight="400" text-anchor="end" fill="#E6EDF3">12,434</text>
+<text x="860" y="230" font-size="13" font-weight="400" text-anchor="end" fill="#E6EDF3">15,946</text>
 <line x1="460" y1="238" x2="860" y2="238" stroke="#30363D" stroke-width="1"/>
 <text x="460" y="256" font-size="13" font-weight="400" fill="#E6EDF3">Output tokens</text>
-<text x="860" y="256" font-size="13" font-weight="400" text-anchor="end" fill="#E6EDF3">414</text>
+<text x="860" y="256" font-size="13" font-weight="400" text-anchor="end" fill="#E6EDF3">399</text>
 <line x1="460" y1="264" x2="860" y2="264" stroke="#30363D" stroke-width="1"/>
 <text x="460" y="282" font-size="13" font-weight="700" fill="#E6EDF3">Tokens (input + cache)</text>
-<text x="860" y="282" font-size="13" font-weight="700" text-anchor="end" fill="#2DD4BF">18,807</text>
+<text x="860" y="282" font-size="13" font-weight="700" text-anchor="end" fill="#2DD4BF">15,948</text>
 <line x1="460" y1="290" x2="860" y2="290" stroke="#30363D" stroke-width="1"/>
 <text x="460" y="308" font-size="13" font-weight="400" fill="#E6EDF3">Dollars</text>
-<text x="860" y="308" font-size="13" font-weight="400" text-anchor="end" fill="#E6EDF3">$0.062</text>
+<text x="860" y="308" font-size="13" font-weight="400" text-anchor="end" fill="#E6EDF3">$0.011</text>
 <line x1="460" y1="316" x2="860" y2="316" stroke="#30363D" stroke-width="1"/>
 <text x="460" y="334" font-size="13" font-weight="400" fill="#E6EDF3">Seconds</text>
-<text x="860" y="334" font-size="13" font-weight="400" text-anchor="end" fill="#E6EDF3">6.4 s</text>
+<text x="860" y="334" font-size="13" font-weight="400" text-anchor="end" fill="#E6EDF3">5.0 s</text>
 <line x1="460" y1="342" x2="860" y2="342" stroke="#30363D" stroke-width="1"/>
 <text x="460" y="360" font-size="13" font-weight="400" fill="#E6EDF3">Tool calls</text>
 <text x="860" y="360" font-size="11" font-weight="400" text-anchor="end" fill="#E6EDF3">0</text>
 <line x1="460" y1="368" x2="860" y2="368" stroke="#30363D" stroke-width="1"/>
-<rect x="460" y="148" width="11.9" height="10" rx="3" fill="#2DD4BF"/>
+<rect x="460" y="148" width="5.7" height="10" rx="3" fill="#2DD4BF"/>
 <text x="460" y="408" font-size="12" font-weight="700" fill="#9CA3AF">The answer, its first 6 lines</text>
-<text x="460" y="428" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" fill="#E6EDF3">I read all 20 modules whole, in order.</text>
-<text x="460" y="445" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" fill="#E6EDF3">**Functions that divide without first checking for …</text>
-<text x="460" y="462" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" fill="#E6EDF3">- `calc/n02.py`: `share_n02`</text>
-<text x="460" y="479" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" fill="#E6EDF3">- `calc/n07.py`: `share_n07`</text>
-<text x="460" y="496" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" fill="#E6EDF3">- `calc/n11.py`: `share_n11`</text>
-<text x="460" y="513" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" fill="#E6EDF3">- `calc/n15.py`: `share_n15`</text>
-<text x="460" y="538" font-size="11" fill="#9CA3AF">linux-1/T9-fewer-1</text>
+<text x="460" y="428" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" fill="#E6EDF3">I read all 20 modules in order. Apart from its firs…</text>
+<text x="460" y="445" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" fill="#E6EDF3">**Functions that divide without checking for zero**…</text>
+<text x="460" y="462" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" fill="#E6EDF3">- `share_n02` in `calc/n02.py`</text>
+<text x="460" y="479" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" fill="#E6EDF3">- `share_n07` in `calc/n07.py`</text>
+<text x="460" y="496" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" fill="#E6EDF3">- `share_n11` in `calc/n11.py`</text>
+<text x="460" y="513" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" fill="#E6EDF3">- `share_n15` in `calc/n15.py`</text>
+<text x="460" y="538" font-size="11" fill="#9CA3AF">main-linux-1/T9-fewer-1</text>
 <text x="440" y="408" font-size="1" fill="#9CA3AF"></text>
 <text x="20" y="560" font-size="15" font-weight="700" fill="#2DD4BF">Same answer under both (both right).</text>
 <text x="20" y="584" font-size="12" fill="#9CA3AF">Claude Opus 5.5, Claude Code 2.1.332, measured on GitHub's machines. Every number is from the runs' own records.</text>

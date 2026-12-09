@@ -17,12 +17,15 @@
 //!   line the plugin shows above the prompt (tokens::refresh_line); it waits for neither. It notes
 //!   the rules on Claude Code's command line for the session's commands, which Claude Code's
 //!   sandbox keeps from reading it (web::note_session_line), and in WSL the Windows host's policy
-//!   as reg.exe gives it (perms::note_windows_policy).
+//!   as reg.exe gives it (perms::note_windows_policy). An agent's own compaction (a helper's or a
+//!   workflow's agent: the input's `agent_id`) gets nothing and starts nothing: the carry-over and
+//!   the card are the main chat's.
 //! - `fewer hook precompact` (PreCompact): when fewer saves
 //!   Claude Code's sessions (`sessions = on`), it asks for a short summary (Claude Code adds a
 //!   PreCompact hook's output to its summary's instructions): the whole session is kept by fewer,
 //!   and the card after the compaction gives back its commands, edits and last errors exactly.
-//!   When sessions are not saved it prints nothing, and the summary is Claude Code's own.
+//!   When sessions are not saved it prints nothing, and the summary is Claude Code's own; for an
+//!   agent's own compaction too (the card after it is the main chat's alone).
 //! - `fewer hook ahead` (UserPromptSubmit): read-ahead (ahead.rs), what the message names read
 //!   and run before Claude's first reply (`additionalContext`); nothing when it names nothing. In
 //!   WSL it also asks reg.exe again when the answer noted is 30 minutes old, or a minute old when
@@ -431,8 +434,12 @@ fn end(b: &[u8]) -> Option<String> {
     None
 }
 
-/// PreCompact: the short summary's instructions, when fewer saves the sessions.
+/// PreCompact: the short summary's instructions, when fewer saves the sessions. Not for an
+/// agent's own compaction (agents_own): they promise the card after it, which is the main chat's.
 fn precompact(b: &[u8]) -> Option<String> {
+    if agents_own(&json::parse(b).ok()?) {
+        return None;
+    }
     input(b)?;
     let home = crate::store::home().ok()?;
     let cfg = crate::config::read(&home);
@@ -471,8 +478,27 @@ pub fn note_session_folder(j: &Json) {
 /// How long a session's folder stays noted (days).
 const SESSIONS_KEPT_DAYS: u64 = 30;
 
-/// SessionStart: the start card as context for the new session.
+/// Whether a hook's input is of an agent's own chat, not the main chat's: Claude Code (2.1.332)
+/// gives `agent_id` to the hooks it runs for a helper or a workflow's agent, PreCompact and
+/// SessionStart (source compact) at the agent's own compaction among them; the main chat's input
+/// has none, even when it was started with --agent (whose agent_type it gives).
+fn agents_own(j: &Json) -> bool {
+    j.get("agent_id").and_then(Json::str).is_some_and(|id| !id.is_empty())
+}
+
+/// Whether a SessionStart's input is of an agent's own compaction (agents_own): the start hook
+/// gives it nothing. Claude Code's summary of the agent's own chat keeps its job; the carry-over
+/// (from the main chat's file, its transcript_path) and the start card are the main chat's.
+fn agents_compaction(j: &Json) -> bool {
+    agents_own(j) && j.get("source").and_then(Json::str) == Some("compact")
+}
+
+/// SessionStart: the start card as context for the new session; nothing for an agent's own
+/// compaction (agents_compaction).
 fn start(b: &[u8]) -> Option<String> {
+    if agents_compaction(&json::parse(b).ok()?) {
+        return None;
+    }
     let j = input(b)?;
     note_session_folder(&j);
     // (the rules on the session's command line, for its commands that cannot read it: a hook runs
@@ -522,12 +548,33 @@ fn start(b: &[u8]) -> Option<String> {
             context.push_str(&glance);
         }
     }
-    if context.is_empty() {
-        return None;
-    }
+    // (a session a program drives, as the VS Code extension and the Agent SDK start Claude Code:
+    // `fewer web` refuses there, so the chat hears it once here, not from a refused call)
+    let line = crate::web::program_drives().then(|| web_line(&crate::savers::me()));
+    start_output(context, line.as_deref())
+}
+
+/// The line a session a program drives gets at its start (`me`: how the rules name fewer).
+fn web_line(me: &str) -> String {
+    format!("Here `{me} web` cannot run (a program drives this session and answers its own permission questions): for the web use WebFetch and WebSearch directly.")
+}
+
+/// SessionStart's output: the context, cut to START_ROOM, then the line if there is one (never
+/// cut; alone when the context is empty). With no line, the bytes the start gave before the line
+/// was written. None when there is nothing to give.
+fn start_output(mut context: String, line: Option<&str>) -> Option<String> {
     // (Claude Code files a context of 10,000 characters or more away, in place of showing it)
     if context.chars().count() > START_ROOM {
         context = context.chars().take(START_ROOM - 40).collect::<String>() + "\n… (more: fewer history)";
+    }
+    if let Some(line) = line {
+        if !context.is_empty() && !context.ends_with('\n') {
+            context.push('\n');
+        }
+        context.push_str(line);
+    }
+    if context.is_empty() {
+        return None;
     }
     Some(Json::o(vec![("hookSpecificOutput", Json::o(vec![("hookEventName", "SessionStart".into()), ("additionalContext", context.into())]))]).to_string())
 }
@@ -1115,6 +1162,26 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_start_gives_the_web_line_only_where_fewer_web_cannot_run() {
+        let line = web_line("fewer");
+        assert_eq!(line, "Here `fewer web` cannot run (a program drives this session and answers its own permission questions): for the web use WebFetch and WebSearch directly.");
+        let context = |out: Option<String>| crate::json::parse(out.unwrap().as_bytes()).unwrap().get("hookSpecificOutput").and_then(|h| h.get("additionalContext")).and_then(Json::str).unwrap().to_string();
+        // a session where `fewer web` runs: the bytes of the start before this line was written
+        assert_eq!(start_output("this folder (1 entries): rate.py 9 B".into(), None).as_deref(), Some(r#"{"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"this folder (1 entries): rate.py 9 B"}}"#));
+        assert_eq!(start_output(String::new(), None), None);
+        let long = "x".repeat(START_ROOM + 500);
+        let cut = context(start_output(long.clone(), None));
+        assert_eq!(cut, "x".repeat(START_ROOM - 40) + "\n… (more: fewer history)");
+        // a session a program drives: the line after the context, alone when there is none
+        assert_eq!(context(start_output("this folder (1 entries): rate.py 9 B".into(), Some(&line))), format!("this folder (1 entries): rate.py 9 B\n{line}"));
+        assert_eq!(context(start_output("handoff\n".into(), Some(&line))), format!("handoff\n{line}"));
+        assert_eq!(context(start_output(String::new(), Some(&line))), line);
+        // never cut, and the whole under Claude Code's 10,000 characters
+        let both = context(start_output(long, Some(&line)));
+        assert!(both == format!("{cut}\n{line}") && both.chars().count() < 10_000, "{}", both.chars().count());
+    }
+
+    #[test]
     fn the_folder_at_a_glance() {
         let d = std::env::temp_dir().join(format!("fewer-glance-{}-{}", std::process::id(), crate::times::now_ms()));
         std::fs::create_dir_all(&d).unwrap();
@@ -1175,6 +1242,33 @@ mod tests {
         assert_eq!(with_recipe(&bash, |_, _, _| panic!("read ahead")), None);
         assert_eq!(with_recipe(&call(r#"{"description":"no job"}"#), |_, _, _| panic!("read ahead")), None);
         assert_eq!(with_recipe(&call(r#"{"prompt":7}"#), |_, _, _| panic!("read ahead")), None);
+    }
+
+    #[test]
+    fn an_agents_own_compaction_gets_nothing_of_the_main_chats() {
+        let input = |fields: &str| json::parse(format!(r#"{{"session_id":"s1","transcript_path":"/p/s1.jsonl","cwd":"/p",{fields}}}"#).as_bytes()).unwrap();
+        // (the agent's own compaction, as Claude Code 2.1.332 runs the hooks for it)
+        let agent = r#""agent_id":"a636423358c4c74e3","agent_type":"fewer-worker","prompt_id":"p1""#;
+        assert!(agents_compaction(&input(&format!(r#""hook_event_name":"SessionStart","source":"compact","model":"claude-opus-5-5",{agent}"#))));
+        assert!(agents_own(&input(&format!(r#""hook_event_name":"PreCompact","trigger":"auto","custom_instructions":"",{agent}"#))));
+        assert!(agents_compaction(&input(r#""source":"compact","agent_id":"a1""#)));
+        // the main chat's start and compaction, also started with --agent (its agent_type given):
+        // as they were
+        for source in ["startup", "resume", "clear", "compact"] {
+            for kind in ["", r#","agent_type":"fewer-lean""#] {
+                let j = input(&format!(r#""hook_event_name":"SessionStart","source":"{source}"{kind}"#));
+                assert!(!agents_compaction(&j) && !agents_own(&j), "{source}{kind}");
+            }
+        }
+        for trigger in ["auto", "manual"] {
+            assert!(!agents_own(&input(&format!(r#""hook_event_name":"PreCompact","trigger":"{trigger}","custom_instructions":"""#))));
+        }
+        // an agent at its start, were the hook run there: as it was; an empty or a non-text id is
+        // no agent's
+        assert!(!agents_compaction(&input(&format!(r#""source":"startup",{agent}"#))));
+        assert!(!agents_compaction(&input(r#""source":"compact","agent_id":"""#)) && !agents_compaction(&input(r#""source":"compact","agent_id":7"#)));
+        // (the hooks' own outputs, the main chat's byte for byte, in a made-up home and store:
+        // tests/start_cli.rs)
     }
 
     #[test]

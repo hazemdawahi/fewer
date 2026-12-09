@@ -1577,7 +1577,12 @@ test("the small chat while work runs (busy = compact): from 150K a reply while w
   await ended(20000)
   await ended(150000)
   expect(b.commands).toEqual(['compact', 'compact'])
+  // (an agent's own compaction while the plugin's /compact runs: the work's lines are the main
+  // chat's, not the agent's; only what the hook beneath gives, here the stand-in for Fewer's)
+  await $.session.compact({ trigger: 'auto', agentId: 'a1', messages: history(2) })
+  expect((await $.classic.SessionStart({ source: 'compact', agent_id: 'a1', agent_type: 'fewer-worker' })).additionalContext).toEqual(['Carried over from the chat before this compaction: where the person was.'])
   await b.compacting()
+  expect(b.told[1].length).toBe(2)
   // (a compaction of no one's: Claude Code's /compact, or its own near the window's end, is told nothing)
   await $.session.compact({ trigger: 'auto', messages: history(2) })
   expect((await $.classic.SessionStart({ source: 'compact' })).additionalContext).toEqual(['Carried over from the chat before this compaction: where the person was.'])

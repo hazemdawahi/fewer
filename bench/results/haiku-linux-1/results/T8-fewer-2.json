@@ -1,0 +1,126 @@
+{
+ "duration_api_ms": 4426,
+ "stop_reason": "end_turn",
+ "session_id": "1bfaf7fb-a770-404c-811a-3497e8910838",
+ "total_cost_usd": 0.00233503,
+ "usage": {
+  "input_tokens": 4,
+  "cache_creation_input_tokens": 8187,
+  "cache_read_input_tokens": 26873,
+  "output_tokens": 857,
+  "output_tokens_details": {
+   "thinking_tokens": 462
+  },
+  "server_tool_use": {
+   "web_search_requests": 0,
+   "web_fetch_requests": 0
+  },
+  "service_tier": "standard",
+  "cache_creation": {
+   "ephemeral_1h_input_tokens": 8187,
+   "ephemeral_5m_input_tokens": 0
+  },
+  "inference_geo": "global",
+  "iterations": [
+   {
+    "input_tokens": 2,
+    "output_tokens": 338,
+    "cache_read_input_tokens": 17191,
+    "cache_creation_input_tokens": 678,
+    "cache_creation": {
+     "ephemeral_5m_input_tokens": 0,
+     "ephemeral_1h_input_tokens": 678
+    },
+    "type": "message"
+   }
+  ],
+  "speed": "standard",
+  "fallback_credit": null
+ },
+ "modelUsage": {
+  "claude-haiku-5-5": {
+   "inputTokens": 4,
+   "outputTokens": 857,
+   "cacheReadInputTokens": 26873,
+   "cacheCreationInputTokens": 8187,
+   "webSearchRequests": 0,
+   "costUSD": 0.00233503,
+   "contextWindow": 1000000,
+   "maxOutputTokens": 128000,
+   "thinkingTokens": 462,
+   "cacheCreationEphemeral5mInputTokens": 0,
+   "cacheCreationEphemeral1hInputTokens": 8187,
+   "canonicalModel": "claude-haiku-5-5",
+   "provider": "firstParty",
+   "costBasis": "list"
+  }
+ },
+ "permission_denials": [],
+ "terminal_reason": "completed",
+ "fast_mode_state": "off",
+ "fast_mode_disabled_reason": "sdk_opt_in_required",
+ "subagent_stats": {
+  "spawned": 0,
+  "requested": {
+   "background": 0,
+   "foreground": 0,
+   "unset": 0
+  },
+  "started_in_background": 0,
+  "max_depth": 0,
+  "spawned_by_subagents": 0,
+  "completed": 0,
+  "failed": 0,
+  "killed": {
+   "parent": 0,
+   "user": 0,
+   "system": 0
+  },
+  "refused": {
+   "depth_limit": 0,
+   "concurrency_limit": 0,
+   "budget": 0
+  },
+  "by_type": {}
+ },
+ "safety_stops": 0,
+ "is_error": false,
+ "num_turns": 2,
+ "subtype": "success",
+ "api_error_status": null,
+ "result": "Answers, verified with one grep across `calc/`:\n\n**(a)** `DEFAULT_TIMEOUT = 45`, defined in `calc/m03.py` line 4.\n\n**(b)** `calc/m07.py`. Its `normalize(name)` raises `ValueError(\"empty name\")` when the name is empty.\n\n**(c)** `calc/m04.py` and `calc/m11.py`. Both have `import json`.\n\n**(d)** `LIMIT = 1337`, in `calc/m09.py` line 4.\n\n**(e)** `close_month(rows)` in `calc/m10.py` is the only caller of `send_report()`. It imports the function from `calc.report`, where it is defined.",
+ "ttft_ms": 2274,
+ "type": "result",
+ "duration_ms": 4793,
+ "uuid": "f73ed199-20f1-4a10-83b7-8e2ee9098938",
+ "ttft_stream_ms": 649,
+ "time_to_request_ms": 134,
+ "first_content_frame_ms": 649,
+ "queued_turn_count": 0,
+ "result_index": 0,
+ "_seconds": 5.5,
+ "_cpu_seconds": 1.1,
+ "_peak_mb": 272,
+ "_compactions": {
+  "n": 0,
+  "min_gap": null,
+  "thrash": false
+ },
+ "_helpers": [],
+ "_plugin_log": null,
+ "_calls": [
+  {
+   "tool": "Bash",
+   "input": "grep -rn -E \"DEFAULT_TIMEOUT|ValueError|^\\s*import json|LIMIT|send_report\" calc/ 2>&1 || true",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Bash",
+   "input": "cd /home/runner/work/_temp/bench/runs/T8-fewer-2 && grep -rn -E \"DEFAULT_TIMEOUT|ValueError|^\\s*import json|LIMIT|send_report\" calc/ 2>&1 || true",
+   "error": null,
+   "read": false
+  }
+ ],
+ "_score": "right"
+}

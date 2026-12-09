@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="240" height="240" viewBox="0 0 240 240" role="img" aria-labelledby="goldfish-t goldfish-d">
+  <title id="goldfish-t">The goldfish (a chat's memory without Fewer)</title>
+  <desc id="goldfish-d">A cartoon goldfish in its bowl, friendly and a little lost: a chat's memory without Fewer, which forgets and starts over at every reply.</desc>
+  <g id="goldfish" transform="translate(120 136) scale(1.6)" stroke="#1E1B4B" stroke-linecap="round" stroke-linejoin="round" stroke-width="3.4">
+    <path id="bowl" d="M-36.5 -47.5A60 60 0 1 0 36.5 -47.5Z" fill="#FFFFFF"/>
+    <rect x="-44" y="-60" width="88" height="20" rx="10" fill="#FFFFFF"/>
+    <path id="water" d="M-48.3 -22.5Q-36.3 -30 -24 -22.5T0 -22.5T24 -22.5T48.3 -22.5A53.3 53.3 0 1 1 -48.3 -22.5Z" fill="#2DD4BF" stroke="none"/>
+    <path d="M33.8 33.8A40 40 0 0 0 42 2.5" fill="none" stroke="#FFFFFF" stroke-width="5" opacity="0.8"/>
+    <g id="fish" transform="translate(-2 6)" stroke-width="2.4">
+      <path id="tail" d="M12.5 11.3C22.5 -1.3 31.3 -8.8 38.8 -7.5C35 3.8 35 18.8 38.8 30C31.3 31.3 22.5 23.8 12.5 11.3Z" fill="#FB923C"/>
+      <path id="fin-top" d="M-15 -2C-10 -16 5 -17 11 -3Z" fill="#EA580C"/>
+      <ellipse cx="-5" cy="11.3" rx="25" ry="17.5" fill="#FB923C"/>
+      <path id="fin-side" d="M-1 12C5 7 13 9 16 16C10 19 3 18 -1 12Z" fill="#EA580C"/>
+      <g id="fish-eye"><circle cx="-15" cy="5" r="8.5" fill="#FFFFFF"/><circle cx="-16.5" cy="2.5" r="4.6" fill="#1E1B4B" stroke="none"/><circle cx="-14.8" cy="0.8" r="1.6" fill="#FFFFFF" stroke="none"/></g>
+      <circle id="fish-mouth" cx="-28" cy="15" r="2.6" fill="#EA580C" stroke-width="1.8"/>
+    </g>
+    <g id="bubbles" fill="#FFFFFF" stroke-width="1.8">
+      <circle id="bubble-1" cx="-36" cy="-2" r="3"/>
+      <circle id="bubble-2" cx="-41" cy="-14" r="4.2"/>
+      <circle id="bubble-3" cx="-30" cy="-70" r="5" stroke-width="2.6"/>
+    </g>
+  </g>
+</svg>

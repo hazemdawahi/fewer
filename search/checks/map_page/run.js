@@ -96,7 +96,7 @@ function localDay(iso, year) { const t = new Date(iso); return MON[t.getMonth()]
 // ---- The data ----
 
 test("sample.json has the contract's shape, agents included (and is its example when FEWER_MAP_CONTRACT names it)", () => {
-  eq(Object.keys(SAMPLE).join(","), "v,made,days,tokens,chats,messages,replies,fewerSince,activities,switches,estimate,agents", "the keys, in the order fewer analyze writes them");
+  eq(Object.keys(SAMPLE).join(","), "v,made,days,tokens,chats,messages,replies,fewerSince,activities,switches,estimate,agents,observe", "the keys, in the order fewer analyze writes them");
   eq(SAMPLE.activities.map((a) => a.id).join(","), "test,fix,read,chat,search,build,help,web", "the 8 activities in order");
   eq(Object.keys(SAMPLE.agents).join(","), "peak,kinds", "the agents' keys");
   eq(SAMPLE.agents.kinds.map((k) => k.id).join(","), "main,workflow,explore,review,general,fewer,own", "the 7 agent kinds in order");
@@ -551,7 +551,8 @@ test("a narrow screen starts the map's scroll with You in the middle; a wide one
 
 const RING_IDS = ["test", "fix", "read", "chat", "build", "help", "web"]; // the sample: every circle but Searching
 function cutOf(b, id) { const c = nodeOf(b, id).cut; return visible(c) ? c.textContent : null; }
-function withActs(change) { const data = clone(SAMPLE); data.activities.forEach(change); return withData(data); }
+// (the map's own numbers, with no part for where the tokens go: its words hold "0%" and others)
+function withActs(change) { const data = clone(SAMPLE); delete data.observe; data.activities.forEach(change); return withData(data); }
 
 test("before and after: a thin ring at each circle's size without Fewer, around it; none where Fewer saved nothing", () => {
   const b = boot();
@@ -1216,6 +1217,139 @@ test("the model part in light and dark: the page's own colours", () => {
   for (const cls of ["models-head p", "mtry p", "mfoot", "mcode"]) ok(new RegExp("\\." + cls + "\\{[^}]*overflow-wrap:anywhere").test(HTML), cls + " wraps");
   const dark = /@media \(prefers-color-scheme: dark\)\{:root\{([^}]*)\}\}/.exec(HTML);
   for (const v of ["--more", "--pick", "--code"]) ok(new RegExp(v + ":").test(/:root\{([^}]*)\}/.exec(HTML)[1]) && dark && new RegExp(v + ":").test(dark[1]), v + " in light and dark");
+});
+
+// ---- Where the tokens go (observe) ----
+
+test("where your tokens go: the largest facts, the days, the bands, the curves, the chats, the agents", () => {
+  const b = boot();
+  eq(b.errors.length, 0, b.errors.join(" | "));
+  const part = b.$("fm-observe");
+  ok(visible(part), "the part shows");
+  const facts = byClass(part, "obs-fact").map((e) => e.textContent);
+  eq(facts[0], "Your chats' own replies re-read 345K tokens each, the largest 728K; an agent's reply 253K; made small 3 times (Claude Code 2, you 1)");
+  eq(facts[1], "77% of your tokens are in replies that re-read over 200K");
+  eq(facts[2], "4 chats hold 72% of your tokens");
+  eq(facts[3], "Who used them: your chats 13%, helpers 2%, workflow agents 85%");
+  ok(/^39% of your chats' replies answer a notice, not a message you typed; 60% of their tokens were read while work ran/.test(facts[4]), facts[4]);
+  eq(facts.length, 5);
+  // (each day a column, stacked by who; a day with nothing has no part)
+  const days = byClass(b.$("fm-obs-days"), "obs-day");
+  eq(days.length, 8, "8 days");
+  eq(days.map((d) => byClass(d, "obs-seg").length).join(","), "3,3,0,0,3,3,3,3");
+  ok(days[0].getAttribute("title").startsWith("Nov 24: "), days[0].getAttribute("title"));
+  eq(byClass(b.$("fm-obs-legend"), "obs-key").length, 3, "a key for each who");
+  eq(byClass(b.$("fm-obs-axis"), "obs-axis").length + b.$("fm-obs-axis").childNodes.length, 3, "three dates on the axis");
+  // (the bands: their share of the tokens as a bar, and in words)
+  const bands = byClass(b.$("fm-obs-bands"), "obs-band");
+  eq(bands.length, 4);
+  ok(bands[0].textContent.startsWith("Under 60K") && bands[3].textContent.includes("Over 500K"), "the bands in order");
+  eq(byClass(bands[2], "obs-bb")[0].style.width, (82139652 / 153600000 * 100).toFixed(2) + "%");
+  // (the curves: a column for each point, a mark where the chat was made small, by whom)
+  const sparks = byClass(b.$("fm-obs-curves"), "obs-spark");
+  eq(sparks.map((s) => byClass(s, "obs-pt").length).join(","), "24,20,16");
+  eq(sparks.map((s) => byClass(s, "obs-mk").map((m) => m.hasClass("mcode") ? "code" : m.hasClass("mperson") ? "person" : "fewer").join("+")).join(","), "code+person,code,");
+  const first = sparks[0].childNodes.map((c) => c.hasClass("obs-mk") ? "|" : "-").join("");
+  eq(first.indexOf("|"), 8, "a mark before the 9th reply");
+  ok(sparks[0].getAttribute("aria-label").includes("proj-a · Nov 10 · 3f9a1c"), "named by folder, day and id");
+  // (the largest chats: a row each, the columns named; no column for what Fewer saved without data of it)
+  const table = b.$("fm-obs-table");
+  const rows = byClass(table, "obs-tr");
+  eq(rows.length, 5, "the heading and 4 chats");
+  eq(byClass(rows[0], "obs-c").length, 9);
+  const cells = byClass(rows[1], "obs-c").map((c) => c.textContent);
+  eq(cells.join("|"), "proj-a · Nov 10 · 3f9a1c|24|13.1M|60.0M|554K|728K|1 by Claude Code, 1 by you|42%|60%");
+  eq(byClass(rows[3], "obs-c")[6].textContent, "never");
+  ok(byClass(rows[1], "obs-c")[6].getAttribute("data-label") === "Made small", "each cell names its column, for a narrow screen");
+  ok(shownText(part).includes("not in this data"), "it says what Fewer saved per chat is not in the data");
+  const agents = byClass(b.$("fm-obs-agents"), "obs-tr");
+  eq(agents.length, 5);
+  eq(byClass(agents[2], "obs-c").map((c) => c.textContent).join("|"), "Workflow agents|20|492|130.6M|253K");
+  for (const bad of ["undefined", "NaN", "Infinity", "null", "[object"]) ok(!shownText(part).includes(bad), "no " + bad);
+});
+
+test("where your tokens go: what Fewer saved, beside what was used, when the data has it", () => {
+  const data = clone(SAMPLE);
+  data.observe.top[0].saved = 5000000;
+  data.observe.top[1].saved = 0;
+  data.observe.days[0].saved = 1200000;
+  const b = withData(data);
+  eq(b.errors.length, 0, b.errors.join(" | "));
+  const rows = byClass(b.$("fm-obs-table"), "obs-tr");
+  eq(byClass(rows[0], "obs-c").map((c) => c.textContent).pop(), "Fewer saved");
+  eq(byClass(rows[1], "obs-c").pop().textContent, "5.0M");
+  eq(byClass(rows[2], "obs-c").pop().textContent, "0");
+  eq(byClass(rows[3], "obs-c").pop().textContent, "");
+  ok(byClass(b.$("fm-obs-days"), "obs-day")[0].getAttribute("title").endsWith("; Fewer saved 1.2M"), "the day says what was saved");
+  ok(!shownText(b.$("fm-observe")).includes("not in this data"));
+});
+
+test("where your tokens go: data of before shows no part, and what has nothing to say shows nothing", () => {
+  const old = clone(SAMPLE);
+  delete old.observe;
+  let b = withData(old);
+  eq(b.errors.length, 0, b.errors.join(" | "));
+  ok(hidden(b.$("fm-observe")), "no observe: no part");
+  ok(visible(b.$("fm-app")), "the map as it was");
+  for (const bad of [null, [], "x", { days: [], top: [] }, { days: [], top: [], who: [{ id: "chat", tokens: 0 }] }]) {
+    const d = clone(SAMPLE);
+    d.observe = bad;
+    b = withData(d);
+    eq(b.errors.length, 0, b.errors.join(" | "));
+    ok(hidden(b.$("fm-observe")), JSON.stringify(bad) + ": no part");
+  }
+  // (no curves, no agents, no days with tokens: those parts are not shown, the rest is)
+  const d = clone(SAMPLE);
+  d.observe.curves = [];
+  d.observe.agents = [];
+  d.observe.days.forEach((x) => { x.chat = x.helper = x.workflow = [0, 0, 0, 0]; });
+  b = withData(d);
+  eq(b.errors.length, 0, b.errors.join(" | "));
+  ok(visible(b.$("fm-observe")) && hidden(b.$("fm-obs-curvebox")) && hidden(b.$("fm-obs-agentsbox")) && hidden(b.$("fm-obs-daysbox")), "only the parts with something to say");
+  ok(visible(b.$("fm-obs-bands")) && visible(b.$("fm-obs-table")), "the rest stays");
+});
+
+test("where your tokens go: a chat's name, ids and numbers are checked; nothing from the data becomes markup", () => {
+  const d = clone(SAMPLE);
+  const o = d.observe;
+  o.top[0].name = "<img src=x onerror=alert(1)>";
+  o.top[0].id = "<b>zzzzzzzzzzzzzz</b>";
+  o.top[0].first = "</script>";
+  o.top[1].replies = "<b>20</b>";
+  o.top[1].small = { code: "<i>1</i>", person: -3, fewer: 2 };
+  o.curves[0].points.push(["<b>", 5], [25, "x"], [26, -1], [27, NaN], "p");
+  o.curves[0].marks.push([5, "<b>"], ["a", "code"], [0, "code"]);
+  o.agents.push({ id: "<svg onload=alert(2)>", tokens: 5 });
+  o.days.push({ d: "<b>2026-12-02</b>", chat: [1, 1, 1, 1] });
+  for (let i = 0; i < 15; i++) o.top.push(clone(o.top[3]));
+  const b = withData(d);
+  eq(b.errors.length, 0, b.errors.join(" | "));
+  const made = b.doc.created.map((e) => e.localName);
+  for (const tag of ["script", "img", "b", "i", "svg", "iframe", "object", "link", "style", "table"]) ok(made.indexOf(tag) < 0, "no " + tag + " element made");
+  const text = shownText(b.$("fm-observe"));
+  // (a name is cut to letters, digits and . _ + ~ - and spaces: no tag, no quote, no parenthesis)
+  for (const w of ["<", ">", "alert(", "=", "\"", "zzzz"]) ok(!text.includes(w), "page text has no " + w);
+  eq(byClass(b.$("fm-obs-table"), "obs-tr").length, 11, "the ten largest chats and the heading");
+  const rows = byClass(b.$("fm-obs-table"), "obs-tr");
+  ok(byClass(rows[1], "obs-c")[0].textContent.startsWith("img srcx onerroralert1"), byClass(rows[1], "obs-c")[0].textContent);
+  eq(byClass(b.$("fm-obs-curves"), "obs-spark")[0].childNodes.length, 24 + 2, "the bad points and marks are dropped");
+  eq(byClass(rows[2], "obs-c")[6].textContent, "2 by Fewer", "a bad number is 0");
+  eq(byClass(b.$("fm-obs-days"), "obs-day").length, 8, "a bad date is dropped");
+  // (a curve's points are cut to 200)
+  const many = clone(SAMPLE);
+  many.observe.curves[2].points = Array.from({ length: 500 }, (_, i) => [i + 1, 1000 + i]);
+  many.observe.curves[2].replies = 500;
+  const m = withData(many);
+  eq(byClass(byClass(m.$("fm-obs-curves"), "obs-spark")[2], "obs-pt").length, 200);
+});
+
+test("where your tokens go: light and dark colors, and a narrow screen's cards, are in the page's style", () => {
+  const roots = HTML.match(/:root\{[^}]*\}/g);
+  eq(roots.length, 2, "a light and a dark set");
+  for (const r of roots) for (const v of ["--o0", "--o1", "--o2", "--o3"]) ok(r.includes(v + ":"), v + " in " + r.slice(0, 30));
+  ok(!HTML.match(/\.obs[^{]*\{[^}]*#[0-9A-Fa-f]{3,6}/), "the part's colors are the page's own variables");
+  ok(/@media \(max-width:640px\)\{[^@]*\.obs-tr\.head\{display:none!important\}[^@]*\.obs-c::before\{content:attr\(data-label\)/.test(HTML), "at a phone's width a row is a card");
+  ok(/\.obs-spark\{[^}]*overflow:hidden/.test(HTML) && /\.obs-scroll\{overflow-x:auto/.test(HTML), "nothing makes the page wider than the screen");
 });
 
 // ---- The file itself ----

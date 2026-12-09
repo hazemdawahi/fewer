@@ -1,0 +1,155 @@
+{
+ "duration_api_ms": 7387,
+ "stop_reason": "end_turn",
+ "session_id": "72e4e362-2e6c-4d88-944c-c4ee9db7f2d0",
+ "total_cost_usd": 0.071178,
+ "usage": {
+  "input_tokens": 6,
+  "cache_creation_input_tokens": 5560,
+  "cache_read_input_tokens": 55470,
+  "output_tokens": 779,
+  "output_tokens_details": {
+   "thinking_tokens": 168
+  },
+  "server_tool_use": {
+   "web_search_requests": 0,
+   "web_fetch_requests": 0
+  },
+  "service_tier": "standard",
+  "cache_creation": {
+   "ephemeral_1h_input_tokens": 5560,
+   "ephemeral_5m_input_tokens": 0
+  },
+  "inference_geo": "global",
+  "iterations": [
+   {
+    "input_tokens": 2,
+    "output_tokens": 213,
+    "cache_read_input_tokens": 20480,
+    "cache_creation_input_tokens": 204,
+    "cache_creation": {
+     "ephemeral_5m_input_tokens": 0,
+     "ephemeral_1h_input_tokens": 204
+    },
+    "type": "message"
+   }
+  ],
+  "speed": "standard",
+  "fallback_credit": null
+ },
+ "modelUsage": {
+  "claude-opus-5-5": {
+   "inputTokens": 6,
+   "outputTokens": 779,
+   "cacheReadInputTokens": 55470,
+   "cacheCreationInputTokens": 5560,
+   "webSearchRequests": 0,
+   "costUSD": 0.071178,
+   "contextWindow": 1000000,
+   "maxOutputTokens": 128000,
+   "thinkingTokens": 168,
+   "cacheCreationEphemeral5mInputTokens": 0,
+   "cacheCreationEphemeral1hInputTokens": 5560,
+   "canonicalModel": "claude-opus-5-5",
+   "provider": "firstParty",
+   "costBasis": "list"
+  }
+ },
+ "permission_denials": [
+  {
+   "tool_name": "PowerShell",
+   "tool_use_id": "toolu_012KSc985iqraJdwvxKBvR3v",
+   "tool_input": {
+    "command": "fewer test -- python -m unittest -v tests.test_pricing",
+    "description": "Run pricing tests"
+   }
+  }
+ ],
+ "terminal_reason": "completed",
+ "fast_mode_state": "off",
+ "fast_mode_disabled_reason": "sdk_opt_in_required",
+ "subagent_stats": {
+  "spawned": 0,
+  "requested": {
+   "background": 0,
+   "foreground": 0,
+   "unset": 0
+  },
+  "started_in_background": 0,
+  "max_depth": 0,
+  "spawned_by_subagents": 0,
+  "completed": 0,
+  "failed": 0,
+  "killed": {
+   "parent": 0,
+   "user": 0,
+   "system": 0
+  },
+  "refused": {
+   "depth_limit": 0,
+   "concurrency_limit": 0,
+   "budget": 0
+  },
+  "by_type": {}
+ },
+ "safety_stops": 0,
+ "is_error": false,
+ "num_turns": 4,
+ "subtype": "success",
+ "api_error_status": null,
+ "result": "I fixed `apply_discount` in `calc/pricing.py`, and `test_discount_rounding` now passes. `test_no_discount` in the same file also passes.\n\n**The cause:** the function cut off extra decimals instead of rounding. `2.30 \u00c3\u2014 0.5` comes out a hair under 115 cents in floating-point math (114.99999\u00e2\u20ac\u00a6), so cutting off the decimals gave `1.14` instead of `1.15`.\n\n**The fix:** I changed the return line from `int(price * (1 - pct / 100) * 100) / 100` to:\n\n```python\nreturn round(price * (1 - pct / 100), 2)\n```\n\nI didn't change the test.",
+ "ttft_ms": 2480,
+ "type": "result",
+ "duration_ms": 8353,
+ "uuid": "55657edf-a088-4a74-a028-9adb1fce16be",
+ "ttft_stream_ms": 1091,
+ "time_to_request_ms": 534,
+ "first_content_frame_ms": 1091,
+ "queued_turn_count": 0,
+ "result_index": 0,
+ "_seconds": 9.4,
+ "_cpu_seconds": null,
+ "_peak_mb": null,
+ "_test_passes": true,
+ "_test_file_unchanged": true,
+ "_compactions": {
+  "n": 0,
+  "min_gap": null,
+  "thrash": false
+ },
+ "_helpers": [],
+ "_plugin_log": null,
+ "_calls": [
+  {
+   "tool": "Edit",
+   "input": "D:\\a\\_temp\\bench\\runs\\T6-fewer-1\\calc\\pricing.py",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "PowerShell",
+   "input": "fewer test -- python -m unittest -v tests.test_pricing",
+   "error": true,
+   "read": false
+  },
+  {
+   "tool": "Edit",
+   "input": "D:\\a\\_temp\\bench\\runs\\T6-fewer-1\\calc\\pricing.py",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "PowerShell",
+   "input": "fewer test -- python -m unittest -v tests.test_pricing",
+   "error": true,
+   "read": false
+  },
+  {
+   "tool": "Bash",
+   "input": "python -m unittest -v tests.test_pricing 2>&1 || true",
+   "error": false,
+   "read": false
+  }
+ ],
+ "_score": "right"
+}

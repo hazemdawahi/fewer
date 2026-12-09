@@ -672,10 +672,10 @@ fn texts(o: &Json) -> Vec<&str> {
 /// What one chat's lines say, as read (its own transcript, then its helpers'; each line in its
 /// file's order), kept short: the counts need only these.
 #[derive(Default)]
-struct Chat {
+pub(crate) struct Chat {
     /// its first time, and the folder it began in
-    start: Option<String>,
-    cwd: Option<String>,
+    pub(crate) start: Option<String>,
+    pub(crate) cwd: Option<String>,
     switches: Vec<(String, bool)>,
     /// an `agent-setting` line of the file being read that has no time: it switches the session
     /// from the next line of that file that has one (none: it switches nothing)
@@ -684,9 +684,9 @@ struct Chat {
     /// line of their own
     file: String,
     waiting: HashMap<String, bool>,
-    main: Vec<Ev>,
+    pub(crate) main: Vec<Ev>,
     /// helpers' replies: time, message id, (input, cache writes, cache reads, output)
-    helpers: Vec<(String, String, [u64; 4])>,
+    pub(crate) helpers: Vec<(String, String, [u64; 4])>,
     /// whether a line of the main thread named the entry point of `claude -p` (PROGRAM_ENTRY),
     /// and whether one named another (a terminal's, the VS Code extension's, ...)
     entries: [bool; 2],
@@ -696,7 +696,7 @@ struct Chat {
 }
 
 /// What happened in a chat's main thread, at a time.
-enum Ev {
+pub(crate) enum Ev {
     Sent(String),
     Compaction(String),
     Workflows(String, u64),
@@ -738,7 +738,7 @@ impl Chat {
     /// piece's source). A setting that waits for a timed line waits in its own file only: it is
     /// put aside with the file it is of, and taken up again when more of that file follows (the
     /// store's pieces of a chat's files come mixed).
-    fn file(&mut self, name: &str) {
+    pub(crate) fn file(&mut self, name: &str) {
         if self.file == name {
             return;
         }
@@ -754,7 +754,7 @@ impl Chat {
     /// too, and its lines name `claude-vscode`; a terminal's name `cli`; a session whose lines
     /// name none, an older Claude Code's, is a chat. One begun with `-p` and gone on in a
     /// terminal is a chat too.)
-    fn program(&self) -> bool {
+    pub(crate) fn program(&self) -> bool {
         self.entries[0] && !self.entries[1]
     }
 
@@ -816,7 +816,7 @@ impl Chat {
     /// a user line that is no tool's result, a tool's result that names a background task, a
     /// queued command or a queued notification, an agent's setting, the first with a time or a
     /// folder.
-    fn line(&mut self, l: &[u8]) {
+    pub(crate) fn line(&mut self, l: &[u8]) {
         let Ok(s) = std::str::from_utf8(l) else { return };
         let reply = s.contains("\"usage\"");
         let user_line = s.contains("\"type\":\"user\"");
