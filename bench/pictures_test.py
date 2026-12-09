@@ -42,13 +42,13 @@ def folder(res, name, runs, facts=True, **setup):
     list of those (runs 1, 2, ...); setup: setup.json's own fields over the made-up ones."""
     d = os.path.join(res, name)
     os.makedirs(os.path.join(d, "results"))
-    json.dump(dict(dict(claude_code="9.9.9", model="claude-opus-5-5", clean=True, system="Linux"), **setup), open(os.path.join(d, "setup.json"), "w"))
+    json.dump(dict(dict(claude_code="9.9.9", model="claude-opus-5-5", clean=True, system="Linux"), **setup), open(os.path.join(d, "setup.json"), "w", encoding="utf-8", newline="\n"))
     if facts:
-        json.dump(dict(T1=[["alpha"]], T9=[["beta"]]), open(os.path.join(d, "facts.json"), "w"))
+        json.dump(dict(T1=[["alpha"]], T9=[["beta"]]), open(os.path.join(d, "facts.json"), "w", encoding="utf-8", newline="\n"))
     for (t, s), v in runs.items():
         for i, x in enumerate(v if isinstance(v, list) else [v]):
             calls = [] if s == "fewer" else [dict(tool="Read", input="x", error=False, read=False)] * 3
-            json.dump(record(x[0], x[1], x[2], x[3], calls, x[4] if len(x) > 4 else None), open(os.path.join(d, "results", "%s-%s-%d.json" % (t, s, i + 1)), "w"))
+            json.dump(record(x[0], x[1], x[2], x[3], calls, x[4] if len(x) > 4 else None), open(os.path.join(d, "results", "%s-%s-%d.json" % (t, s, i + 1)), "w", encoding="utf-8", newline="\n"))
     return d
 
 
@@ -60,7 +60,7 @@ def make(root, rounds=ROUNDS):
     os.makedirs(os.path.join(work, "assets"))
     for f in ("logo-light.svg", "logo-dark.svg"):
         shutil.copy(os.path.join(REPO, "assets", f), os.path.join(work, "assets", f))
-    open(os.path.join(work, "README.md"), "w").write(README)
+    open(os.path.join(work, "README.md"), "w", encoding="utf-8", newline="\n").write(README)
     return res, work
 
 
@@ -103,7 +103,7 @@ class Pictures(unittest.TestCase):
         return pictures.slurp(os.path.join(self.work, rel))
 
     def readme(self, text):
-        with open(os.path.join(self.work, "README.md"), "w") as fh:
+        with open(os.path.join(self.work, "README.md"), "w", encoding="utf-8", newline="\n") as fh:
             fh.write(text)
 
     def test_the_numbers_and_the_rounding(self):
@@ -143,7 +143,7 @@ class Pictures(unittest.TestCase):
         self.assertIn("controls a1: not in the results", said)
         self.assertFalse(os.path.exists(os.path.join(self.work, "assets", "bench-tools-light.svg")))
         # a picture already there is kept as it is
-        open(os.path.join(self.work, "assets", "bench-workday-light.svg"), "w").write("by hand")
+        open(os.path.join(self.work, "assets", "bench-workday-light.svg"), "w", encoding="utf-8", newline="\n").write("by hand")
         code, said = run(self.res, self.work)
         self.assertIn("bench-workday: not in the results: kept", said)
         self.assertEqual(self.read("assets/bench-workday-light.svg"), "by hand")
@@ -191,18 +191,18 @@ class Pictures(unittest.TestCase):
         # a wrong answer on either side: no "same answer"
         for name in ("a", "b"):
             p = os.path.join(self.res, name, "results", "T9-fewer-1.json")
-            r = json.load(open(p))
+            r = json.load(open(p, encoding="utf-8"))
             r["result"] = "gamma"
-            json.dump(r, open(p, "w"))
+            json.dump(r, open(p, "w", encoding="utf-8", newline="\n"))
         run(self.res, self.work)
         self.assertIn("Not both answers were right", self.read("assets/before-after-light.svg"))
 
     def test_a_round_that_ended_in_an_error_is_never_drawn(self):
         r = os.path.join(self.res, "b", "results", "T9-fewer-1.json")
-        res = json.load(open(r))
+        res = json.load(open(r, encoding="utf-8"))
         res["is_error"] = True
         res["result"] = "You've hit your limit"
-        json.dump(res, open(r, "w"))
+        json.dump(res, open(r, "w", encoding="utf-8", newline="\n"))
         code, said = run(self.res, self.work)
         self.assertIn("b: left out, never drawn (Claude Opus 5.5, Claude Code 9.9.9): its run T9-fewer-1 ended in an error: You've hit your limit", said)
         self.assertIn("(1 round,", said)
@@ -214,9 +214,9 @@ class Pictures(unittest.TestCase):
         os.remove(os.path.join(d, "facts.json"))
         for fn in os.listdir(os.path.join(d, "results")):
             p = os.path.join(d, "results", fn)
-            r = json.load(open(p))
+            r = json.load(open(p, encoding="utf-8"))
             r["_score"] = "2 of 3 facts" if fn == "T9-claude-1.json" else "right"
-            json.dump(r, open(p, "w"))
+            json.dump(r, open(p, "w", encoding="utf-8", newline="\n"))
         code, said = run(self.res, self.work)
         self.assertEqual(code, 0, said)
         self.assertIn("Right answers: 3 of 4 alone, 4 of 4 with Fewer.", self.read("assets/bench-tasks-light.svg"))
@@ -226,9 +226,9 @@ class Pictures(unittest.TestCase):
         # (b) the rounds of one model and Claude Code version are one group; the commits are said, the version drawn
         for name, commit in (("a", "aaaaaaa111"), ("b", "bbbbbbb222")):
             p = os.path.join(self.res, name, "setup.json")
-            s = json.load(open(p))
+            s = json.load(open(p, encoding="utf-8"))
             s.update(fewer="fewer 1.3.0", commit=commit, tree_clean=True)
-            json.dump(s, open(p, "w"))
+            json.dump(s, open(p, "w", encoding="utf-8", newline="\n"))
         folder(self.res, "c", ROUNDS["a"], claude_code="9.9.8")
         code, said = run(self.res, self.work)
         self.assertIn("headline: drawn from Opus 5.5 (2 rounds, 8 runs: a, b; Fewer 1.3.0 at aaaaaaa, bbbbbbb)", said)
@@ -237,10 +237,10 @@ class Pictures(unittest.TestCase):
         self.assertIn("Claude Opus 5.5, Fewer 1.3.0: each task", self.read("assets/bench-tasks-light.svg"))
         # a folder made before bench.py named it names none: said, and the version is not drawn
         p = os.path.join(self.res, "b", "setup.json")
-        s = json.load(open(p))
+        s = json.load(open(p, encoding="utf-8"))
         for k in ("fewer", "commit", "tree_clean"):
             s.pop(k)
-        json.dump(s, open(p, "w"))
+        json.dump(s, open(p, "w", encoding="utf-8", newline="\n"))
         code, said = run(self.res, self.work)
         self.assertIn("Fewer 1.3.0 at aaaaaaa; b names none)", said)
         self.assertNotIn("Fewer 1.3.0", self.read("assets/headline-light.svg"))

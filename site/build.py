@@ -67,7 +67,9 @@ def kind_row(g, kid, label, about, tasks, setup):
         return k
     rounds = g.of_rounds(tasks, ("claude", setup))
     each = pictures.runs_each(g, tasks, "claude")
-    k.update(measured=True, ratio=cm / ca, usd_alone=usd_say(ca), usd_fewer=usd_say(cm), usd_less=pictures.pct(ca, cm), tokens_less=pictures.pct(ta, tm),
+    # (the ratio to 12 places: since Python 3.12 sum() adds floats another way, and data.json must be
+    # the same bytes whichever Python builds it: the Windows check runs Python 3.12)
+    k.update(measured=True, ratio=round(cm / ca, 12), usd_alone=usd_say(ca), usd_fewer=usd_say(cm), usd_less=pictures.pct(ca, cm), tokens_less=pictures.pct(ta, tm),
              jobs=len(tasks), runs=g.runs(tasks, ("claude", setup)), runs_each=each, rounds=[r.name for r in rounds])
     return k
 
@@ -153,14 +155,14 @@ def main(argv):
     for p, text in sorted(want.items()):
         old = pictures.slurp(p) if os.path.exists(p) else None
         if old != text:
-            stale.append(os.path.relpath(p, root))
+            stale.append(os.path.relpath(p, root).replace(os.sep, "/"))
             if not check:
-                with open(p, "w") as fh:
+                with open(p, "w", encoding="utf-8", newline="\n") as fh:
                     fh.write(text)
     for f in assets:
         src, dst = os.path.join(root, "assets", f), os.path.join(site, "assets", f)
         if not os.path.exists(dst) or open(src, "rb").read() != open(dst, "rb").read():
-            stale.append(os.path.relpath(dst, root))
+            stale.append(os.path.relpath(dst, root).replace(os.sep, "/"))
             if not check:
                 os.makedirs(os.path.dirname(dst), exist_ok=True)
                 shutil.copyfile(src, dst)
