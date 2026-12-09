@@ -177,15 +177,21 @@ pub fn helper_ahead(prompt: &str, mode: &str, kind: &str) -> Option<String> {
     }
     let cwd = std::env::current_dir().ok()?;
     let named = jobs_of(prompt, &cwd, &crate::store::project_root(&cwd), mode);
+    let named = without_noted(named, &cwd);
     // (every file the job names when read-ahead shows them all whole: files that fold well, a
     // repeated block once, fit where their bytes would not (1.2.19: a workflow agent's five
     // modules, 110K bytes, 6.5K characters); else HELPER_FILES bytes)
     let whole = files_fit_whole(&named);
+    // (a job that names nothing: nothing to give, and no rules to load for it)
+    if named.is_empty() {
+        return None;
+    }
+    let rules = crate::perms::Rules::load_session(&cwd);
     // (a helper that changes nothing, its files past the room whole: the parts of them with its
     // job's terms, the librarian, when they all fit)
     if !whole
         && reads_only(kind, prompt)
-        && let Some(parts) = parts_ahead(&named, prompt)
+        && let Some(parts) = parts_ahead(&named, prompt, &cwd, &rules)
     {
         return Some(parts);
     }
@@ -193,9 +199,23 @@ pub fn helper_ahead(prompt: &str, mode: &str, kind: &str) -> Option<String> {
     if jobs.is_empty() {
         return None;
     }
-    let rules = crate::perms::Rules::load_session(&cwd);
     let text = give_in(prompt, &jobs, &cwd, &rules, mode, None, if whole { HELPER_ROOM } else { ROOM });
     (!text.is_empty()).then(|| format!("{HELPER_HEAD}\n{text}"))
+}
+
+/// `jobs` without the files that have a note in the job being made (remember.rs with_noted, set
+/// by hook.rs job_for under `remember = on`; else every file stays): REMEMBER comes before
+/// read-ahead, and a file with a note is not read at all.
+fn without_noted(jobs: Vec<Job>, cwd: &Path) -> Vec<Job> {
+    jobs.into_iter()
+        .filter_map(|j| match j {
+            Job::Files(files) => {
+                let left: Vec<String> = files.into_iter().filter(|f| !crate::remember::has_note(f, cwd)).collect();
+                (!left.is_empty()).then_some(Job::Files(left))
+            }
+            other => Some(other),
+        })
+        .collect()
 }
 
 /// A helper's read-ahead room when every file its job names fits whole in it (characters, about
@@ -229,14 +249,24 @@ fn reads_only(kind: &str, prompt: &str) -> bool {
 /// 2026-12-04: when the parts of all five files did not fit, the agents got none and read every
 /// file themselves, 183K against 88K with them). None when they name no file, the job names no
 /// term, or not even the first file's parts fit.
-fn parts_ahead(jobs: &[Job], prompt: &str) -> Option<String> {
-    let files: Vec<OsString> = jobs.iter().filter_map(|j| if let Job::Files(fs) = j { Some(fs) } else { None }).flatten().map(OsString::from).collect();
+fn parts_ahead(jobs: &[Job], prompt: &str, cwd: &Path, rules: &crate::perms::Rules) -> Option<String> {
+    // (a file the Read rules deny or ask about is not read, as in give_in: it is named with its
+    // rule, and Claude reads it with Claude Code's Read tool, which asks as usual. Before 1.3 the
+    // parts were read past the rules)
+    let mut notes = String::new();
+    let mut files: Vec<OsString> = Vec::new();
+    for f in jobs.iter().filter_map(|j| if let Job::Files(fs) = j { Some(fs) } else { None }).flatten() {
+        match crate::perms::refused_read(f, &rules.read(Path::new(f), cwd)) {
+            Some(line) => notes.push_str(&format!("== {line}\n")),
+            None => files.push(OsString::from(f)),
+        }
+    }
     if files.is_empty() || crate::parts::terms_of(prompt).is_empty() {
         return None;
     }
-    let (view, all) = crate::parts::parts_view(&files, prompt, HELPER_ROOM.saturating_sub(PARTS_HEAD.len() + 1));
+    let (view, all) = crate::parts::parts_view(&files, prompt, HELPER_ROOM.saturating_sub(PARTS_HEAD.len() + 1 + notes.len()));
     let left = view.lines().filter(|l| l.starts_with("== ") && l.contains(": not shown, past this view's room")).count();
-    (all || left < files.len()).then(|| format!("{PARTS_HEAD}\n{view}"))
+    (all || left < files.len()).then(|| format!("{PARTS_HEAD}\n{notes}{view}"))
 }
 
 /// Whether read-ahead shows every file `jobs` name whole within a helper's room (HELPER_ROOM less
@@ -1422,7 +1452,7 @@ mod tests {
             std::fs::write(n, format!("RATE = {k}\n\ndef share(amount):\n{}    return total_0\n", body(k))).unwrap();
         }
         let job = "Report every function that divides by a value without checking it is not zero.";
-        let got = parts_ahead(&[Job::Files(names.clone())], job).expect("the parts that fit");
+        let got = parts_ahead(&[Job::Files(names.clone())], job, &d, &crate::perms::Rules::default()).expect("the parts that fit");
         assert!(got.starts_with(PARTS_HEAD) && got.len() <= HELPER_ROOM + 200, "{}", got.len());
         assert!(got.contains(&format!("== {}", names[0])) && got.contains("amount / count_0_7"), "{got}");
         let left = got.lines().filter(|l| l.contains(": not shown, past this view's room (fewer parts")).count();
@@ -1430,7 +1460,36 @@ mod tests {
         // (one file whose parts alone are past the room: nothing to give)
         let huge = d.join("led/huge.py");
         std::fs::write(&huge, format!("def share(amount):\n{}    return 0\n", (0..2000).map(|i| format!("    t_{i} = amount / c_{i}\n")).collect::<String>())).unwrap();
-        assert!(parts_ahead(&[Job::Files(vec![huge.to_string_lossy().into_owned()])], job).is_none());
+        assert!(parts_ahead(&[Job::Files(vec![huge.to_string_lossy().into_owned()])], job, &d, &crate::perms::Rules::default()).is_none());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_file_the_read_rules_refuse_is_not_in_a_helpers_parts() {
+        // (1.3: the librarian's parts are read under the session's Read rules, as every other
+        // read-ahead is (give_in): a file a deny or an ask rule refuses is named with its rule and
+        // not read; since 1.2.19 its parts reached the helper's job)
+        let d = project("helper-parts-rules");
+        std::fs::create_dir_all(d.join("led")).unwrap();
+        let names: Vec<String> = (1..=3).map(|k| d.join(format!("led/m{k}.py")).to_string_lossy().into_owned()).collect();
+        for (k, n) in names.iter().enumerate() {
+            std::fs::write(n, format!("RATE = {k}\n\ndef share_{k}(amount, count):\n    return amount / count\n\n\ndef plain_{k}(amount):\n    return amount + {k}\n")).unwrap();
+        }
+        let job = "Report every function that divides by a value without checking it is not zero.";
+        let jobs = [Job::Files(names.clone())];
+        let free = parts_ahead(&jobs, job, &d, &crate::perms::Rules::default()).expect("every file's parts");
+        assert!((0..3).all(|k| free.contains(&format!("def share_{k}(amount, count):"))) && !free.contains("not read"), "{free}");
+        // (a deny rule on the second file, an ask rule on the third: the first one's parts, the
+        // other two named with their rules, none of their lines)
+        let rules = crate::perms::Rules::of(&["Read(./led/m2.py)"], &["Read(./led/m3.py)"], &d);
+        let got = parts_ahead(&jobs, job, &d, &rules).expect("the first file's parts");
+        assert!(got.starts_with(PARTS_HEAD) && got.contains("def share_0(amount, count):"), "{got}");
+        assert!(!got.contains("share_1") && !got.contains("share_2"), "{got}");
+        assert!(got.contains(&format!("== {}: not read: your permission rule Read(./led/m2.py) (in ", names[1])) && got.contains("denies reading it"), "{got}");
+        assert!(got.contains(&format!("== {}: not read: your permission rule Read(./led/m3.py) (in ", names[2])) && got.contains("Claude Code asks you first"), "{got}");
+        // (every file refused: no parts, and read-ahead's own path names them, give_in)
+        let all = crate::perms::Rules::of(&["Read(./led/**)"], &[], &d);
+        assert!(parts_ahead(&jobs, job, &d, &all).is_none());
         let _ = std::fs::remove_dir_all(&d);
     }
 
