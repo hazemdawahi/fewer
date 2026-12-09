@@ -549,6 +549,16 @@ PLUGIN_SETUPS, ALL_SETUPS = PLUGIN_SETUPS + LEARN_SETUPS, ALL_SETUPS + LEARN_SET
 BUSY_SETUPS = ("fewer-busy",)
 BUSY_LINE = "setting(cfg, 'busy')"
 PLUGIN_SETUPS, ALL_SETUPS = PLUGIN_SETUPS + BUSY_SETUPS, ALL_SETUPS + BUSY_SETUPS
+# "fewer-window": the plugin's defaults with Fewer's helpers and workflow agents compacted at a
+# point of their own: `helper_window = 100000` in Fewer's config (off unless set, never a default),
+# so the install writes `autoCompactWindow: 100000` into fewer-worker's file. Claude Code (2.1.332,
+# against a made-up API) compacts such an agent's chat near that point (100K less its 20K reserve):
+# the Agent tool's helpers of that type and a workflow's agents started with agentType
+# 'fewer-worker'; never a workflow's agent with no type. For M2, A1 and A2 against fewer-plugin in
+# the same hour. Made as fewer-helpers-haiku is: prepare_fewer stops unless fewer-worker's front
+# matter holds exactly the setup's line, and none for every other setup.
+HELPER_WINDOW = {"fewer-window": 100000}
+PLUGIN_SETUPS, ALL_SETUPS = PLUGIN_SETUPS + tuple(HELPER_WINDOW), ALL_SETUPS + tuple(HELPER_WINDOW)
 PROJECT_RULES = """# Working in this repository
 
 Small Python services for pricing, ledgers and reports. Python 3.11, standard library only: do not
@@ -1471,7 +1481,7 @@ def fewer_env(dest, store, fewer):
     return env
 
 
-def prepare_fewer(dest, store, fewer, claude, web, window=None, allow=(), rules=False, nosub=False, helper_model=None):
+def prepare_fewer(dest, store, fewer, claude, web, window=None, allow=(), rules=False, nosub=False, helper_model=None, helper_window=None):
     """Fewer installed into the run's own folder (its .claude), as `fewer install` writes it, and
     the environment and settings of the run; with `window`, Claude Code's autoCompactWindow set to
     it in both settings files (fewer-short); `allow`: the task's tools allowed in both setups
@@ -1480,10 +1490,13 @@ def prepare_fewer(dest, store, fewer, claude, web, window=None, allow=(), rules=
     `nosub`: Fewer's SubagentStart hook taken out of the installed settings (fewer-nosub);
     `helper_model`: the model Fewer's helpers and workflow agents run on (HELPER_MODEL: the config
     line `helper_model = <model>`, so the install writes fewer-worker with that `model:` line; with
-    None no line, and the file names no model)."""
+    None no line, and the file names no model); `helper_window`: the compaction point of Fewer's
+    helpers and workflow agents (HELPER_WINDOW: the config line `helper_window = N`, so the install
+    writes fewer-worker with an `autoCompactWindow: N` line; with None no line)."""
     os.makedirs(store, exist_ok=True)
     with open(os.path.join(store, "config"), "w") as f:
-        f.write("dna = off\nsessions = off\n" + ("subagents_claude_md = on\n" if rules else "") + ("helper_model = %s\n" % helper_model if helper_model else ""))
+        f.write("dna = off\nsessions = off\n" + ("subagents_claude_md = on\n" if rules else "") + ("helper_model = %s\n" % helper_model if helper_model else "")
+                + ("helper_window = %d\n" % helper_window if helper_window else ""))
     claude_dir = os.path.join(dest, ".claude")
     env = fewer_env(dest, store, fewer)
     r = subprocess.run([fewer, "install", "claude", "--yes"], cwd=dest, env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=120)
@@ -1497,6 +1510,11 @@ def prepare_fewer(dest, store, fewer, claude, web, window=None, allow=(), rules=
     models = re.findall(r"(?m)^model: (.*)$", open(worker).read().split("---\n")[1]) if os.path.exists(worker) else []
     if models != ([helper_model] if helper_model else []):
         die("Fewer's install into %s wrote fewer-worker with the model %s, not %s: the setup would not measure what it says" % (dest, ", ".join(models) or "none", helper_model or "none"))
+    # (the worker's compaction point: its front matter's `autoCompactWindow:` lines, the setup's one
+    # and no other, none unless the setup sets one)
+    windows = re.findall(r"(?m)^autoCompactWindow: (.*)$", open(worker).read().split("---\n")[1]) if os.path.exists(worker) else []
+    if windows != (["%d" % helper_window] if helper_window else []):
+        die("Fewer's install into %s wrote fewer-worker with the compaction point %s, not %s: the setup would not measure what it says" % (dest, ", ".join(windows) or "none", helper_window or "none"))
     if nosub:
         sp = os.path.join(claude_dir, "settings.json")
         s = json.load(open(sp))
@@ -2589,7 +2607,7 @@ def run_all(work, tasks, runs, setups, model, claude, fewer, project, facts):
                 args = [claude, "-p", msgs[0], "--output-format", "json", "--max-turns", TURNS.get(t, "30"), "--setting-sources", "project,local"] + ([] if s in OWN_MCP else ["--strict-mcp-config"]) + ["--model", model]
                 first = None
                 if s.startswith("fewer"):
-                    more, run_env = prepare_fewer(dest, store, fewer, claude, t in WEB_TOOLS, SHORT_WINDOW if s in SHORT_SETUPS else None, ALLOW_MORE.get(t, []), s in RULES_SETUPS, s in NOSUB_SETUPS, HELPER_MODEL.get(s))
+                    more, run_env = prepare_fewer(dest, store, fewer, claude, t in WEB_TOOLS, SHORT_WINDOW if s in SHORT_SETUPS else None, ALLOW_MORE.get(t, []), s in RULES_SETUPS, s in NOSUB_SETUPS, HELPER_MODEL.get(s), HELPER_WINDOW.get(s))
                     args += more
                     env.update(run_env)
                     if t in ("L3", "W1"):

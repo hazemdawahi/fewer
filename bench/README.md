@@ -127,6 +127,11 @@ python3 bench/bench.py run ~/fewer-bench-rules --tasks M1,M2 --setups claude,few
 To measure Fewer's helpers and workflow agents on a cheaper model than the chat's, add the setup
 `fewer-helpers-haiku` beside `fewer-plugin`: the same with `helper_model = haiku` in Fewer's config.
 
+To measure Fewer's helpers and workflow agents compacted at a point of their own (Claude Code's
+`autoCompactWindow` in fewer-worker's file), add `fewer-window` beside `fewer-plugin` on M2, A1
+and A2: the same with `helper_window = 100000` in Fewer's config (it stops where the install does
+not write that line).
+
 To measure PICK (a helper that only reads gets, of its job's files, the lines with the job's terms),
 add `fewer-pick` beside `fewer-plugin`: the same with `pick = on` (it stops where `fewer` does not know that line).
 

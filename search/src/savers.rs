@@ -553,7 +553,7 @@ mod tests {
         // (every file change through Edit and Write: rewind and the permission rules cover it)
         assert!(main.contains("Change files only with Edit and Write, never with python3 or the shell"), "{main}");
         assert!(main.contains("ToolSearch loads them") && !main.contains("not with fewer on"), "{main}");
-        let worker = worker_agent_text("fewer", false, None);
+        let worker = worker_agent_text("fewer", false, None, None);
         assert!(worker.contains("\ntools: Bash, Read, Edit, Write\nomitClaudeMd: true\n---\n"), "{worker}");
         assert!(workflow_agent_text("fewer").contains("\ntools: Bash, Read, Edit, Write, Workflow, Skill\n---\n"));
         // (the split rule, 1.3: one sentence between the agents' types and the handoff, once, the
@@ -622,7 +622,7 @@ mod tests {
         assert!(main.replacen(words, "", 1).contains("then every agent lean: the Agent tool's") && words.len() == 47, "{main}");
         // the worker: without the CLAUDE.md files unless the switch is on (no omitClaudeMd: the
         // agents get the files their session loaded); nothing else changes
-        let (worker_off, worker_on) = (worker_agent_text("fewer", false, None), worker_agent_text("fewer", true, None));
+        let (worker_off, worker_on) = (worker_agent_text("fewer", false, None, None), worker_agent_text("fewer", true, None, None));
         assert!(worker_off.contains("\ntools: Bash, Read, Edit, Write\nomitClaudeMd: true\n---\n"), "{worker_off}");
         assert!(worker_on.contains("\ntools: Bash, Read, Edit, Write\n---\n") && !worker_on.contains("omitClaudeMd"), "{worker_on}");
         assert_eq!(worker_off.replacen("omitClaudeMd: true\n", "", 1), worker_on);
@@ -631,14 +631,14 @@ mod tests {
         let d = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target").join("test-tmp").join(format!("{}-claude-md", std::process::id()));
         let _ = fs::remove_dir_all(&d);
         for md in [false, true] {
-            write_lean_agent(&d, "fewer", md, None, &[]).unwrap();
-            assert!(agents_there(&d, "fewer", md, None, &[]) && !agents_there(&d, "fewer", !md, None, &[]), "{md}");
-            assert_eq!(fs::read_to_string(worker_agent_file(&d)).unwrap(), worker_agent_text("fewer", md, None));
+            write_lean_agent(&d, "fewer", md, None, None, &[]).unwrap();
+            assert!(agents_there(&d, "fewer", md, None, None, &[]) && !agents_there(&d, "fewer", !md, None, None, &[]), "{md}");
+            assert_eq!(fs::read_to_string(worker_agent_file(&d)).unwrap(), worker_agent_text("fewer", md, None, None));
             assert_eq!(fs::read_to_string(lean_agent_file(&d)).unwrap(), main);
             assert_eq!(fs::read_to_string(workflow_agent_file(&d)).unwrap(), workflow_agent_text("fewer"));
-            write_lean_agent(&d, "fewer", !md, None, &[]).unwrap();
-            assert!(agents_there(&d, "fewer", !md, None, &[]) && !agents_there(&d, "fewer", md, None, &[]), "{md}");
-            write_lean_agent(&d, "fewer", md, None, &[]).unwrap();
+            write_lean_agent(&d, "fewer", !md, None, None, &[]).unwrap();
+            assert!(agents_there(&d, "fewer", !md, None, None, &[]) && !agents_there(&d, "fewer", md, None, None, &[]), "{md}");
+            write_lean_agent(&d, "fewer", md, None, None, &[]).unwrap();
             assert!(remove_lean_agent(&d) && !lean_agent_file(&d).exists() && !workflow_agent_file(&d).exists() && !worker_agent_file(&d).exists(), "{md}");
         }
         let _ = fs::remove_dir_all(&d);
@@ -709,7 +709,7 @@ mod tests {
         // what it was before the switch
         let front = |t: &str| t.split("---\n").nth(1).unwrap_or_default().to_string();
         for md in [false, true] {
-            let (plain, haiku) = (worker_agent_text("fewer", md, None), worker_agent_text("fewer", md, Some("haiku")));
+            let (plain, haiku) = (worker_agent_text("fewer", md, None, None), worker_agent_text("fewer", md, Some("haiku"), None));
             let before = if md { "" } else { "omitClaudeMd: true\n" };
             assert!(haiku.contains(&format!("\ntools: Bash, Read, Edit, Write\n{before}model: haiku\n---\n")), "{haiku}");
             assert!(plain.contains(&format!("\ntools: Bash, Read, Edit, Write\n{before}---\n")) && !front(&plain).contains("model"), "{plain}");
@@ -724,16 +724,103 @@ mod tests {
         let d = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target").join("test-tmp").join(format!("{}-helper-model", std::process::id()));
         let _ = fs::remove_dir_all(&d);
         for md in [false, true] {
-            write_lean_agent(&d, "fewer", md, Some("haiku"), &[]).unwrap();
-            assert!(agents_there(&d, "fewer", md, Some("haiku"), &[]), "{md}");
-            assert!(!agents_there(&d, "fewer", md, None, &[]) && !agents_there(&d, "fewer", md, Some("sonnet"), &[]) && !agents_there(&d, "fewer", !md, Some("haiku"), &[]), "{md}");
-            assert_eq!(fs::read_to_string(worker_agent_file(&d)).unwrap(), worker_agent_text("fewer", md, Some("haiku")));
+            write_lean_agent(&d, "fewer", md, Some("haiku"), None, &[]).unwrap();
+            assert!(agents_there(&d, "fewer", md, Some("haiku"), None, &[]), "{md}");
+            assert!(!agents_there(&d, "fewer", md, None, None, &[]) && !agents_there(&d, "fewer", md, Some("sonnet"), None, &[]) && !agents_there(&d, "fewer", !md, Some("haiku"), None, &[]), "{md}");
+            assert_eq!(fs::read_to_string(worker_agent_file(&d)).unwrap(), worker_agent_text("fewer", md, Some("haiku"), None));
             assert_eq!(fs::read_to_string(lean_agent_file(&d)).unwrap(), main);
             assert_eq!(fs::read_to_string(workflow_agent_file(&d)).unwrap(), workflow);
-            write_lean_agent(&d, "fewer", md, None, &[]).unwrap();
-            assert!(agents_there(&d, "fewer", md, None, &[]) && !agents_there(&d, "fewer", md, Some("haiku"), &[]), "{md}");
-            assert_eq!(fs::read_to_string(worker_agent_file(&d)).unwrap(), worker_agent_text("fewer", md, None));
-            write_lean_agent(&d, "fewer", md, Some("haiku"), &[]).unwrap();
+            write_lean_agent(&d, "fewer", md, None, None, &[]).unwrap();
+            assert!(agents_there(&d, "fewer", md, None, None, &[]) && !agents_there(&d, "fewer", md, Some("haiku"), None, &[]), "{md}");
+            assert_eq!(fs::read_to_string(worker_agent_file(&d)).unwrap(), worker_agent_text("fewer", md, None, None));
+            write_lean_agent(&d, "fewer", md, Some("haiku"), None, &[]).unwrap();
+            assert!(remove_lean_agent(&d) && !lean_agent_file(&d).exists() && !workflow_agent_file(&d).exists() && !worker_agent_file(&d).exists(), "{md}");
+        }
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn the_helper_window_line_gives_the_worker_its_compaction_point() {
+        // `helper_window = N` in the store's config: a whole number of tokens in digits alone,
+        // 100000 or more (the least Claude Code takes in an agent's front matter), a `# comment`
+        // after it allowed, the first line counting
+        for (text, n) in [
+            ("helper_window = 100000\n", 100_000),
+            ("  helper_window=150000  \r\n", 150_000),
+            ("helper_window = 200000    # the agents' own point\n", 200_000),
+            ("helper_window = 0100000\n", 100_000),
+            ("dna = off\nhelper_model = haiku\nhelper_window = 400000\n", 400_000),
+            ("helper_window = 120000\nhelper_window = 5\n", 120_000),
+            ("helper_window = 9007199254740991\n", 9_007_199_254_740_991),
+        ] {
+            assert_eq!(worker_window(text), Ok(Some(n)), "{text:?}");
+        }
+        // off unless set: no line, or a key that is not it, or a line the config's readers skip
+        for none in ["", "dna = off\n", "# helper_window = 100000\n", "Helper_Window = 100000\n", "helper-window = 100000\n", "helper_window.x = 100000\n", "helper_window: 100000\n"] {
+            assert_eq!(worker_window(none), Ok(None), "{none:?}");
+        }
+        // anything else is refused, with one plain note that names the line as written
+        for bad in [
+            "helper_window =\n",
+            "helper_window = # 100000\n",
+            "helper_window = 99999\n",
+            "helper_window = 0\n",
+            "helper_window = off\n",
+            "helper_window = on\n",
+            "helper_window = 100k\n",
+            "helper_window = 100K\n",
+            "helper_window = 100_000\n",
+            "helper_window = 100,000\n",
+            "helper_window = 1e5\n",
+            "helper_window = -100000\n",
+            "helper_window = +100000\n",
+            "helper_window = 100000.0\n",
+            "helper_window = 100000 tokens\n",
+            "helper_window = \"100000\"\n",
+            "helper_window = 9007199254740992\n",
+            "helper_window = 99999999999999999999\n",
+            "helper_window = ５00000\n",
+            "helper_window = 99999\nhelper_window = 100000\n",
+        ] {
+            let note = worker_window(bad).unwrap_err();
+            let shown = bad.split('\n').next().unwrap().split('=').nth(1).unwrap().split('#').next().unwrap().trim();
+            assert_eq!(note, format!("`helper_window = {shown}` is not a whole number of tokens of 100000 or more, so fewer-worker's file gets no compaction point (autoCompactWindow) of its own"), "{bad:?}");
+        }
+        // the worker's file: the line the last of its front matter, after the CLAUDE.md switch's
+        // and the model's; nothing else changes; without it the file is byte for byte what it was
+        let front = |t: &str| t.split("---\n").nth(1).unwrap_or_default().to_string();
+        for md in [false, true] {
+            let before = if md { "" } else { "omitClaudeMd: true\n" };
+            let plain = worker_agent_text("fewer", md, None, None);
+            let with = worker_agent_text("fewer", md, None, Some(100_000));
+            assert!(with.contains(&format!("\ntools: Bash, Read, Edit, Write\n{before}autoCompactWindow: 100000\n---\n")), "{with}");
+            assert!(!front(&plain).contains("autoCompactWindow"), "{plain}");
+            assert_eq!(with.replacen("autoCompactWindow: 100000\n", "", 1), plain);
+            let both = worker_agent_text("fewer", md, Some("haiku"), Some(250_000));
+            assert!(both.contains(&format!("\ntools: Bash, Read, Edit, Write\n{before}model: haiku\nautoCompactWindow: 250000\n---\n")), "{both}");
+            assert_eq!(both.replacen("autoCompactWindow: 250000\n", "", 1), worker_agent_text("fewer", md, Some("haiku"), None));
+        }
+        // only the worker: the main chat's agent and a workflow session's own have no such line
+        let (main, workflow) = (lean_agent_text("fewer", &[]), workflow_agent_text("fewer"));
+        assert!(!main.contains("autoCompactWindow") && !workflow.contains("autoCompactWindow"));
+        // the files follow the line: there as written only for the same point (the worker's file
+        // alone differs); an install's files from before the line brought to it; written back
+        // without it byte for byte; taken out whichever text they have
+        let d = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target").join("test-tmp").join(format!("{}-helper-window", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        for md in [false, true] {
+            write_lean_agent(&d, "fewer", md, None, None, &[]).unwrap();
+            assert!(!agents_there(&d, "fewer", md, None, Some(100_000), &[]), "{md}");
+            write_lean_agent(&d, "fewer", md, None, Some(100_000), &[]).unwrap();
+            assert!(agents_there(&d, "fewer", md, None, Some(100_000), &[]), "{md}");
+            assert!(!agents_there(&d, "fewer", md, None, None, &[]) && !agents_there(&d, "fewer", md, None, Some(150_000), &[]) && !agents_there(&d, "fewer", md, Some("haiku"), Some(100_000), &[]), "{md}");
+            assert_eq!(fs::read_to_string(worker_agent_file(&d)).unwrap(), worker_agent_text("fewer", md, None, Some(100_000)));
+            assert_eq!(fs::read_to_string(lean_agent_file(&d)).unwrap(), main);
+            assert_eq!(fs::read_to_string(workflow_agent_file(&d)).unwrap(), workflow);
+            write_lean_agent(&d, "fewer", md, None, None, &[]).unwrap();
+            assert_eq!(fs::read_to_string(worker_agent_file(&d)).unwrap(), worker_agent_text("fewer", md, None, None));
+            write_lean_agent(&d, "fewer", md, Some("haiku"), Some(100_000), &[]).unwrap();
+            assert!(agents_there(&d, "fewer", md, Some("haiku"), Some(100_000), &[]), "{md}");
             assert!(remove_lean_agent(&d) && !lean_agent_file(&d).exists() && !workflow_agent_file(&d).exists() && !worker_agent_file(&d).exists(), "{md}");
         }
         let _ = fs::remove_dir_all(&d);
@@ -1530,6 +1617,42 @@ pub fn worker_model(config: &str) -> Option<String> {
     (named && !a_switch_word).then(|| v.to_string())
 }
 
+/// The config line that gives fewer's helpers and workflow agents a compaction point of their own
+/// (1.3): `helper_window = 100000` in the store's config, written by hand, off unless set, never a
+/// default. With it, `fewer on`, install and update write fewer-worker's file with an
+/// `autoCompactWindow: N` line, the last of its front matter (worker_agent_text): Claude Code
+/// (2.1.296 and later) compacts such an agent's own chat once it nears N tokens (N less 20,000 on
+/// 2.1.332), as it compacts the main chat. Seen with 2.1.332 against a made-up API (lane H6,
+/// 2026-12-09): the Agent tool's helpers of that type and a workflow's agents started with
+/// `agentType: 'fewer-worker'` follow it, message threads on or off; a workflow's agent started
+/// without a type (workflow-subagent) does not. Only that file: the main chat's agent and a
+/// workflow session's own never get the line.
+pub const HELPER_WINDOW_SWITCH: &str = "helper_window";
+
+/// The lowest compaction point Claude Code takes in an agent's front matter (autoCompactWindow:
+/// 100,000 tokens or more), and the highest (a whole number JavaScript holds exactly).
+pub const HELPER_WINDOW_MIN: u64 = 100_000;
+const HELPER_WINDOW_MAX: u64 = 9_007_199_254_740_991;
+
+/// The compaction point HELPER_WINDOW_SWITCH sets in the store's config (its text, `config`): its
+/// first line's value, a `# comment` after it allowed, as the other switches read theirs. Ok(None)
+/// with no line; Ok(Some(n)) for a whole number of tokens written in digits alone, HELPER_WINDOW_MIN
+/// or more (as Claude Code takes it); anything else is refused, Err with the note that says so
+/// (no line is written for it).
+pub fn worker_window(config: &str) -> Result<Option<u64>, String> {
+    let settings = crate::store::read_settings(config);
+    let Some(raw) = crate::config::get(&settings, HELPER_WINDOW_SWITCH) else { return Ok(None) };
+    let v = raw.split('#').next().unwrap_or_default().trim();
+    let n = (!v.is_empty() && v.len() <= 16 && v.bytes().all(|b| b.is_ascii_digit())).then(|| v.parse::<u64>().ok()).flatten();
+    match n {
+        Some(n) if (HELPER_WINDOW_MIN..=HELPER_WINDOW_MAX).contains(&n) => Ok(Some(n)),
+        _ => {
+            let shown: String = v.chars().filter(|c| !c.is_control() && !matches!(*c, '\u{feff}' | '\u{fffd}')).collect();
+            Err(format!("`{HELPER_WINDOW_SWITCH} = {shown}` is not a whole number of tokens of {HELPER_WINDOW_MIN} or more, so fewer-worker's file gets no compaction point (autoCompactWindow) of its own"))
+        }
+    }
+}
+
 /// Whether the store's config (its text, `config`) turns CLAUDE_MD_SWITCH on (claude_md_switch).
 pub fn claude_md_on(config: &str) -> bool {
     claude_md_switch(config).0
@@ -1923,9 +2046,16 @@ pub fn workflow_agent_text(c: &str) -> String {
 /// comes either way: omitClaudeMd does not stop it (only CLAUDE_CODE_DISABLE_CLAUDE_MDS does).
 /// With `model` (HELPER_MODEL_SWITCH's, as worker_model takes it) a `model:` line, the last of the
 /// front matter: the model Claude Code runs the agent on. Without one no line, and the file is
-/// byte for byte what it is without the switch.
-pub fn worker_agent_text(c: &str, claude_md: bool, model: Option<&str>) -> String {
-    let more = format!("{}{}", if claude_md { "" } else { "omitClaudeMd: true\n" }, model.map(|m| format!("model: {m}\n")).unwrap_or_default());
+/// byte for byte what it is without the switch. With `window` (HELPER_WINDOW_SWITCH's, as
+/// worker_window takes it) an `autoCompactWindow:` line after it, the last: the agent's own
+/// compaction point; without one no line.
+pub fn worker_agent_text(c: &str, claude_md: bool, model: Option<&str>, window: Option<u64>) -> String {
+    let more = format!(
+        "{}{}{}",
+        if claude_md { "" } else { "omitClaudeMd: true\n" },
+        model.map(|m| format!("model: {m}\n")).unwrap_or_default(),
+        window.map(|n| format!("autoCompactWindow: {n}\n")).unwrap_or_default()
+    );
     agent_text(WORKER_AGENT, "fewer: one job", &format!("tools: {WORKER_TOOLS}\n"), &more, &core_rules(c, WORKER_WHO))
 }
 
@@ -1944,24 +2074,25 @@ pub fn worker_agent_file(claude_dir: &Path) -> PathBuf {
     claude_dir.join("agents").join(format!("{WORKER_AGENT}.md"))
 }
 
-/// Each agent's file and its text as this version writes it (`claude_md`: CLAUDE_MD_SWITCH on, and
-/// `model`: the model HELPER_MODEL_SWITCH names, which only the worker's file follows; `left`: the
-/// tools the lean agent leaves out, RARE_TOOLS).
-fn agent_files(claude_dir: &Path, c: &str, claude_md: bool, model: Option<&str>, left: &[String]) -> [(PathBuf, String); 3] {
-    [(lean_agent_file(claude_dir), lean_agent_text(c, left)), (workflow_agent_file(claude_dir), workflow_agent_text(c)), (worker_agent_file(claude_dir), worker_agent_text(c, claude_md, model))]
+/// Each agent's file and its text as this version writes it (`claude_md`: CLAUDE_MD_SWITCH on,
+/// `model`: the model HELPER_MODEL_SWITCH names and `window`: the compaction point
+/// HELPER_WINDOW_SWITCH sets, which only the worker's file follows; `left`: the tools the lean
+/// agent leaves out, RARE_TOOLS).
+fn agent_files(claude_dir: &Path, c: &str, claude_md: bool, model: Option<&str>, window: Option<u64>, left: &[String]) -> [(PathBuf, String); 3] {
+    [(lean_agent_file(claude_dir), lean_agent_text(c, left)), (workflow_agent_file(claude_dir), workflow_agent_text(c)), (worker_agent_file(claude_dir), worker_agent_text(c, claude_md, model, window))]
 }
 
 /// Whether every agent's file is there as this version writes it, with CLAUDE_MD_SWITCH as
-/// `claude_md` says, the worker's model as `model` says (HELPER_MODEL_SWITCH) and `left` the tools
-/// left out.
-pub fn agents_there(claude_dir: &Path, c: &str, claude_md: bool, model: Option<&str>, left: &[String]) -> bool {
-    agent_files(claude_dir, c, claude_md, model, left).iter().all(|(p, t)| fs::read_to_string(p).is_ok_and(|a| a == *t))
+/// `claude_md` says, the worker's model as `model` says (HELPER_MODEL_SWITCH), its compaction point
+/// as `window` says (HELPER_WINDOW_SWITCH) and `left` the tools left out.
+pub fn agents_there(claude_dir: &Path, c: &str, claude_md: bool, model: Option<&str>, window: Option<u64>, left: &[String]) -> bool {
+    agent_files(claude_dir, c, claude_md, model, window, left).iter().all(|(p, t)| fs::read_to_string(p).is_ok_and(|a| a == *t))
 }
 
 /// Write the agents' files (a file there that is not fewer's is left alone: an error, and
 /// nothing is written).
-pub fn write_lean_agent(claude_dir: &Path, c: &str, claude_md: bool, model: Option<&str>, left: &[String]) -> Result<(), String> {
-    let files = agent_files(claude_dir, c, claude_md, model, left);
+pub fn write_lean_agent(claude_dir: &Path, c: &str, claude_md: bool, model: Option<&str>, window: Option<u64>, left: &[String]) -> Result<(), String> {
+    let files = agent_files(claude_dir, c, claude_md, model, window, left);
     for (p, _) in &files {
         if let Ok(old) = fs::read_to_string(p)
             && !old.contains(LEAN_MARK)
@@ -2369,7 +2500,7 @@ mod lean_tests {
         let d = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target").join("test-tmp").join(format!("{}-lean", std::process::id()));
         let _ = fs::remove_dir_all(&d);
         // the agents' files: written, rewritten, removed; someone else's is left alone
-        write_lean_agent(&d, "fewer", false, None, &[]).unwrap();
+        write_lean_agent(&d, "fewer", false, None, None, &[]).unwrap();
         let text = fs::read_to_string(lean_agent_file(&d)).unwrap();
         // (tests through `fewer test`, the same in Bash and PowerShell; ` 2>&1 || true` is Bash's
         // ending for builds and lints, 2026-11-28)
@@ -2380,12 +2511,12 @@ mod lean_tests {
         let wk = fs::read_to_string(worker_agent_file(&d)).unwrap();
         assert!(wk.starts_with("---\nname: fewer-worker\n") && wk.contains("tools: Bash, Read, Edit, Write\nomitClaudeMd: true\n---\n") && wk.contains("You are a helper of Claude Code doing one job") && !wk.contains("mcp ask") && wk.contains("`fewer changes [REV]`") && wk.contains("`fewer read FILE...`") && wk.contains("never write a { with a quote before its } ({'a': 1}, f\"{', '.join(x)}\"): Claude Code asks about such a command") && wk.contains("keep quotes out of an f-string's braces (sep = ', ' then f\"{sep.join(x)}\")") && wk.contains("no $(...) in a command"), "{wk}");
         assert!(wf.contains("tell the agent to read all of them with one `fewer read FILE...`"), "{wf}");
-        assert!(agents_there(&d, "fewer", false, None, &[]) && !agents_there(&d, "/opt/x/fewer", false, None, &[]));
-        write_lean_agent(&d, "'/opt/my tools/fewer'", false, None, &[]).unwrap();
+        assert!(agents_there(&d, "fewer", false, None, None, &[]) && !agents_there(&d, "/opt/x/fewer", false, None, None, &[]));
+        write_lean_agent(&d, "'/opt/my tools/fewer'", false, None, None, &[]).unwrap();
         assert!(fs::read_to_string(lean_agent_file(&d)).unwrap().contains("`'/opt/my tools/fewer' changes [REV]`"));
         assert!(remove_lean_agent(&d) && !lean_agent_file(&d).exists() && !workflow_agent_file(&d).exists() && !worker_agent_file(&d).exists());
         fs::write(lean_agent_file(&d), "---\nname: fewer-lean\n---\nmine\n").unwrap();
-        assert!(write_lean_agent(&d, "fewer", false, None, &[]).unwrap_err().contains("someone else's agent"));
+        assert!(write_lean_agent(&d, "fewer", false, None, None, &[]).unwrap_err().contains("someone else's agent"));
         assert!(!workflow_agent_file(&d).exists(), "nothing written when one file is someone else's");
         assert!(!remove_lean_agent(&d) && lean_agent_file(&d).exists());
         // how the rules name fewer: its name when PATH finds this one, else its path
