@@ -75,7 +75,7 @@ chats when one grows long; `--no-plugin` skips it).
 tokens, and <!--n:dollars-less-->83–91%<!--/n--> less in dollars. Fewer with its plugin, installed as you install it, used the
 same tokens within <!--n:plugin-within-->1%<!--/n-->, with <!--n:plugin-right-->every answer right<!--/n-->.
 
-Short coding tasks save the least, and they are shown too: fixing a bug and running its test,
+Short coding tasks save the least of the 9, and they are shown too: fixing a bug and running its test,
 <!--n:t6-tokens-->39–70%<!--/n--> fewer tokens; finding why the tests fail, <!--n:t1-tokens-->62–66%<!--/n-->.
 
 **Check it:** [round 1](https://github.com/hazemdawahi/fewer/actions/runs/48390968201) · [round 2](https://github.com/hazemdawahi/fewer/actions/runs/48390974180) · [raw results](bench/results) · [rerun it yourself](bench/README.md)
@@ -99,6 +99,21 @@ Each model's rounds, in tokens: Sonnet 5.5 <!--n:sonnet-tokens-->88.1–88.5%<!-
 is left out). In dollars: <!--n:models-dollars-->82–96%<!--/n--> less. Haiku with Fewer had <!--n:haiku-right-->53 of 54<!--/n--> answers right.
 
 **Check it:** Sonnet 5.5 [round 1](https://github.com/hazemdawahi/fewer/actions/runs/48381857745) · [round 2](https://github.com/hazemdawahi/fewer/actions/runs/48381883257) · Haiku 5.5 [round 1](https://github.com/hazemdawahi/fewer/actions/runs/48381865120) · [round 2](https://github.com/hazemdawahi/fewer/actions/runs/48381889490) · Fable 5.2 [round 1](https://github.com/hazemdawahi/fewer/actions/runs/48381871064)
+
+**Started the way the VS Code extension starts Claude Code.** Most people run Claude Code in VS Code.
+There `fewer web` cannot run, so the web jobs save less; a long chat with work in the background saves
+the most tokens, but little in dollars.
+
+<!--n:vscode-->
+
+| Job, the VS Code way | Fewer tokens, each round | Less in dollars, each round | Runs a round | Answers right |
+|---|---|---|---|---|
+| One person's way of working: a long chat, a command and a helper in the background, 11 short questions (one on the web), with the fresh chat while work runs (`busy = fresh`) | 64% and 64% | 5% and 3% | 1 (two rounds) | 2 of 2 alone, 2 of 2 with Fewer |
+| One person's way of working: a long chat, a command and a helper in the background, 11 short questions (one on the web), Fewer 1.3 before its new default | 42% and 42% | 6% and 6% | 1 (two rounds) | 2 of 2 alone, 2 of 2 with Fewer |
+| A web search: when Rust 1.0 came out | 19% and 19% | 53% and 23% | 3 (two rounds) | 6 of 6 alone, 6 of 6 with Fewer |
+| Find two status codes in a web page | 14% and 14% | 37% and 22% | 3 (two rounds) | 6 of 6 alone, 6 of 6 with Fewer |
+
+<!--/n-->
 
 ## How it works
 
@@ -210,11 +225,13 @@ Each one is a line you add to Fewer's config, `~/.fewer/config`.
 Fewer's plugin is installed as you install it; every helper's tokens are counted, both ways. The answers
 not counted right: Claude Code alone's Explore agent in both rounds, and the workflow with Fewer's plugin in round 1.
 
-The earlier handoff of 1.3 (a long helper hands its job to a fresh one at 60K tokens) against the old
-point at 100K, on the long helper job (fix 10 bugs, then review 40 files), each round's tokens:
-<!--n:a1-plugin-->390K and 122K<!--/n--> against <!--n:a1-handoff100-->315K and 282K<!--/n-->; <!--n:a1-right-->every answer right<!--/n-->.
+1.3's handoff (a long helper hands its job to a fresh one at 60K tokens, or 40K past its own start
+where that is more) against the old point at 100K, on the long helper job (fix 10 bugs, then review
+40 files), three runs a round, each round's median tokens: <!--n:a1-plugin-->146K and 132K<!--/n--> against
+<!--n:a1-handoff100-->278K and 294K<!--/n-->; at the old point, <!--n:a1-tokens-->91% and 123% more<!--/n--> in tokens and <!--n:a1-dollars-->1% less and 13% more<!--/n--> in dollars;
+<!--n:a1-right-->6 of 6 answers right against 5 of 6<!--/n-->.
 
-**Check it:** helpers [round 1](https://github.com/hazemdawahi/fewer/actions/runs/48399341523) · [round 2](https://github.com/hazemdawahi/fewer/actions/runs/48399354925) · the handoff [round 1](https://github.com/hazemdawahi/fewer/actions/runs/48399348005) · [round 2](https://github.com/hazemdawahi/fewer/actions/runs/48399359901)
+**Check it:** helpers [round 1](https://github.com/hazemdawahi/fewer/actions/runs/48399341523) · [round 2](https://github.com/hazemdawahi/fewer/actions/runs/48399354925) · the handoff [round 1](https://github.com/hazemdawahi/fewer/actions/runs/48400740289) · [round 2](https://github.com/hazemdawahi/fewer/actions/runs/48400765045)
 
 </details>
 
@@ -270,13 +287,16 @@ It asks before it deletes what Fewer saved.
 clean machines; your chats are your own mix of work. Your numbers are the ones the token card
 (`fewer tokens`) and the Fewer map (`fewer analyze`) count on your computer, from your own chats.
 
-**What about pure coding?** It saves the least there. The benchmark shows those rows too,
-[under its first picture](#benchmark), measured on Fewer 1.3.0. A pure coding benchmark of 1.3 is not
-measured yet: it runs after the release.
+**What about pure coding?** On SlopCodeBench, a coding benchmark that is not ours, Fewer used
+<!--n:scb-5-tokens-->36% and 65%<!--/n--> fewer tokens over checkpoints 1 to 5 in each of two runs (<!--n:scb-5-dollars-->3% more and 28% less<!--/n--> in dollars),
+and <!--n:scb-8-tokens-->54%<!--/n--> fewer tokens and <!--n:scb-8-dollars-->22%<!--/n--> less in dollars over all 8 checkpoints in one run.
+Against Claude Code alone, <!--n:scb-tests-->Fewer's program passed as many tests or more at all 13 checkpoints (more at 6 of them)<!--/n-->. It is among the rows that swing most
+from run to run, like the short coding job on Windows ([how it was counted](bench/README.md#scbench-a-coding-benchmark-that-is-not-ours)).
 
 **What else is not measured yet in 1.3?** The same review asked again in a fresh chat (`remember = on`),
-a chat whose background work never ends (Fewer's plugin with `busy = compact`), and the other switches
-that are off unless you set them: they have no benchmark row yet.
+a chat whose background work never ends (the benchmark's job W2, with `busy = compact`), and the other
+switches that are off unless you set them: they have no benchmark row yet, but for `busy = fresh`,
+measured the VS Code way ([its folders](bench/README.md#our-runs)).
 
 **Why not just `/clear`?** Do, when you switch tasks: Fewer carries over where you were, and the
 new chat costs far less than a long one. With Fewer's plugin, a long chat does it by itself: once
