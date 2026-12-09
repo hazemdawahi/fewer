@@ -102,6 +102,24 @@ printed is shown to you alone, no request goes to the model and no turn starts. 
 after the command's name run nothing. Where Fewer's program or its folder is not found, the
 command runs as before.
 
+## Web pages and searches in short (on unless you turn it off)
+
+In a terminal, Claude reads the web with `fewer web`, which shows the part of a page that
+answers and keeps the whole. In the VS Code extension, and in any session a program runs,
+`fewer web` reads nothing (it cannot see that program's permission answers), so Claude uses
+Claude Code's own WebFetch and WebSearch there, and reads a long answer of theirs again with
+every later reply. There the plugin does what `fewer web` does, after the call: Claude Code
+checks the call as always (your rules, your yes or no, your hooks) and runs it; then, when the
+answer is long (6,000 characters or more), Claude gets the parts of it that match the call's
+question, and the whole is kept in Fewer's folder (`addons`, for 7 days) with the command that
+reads on in it (`fewer read FILE --from LINE`). A search keeps every link: only its texts are
+given in short.
+
+An answer is changed only when the short version is at most half of it. A call that was refused
+or failed, a short answer, an answer in a form the plugin does not know, and a helper's own web
+calls are left as Claude Code gave them. `web_short = off` in Fewer's config turns it off; with
+Fewer off it does nothing.
+
 ## What `/fewer-install` runs
 
 It shows the command first, asks yes or no, and runs it only after your yes. On Mac and Linux:
@@ -168,6 +186,11 @@ Fewer is on. It runs the install only after your yes.
 
 For Fewer's slash commands it runs Fewer's program with that command's own fixed words
 (`fewer tokens`, `fewer on` and so on), found the same way, and shows what it printed.
+
+For web answers it reads the same file's `web_short` line and, once Claude Code has allowed and
+run a WebFetch or WebSearch call of the main chat, hands a long answer to Fewer's program
+(`fewer hook web-short`), which keeps it in Fewer's folder and gives back the short version. The
+plugin fetches and searches nothing itself.
 
 The plugin sends nothing anywhere: it makes no network call and collects nothing. Only
 `/fewer-install`, after your yes, downloads Fewer from GitHub. The plugin itself changes none of
