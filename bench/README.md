@@ -352,8 +352,12 @@ GitHub's run gave it (setup.json and results/), named for what it holds:
 - `sonnet-linux-*`, `haiku-linux-*`, `fable-linux-*`: each model, `claude` and `fewer` on the 9 jobs.
 - `tools-linux-*`: the five other tools beside `claude` and `fewer` (Opus 5.5, 1 run a task).
 - `helpers-linux-*`: A2, M1, M2 and E1 with `claude` and `fewer-plugin` (1 run a task).
-- `handoff-linux-*`: A1 with `fewer-plugin` against `fewer-handoff100`, the control of 1.3's earlier
-  handoff (1 run a task).
+- `handoff3-linux-*`: A1 with `fewer-plugin` against `fewer-handoff100`, the control of 1.3's handoff (3 runs a task).
+- `together-linux-*`: M1C with `fewer-plugin` against `fewer-nosplit`, the control of "one helper unless you say how many" (3 runs a task).
+- `window-linux-*`: A2 with `fewer-plugin` against `fewer-window` (`helper_window = 100000`) (1 run a task).
+- `web-vscode-linux-*`: T21 and T22 with `claude` and `fewer-plugin`, Claude Code started as the VS Code extension starts it (3 runs a task).
+- `w1-vscode-before-linux-*`: W1 with `claude` and `fewer-plugin` the VS Code way, on 1.3 before its new default (1 run a task).
+- `w1-vscode-busy-fresh-linux-*`: W1 with `claude` and `fewer-busy-fresh` the VS Code way (1 run a task).
 - A name that ends in `-not-clean` is kept for the record: a run in it ended in an error
   (`fable-linux-2-not-clean`: the plan's weekly Fable limit was reached while it ran), so it is in no
   number.

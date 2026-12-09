@@ -835,7 +835,7 @@ NUMBER_NAMES = ("t9-tokens", "t9-sessions", "tasks-count", "runs-each", "rounds-
                 "claude-code-version", "model-name", "plugin-within", "plugin-right", "models-dollars", "tools-runs") + tuple(
     "%s-%s" % (m, k) for m in ("opus", "sonnet", "haiku", "fable") for k in ("tokens", "right", "rounds")) + tuple(
     "%s-%s" % (c["name"], k) for c in CONTROLS for k in tuple(s.replace("fewer-", "") for s in c["setups"]) + ("tokens", "dollars", "right")) + ("vscode",) + (
-    "scb-5-tokens", "scb-8-tokens", "scb-8-dollars", "scb-tests")
+    "scb-5-tokens", "scb-5-dollars", "scb-8-tokens", "scb-8-dollars", "scb-tests")
 
 
 def right_words(ok, n):
@@ -963,8 +963,9 @@ def and_words(xs):
 def scb_numbers(results, msgs):
     """README's n:scb-* numbers from bench/scb/count.py's summaries beside the results folder (results-scb/*.json,
     one a SlopCodeBench run; tokens from the chat's records), never pooled with bench.py's folders: scb-5-tokens:
-    fewer tokens over checkpoints 1 to 5, each run (the runs of fewer checkpoints first); scb-8-tokens and
-    scb-8-dollars: the runs of 8 checkpoints, all 8; scb-tests: the tests passed, checkpoint by checkpoint."""
+    fewer tokens over checkpoints 1 to 5, each run (the runs of fewer checkpoints first), and scb-5-dollars, each
+    said as less or more; scb-8-tokens and scb-8-dollars: the runs of 8 checkpoints, all 8; scb-tests: the tests
+    passed, checkpoint by checkpoint."""
     out = dict((k, None) for k in NUMBER_NAMES if k.startswith("scb-"))
     folder = os.path.join(os.path.dirname(os.path.abspath(results)), "results-scb")
     runs = sorted((slurp(p, as_json=True) for p in glob.glob(os.path.join(folder, "*.json"))), key=lambda s: (s["checkpoints"], str(s["run"])))
@@ -975,6 +976,8 @@ def scb_numbers(results, msgs):
     five = [s for s in runs if s["checkpoints"] >= 5]
     if five:
         out["scb-5-tokens"] = and_words([less_words(first(s, "alone", "tokens", 5), first(s, "fewer", "tokens", 5)) for s in five])
+        less_more = lambda w: w if w.endswith("more") else w + " less"
+        out["scb-5-dollars"] = and_words([less_more(less_words(first(s, "alone", "usd", 5), first(s, "fewer", "usd", 5))) for s in five])
     eight = [s for s in runs if s["checkpoints"] == 8]
     if eight:
         out["scb-8-tokens"] = and_words([less_words(first(s, "alone", "tokens", 8), first(s, "fewer", "tokens", 8)) for s in eight])

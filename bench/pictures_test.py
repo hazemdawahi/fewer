@@ -390,7 +390,7 @@ class Pictures(unittest.TestCase):
 
     def test_the_scbench_numbers_from_the_summaries_beside_the_results(self):
         # (n) results-scb beside the results (bench/scb/count.py's summaries): README's n:scb-* numbers only
-        marks = "".join("<!--n:%s-->x<!--/n-->\n" % k for k in ("scb-5-tokens", "scb-8-tokens", "scb-8-dollars", "scb-tests"))
+        marks = "".join("<!--n:%s-->x<!--/n-->\n" % k for k in ("scb-5-tokens", "scb-5-dollars", "scb-8-tokens", "scb-8-dollars", "scb-tests"))
         self.readme(README + marks)
         code, said = run(self.res, self.work)
         self.assertIn(marks, self.read("README.md"))
@@ -407,6 +407,7 @@ class Pictures(unittest.TestCase):
         code, said = run(self.res, self.work)
         text = self.read("README.md")
         self.assertIn("<!--n:scb-5-tokens-->36% and 65%<!--/n-->", text)
+        self.assertIn("<!--n:scb-5-dollars-->3% more and 22% less<!--/n-->", text)
         self.assertIn("<!--n:scb-8-tokens-->54%<!--/n-->", text)
         self.assertIn("<!--n:scb-8-dollars-->22%<!--/n-->", text)
         self.assertIn("<!--n:scb-tests-->Fewer's program passed as many tests or more at all 13 checkpoints (more at 6 of them)<!--/n-->", text)
