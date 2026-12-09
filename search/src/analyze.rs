@@ -828,7 +828,7 @@ type Feed<'f> = dyn FnMut(&mut dyn FnMut(&[u8])) + 'f;
 /// workflow's agent, its id, and what the .meta.json beside it says (its type, whether Claude
 /// Code's own, the call that started it).
 #[derive(Debug, Default, PartialEq)]
-struct Helper {
+pub(crate) struct Helper {
     workflow: bool,
     id: String,
     ty: Option<String>,
@@ -837,7 +837,7 @@ struct Helper {
 }
 
 impl Helper {
-    fn of(p: &Path) -> Helper {
+    pub(crate) fn of(p: &Path) -> Helper {
         let parts: Vec<String> = p.components().map(|c| c.as_os_str().to_string_lossy().to_ascii_lowercase()).collect();
         let stem = p.file_stem().and_then(|s| s.to_str()).unwrap_or("");
         let meta = std::fs::read(p.with_extension("meta.json")).ok().and_then(|t| json::parse(&t).ok());
@@ -854,7 +854,7 @@ impl Helper {
     /// Its kind: a workflow's agent; else by its type, from its .meta.json, else the call that
     /// started it (`calls`: by the call's id; `launched`: the call's id by the helper's agentId),
     /// else what its lines name.
-    fn kind(&self, calls: &HashMap<String, String>, launched: &HashMap<String, String>, attribution: Option<&str>) -> usize {
+    pub(crate) fn kind(&self, calls: &HashMap<String, String>, launched: &HashMap<String, String>, attribution: Option<&str>) -> usize {
         if self.workflow {
             return WORKFLOW;
         }
@@ -3102,6 +3102,8 @@ pub struct Map {
     pub set_force: bool,
     pub set_model_from: &'static str,
     pub set_force_from: &'static str,
+    /// where the tokens go (observe.rs): None when there is nothing to say
+    pub observe: Option<crate::observe::Observe>,
 }
 
 /// Tokens by activity, rounded.
@@ -3189,6 +3191,7 @@ impl Map {
             ("estimate", Json::Bool(!self.switches.is_empty())),
             ("agents", self.agents_json(saved.iter().sum())),
         ];
+        fields.extend(self.observe.as_ref().map(|o| ("observe", o.json())));
         fields.extend(self.t.model_est().map(|e| ("models", models_json(&e, self))));
         fields.extend(self.t.reports_json().map(|r| ("reports", r)));
         Json::o(fields)
@@ -3251,6 +3254,16 @@ impl Map {
                 out.push_str(&format!("    {}: about {} tokens in {days} ({})\n", switch_name(s.id), human(s.total()), s.detail));
             }
         }
+        // (where the tokens go: a few lines of numbers, the largest first)
+        if let Some(o) = &self.observe {
+            let lines = o.lines();
+            if !lines.is_empty() {
+                out.push_str("  Where your tokens go:\n");
+                for l in lines {
+                    out.push_str(&format!("    {l}\n"));
+                }
+            }
+        }
         let (est, reports) = (self.t.model_est(), self.t.report_lines());
         if est.is_some() || !reports.is_empty() {
             out.push('\n');
@@ -3292,7 +3305,7 @@ fn and_list(v: &[String]) -> String {
 }
 
 /// A time in seconds since 1970 as UTC: "2026-12-01T19:50:00".
-fn utc(secs: i64) -> String {
+pub(crate) fn utc(secs: i64) -> String {
     let (y, mo, d, h, mi, s) = crate::times::civil(secs);
     format!("{y:04}-{mo:02}-{d:02}T{h:02}:{mi:02}:{s:02}")
 }
@@ -3407,7 +3420,9 @@ pub fn analyze(home: &Path, places: &Places, days: u64, now_secs: i64) -> Map {
     let off_saved = (!on && !periods.is_empty()).then(|| short.iter().sum());
     let claude_dir = claude_dir(&places.claude, crate::defaults::home_var().map(PathBuf::from).filter(|h| h.is_absolute()));
     let (set_model, set_force, set_model_from, set_force_from) = subagent_set(places.claude.as_ref().ok().map(PathBuf::as_path), &|k| std::env::var(k).ok());
-    Map { made: format!("{}Z", utc(now_secs)), days, t, fewer_since: periods.first().map(|(s, _)| with_z(s)), switches, estimated, not_read: !reading, off_saved, os: std::env::consts::OS, claude_dir, set_model, set_force, set_model_from, set_force_from }
+    let own_ids: HashSet<String> = own.keys().cloned().collect();
+    let observe = if reading { crate::observe::read(&chats, &own_ids, &since, cutoff, now_secs, days) } else { None };
+    Map { made: format!("{}Z", utc(now_secs)), days, t, fewer_since: periods.first().map(|(s, _)| with_z(s)), switches, estimated, not_read: !reading, off_saved, os: std::env::consts::OS, claude_dir, set_model, set_force, set_model_from, set_force_from, observe }
 }
 
 // ---------------------------------------------------------------------------- the page
@@ -3933,6 +3948,24 @@ mod tests {
         assert_eq!(TEMPLATE.matches(DATA_OPEN).count(), 1);
     }
 
+    #[test]
+    fn where_the_tokens_go_is_in_the_data_and_the_summary_only_when_there_is_some() {
+        let none = sample();
+        assert!(none.observe.is_none());
+        assert!(!none.json().to_string().contains("\"observe\""));
+        assert!(!none.summary().contains("Where your tokens go"));
+        let mut o = crate::observe::Observe { tokens: 100, chat_median: Some(447_000), chat_max: 900_000, replies: 4, n_chats: 1, ..Default::default() };
+        o.acc.who[0] = [4, 100];
+        o.acc.bands[3] = [4, 100];
+        let some = Map { observe: Some(o), ..sample() };
+        let keys: Vec<String> = some.json().obj().unwrap().iter().map(|(k, _)| k.clone()).collect();
+        assert_eq!(keys.last().map(String::as_str), Some("observe"), "{keys:?}");
+        assert_eq!(keys[keys.len() - 2], "agents");
+        let s = some.summary();
+        assert!(s.contains("  Where your tokens go:\n    your chats' own replies re-read 447K tokens each, the largest 900K\n    100% of your tokens are in replies that re-read over 200K\n"), "{s}");
+        assert!(!s.contains("\n\n"), "no blank line of its own: {s}");
+    }
+
     fn sample() -> Map {
         let mut t = Totals { chats: 12, messages: 337, replies: 2190, ..Totals::default() };
         t.tokens = [38_400_000, 30_200_000, 27_500_000, 22_100_000, 11_600_000, 11_000_000, 7_600_000, 5_200_000];
@@ -3941,7 +3974,7 @@ mod tests {
             Switch { id: "short-output", on: true, by: "fewer", effect: [18_900_000, 0, 0, 0, 0, 5_200_000, 0, 0], detail: "41 outputs".into() },
             Switch { id: "clear-reminder", on: false, by: "fewer", effect: [9_600_000, 8_100_000, 0, 0, 0, 0, 0, 0], detail: "3 chats re-read over 150K tokens a reply".into() },
         ];
-        Map { made: "2026-12-01T19:50:00Z".into(), days: 30, t, fewer_since: Some("2026-11-28T15:09:00Z".into()), switches, estimated: Vec::new(), not_read: false, off_saved: None, os: "macos", claude_dir: "usual", set_model: "", set_force: false, set_model_from: "", set_force_from: "" }
+        Map { made: "2026-12-01T19:50:00Z".into(), days: 30, t, fewer_since: Some("2026-11-28T15:09:00Z".into()), switches, estimated: Vec::new(), not_read: false, off_saved: None, os: "macos", claude_dir: "usual", set_model: "", set_force: false, set_model_from: "", set_force_from: "", observe: None }
     }
 
     #[test]

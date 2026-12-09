@@ -39,8 +39,16 @@
 # are written as they are, unescaped:
 #   marketplace-NAME     a marketplace added
 #   plugin-ID-SCOPE      a plugin installed at a scope: enabled=true|false, project=FOLDER
-#   fail-marketplace     when present, `plugin marketplace add` fails as with no network
-#                        (probed with every connection refused)
+#   fail-marketplace     when present, `plugin marketplace add` and `plugin marketplace update`
+#                        fail as with no network (probed with every connection refused)
+#   latest-version       the version the marketplace has for the plugin fewer: `plugin update`
+#                        moves an installed one to it (its file's version= line; 1.2.12 when
+#                        none) and says so; else it is "already at the latest version"
+#   fail-update          when present, `plugin update` fails as for a plugin it cannot reach
+# `plugin marketplace update [NAME]` and `plugin update [-s S] NAME@MARKETPLACE` are as Claude
+# Code's help and docs give them (2.1.332's help; their output lines are made up the same way,
+# not probed). A marketplace file may hold source=directory (then its list says directory, with
+# a path, as for a marketplace added from a folder), a plugin file version=X.
 #   fail-install         when present, `plugin install` fails as for a plugin the marketplace's
 #                        copy does not list
 #   no-plugin-commands   when present, it answers as Claude Code 2.0.11, which has no plugin
@@ -168,15 +176,16 @@ if [ "${1:-}" = plugin ] || [ "${1:-}" = plugins ]; then
             [ -f "$f" ] || continue
             n=${f##*/plugin-}
             scope=${n##*-} id=${n%-*}
-            enabled=true project=''
+            enabled=true project='' version=1.2.12
             while IFS= read -r line; do
                 case "$line" in
+                version=*) version=${line#version=} ;;
                 enabled=*) enabled=${line#enabled=} ;;
                 project=*) project=${line#project=} ;;
                 esac
             done < "$f"
-            printf '  {\n    "id": "%s",\n    "version": "1.2.12",\n    "scope": "%s",\n    "enabled": %s,\n' "$id" "$scope" "$enabled"
-            printf '    "installPath": "%s/plugins/cache/%s/%s/1.2.12",\n' "$d" "${id#*@}" "${id%@*}"
+            printf '  {\n    "id": "%s",\n    "version": "%s",\n    "scope": "%s",\n    "enabled": %s,\n' "$id" "$version" "$scope" "$enabled"
+            printf '    "installPath": "%s/plugins/cache/%s/%s/%s",\n' "$d" "${id#*@}" "${id%@*}" "$version"
             printf '    "installedAt": "2026-12-01T19:21:50.506Z",\n    "lastUpdated": "2026-12-01T19:21:50.506Z",\n'
             [ -z "$project" ] || printf '    "projectPath": "%s",\n' "$project"
             printf '    "projectEnabled": false\n  },\n'
@@ -216,6 +225,30 @@ if [ "${1:-}" = plugin ] || [ "${1:-}" = plugins ]; then
         printf '%s Successfully installed plugin: %s (scope: %s)\n' "$tick" "$name" "$scope"
         exit 0
         ;;
+    update)
+        plugin_args "$@"
+        printf 'Checking for updates for plugin "%s" at %s scope…' "$name" "$scope"
+        f="$d/plugin-$name-$scope"
+        if [ ! -f "$f" ] || [ -f "$d/fail-update" ]; then
+            fail_after_progress "$cross Failed to update plugin \"$name\": Plugin \"$name\" is not installed at $scope scope"
+        fi
+        have=1.2.12 enabled=true
+        while IFS= read -r line; do
+            case "$line" in
+            version=*) have=${line#version=} ;;
+            enabled=*) enabled=${line#enabled=} ;;
+            esac
+        done < "$f"
+        want=$have
+        if [ -f "$d/latest-version" ]; then IFS= read -r want < "$d/latest-version"; fi
+        if [ "$want" = "$have" ]; then
+            printf '\n%s %s is already at the latest version (%s).\n' "$tick" "${name%@*}" "$have"
+            exit 0
+        fi
+        printf 'enabled=%s\nversion=%s\n' "$enabled" "$want" > "$f"
+        printf '\n%s Plugin "%s" updated from %s to %s for scope %s. Restart to apply.\n' "$tick" "${name%@*}" "$have" "$want" "$scope"
+        exit 0
+        ;;
     uninstall | remove | rm)
         plugin_args "$@"
         if [ -f "$d/plugin-$name-$scope" ]; then
@@ -238,11 +271,19 @@ if [ "${1:-}" = plugin ] || [ "${1:-}" = plugins ]; then
             for f in "$d"/marketplace-*; do
                 [ -f "$f" ] || continue
                 n=${f##*/marketplace-}
-                repo=''
+                repo='' source=github
                 while IFS= read -r line; do
-                    case "$line" in repo=*) repo=${line#repo=} ;; esac
+                    case "$line" in
+                    repo=*) repo=${line#repo=} ;;
+                    source=*) source=${line#source=} ;;
+                    esac
                 done < "$f"
-                printf '%s\n  {\n    "name": "%s",\n    "source": "github",\n    "repo": "%s",\n    "installLocation": "%s/plugins/marketplaces/%s"\n  }' "$sep" "$n" "$repo" "$d" "$n"
+                if [ "$source" = github ]; then
+                    where=$(printf '"repo": "%s"' "$repo")
+                else
+                    where=$(printf '"path": "%s"' "$repo")
+                fi
+                printf '%s\n  {\n    "name": "%s",\n    "source": "%s",\n    %s,\n    "installLocation": "%s/plugins/marketplaces/%s"\n  }' "$sep" "$n" "$source" "$where" "$d" "$n"
                 sep=','
             done
             if [ "$sep" = '[' ]; then printf '[]\n'; else printf '\n]\n'; fi
@@ -275,6 +316,15 @@ and the repository exists."
             printf 'scope=%s\nrepo=%s\n' "$scope" "$name" > "$d/marketplace-fewer"
             printf 'SSH not configured, cloning via HTTPS: https://github.com/%s.git\nRefreshing marketplace cache (timeout: 120s)…\nCloning repository (timeout: 120s): https://github.com/%s.git\nClone complete, validating marketplace…\nCleaning up old marketplace cache…\n' "$name" "$name"
             printf '%s Successfully added marketplace: fewer (declared in %s settings)\n' "$tick" "$scope"
+            exit 0
+            ;;
+        update)
+            plugin_args "$@"
+            [ "$name" = fewer ] || unknown "only the marketplace fewer is known here"
+            printf 'Updating marketplace: fewer…'
+            [ -f "$d/marketplace-fewer" ] || fail_after_progress "$cross Failed to update marketplace: Marketplace 'fewer' not found"
+            [ ! -f "$d/fail-marketplace" ] || fail_after_progress "$cross Failed to update marketplace 'fewer': Failed to refresh from GitHub: Failed to connect to github.com port 443 after 1 ms: Couldn't connect to server"
+            printf '\n%s Successfully updated marketplace: fewer\n' "$tick"
             exit 0
             ;;
         remove | rm)

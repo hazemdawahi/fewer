@@ -1590,7 +1590,7 @@ def check_no_then_update(ctx):
     code, out, err = c.pipe(["on"])
     ok(code == 0 and out.startswith(ON_WHY + "\n") and c.server() is not None and b"install.answer" not in (c.config() or b""), "no then update, on: %r %r\n%s" % (code, err, out))
     code, out, err = c.pipe(["update"], env=uenv)
-    ok(code == 0 and "[y/N]" not in out and UPDATE_AFTER_NO.strip() not in out and out.endswith(SLASH_ON + MAP_NONE) and (c.settings() or {}).get("agent") == "fewer-lean", "no then update, on, update: %r %r\n%s" % (code, err, out))
+    ok(code == 0 and "[y/N]" not in out and UPDATE_AFTER_NO.strip() not in out and without_plugin_lines(out).endswith(SLASH_ON + MAP_NONE) and (c.settings() or {}).get("agent") == "fewer-lean", "no then update, on, update: %r %r\n%s" % (code, err, out))
     c.done()
 
 
@@ -1733,6 +1733,11 @@ def check_uninstall_deletes_the_store(ctx):
     c.done()
 
 
+def without_plugin_lines(text):
+    """An update says what it did with Fewer's plugin, when Claude Code has it (2 lines)."""
+    return "".join(l for l in text.splitlines(True) if "Fewer's plugin" not in l)
+
+
 def check_old_records(ctx):
     """Records 1.0.0 to 1.2.13 leave hold no answer: `fewer on` turns fewer on alone and the install
     an update runs (FEWER_UPDATE) says what it said, after a yes with the installer's places, after
@@ -1743,7 +1748,7 @@ def check_old_records(ctx):
     code, out, err = c.pipe(["install", "claude", "--yes"], env=env)
     ok(code == 0 and b"install.answer" not in (c.config() or b""), "old records: the yes: %r %r\n%s" % (code, err, out))
     upd = [c.pipe(["install", "claude", "--yes"], env=dict(env, FEWER_UPDATE="1")), c.pipe(["install", "claude", "--yes"], env=env)]
-    ok(upd[0] == upd[1] and upd[0][0] == 0 and ("fewer is on already in %s.\n" % c.settings_file()) in upd[0][1], "old records: an update: %r" % upd)
+    ok(upd[0][:1] + (without_plugin_lines(upd[0][1]),) + upd[0][2:] == upd[1] and "Fewer's plugin is at the newest version" in upd[0][1] and upd[0][0] == 0 and ("fewer is on already in %s.\n" % c.settings_file()) in upd[0][1], "old records: an update: %r" % upd)
     for args, want in ((["off"], OFF_SAID), (["on"], ON_TOOLS), (["on"], "Fewer is on already. To turn it off: fewer off\n")):
         code, out, err = c.pipe(args)
         ok(code == 0 and out == want, "old records: %s: %r %r" % (" ".join(args), out, err))

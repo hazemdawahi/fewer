@@ -143,6 +143,7 @@ mod ahead; // read-ahead: what a message names, read and run before Claude's fir
 mod savers; // the token savers in Claude Code's settings.json, added and removed (2026-11-23)
 mod tokens; // how many tokens Claude Code spent, from the saved sessions (2026-11-23)
 mod analyze; // `analyze`: the Fewer map, where a person's tokens go and what saves more (2026-12-01)
+mod observe; // the map's "where your tokens go": who, how large a re-read, how a chat climbs (1.3)
 mod web; // `web "QUESTION"`: a page or a web question, the part that answers it (2026-11-25)
 mod ondemand; // `skill`, `helper` and `workflow`: fewer's features on demand (2026-11-24)
 mod changes; // `changes [REV]`: what a commit changed, in one call (2026-11-24)
@@ -170,7 +171,7 @@ fewer - 86% fewer tokens in Claude Code, with the same answers as without it
 
 For you:
   fewer install                   put fewer into Claude Code (shows every change first, asks once)
-  fewer update                    get the new version, build it, bring Claude Code's side up to it
+  fewer update [--no-plugin]      get the new version, build it, bring Claude Code's side (and Fewer's plugin) up to it
   fewer uninstall                 take fewer out of Claude Code and remove it (asks before
                                   deleting what it saved)
   fewer on | off                  turn fewer on or off (install turns it on)
