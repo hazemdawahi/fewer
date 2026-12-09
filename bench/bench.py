@@ -541,6 +541,14 @@ PLUGIN_SETUPS, ALL_SETUPS = PLUGIN_SETUPS + REPORT_SETUPS, ALL_SETUPS + REPORT_S
 # others above are.
 LEARN_SETUPS = ("fewer-learn",)
 PLUGIN_SETUPS, ALL_SETUPS = PLUGIN_SETUPS + LEARN_SETUPS, ALL_SETUPS + LEARN_SETUPS
+# "fewer-busy": the plugin's defaults with the small chat while work runs (`busy = compact`; off
+# unless set): once a reply of the main chat re-reads 150K tokens while work it started in the
+# background still runs, the plugin runs Claude Code's own /compact right after that reply. A
+# plugin setup as the others above are; bench.py stops before any run where the plugin under test
+# does not read that line (BUSY_LINE in its hooks/fewer.mjs).
+BUSY_SETUPS = ("fewer-busy",)
+BUSY_LINE = "setting(cfg, 'busy')"
+PLUGIN_SETUPS, ALL_SETUPS = PLUGIN_SETUPS + BUSY_SETUPS, ALL_SETUPS + BUSY_SETUPS
 PROJECT_RULES = """# Working in this repository
 
 Small Python services for pricing, ledgers and reports. Python 3.11, standard library only: do not
@@ -2193,6 +2201,9 @@ def run(work, argv):
     # (fewer-compact: the plugin the runs load holds the compact start, said before any run)
     if any(s in COMPACT_SETUPS for s in setups) and COMPACT_NOTE not in open(os.path.join(PLUGIN_DIR, "hooks", "fewer.mjs"), encoding="utf-8").read():
         die("Fewer's plugin in %s does not send the start compact (no \"%s\" in its hooks/fewer.mjs): fewer-compact would not measure what it says" % (PLUGIN_DIR, COMPACT_NOTE))
+    # (fewer-busy: the plugin the runs load reads the busy line, said before any run)
+    if any(s in BUSY_SETUPS for s in setups) and BUSY_LINE not in open(os.path.join(PLUGIN_DIR, "hooks", "fewer.mjs"), encoding="utf-8").read():
+        die("Fewer's plugin in %s does not know the line `busy = compact` (no \"%s\" in its hooks/fewer.mjs): fewer-busy would not measure what it says" % (PLUGIN_DIR, BUSY_LINE))
     project = os.path.join(work, "project")
     if not os.path.exists(project):
         facts = make_project(project, long)
@@ -2624,6 +2635,9 @@ def run_all(work, tasks, runs, setups, model, claude, fewer, project, facts):
                         if s in LEARN_SETUPS:
                             with open(os.path.join(store, "config"), "a") as f:
                                 f.write("learn = on\n")
+                        if s in BUSY_SETUPS:
+                            with open(os.path.join(store, "config"), "a") as f:
+                                f.write("busy = compact\n")
                         if s in NOSPLIT_SETUPS:
                             # (the installed rules without the split rule's sentence: the control)
                             no_split_rule(dest)

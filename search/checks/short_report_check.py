@@ -24,6 +24,9 @@ plugin looks for it, FEWER_BIN_DIR) runs `fewer hook agent-done` on the report (
   no notes are kept, and the plugin ran no program;
 - with the switch on and no plugin: the reply as the helper wrote it too, and no notes are kept
   (Fewer's hook alone does not see a background helper's report: nothing lost, nothing saved);
+- with the plugin and `remember = on` alone (no `short_report`): the plugin runs Fewer's hook on
+  the report too, which keeps the helper's notes and gives nothing back: the notification has the
+  reply as the helper wrote it, and both notes are in Fewer's store;
 - with the plugin and the switch on, the Agent call saying nothing of the background (as a model
   that leaves it to Claude Code writes it): whichever way Claude Code starts the helper, the main
   chat gets its report once, without the notes' lines. The last line says which way it was.
@@ -318,6 +321,28 @@ got = NOTICES[0] if NOTICES else ""
 ok(r.returncode == 0 and len(JOBS) == 1 and "fewer's name for this job: " in JOBS[0], "behind, on, no plugin: Claude Code ended with %d, the helper's job holding Fewer's ask: %r" % (r.returncode, [j[-400:] for j in JOBS]))
 ok(len(NOTICES) == 1 and "<result>" + REPLY + "</result>" in got and "fewer notes" not in got and not os.path.exists(notes_dir),
    "behind, on, no plugin: Claude Code's notification has the reply as the helper wrote it, and no notes are kept (nothing lost, nothing saved): %r" % NOTICES)
+
+# with the plugin and `remember = on` alone: Fewer's hook is run on the report too, keeps the
+# helper's notes and gives nothing back, so the main chat gets the report as the helper wrote it
+r, text, bad = behind(FEWER_ON + "remember = on\n", "behind-remember")
+got = NOTICES[0] if NOTICES else ""
+ok(r.returncode == 0 and len(JOBS) == 1 and "end your reply with the line `Notes per file:`" in JOBS[0] and "fewer's name for this job: " in JOBS[0] and "The main chat is given only" not in JOBS[0],
+   "behind, remember: Claude Code ended with %d, the helper's job holding Fewer's ask for its notes and no ask for a short report: %r" % (r.returncode, [j[-600:] for j in JOBS]))
+ok(len(NOTICES) == 1 and "<result>" + REPLY + "</result>" in got and "fewer notes" not in got, "behind, remember: Claude Code's notification has the reply as the helper wrote it: %r" % NOTICES)
+
+
+def kept_notes():
+    """The notes in Fewer's store: (file, note) each, in order."""
+    out = []
+    for name in sorted(os.listdir(notes_dir)) if os.path.isdir(notes_dir) else []:
+        if name.endswith(".jsonl"):
+            with open(os.path.join(notes_dir, name)) as f:
+                out += [(n.get("path"), n.get("note")) for n in map(json.loads, f.read().splitlines())]
+    return sorted(out)
+
+
+ok(kept_notes() == [("a.py", "RATE 1, line 1."), ("b.py", "RATE 1, line 1.")], "behind, remember: the background helper's notes are in Fewer's store: %r" % kept_notes())
+ok("hooks module fewer@inline loaded" in text and "$.process.run (fewer)" in text and not bad and not noted(), "behind, remember: the plugin ran Fewer's program, wrote nothing down of the smaller main chat, and no fault of it is in the debug log: %r %r" % (bad[:5], noted()))
 
 # with the plugin and the switch on, the call saying nothing of the background: whichever way
 # Claude Code starts the helper, the main chat gets its report once, without the notes' lines
