@@ -177,6 +177,7 @@ pub fn helper_ahead(prompt: &str, mode: &str, kind: &str) -> Option<String> {
     }
     let cwd = std::env::current_dir().ok()?;
     let named = jobs_of(prompt, &cwd, &crate::store::project_root(&cwd), mode);
+    let named = without_noted(named, &cwd);
     // (every file the job names when read-ahead shows them all whole: files that fold well, a
     // repeated block once, fit where their bytes would not (1.2.19: a workflow agent's five
     // modules, 110K bytes, 6.5K characters); else HELPER_FILES bytes)
@@ -196,6 +197,21 @@ pub fn helper_ahead(prompt: &str, mode: &str, kind: &str) -> Option<String> {
     let rules = crate::perms::Rules::load_session(&cwd);
     let text = give_in(prompt, &jobs, &cwd, &rules, mode, None, if whole { HELPER_ROOM } else { ROOM });
     (!text.is_empty()).then(|| format!("{HELPER_HEAD}\n{text}"))
+}
+
+/// `jobs` without the files that have a note in the job being made (remember.rs with_noted, set
+/// by hook.rs job_for under `remember = on`; else every file stays): REMEMBER comes before
+/// read-ahead, and a file with a note is not read at all.
+fn without_noted(jobs: Vec<Job>, cwd: &Path) -> Vec<Job> {
+    jobs.into_iter()
+        .filter_map(|j| match j {
+            Job::Files(files) => {
+                let left: Vec<String> = files.into_iter().filter(|f| !crate::remember::has_note(f, cwd)).collect();
+                (!left.is_empty()).then_some(Job::Files(left))
+            }
+            other => Some(other),
+        })
+        .collect()
 }
 
 /// A helper's read-ahead room when every file its job names fits whole in it (characters, about

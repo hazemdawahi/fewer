@@ -24,9 +24,20 @@
 //!   no note is not named: nothing changes for it. The same notes and files give the same bytes
 //!   (the paths in order, no time and no count that moves), for the prompt cache.
 //!
-//! Not wired into a helper's job yet: part two (hook.rs agent_job and agent_done).
-
-#![allow(dead_code)] // (until part two wires it into a helper's job)
+//! The wiring (part two), only with `remember = on` in fewer's config (`on`; off unless set, and
+//! then a helper's job and the store are as without it):
+//! - The job a note answers is the PERSON'S OWN MESSAGE, not the helper's job (the main chat
+//!   words each helper's job anew): `asked`, the newest message in their own words in the main
+//!   chat when the helper starts, through `job_key`. Where it cannot be told (no message in the
+//!   transcript's end, one with a picture), nothing is given and nothing kept.
+//! - hook.rs agent_job (`for_helper`): a job that names ASK_FILES files or more, or that gets
+//!   notes, gets ASK with its key; and for each file it names (`names`: its path, or its folder)
+//!   that has a note for this message, whose bytes are as they were and that the session's Read
+//!   rules leave free, the note in place of the file (read-ahead leaves that file out:
+//!   `with_noted`, `has_note`).
+//! - hook.rs agent_done (`keep_reply`): the notes of a helper's reply are kept under the key its
+//!   own job holds, only for the files that helper itself read (the Read tool, `fewer read`) and
+//!   did not change (handoff.rs helper_tail_within, JOB_FILES of each).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -376,6 +387,411 @@ pub fn for_job(r: &Recall) -> Option<String> {
         out.push_str(&format!("Changed since those notes, so read as the job says: {names}{rest}.\n"));
     }
     Some(out)
+}
+
+/// The words before a job's key in what a helper is asked (for_helper); the key is read again
+/// from the helper's own job when its reply passes (keep_reply).
+const KEY_HEAD: &str = "fewer's name for this job: ";
+/// A job gets ASK from this many files named by path on (a job about one file is left as it
+/// is), or when it gets notes.
+const ASK_FILES: usize = 2;
+/// The words of a job looked at for files' paths at most.
+const JOB_WORDS: usize = 4_000;
+/// What is read of a chat for the person's newest message (its end), and of a helper's chat for
+/// its job (its head), at most, in bytes.
+const ASKED_BYTES: u64 = 8 << 20;
+
+/// Whether REMEMBER is on: `remember = on` in the store's config. Off unless set.
+pub fn on(home: &Path) -> bool {
+    crate::config::get(&crate::config::read(home), "remember").is_some_and(|v| v.split('#').next().unwrap_or("").trim().eq_ignore_ascii_case("on"))
+}
+
+/// The person's newest message in a chat's transcript, in their own words (Claude Code's notices
+/// and reminders taken out, ahead.rs own_words; a line that is no message of theirs passed
+/// over), for `job_key`. None where it cannot be told: no message in the transcript's end, or
+/// one with a picture or a document (its words are not all of it).
+pub fn asked(transcript: &Path) -> Option<String> {
+    let text = crate::handoff::end_of_file(transcript, ASKED_BYTES)?;
+    for l in text.rsplit(|&c| c == b'\n') {
+        if !l.windows(13).any(|w| w == b"\"type\":\"user\"") {
+            continue;
+        }
+        let Ok(o) = json::parse(l.trim_ascii()) else { continue };
+        if !crate::tokens::sent(&o) {
+            continue;
+        }
+        let mut words: Vec<String> = Vec::new();
+        match o.get("message").and_then(|m| m.get("content")) {
+            Some(Json::Str(t)) => words.push(crate::ahead::own_words(t)),
+            Some(Json::Arr(parts)) => {
+                for p in parts {
+                    match p.get("type").and_then(Json::str) {
+                        Some("text") => words.push(crate::ahead::own_words(p.get("text").and_then(Json::str).unwrap_or(""))),
+                        _ => return None,
+                    }
+                }
+            }
+            _ => return None,
+        }
+        let said = words.join("\n");
+        return (!said.trim().is_empty()).then_some(said);
+    }
+    None
+}
+
+/// The folder of a hook's input (its `cwd`; the hook's own where it has none).
+fn folder(input: &Json) -> Option<PathBuf> {
+    match input.get("cwd").and_then(Json::str) {
+        Some(c) if !c.is_empty() => Some(PathBuf::from(c)),
+        _ => std::env::current_dir().ok(),
+    }
+}
+
+/// Whether a job names a file (`file`: its path as the helper's folder sees it): the job holds
+/// the path, or the file's folder with '/' after it ("ledger/l01.py to ledger/l40.py" names
+/// every file of ledger/).
+fn names(job: &str, file: &str) -> bool {
+    job.contains(file) || file.rsplit_once('/').is_some_and(|(dir, _)| !dir.is_empty() && job.contains(&format!("{dir}/")))
+}
+
+/// How many files a job names by path, ASK_FILES at most: its words with a '.' or a '/' (the
+/// marks around them taken off) that are files from `cwd`, the first JOB_WORDS words looked at.
+fn files_named(job: &str, cwd: &Path) -> usize {
+    let mut seen: BTreeSet<&str> = BTreeSet::new();
+    for w in job.split_whitespace().take(JOB_WORDS) {
+        let w = w.trim_matches(|c: char| matches!(c, ',' | ';' | ':' | '(' | ')' | '[' | ']' | '`' | '"' | '\'' | '*' | '<' | '>')).trim_end_matches(['.', '?', '!']);
+        if w.len() > 2 && w.contains(['.', '/']) && !seen.contains(w) && cwd.join(w).is_file() {
+            seen.insert(w);
+            if seen.len() >= ASK_FILES {
+                break;
+            }
+        }
+    }
+    seen.len()
+}
+
+/// What REMEMBER adds to a helper's job (hook.rs agent_job: `input` its input, `job` the job's
+/// own words, `home` the store), and the files whose notes are in it (for with_noted). With
+/// notes for this message: for_job's text for the files the job names that the session's Read
+/// rules leave free, then ASK with the job's key. With none: ASK and the key when the job names
+/// ASK_FILES files or more. None: REMEMBER off, a message that cannot be told, a job that names
+/// fewer files and gets no note.
+pub fn for_helper(input: &Json, job: &str, home: &Path) -> Option<(String, Vec<PathBuf>)> {
+    given(input, job, home, None)
+}
+
+/// for_helper's work, under `rules` (None: the session's own, read when there is a note).
+fn given(input: &Json, job: &str, home: &Path, rules: Option<&crate::perms::Rules>) -> Option<(String, Vec<PathBuf>)> {
+    if !on(home) || job.contains(KEY_HEAD) {
+        return None;
+    }
+    let key = job_key(&asked(Path::new(input.get("transcript_path").and_then(Json::str)?))?);
+    let cwd = folder(input)?;
+    let root = crate::store::project_root(&cwd);
+    let pid = crate::store::pid_for(home, &root).0;
+    let mut r = recall(&Place { home, pid: &pid, root: &root, cwd: &cwd }, &key);
+    if !r.notes.is_empty() || !r.changed.is_empty() {
+        let own;
+        let rules = match rules {
+            Some(r) => r,
+            None => {
+                own = crate::perms::Rules::load_session(&cwd);
+                &own
+            }
+        };
+        // (a file the Read rules deny or ask about gets no note and is not named, as read-ahead
+        // does not read it: Claude Code's Read tool asks as usual)
+        let free = |name: &str| names(job, name) && crate::perms::refused_read(name, &rules.read(Path::new(name), &cwd)).is_none();
+        r.notes.retain(|(name, _)| free(name));
+        r.changed.retain(|name| free(name));
+    }
+    let notes = for_job(&r);
+    if notes.is_none() && files_named(job, &cwd) < ASK_FILES {
+        return None;
+    }
+    let ask = format!("{ASK} ({KEY_HEAD}{key})");
+    let Some(notes) = notes else { return Some((ask, Vec::new())) };
+    let noted = r.notes.iter().filter(|(name, note)| notes.contains(&format!("- {name}: {note}\n"))).map(|(name, _)| canonical(&cwd.join(name))).collect();
+    Some((format!("{notes}{ask}"), noted))
+}
+
+thread_local! {
+    /// The files whose notes are in the job being made (with_noted).
+    static NOTED: std::cell::RefCell<Vec<PathBuf>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// `view` (read-ahead's view of a job) made while `files` are the job's files with notes:
+/// read-ahead leaves them out (has_note).
+pub fn with_noted<T>(files: Vec<PathBuf>, view: impl FnOnce() -> T) -> T {
+    NOTED.with(|n| *n.borrow_mut() = files);
+    let out = view();
+    NOTED.with(|n| n.borrow_mut().clear());
+    out
+}
+
+/// Whether the file `name` (as a job names it, from `cwd`) has a note in the job being made.
+pub fn has_note(name: &str, cwd: &Path) -> bool {
+    NOTED.with(|n| {
+        let n = n.borrow();
+        !n.is_empty() && n.contains(&canonical(&cwd.join(name)))
+    })
+}
+
+/// A helper's job as it got it: the first message of its own chat.
+fn first_job(chat: &Path) -> Option<String> {
+    use std::io::Read;
+    let mut head = Vec::new();
+    fs::File::open(chat).ok()?.take(ASKED_BYTES).read_to_end(&mut head).ok()?;
+    let line = head.split(|&c| c == b'\n').find(|l| l.windows(13).any(|w| w == b"\"type\":\"user\""))?;
+    let o = json::parse(line.trim_ascii()).ok()?;
+    match o.get("message")?.get("content")? {
+        Json::Str(t) => Some(t.clone()),
+        Json::Arr(parts) => Some(parts.iter().filter_map(|p| p.get("text").and_then(Json::str)).collect::<Vec<_>>().join("\n")),
+        _ => None,
+    }
+}
+
+/// The key in a helper's job (what for_helper put after ASK); none in a job that was not asked.
+fn key_in(job: &str) -> Option<String> {
+    let lead = format!("{ASK} ({KEY_HEAD}");
+    let rest = &job[job.find(&lead)? + lead.len()..];
+    let key: String = rest.chars().take_while(|c| c.is_ascii_hexdigit() || *c == '-').collect();
+    (key.len() > 33 && key.contains('-') && rest[key.len()..].starts_with(')')).then_some(key)
+}
+
+/// hook.rs agent_done (`input`: PostToolUse's input for the Agent tool, `home` the store): the
+/// notes of a helper's reply kept (`kept`), with REMEMBER on: how many.
+pub fn keep_reply(input: &Json, home: &Path, now: i64) -> usize {
+    if !on(home) {
+        return 0;
+    }
+    kept(input, home, &crate::secrets::store_extras(), now).unwrap_or(0)
+}
+
+/// keep_reply's work: the notes of the reply (notes_in), under the key the helper's own job
+/// holds (key_in: a helper that was not asked has none), only for the files its own chat shows
+/// it read and did not change. None: no helper's reply, no notes in it, a helper whose chat or
+/// key is not found.
+fn kept(input: &Json, home: &Path, extra: &[Extra], now: i64) -> Option<usize> {
+    if !matches!(input.get("tool_name").and_then(Json::str), Some("Agent" | "Task")) {
+        return None;
+    }
+    let resp = input.get("tool_response")?;
+    let notes = notes_in(&crate::hook::result_text(resp));
+    if notes.is_empty() {
+        return None;
+    }
+    let id = resp.get("agentId").or_else(|| resp.get("agent_id")).and_then(Json::str)?;
+    let chat = crate::hook::helper_chat(input.get("transcript_path").and_then(Json::str)?, id)?;
+    let key = key_in(&first_job(&chat)?)?;
+    let t = crate::handoff::helper_tail_within(&chat, JOB_FILES, JOB_FILES)?;
+    let cwd = folder(input)?;
+    let at = |p: &String| canonical(&cwd.join(p));
+    let (read, changed): (BTreeSet<PathBuf>, BTreeSet<PathBuf>) = (t.reads.iter().map(at).collect(), t.files.iter().map(at).collect());
+    let own: Vec<(String, String)> = notes.into_iter().filter(|(p, _)| read.contains(&at(p)) && !changed.contains(&at(p))).collect();
+    let root = crate::store::project_root(&cwd);
+    let pid = crate::store::pid_for(home, &root).0;
+    keep(&Place { home, pid: &pid, root: &root, cwd: &cwd }, &key, &own, extra, now).ok()
+}
+
+#[cfg(test)]
+mod wired {
+    use super::*;
+
+    const MESSAGE: &str = "Use one helper: review ledger/l01.py to ledger/l03.py, reading each one whole with the Read tool, and report each RATE.";
+    const JOB: &str = "Review ledger/l01.py to ledger/l03.py one at a time, reading each whole with the Read tool; report each RATE.";
+    const AGAIN: &str = "Go through ledger/l01.py to ledger/l03.py and report each RATE.";
+    const REPLY: &str = "All three are reviewed.\n\nNotes per file:\n- ledger/l01.py: RATE 245, OWNER 'Dana Ruiz'. No unguarded division.\n- ledger/l02.py: RATE 660. Unguarded: share_l02, line 9.\n- ledger/l03.py: RATE 17.\n";
+    const ALL: [&str; 3] = ["ledger/l01.py", "ledger/l02.py", "ledger/l03.py"];
+
+    /// A made-up project (proj/, three files in ledger/), store (REMEMBER on) and chats.
+    struct Case(PathBuf);
+
+    impl Case {
+        fn new(name: &str) -> Case {
+            let d = std::env::temp_dir().join(format!("fewer-remember-{name}-{}", std::process::id()));
+            let _ = fs::remove_dir_all(&d);
+            for sub in ["proj/.git", "proj/ledger", "store", "chats"] {
+                fs::create_dir_all(d.join(sub)).unwrap();
+            }
+            let c = Case(fs::canonicalize(&d).unwrap());
+            for n in 1..=3 {
+                fs::write(c.proj().join(format!("ledger/l0{n}.py")), format!("RATE = {n}\n")).unwrap();
+            }
+            c.config("remember = on\n");
+            c
+        }
+
+        fn proj(&self) -> PathBuf {
+            self.0.join("proj")
+        }
+
+        fn store(&self) -> PathBuf {
+            self.0.join("store")
+        }
+
+        fn config(&self, text: &str) {
+            fs::write(self.store().join("config"), text).unwrap();
+        }
+
+        fn chat(&self, chat: &str) -> PathBuf {
+            self.0.join("chats").join(format!("{chat}.jsonl"))
+        }
+
+        /// A user line with `content` at the end of the chat `chat`.
+        fn says(&self, chat: &str, content: Json) {
+            use std::io::Write;
+            let line = Json::o(vec![("type", "user".into()), ("message", Json::o(vec![("role", "user".into()), ("content", content)]))]).to_string();
+            writeln!(fs::OpenOptions::new().create(true).append(true).open(self.chat(chat)).unwrap(), "{line}").unwrap();
+        }
+
+        /// A hook's input for the Agent tool in the chat `chat`: its job, and with `result` its
+        /// helper's id and reply.
+        fn input(&self, chat: &str, job: &str, result: Option<(&str, &str)>) -> Json {
+            let path = |p: PathBuf| -> Json { p.to_string_lossy().as_ref().into() };
+            let mut fields = vec![
+                ("tool_name", "Agent".into()),
+                ("transcript_path", path(self.chat(chat))),
+                ("cwd", path(self.proj())),
+                ("tool_input", Json::o(vec![("prompt", job.into()), ("subagent_type", "general-purpose".into())])),
+            ];
+            if let Some((id, reply)) = result {
+                let text = Json::o(vec![("type", "text".into()), ("text", reply.into())]);
+                fields.push(("tool_response", Json::o(vec![("status", "completed".into()), ("agentId", id.into()), ("content", Json::Arr(vec![text]))])));
+            }
+            Json::o(fields)
+        }
+
+        /// What a helper started in `chat` with the job `job` gets (no Read rule set).
+        fn given(&self, chat: &str, job: &str) -> Option<String> {
+            given(&self.input(chat, job, None), job, &self.store(), Some(&crate::perms::Rules::default())).map(|g| g.0)
+        }
+
+        /// The helper `id` of `chat`: its job as it got it, the files it reads and the files it
+        /// changes in its own chat; then its reply passes: the input of that.
+        fn helper(&self, chat: &str, id: &str, job: &str, reads: &[&str], changes: &[&str], reply: &str) -> Json {
+            let call = |tool: &str, file: &&str| {
+                let file: Json = self.proj().join(file).to_string_lossy().as_ref().into();
+                let part = Json::o(vec![("type", "tool_use".into()), ("name", tool.into()), ("input", Json::o(vec![("file_path", file)]))]);
+                Json::o(vec![("type", "assistant".into()), ("message", Json::o(vec![("content", Json::Arr(vec![part]))]))]).to_string()
+            };
+            let mut lines = vec![Json::o(vec![("type", "user".into()), ("message", Json::o(vec![("role", "user".into()), ("content", job.into())]))]).to_string()];
+            lines.extend(reads.iter().map(|f| call("Read", f)));
+            lines.extend(changes.iter().map(|f| call("Edit", f)));
+            let dir = self.chat(chat).with_extension("").join("subagents");
+            fs::create_dir_all(&dir).unwrap();
+            fs::write(dir.join(format!("agent-{id}.jsonl")), lines.join("\n") + "\n").unwrap();
+            self.input(chat, job, Some((id, reply)))
+        }
+
+        /// `helper`, and how many of its reply's notes are kept.
+        fn keeps(&self, chat: &str, id: &str, job: &str, reads: &[&str], changes: &[&str]) -> usize {
+            kept(&self.helper(chat, id, job, reads, changes, REPLY), &self.store(), &[], 1_000).unwrap_or(0)
+        }
+    }
+
+    impl Drop for Case {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn notes_kept_from_a_reply_are_given_to_the_next_helper_for_the_same_message() {
+        let c = Case::new("same-message");
+        c.says("first", MESSAGE.into());
+        let asked = format!("{ASK} ({KEY_HEAD}{})", job_key(MESSAGE));
+        // the first helper: nothing kept yet, so it is only asked for its notes
+        assert_eq!(c.given("first", JOB).as_deref(), Some(asked.as_str()));
+        assert_eq!(c.keeps("first", "a1", &format!("{JOB}\n\n{asked}"), &ALL, &[]), 3);
+        // the same message again in a fresh chat, wrapped otherwise, its helper's job worded anew,
+        // a tool's result after it
+        c.says("second", "an earlier message".into());
+        c.says("second", MESSAGE.replace(": review ", ":\n  review  ").into());
+        c.says("second", Json::Arr(vec![Json::o(vec![("tool_use_id", "t1".into()), ("type", "tool_result".into()), ("content", "ok".into())])]));
+        let got = c.given("second", AGAIN).unwrap();
+        assert!(got.starts_with(MARK) && got.ends_with(&asked) && !got.contains("Changed since"), "{got}");
+        for line in REPLY.lines().filter(|l| l.starts_with("- ")) {
+            assert!(got.contains(&format!("{line}\n")), "{line}: {got}");
+        }
+        assert_eq!(c.given("second", AGAIN).unwrap(), got, "the same input gives the same bytes");
+        // read-ahead leaves the files with notes out while the job is made, and only then
+        let (_, noted) = given(&c.input("second", AGAIN, None), AGAIN, &c.store(), Some(&crate::perms::Rules::default())).unwrap();
+        assert_eq!(noted.len(), 3);
+        assert!(with_noted(noted, || has_note("ledger/l02.py", &c.proj()) && !has_note("ledger/l04.py", &c.proj())));
+        assert!(!has_note("ledger/l02.py", &c.proj()));
+        // a changed file has no note: it is named, to be read
+        fs::write(c.proj().join("ledger/l02.py"), "RATE = 661\n").unwrap();
+        let got = c.given("second", AGAIN).unwrap();
+        assert!(got.contains("- ledger/l01.py: RATE 245") && got.contains("- ledger/l03.py: RATE 17") && !got.contains("- ledger/l02.py:"), "{got}");
+        assert!(got.contains("Changed since those notes, so read as the job says: ledger/l02.py.\n"), "{got}");
+        // a job that names none of those files: nothing
+        assert_eq!(c.given("second", "Say hello to docs/guide.md."), None);
+        // any other message: no note, only the ask, under another key
+        c.says("third", "Use one helper: review ledger/l01.py to ledger/l03.py and report each OWNER.".into());
+        let other = c.given("third", AGAIN).unwrap();
+        assert!(other.starts_with(ASK) && !other.contains(MARK) && other != asked, "{other}");
+    }
+
+    #[test]
+    fn a_note_is_kept_only_for_a_file_its_helper_read_and_did_not_change() {
+        let c = Case::new("own-reads");
+        c.says("first", MESSAGE.into());
+        let job = format!("{JOB}\n\n{}", c.given("first", JOB).unwrap());
+        // l03 not read, l02 read and then changed by the helper itself: l01's note only
+        assert_eq!(c.keeps("first", "a1", &job, &ALL[..2], &ALL[1..2]), 1);
+        let got = c.given("first", AGAIN).unwrap();
+        assert!(got.contains("- ledger/l01.py: RATE 245") && !got.contains("ledger/l02.py") && !got.contains("ledger/l03.py"), "{got}");
+        // a helper that was not asked (no key in its job), a helper whose chat is not found, a
+        // tool that is no helper, a reply without the notes' form: nothing
+        assert_eq!(c.keeps("first", "a2", JOB, &ALL, &[]), 0);
+        assert_eq!(kept(&c.input("first", &job, Some(("zz", REPLY))), &c.store(), &[], 1_000), None);
+        let mut bash = c.helper("first", "a3", &job, &ALL, &[], REPLY);
+        if let Json::Obj(fields) = &mut bash {
+            fields[0].1 = "Bash".into();
+        }
+        assert_eq!(kept(&bash, &c.store(), &[], 1_000), None);
+        assert_eq!(kept(&c.helper("first", "a4", &job, &ALL, &[], "l01: RATE 245. l02: RATE 660. l03: RATE 17."), &c.store(), &[], 1_000), None);
+        assert_eq!(c.given("first", AGAIN).unwrap(), got);
+    }
+
+    #[test]
+    fn a_file_a_read_rule_denies_gets_no_note() {
+        let c = Case::new("read-rule");
+        c.says("first", MESSAGE.into());
+        let job = format!("{JOB}\n\n{}", c.given("first", JOB).unwrap());
+        assert_eq!(c.keeps("first", "a1", &job, &ALL, &[]), 3);
+        fs::create_dir_all(c.proj().join(".claude")).unwrap();
+        fs::write(c.proj().join(".claude/settings.local.json"), r#"{"permissions":{"deny":["Read(./ledger/l02.py)"]}}"#).unwrap();
+        let rules = crate::perms::Rules::load_session(&c.proj());
+        let got = given(&c.input("first", AGAIN, None), AGAIN, &c.store(), Some(&rules)).unwrap().0;
+        assert!(got.contains("- ledger/l01.py:") && got.contains("- ledger/l03.py:") && !got.contains("ledger/l02.py"), "{got}");
+    }
+
+    #[test]
+    fn with_the_switch_off_or_a_message_that_cannot_be_told_nothing_is_given_and_nothing_kept() {
+        let c = Case::new("off");
+        c.says("first", MESSAGE.into());
+        let job = format!("{JOB}\n\n{}", c.given("first", JOB).unwrap());
+        let done = c.helper("first", "a1", &job, &ALL, &[], REPLY);
+        // the switch not set, off, or anything but on: no ask, no note, no store
+        for off in ["", "remember = off\n", "remember = yes\n", "ahead = on\n"] {
+            c.config(off);
+            assert!(!on(&c.store()), "{off:?}");
+            assert_eq!((c.given("first", JOB), keep_reply(&done, &c.store(), 1_000)), (None, 0), "{off:?}");
+        }
+        assert!(!c.store().join(DIR).exists());
+        c.config("remember = ON  # the bench's\n");
+        assert!(on(&c.store()));
+        // no transcript, no message of the person's in it, a message with a picture: nothing
+        assert_eq!(c.given("none", JOB), None);
+        c.says("tool", Json::Arr(vec![Json::o(vec![("tool_use_id", "t1".into()), ("type", "tool_result".into()), ("content", "ok".into())])]));
+        assert_eq!(c.given("tool", JOB), None);
+        c.says("picture", Json::Arr(vec![Json::o(vec![("type", "text".into()), ("text", MESSAGE.into())]), Json::o(vec![("type", "image".into())])]));
+        assert_eq!(c.given("picture", JOB), None);
+        // a job that names one file is left as it is
+        assert_eq!(c.given("first", "Read ledger/l01.py and report its RATE."), None);
+    }
 }
 
 #[cfg(test)]
