@@ -12,6 +12,21 @@ two files and replies with its findings and, under `Notes per file:`, a line for
   lines word for word, and `fewer notes KEY FILE` that file's;
 - with the switch not set: the job has no ask, the result is the reply as the helper wrote it,
   and no notes are kept.
+Then a main chat starts the same helper in the background (how Claude Code starts helpers by
+default now): its report reaches the main chat past PostToolUse, in Claude Code's notification, a
+message of its own. Fewer's plugin (plugin/, loaded with --plugin-dir; Fewer's program where the
+plugin looks for it, FEWER_BIN_DIR) runs `fewer hook agent-done` on the report (agent.report):
+- with the plugin and `short_report = on`: the Agent tool's own result is Claude Code's note that
+  the helper started; the notification's result has no note's line, and in their place Fewer's
+  line with `fewer notes KEY`, which prints both lines word for word; no fault of the plugin in
+  Claude Code's debug log;
+- with the plugin and the switch not set: the notification has the reply as the helper wrote it,
+  no notes are kept, and the plugin ran no program;
+- with the switch on and no plugin: the reply as the helper wrote it too, and no notes are kept
+  (Fewer's hook alone does not see a background helper's report: nothing lost, nothing saved);
+- with the plugin and the switch on, the Agent call saying nothing of the background (as a model
+  that leaves it to Claude Code writes it): whichever way Claude Code starts the helper, the main
+  chat gets its report once, without the notes' lines. The last line says which way it was.
 The made-up API answers as slowly as a model does (seconds for the main chat's reply, a moment for
 each of the helper's): Claude Code writes a chat's lines to its file a moment after they happen,
 and Fewer's hooks read the person's message and the helper's reads from those files.
@@ -57,7 +72,11 @@ REQS = []
 # (the helper's job as it got it; the Agent tool's result as the main chat's next request has it)
 JOBS = []
 RESULTS = []
+# (a background helper's report as the main chat's request has it: Claude Code's notification)
+NOTICES = []
 ASKED = "SPAWN-HELPER: have a helper review a.py and b.py and report each RATE."
+ASKED_BEHIND = "SPAWN-HELPER IN-THE-BACKGROUND: have a helper review a.py and b.py and report each RATE."
+ASKED_EITHER = "SPAWN-HELPER NO-WORD-ON-THE-BACKGROUND: have a helper review a.py and b.py and report each RATE."
 JOB = "HELPER-TASK: review a.py and b.py, reading each one whole, and report each RATE."
 REPLY = "RATE is 1 in both.\n\nNotes per file:\n- a.py: RATE 1, line 1.\n- b.py: RATE 1, line 1."
 proj = os.path.join(WORK, "proj")
@@ -133,10 +152,18 @@ class Api(http.server.BaseHTTPRequestHandler):
                 stop = "tool_use"
             else:
                 block = dict(type="text", text=REPLY)
+        elif "SPAWN-HELPER" in first and "<task-notification>" in last:
+            # (a helper in the background has ended: Claude Code's notification of it carries its
+            # report, in a message of its own)
+            NOTICES.append("\n".join(texts_of(users[-1])))
+            block = dict(type="text", text="read")
         elif "SPAWN-HELPER" in first and "tool_result" not in last and ("Agent" in names or "Task" in names):
             time.sleep(MAIN_SECS)
-            block = dict(type="tool_use", id="toolu_01ShortCheckMainAgentCall01", name="Agent" if "Agent" in names else "Task",
-                         input=dict(description="a review", prompt=JOB, subagent_type="general-purpose", run_in_background=False))
+            call = dict(description="a review", prompt=JOB, subagent_type="general-purpose", run_in_background="IN-THE-BACKGROUND" in first)
+            if "NO-WORD-ON-THE-BACKGROUND" in first:
+                # (the call as a model that leaves it to Claude Code writes it)
+                del call["run_in_background"]
+            block = dict(type="tool_use", id="toolu_01ShortCheckMainAgentCall01", name="Agent" if "Agent" in names else "Task", input=call)
             stop = "tool_use"
         elif "SPAWN-HELPER" in first and "tool_result" in last:
             RESULTS.append("\n".join(texts_of(users[-1])))
@@ -220,7 +247,87 @@ got = RESULTS[0] if RESULTS else ""
 ok(len(RESULTS) == 1 and "\n  RATE is 1 in both.\n  \n  Notes per file:\n  - a.py: RATE 1, line 1.\n  - b.py: RATE 1, line 1.\nagentId: " in got and "fewer notes" not in got, "off: the main chat got the reply as the helper wrote it: %r" % RESULTS)
 ok(not os.path.exists(os.path.join(safe.store, "notes")), "off: no notes are kept")
 
+# ---------------------------------------------------------------------------- a helper in the background
+# (how Claude Code starts helpers by default now) Its report reaches the main chat past
+# PostToolUse, in Claude Code's notification of it. With Fewer's plugin, whose agent.report hook
+# runs `fewer hook agent-done` on the report, it is cut as a foreground helper's result is.
+PLUGIN = os.path.normpath(os.path.join(HERE, "..", "..", "plugin"))
+# (Fewer's program where the plugin looks for it: FEWER_BIN_DIR; Fewer on, as its install records it)
+bin_dir = os.path.join(WORK, "fewer-bin")
+os.makedirs(bin_dir)
+os.symlink(SEARCH, os.path.join(bin_dir, "fewer"))
+FEWER_ON = "savers.on = 2026-12-09T00:00:00\n"
+notes_dir = os.path.join(safe.store, "notes")
+
+
+def behind(config, label, plugin=True, asked=ASKED_BEHIND):
+    """One main chat with `config` as Fewer's config whose helper runs in the background (or, with
+    another `asked`, as that says), with Fewer's plugin or without it: how Claude Code ended, its
+    debug log, and the log's lines that say the plugin failed in some way."""
+    del RESULTS[:], JOBS[:], REQS[:], NOTICES[:]
+    with open(os.path.join(safe.store, "config"), "w") as f:
+        f.write(config)
+    debug = os.path.join(WORK, "debug-%s.log" % label)
+    args = [claude, "-p", asked, "--output-format", "stream-json", "--verbose", "--debug-file", debug] + (["--plugin-dir", PLUGIN] if plugin else [])
+    r = subprocess.run(args, cwd=proj, env=dict(cenv(), FEWER_BIN_DIR=bin_dir), stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=240)
+    # (the check's own folder may hold any word: taken out of the lines first)
+    text = (open(debug).read() if os.path.exists(debug) else "").replace(WORK, "WORK")
+    mine = [l for l in text.splitlines() if re.search(r"fewer@inline|\(fewer\)|fewer \(user|\] fewer: ", l)]
+    return r, text, [l[:400] for l in mine if re.search(r"skipped|threw|refused|timed out|did not load|not loaded|crash|withheld|no implementation|fail|error", l, re.I)]
+
+
+def noted():
+    """What the plugin wrote down of the smaller main chat in the session that just ended
+    (plugin-log.json in Fewer's store: for Fewer's own checks and the benchmark)."""
+    try:
+        with open(os.path.join(safe.store, "plugin-log.json")) as f:
+            return [n.get("what", "") for n in json.load(f) if "the smaller main chat" in n.get("what", "")]
+    except (OSError, ValueError):
+        return []
+
+
+# with the plugin and the switch on
+r, text, bad = behind(FEWER_ON + "short_report = on\n", "behind-on")
+ok(r.returncode == 0, "behind, on: Claude Code ended with %d: %r %r" % (r.returncode, r.stdout[-600:], r.stderr[-300:]))
+ok(len(JOBS) == 1 and JOB in JOBS[0] and "end your reply with the line `Notes per file:`" in JOBS[0] and "fewer's name for this job: " in JOBS[0] and "The main chat is given only what your reply says above that line" in JOBS[0],
+   "behind, on: the helper's job holds Fewer's ask for its notes and a short report: %r" % [j[-900:] for j in JOBS])
+ok(len(RESULTS) == 1 and "agentId: " in RESULTS[0] and "RATE is 1" not in RESULTS[0], "behind, on: the Agent tool's own result is Claude Code's note that the helper started, with no report in it: %r" % RESULTS)
+got = NOTICES[0] if NOTICES else ""
+ok(len(NOTICES) == 1 and "<result>RATE is 1 in both.\n\nNotes per file:\nfewer: this helper's notes on 2 files are in fewer's store, not shown here: `fewer notes " in got and "- a.py" not in got and "- b.py" not in got,
+   "behind, on: Claude Code's notification has the helper's report without its notes' lines, Fewer's line in their place: %r" % NOTICES)
+ok("<task-notification>" in got and "<status>completed</status>" in got and "prints them (with FILE... after it: those files' only).</result>" in got, "behind, on: the rest of the notification is Claude Code's own: %r" % got)
+key = (re.search(r"`fewer notes ([0-9a-f]+-\d+)`", got) or [None, ""])[1]
+n = fewer("notes", key)
+ok(n.returncode == 0 and n.stdout == "- a.py: RATE 1, line 1.\n- b.py: RATE 1, line 1.\n", "behind, on: fewer notes KEY prints the lines taken out, word for word: %d %r %r" % (n.returncode, n.stdout, n.stderr))
+ok("hooks module fewer@inline loaded" in text and "$.process.run (fewer)" in text and not bad, "behind, on: the session loaded Fewer's plugin, which ran Fewer's program, and no fault of it is in the debug log: %r" % bad[:5])
+ok(len(noted()) == 1 and re.fullmatch(r"the smaller main chat: a background helper's report without its kept notes \(%d characters: \d+\)" % len(REPLY), noted()[0]), "behind, on: the plugin wrote down what it did, the two sizes: %r" % noted())
+
+# with the plugin and the switch not set
+shutil.rmtree(notes_dir)
+r, text, bad = behind(FEWER_ON, "behind-off")
+ok(r.returncode == 0, "behind, off: Claude Code ended with %d: %r" % (r.returncode, r.stderr[-300:]))
+ok(len(JOBS) == 1 and JOB in JOBS[0] and "Notes per file" not in JOBS[0] and "The main chat is given only" not in JOBS[0], "behind, off: the helper's job has no ask: %r" % [j[:300] + " ... " + j[-400:] for j in JOBS])
+got = NOTICES[0] if NOTICES else ""
+ok(len(NOTICES) == 1 and "<result>" + REPLY + "</result>" in got and "fewer notes" not in got, "behind, off: Claude Code's notification has the reply as the helper wrote it: %r" % NOTICES)
+ok(not os.path.exists(notes_dir), "behind, off: no notes are kept")
+ok("hooks module fewer@inline loaded" in text and "$.process.run (fewer)" not in text and not bad and not noted(), "behind, off: the session loaded Fewer's plugin, which ran no program and wrote nothing down of the smaller main chat, and no fault of it is in the debug log: %r %r" % (bad[:5], noted()))
+
+# with the switch on and no plugin: Fewer's hook alone does not see a background helper's report
+r, text, bad = behind("short_report = on\n", "behind-no-plugin", plugin=False)
+got = NOTICES[0] if NOTICES else ""
+ok(r.returncode == 0 and len(JOBS) == 1 and "fewer's name for this job: " in JOBS[0], "behind, on, no plugin: Claude Code ended with %d, the helper's job holding Fewer's ask: %r" % (r.returncode, [j[-400:] for j in JOBS]))
+ok(len(NOTICES) == 1 and "<result>" + REPLY + "</result>" in got and "fewer notes" not in got and not os.path.exists(notes_dir),
+   "behind, on, no plugin: Claude Code's notification has the reply as the helper wrote it, and no notes are kept (nothing lost, nothing saved): %r" % NOTICES)
+
+# with the plugin and the switch on, the call saying nothing of the background: whichever way
+# Claude Code starts the helper, the main chat gets its report once, without the notes' lines
+r, text, bad = behind(FEWER_ON + "short_report = on\n", "either", asked=ASKED_EITHER)
+came = [t for t in RESULTS + NOTICES if "RATE is 1 in both." in t]
+ok(r.returncode == 0 and len(came) == 1 and "\nfewer: this helper's notes on 2 files are in fewer's store, not shown here: `fewer notes " in came[0] and "- a.py" not in came[0] and "- b.py" not in came[0] and not bad,
+   "a call with no word on the background: the main chat got the helper's report once, without its notes' lines: %d %r %r" % (r.returncode, RESULTS + NOTICES, bad[:5]))
+default = "in the background" if NOTICES else "in the foreground"
+
 for f in fails:
     print("FAIL: " + f)
-print("short_report_check: Claude Code %s; %d checks, %s" % (version, checks, "%d FAILED" % len(fails) if fails else "all passed"))
+print("short_report_check: Claude Code %s (a helper whose call says nothing of the background ran %s); %d checks, %s" % (version, default, checks, "%d FAILED" % len(fails) if fails else "all passed"))
 sys.exit(1 if fails else 0)

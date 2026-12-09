@@ -56,6 +56,10 @@
 //!   [FILE...]` (`cmd_notes`). A line whose note is not kept as written (a file the helper did
 //!   not read or did change, a secret hidden in it, a file a Read rule denies) stays in the
 //!   reply, so nothing a helper found is lost; a reply with no such line is left as it is.
+//! - A helper in the background reports past PostToolUse (Claude Code's notification carries its
+//!   reply): fewer's Claude Code plugin gives that report to the same hook, with the input the
+//!   hook gets for a helper in the foreground, and delivers the text it answers
+//!   (plugin/hooks/fewer.mjs shortReport; tests/notes_cli.rs runs the hook with that input).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
