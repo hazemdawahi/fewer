@@ -1,0 +1,151 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="500" viewBox="0 0 1200 500" role="img" aria-labelledby="hero-light-t hero-light-d">
+  <title id="hero-light-t">Fewer: the elephant brings back the one exact page</title>
+  <desc id="hero-light-d">A cartoon. On the left, Claude Code, drawn as a small terminal window with a face, is buried in a pile of chat papers, and a goldfish in its bowl, which forgets at every reply, looks on. On the right, the elephant (Fewer), which never forgets, holds out the one exact page with its trunk.</desc>
+  <defs>
+    <g id="sheet">
+      <rect x="-35" y="-44" width="70" height="88" rx="8" fill="#FFFFFF" stroke="#1E1B4B" stroke-width="6"/>
+      <g stroke="none">
+        <rect x="-25" y="-31" width="34" height="11" rx="5.5" fill="#C7D2FE"/>
+        <rect x="-9" y="-13" width="34" height="11" rx="5.5" fill="#A5B4FC"/>
+        <rect x="-25" y="5" width="28" height="11" rx="5.5" fill="#C7D2FE"/>
+        <rect x="-3" y="23" width="28" height="11" rx="5.5" fill="#A5B4FC"/>
+      </g>
+    </g>
+    <path id="spark" d="M0 -14Q2 -2 14 0Q2 2 0 14Q-2 2 -14 0Q-2 -2 0 -14Z" stroke="#1E1B4B" stroke-width="3" stroke-linejoin="round"/>
+  </defs>
+  <!-- the room -->
+  <rect width="1200" height="500" rx="40" fill="#EEF2FF"/>
+  <path d="M0 398H1200V460A40 40 0 0 1 1160 500H40A40 40 0 0 1 0 460Z" fill="#E0E7FF"/>
+  <g fill="#C7D2FE">
+    <ellipse cx="315" cy="408" rx="215" ry="13"/>
+    <ellipse cx="590" cy="406" rx="62" ry="8"/>
+    <ellipse cx="925" cy="412" rx="118" ry="12"/>
+  </g>
+
+  <!-- the left: the chat papers, the terminal buried in them -->
+  <g id="pile" transform="translate(25 0)">
+    <g id="paper-1" transform="translate(150 330) rotate(-24)"><use href="#sheet"/></g>
+    <g id="paper-2" transform="translate(432 318) rotate(22)"><use href="#sheet"/></g>
+    <g id="paper-3" transform="translate(196 212) rotate(-34)"><use href="#sheet"/></g>
+    <g id="paper-4" transform="translate(392 205) rotate(28)"><use href="#sheet"/></g>
+    <g id="terminal" transform="translate(290 240) rotate(-6)" stroke="#1E1B4B" stroke-linecap="round" stroke-linejoin="round">
+      <g id="arm-left">
+        <path d="M-94 10C-128 10 -148 -14 -152 -46" fill="none" stroke-width="21"/>
+        <path d="M-94 10C-128 10 -148 -14 -152 -46" fill="none" stroke="#C7D2FE" stroke-width="9"/>
+        <circle cx="-153" cy="-53" r="11" fill="#C7D2FE" stroke-width="6"/>
+      </g>
+      <g id="arm-right">
+        <path d="M94 10C128 10 148 -14 152 -46" fill="none" stroke-width="21"/>
+        <path d="M94 10C128 10 148 -14 152 -46" fill="none" stroke="#C7D2FE" stroke-width="9"/>
+        <circle cx="153" cy="-53" r="11" fill="#C7D2FE" stroke-width="6"/>
+      </g>
+      <rect x="-100" y="-78" width="200" height="156" rx="20" fill="#C7D2FE" stroke-width="7"/>
+      <path d="M-100 -44V-58A20 20 0 0 1 -80 -78H80A20 20 0 0 1 100 -58V-44Z" fill="#A5B4FC" stroke-width="7"/>
+      <g id="dots" stroke-width="3">
+        <circle cx="-76" cy="-61" r="6" fill="#FB923C"/>
+        <circle cx="-56" cy="-61" r="6" fill="#FFFFFF"/>
+        <circle cx="-36" cy="-61" r="6" fill="#2DD4BF"/>
+      </g>
+      <rect x="-86" y="-32" width="172" height="98" rx="12" fill="#1E1B4B" stroke="none"/>
+      <g id="face" stroke="#2DD4BF">
+        <path d="M-74 -24l8 6-8 6" fill="none" stroke="#818CF8" stroke-width="4"/>
+        <g id="term-eye-left"><rect x="-42" y="-14" width="16" height="26" rx="5" fill="#2DD4BF" stroke="none"/><rect x="-37" y="-10" width="4" height="7" rx="2" fill="#FFFFFF" stroke="none"/></g>
+        <g id="term-eye-right"><rect x="26" y="-14" width="16" height="26" rx="5" fill="#2DD4BF" stroke="none"/><rect x="31" y="-10" width="4" height="7" rx="2" fill="#FFFFFF" stroke="none"/></g>
+        <path id="term-mouth" d="M-18 34q9 -7 18 0t18 0" fill="none" stroke-width="5"/>
+      </g>
+    </g>
+    <g id="paper-5" transform="translate(128 378) rotate(-12)"><use href="#sheet"/></g>
+    <g id="paper-6" transform="translate(240 338) rotate(30)"><use href="#sheet"/></g>
+    <g id="paper-7" transform="translate(342 334) rotate(-26)"><use href="#sheet"/></g>
+    <g id="paper-8" transform="translate(205 372) rotate(12)"><use href="#sheet"/></g>
+    <g id="paper-9" transform="translate(290 378) rotate(-6)"><use href="#sheet"/></g>
+    <g id="paper-10" transform="translate(372 370) rotate(16)"><use href="#sheet"/></g>
+    <g id="paper-11" transform="translate(448 382) rotate(-14)"><use href="#sheet"/></g>
+    <g id="paper-12" transform="translate(352 148) rotate(18)"><use href="#sheet"/></g>
+    <g id="paper-13" transform="translate(96 150) rotate(-28)"><use href="#sheet"/></g>
+    <g id="paper-14" transform="translate(486 128) rotate(24)"><use href="#sheet"/></g>
+  </g>
+
+  <!-- the goldfish in its bowl, beside the pile -->
+  <g id="goldfish" transform="translate(590 334) scale(1.2)" stroke="#1E1B4B" stroke-linecap="round" stroke-linejoin="round" stroke-width="5">
+    <path id="bowl" d="M-36.5 -47.5A60 60 0 1 0 36.5 -47.5Z" fill="#FFFFFF"/>
+    <rect x="-44" y="-60" width="88" height="20" rx="10" fill="#FFFFFF"/>
+    <path id="water" d="M-48.3 -22.5Q-36.3 -30 -24 -22.5T0 -22.5T24 -22.5T48.3 -22.5A53.3 53.3 0 1 1 -48.3 -22.5Z" fill="#2DD4BF" stroke="none"/>
+    <path d="M33.8 33.8A40 40 0 0 0 42 2.5" fill="none" stroke="#FFFFFF" stroke-width="6" opacity="0.8"/>
+    <g id="fish" transform="translate(-2 6)" stroke-width="3">
+      <path id="tail" d="M12.5 11.3C22.5 -1.3 31.3 -8.8 38.8 -7.5C35 3.8 35 18.8 38.8 30C31.3 31.3 22.5 23.8 12.5 11.3Z" fill="#FB923C"/>
+      <path id="fin-top" d="M-15 -2C-10 -16 5 -17 11 -3Z" fill="#EA580C"/>
+      <ellipse cx="-5" cy="11.3" rx="25" ry="17.5" fill="#FB923C"/>
+      <path id="fin-side" d="M-1 12C5 7 13 9 16 16C10 19 3 18 -1 12Z" fill="#EA580C"/>
+      <g id="fish-eye"><circle cx="-15" cy="5" r="8.5" fill="#FFFFFF"/><circle cx="-16.5" cy="2.5" r="4.6" fill="#1E1B4B" stroke="none"/><circle cx="-14.8" cy="0.8" r="1.6" fill="#FFFFFF" stroke="none"/></g>
+      <circle id="fish-mouth" cx="-28" cy="15" r="2.6" fill="#EA580C" stroke-width="2"/>
+    </g>
+    <g id="bubbles" fill="#FFFFFF" stroke-width="3">
+      <circle id="bubble-1" cx="-28" cy="-74" r="5"/>
+      <circle id="bubble-2" cx="-18" cy="-94" r="7"/>
+      <circle id="bubble-3" cx="-32" cy="-118" r="4"/>
+    </g>
+  </g>
+
+  <!-- the one exact page, held out -->
+  <circle id="glow" cx="728" cy="170" r="96" fill="#FFFFFF" opacity="0.7"/>
+  <g id="sparkles">
+    <use id="sparkle-1" href="#spark" transform="translate(644 98)" fill="#2DD4BF"/>
+    <use id="sparkle-2" href="#spark" transform="translate(800 70) scale(0.8)" fill="#FB923C"/>
+    <use id="sparkle-3" href="#spark" transform="translate(670 280) scale(0.7)" fill="#FB923C"/>
+  </g>
+  <g id="page" transform="translate(728 170) rotate(-8)">
+    <rect x="-55" y="-68" width="110" height="136" rx="10" fill="#FFFFFF" stroke="#1E1B4B" stroke-width="7"/>
+    <g stroke="none">
+      <rect x="-40" y="-51" width="50" height="13" rx="6.5" fill="#C7D2FE"/>
+      <rect x="-12" y="-29" width="52" height="13" rx="6.5" fill="#A5B4FC"/>
+      <rect x="-40" y="17" width="44" height="13" rx="6.5" fill="#C7D2FE"/>
+      <rect x="-6" y="39" width="46" height="13" rx="6.5" fill="#A5B4FC"/>
+    </g>
+    <rect id="page-line" x="-42" y="-8" width="84" height="17" rx="8.5" fill="#2DD4BF" stroke="#1E1B4B" stroke-width="3.5"/>
+  </g>
+
+  <!-- the right: the elephant, calm, holding out the page with its trunk -->
+  <g id="elephant" transform="translate(925 175) scale(2.2)" stroke="#1E1B4B" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round">
+    <g id="legs">
+      <rect x="-46" y="70" width="19" height="34" rx="8" fill="#A5B4FC"/>
+      <rect x="27" y="70" width="19" height="34" rx="8" fill="#A5B4FC"/>
+      <rect x="-27" y="66" width="21" height="42" rx="9" fill="#C7D2FE"/>
+      <rect x="6" y="66" width="21" height="42" rx="9" fill="#C7D2FE"/>
+    </g>
+    <path id="body" d="M-38 16C-54 40 -54 84 -34 88H34C54 84 54 40 38 16Z" fill="#C7D2FE"/>
+    <g id="toes" fill="#FFFFFF" stroke-width="1.8">
+      <circle cx="-22" cy="104" r="2.6"/><circle cx="-16.5" cy="104.5" r="2.6"/><circle cx="-11" cy="104" r="2.6"/>
+      <circle cx="11" cy="104" r="2.6"/><circle cx="16.5" cy="104.5" r="2.6"/><circle cx="22" cy="104" r="2.6"/>
+    </g>
+    <g id="ear-left">
+      <path d="M-23 -20C-37 -40 -65 -32 -65 -4C-65 20 -45 31 -25 18Z" fill="#818CF8"/>
+      <path d="M-29 -13C-39 -25 -54 -20 -54 -3C-54 12 -42 18 -31 12Z" fill="#A5B4FC" stroke="none"/>
+    </g>
+    <g id="ear-right">
+      <path d="M23 -20C37 -40 65 -32 65 -4C65 20 45 31 25 18Z" fill="#818CF8"/>
+      <path d="M29 -13C39 -25 54 -20 54 -3C54 12 42 18 31 12Z" fill="#A5B4FC" stroke="none"/>
+    </g>
+    <ellipse id="head" rx="34" ry="29.5" fill="#C7D2FE"/>
+    <g id="tusks" fill="none">
+      <path d="M-9 22C-11 31 -17 36 -26 36M9 22C11 31 17 36 26 36" stroke-width="13.4"/>
+      <path d="M-9 22C-11 31 -17 36 -26 36M9 22C11 31 17 36 26 36" stroke="#FFFFFF" stroke-width="7"/>
+    </g>
+    <g id="trunk">
+      <path d="M-13 6C-13 8.1 -12.8 14.8 -12.9 18.7C-12.9 22.6 -13.1 26.2 -13.4 29.3C-13.8 32.4 -14.3 35.2 -15 37.5C-15.6 39.8 -16.4 41.6 -17.4 43.2C-18.4 44.9 -19.4 46.1 -21 47.4C-22.6 48.6 -24.8 49.9 -27.3 50.8C-29.7 51.7 -33 52.4 -35.8 52.7C-38.7 53 -41.7 52.9 -44.5 52.5C-47.3 52.1 -50.1 51.2 -52.6 50.1C-55.2 48.9 -57.6 47.4 -59.8 45.4C-62 43.4 -64 41.1 -65.7 38.3C-67.3 35.4 -69 29.9 -69.7 28.2A8.5 8.5 0 0 1 -86.3 31.8C-85.5 34.3 -83.5 42.3 -81.2 46.8C-79 51.2 -76 55.3 -72.7 58.7C-69.3 62.1 -65.4 65 -61.4 67.2C-57.4 69.4 -52.9 71.1 -48.4 72.1C-44 73.1 -39.2 73.6 -34.6 73.4C-30 73.3 -25.2 72.6 -20.7 71.2C-16.3 69.9 -11.9 68 -8.2 65.5C-4.5 63.1 -1.2 59.9 1.4 56.5C4 53.1 5.9 49.2 7.5 45.3C9 41.3 10 37.2 10.8 33C11.6 28.7 12 24.4 12.4 19.9C12.7 15.4 12.9 8.3 13 6Z" fill="#C7D2FE"/>
+      <ellipse cy="5" rx="17" ry="12" fill="#C7D2FE" stroke="none"/>
+      <path d="M-12.4 43.3Q-7.2 48.9 0.3 50.1M-15.7 48.1Q-12.3 54.8 -5.5 57.8M-20.3 52Q-19 59.1 -13.5 63.8" fill="none" stroke-width="2.2"/>
+    </g>
+    <g id="cheeks" fill="#FB923C" stroke="none" opacity="0.45">
+      <ellipse cx="-25" cy="9" rx="5.5" ry="3.2"/><ellipse cx="25" cy="9" rx="5.5" ry="3.2"/>
+    </g>
+    <path id="mouth" d="M14 15Q19 21 24 16" fill="none" stroke-width="2.4"/>
+    <path id="brows" d="M-24 -14Q-18 -18.5 -12 -15.5M12 -15.5Q18 -18.5 24 -14" fill="none" stroke-width="2.4"/>
+    <g id="eye-left" stroke="none">
+      <circle cx="-17.5" cy="-3" r="6.8" fill="#2DD4BF"/><circle cx="-19.8" cy="-1.7" r="4.1" fill="#1E1B4B"/><circle cx="-21.4" cy="-4.2" r="1.7" fill="#FFFFFF"/>
+    </g>
+    <g id="eye-right" stroke="none">
+      <circle cx="17.5" cy="-3" r="6.8" fill="#2DD4BF"/><circle cx="15.2" cy="-1.7" r="4.1" fill="#1E1B4B"/><circle cx="13.6" cy="-4.2" r="1.7" fill="#FFFFFF"/>
+    </g>
+  </g>
+</svg>
