@@ -61,7 +61,8 @@
     var mix = JSON.parse(JSON.stringify(data.defaults.mix));
     var spend = $("spend"), plan = $("plan"), sliders = $("sliders"), out = $("answer");
     spend.value = data.defaults.spend;
-    data.plans.forEach(function (p) { var o = el("option", null, p.label + " (" + money(p.usd) + ")"); o.value = p.usd; plan.appendChild(o); });
+    // (a list of plans to pick from, only where the page has one)
+    if (plan) { (data.plans || []).forEach(function (p) { var o = el("option", null, p.label + " (" + money(p.usd) + ")"); o.value = p.usd; plan.appendChild(o); }); }
     var inputs = {}, notes = {};
     data.kinds.forEach(function (k) {
       var row = el("div", "slider");
@@ -101,8 +102,8 @@
       out.appendChild(ul);
       if (r.left > 0) { out.appendChild(el("p", "small", "The " + Math.round(r.left) + "% of your work in kinds not measured yet is left out of the sum.")); }
     }
-    spend.addEventListener("input", function () { plan.value = ""; draw(); });
-    plan.addEventListener("change", function () { if (plan.value) { spend.value = plan.value; draw(); } });
+    spend.addEventListener("input", function () { if (plan) { plan.value = ""; } draw(); });
+    if (plan) { plan.addEventListener("change", function () { if (plan.value) { spend.value = plan.value; draw(); } }); }
     $("copy").addEventListener("click", function () {
       var t = $("install").textContent, done = function () { $("copy").textContent = "Copied"; setTimeout(function () { $("copy").textContent = "Copy"; }, 1500); };
       if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(t).then(done, function () { select(); }); } else { select(); }

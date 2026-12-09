@@ -751,6 +751,33 @@ def check_sessions_config(ctx):
     c.done()
 
 
+def check_helper_window(ctx):
+    # (1.3) `helper_window = N` in the store's config, off unless set: install (through its one
+    # question, in a terminal) writes fewer-worker's file with `autoCompactWindow: N`, the last of
+    # its front matter, and no other agent's; with no line the worker's file has none and is the
+    # same file less that line; a value it does not take writes none and is said once, in install's
+    # list of changes; `fewer off` takes the files out
+    worker = lambda c: open(os.path.join(c.agent_dir("FEWER_CLAUDE_DIR"), "agents", "fewer-worker.md")).read()
+    others = lambda c: [open(os.path.join(c.agent_dir("FEWER_CLAUDE_DIR"), "agents", n)).read() for n in ("fewer-lean.md", "fewer-lean-workflow.md")]
+    texts = dict()
+    for name, line in (("plain", b""), ("set", b"helper_window = 100000\n"), ("refused", b"helper_window = 99999\n")):
+        c = Case(ctx, "window-" + name)
+        c.put_config(b"dna = off\n" + line)
+        code, out, asked = c.tty(["install", "claude"], ["y"])
+        ok(code == 0 and asked == 1 and TENX_ON in out, "helper_window %s: exit %r, %d questions\n%s" % (name, code, asked, out))
+        texts[name] = (worker(c), others(c))
+        note = "`helper_window = 99999` is not a whole number of tokens of 100000 or more, so fewer-worker's file gets no compaction point (autoCompactWindow) of its own."
+        ok(flat(out).count(note) == (1 if name == "refused" else 0), "helper_window %s: the note said %d times:\n%s" % (name, flat(out).count(note), out))
+        if name == "set":
+            code, out, err = c.pipe(["off"])
+            ok(code == 0 and not os.path.exists(os.path.join(c.agent_dir("FEWER_CLAUDE_DIR"), "agents", "fewer-worker.md")), "helper_window: fewer off takes the files out: %r %r" % (code, err))
+        c.done()
+    plain, with_line, refused = texts["plain"][0], texts["set"][0], texts["refused"][0]
+    ok("autoCompactWindow" not in plain and refused == plain, "helper_window: no line without it or with a refused value:\n%s" % refused[:400])
+    ok("\nomitClaudeMd: true\nautoCompactWindow: 100000\n---\n" in with_line and with_line.replace("autoCompactWindow: 100000\n", "", 1) == plain, "helper_window: the worker's line:\n%s" % with_line[:400])
+    ok(texts["set"][1] == texts["plain"][1] and not any("autoCompactWindow" in t for t in texts["set"][1]), "helper_window: the other agents' files are as without it")
+
+
 def check_uninstall(ctx):
     c = Case(ctx, "uninstall")
     # not registered
@@ -2194,7 +2221,7 @@ def main():
     # WORK (safe_env.py)
     safe = safe_env.setup(work)
     ctx = Ctx(binary, work)
-    checks = [check_yes, check_no, check_dry_run, check_already, check_missing, check_claude_bin_required, check_editor_claude, check_not_terminal, check_exact_args, check_sessions_config, check_uninstall, check_savers, check_update_adds_new_rules, check_old_window, check_ahead_time, check_install_places, check_add_fails, check_misc, check_registered_command_serves, check_plugin, check_map, check_no_then_on, check_no_then_update, check_no_then_uninstall, check_old_records, check_no_after_on, check_no_then_registered, check_no_then_registered_without_claude, check_no_under_sudo, check_uninstall_deletes_the_store, check_brew_install, check_brew_update, check_brew_uninstall, check_brew_both_on_path, check_brew_not_otherwise, check_brew_over_one_line, check_brew_beside_one_line, check_install_sh_versioned_folder]
+    checks = [check_yes, check_no, check_dry_run, check_already, check_missing, check_claude_bin_required, check_editor_claude, check_not_terminal, check_exact_args, check_sessions_config, check_helper_window, check_uninstall, check_savers, check_update_adds_new_rules, check_old_window, check_ahead_time, check_install_places, check_add_fails, check_misc, check_registered_command_serves, check_plugin, check_map, check_no_then_on, check_no_then_update, check_no_then_uninstall, check_old_records, check_no_after_on, check_no_then_registered, check_no_then_registered_without_claude, check_no_under_sudo, check_uninstall_deletes_the_store, check_brew_install, check_brew_update, check_brew_uninstall, check_brew_both_on_path, check_brew_not_otherwise, check_brew_over_one_line, check_brew_beside_one_line, check_install_sh_versioned_folder]
     only = safe.caller.get("CHECK_ONLY")
     for c in checks:
         if only and only not in c.__name__:
