@@ -306,9 +306,9 @@ ENV.update(USERPROFILE=home, HOME=home, HOMEDRIVE=drive, HOMEPATH=rest, APPDATA=
            CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC="1", DISABLE_AUTOUPDATER="1", DISABLE_TELEMETRY="1", DISABLE_ERROR_REPORTING="1")
 
 
-def run_claude(args, timeout=300):
+def run_claude(args, timeout=300, **more):
     n = len(REQS)
-    r = subprocess.run([claude, *args], cwd=proj, env=ENV, stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout)
+    r = subprocess.run([claude, *args], cwd=proj, env=dict(ENV, **more), stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout)
     return r.returncode, r.stdout, r.stderr, len(REQS) - n
 
 
@@ -636,9 +636,11 @@ try:
 
     def powershell_call(command, *more):
         """One `claude -p` whose model calls the PowerShell tool once: whether the tool was offered,
-        the tools refused, the call's result."""
+        the tools refused, the call's result. (With Git Bash there, 2.1.332 offers its PowerShell
+        tool, a preview, when CLAUDE_CODE_USE_POWERSHELL_TOOL=1 or when Anthropic's flag for the
+        account says so, as it did in the benchmark's Windows runs; a made-up API has no flags)"""
         n = len(REQS)
-        code, out, err, _ = run_claude(["-p", PS_CALL + command, "--output-format", "json", "--setting-sources", "project,local", *more])
+        code, out, err, _ = run_claude(["-p", PS_CALL + command, "--output-format", "json", "--setting-sources", "project,local", *more], CLAUDE_CODE_USE_POWERSHELL_TOOL="1")
         try:
             res = json.loads(out)
         except ValueError:
