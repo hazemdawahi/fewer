@@ -377,10 +377,11 @@ export function register(on) {
   })
 
   // The small chat while work runs: the compacted chat, or the fresh one, told of the work Claude
-  // Code does not name there itself (busyLines), beside Fewer's card of where the chat was
+  // Code does not name there itself (busyLines), beside Fewer's card of where the chat was; not an
+  // agent's own compaction (agent_id) meanwhile: that work is the main chat's
   on('classic.SessionStart', async ($, e, next) => {
     const result = await next(e)
-    const lines = busyNow && e.source === (busyNow === 'compact' ? 'compact' : 'clear') ? busyLines(busyNow) : ''
+    const lines = !e.agent_id && busyNow && e.source === (busyNow === 'compact' ? 'compact' : 'clear') ? busyLines(busyNow) : ''
     if (!lines) return result
     return { ...result, additionalContext: [...(result?.additionalContext ?? []), lines] }
   })

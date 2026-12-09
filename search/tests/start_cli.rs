@@ -9,6 +9,9 @@
 //! - every line `fewer hook start` gives a new chat begins with words the check names as a
 //!   chat's own (its OWN), whatever the store holds: nothing, a run that fails, one that passes
 //!   again;
+//! - an agent's own compaction (a helper's or a workflow's agent: `agent_id` in the hook's input)
+//!   gets nothing from `fewer hook start` and `fewer hook precompact`; the main chat's compaction
+//!   gets the carry-over and the card as before, the same bytes when it was started with --agent;
 //! - the words the check looks for in a request are the ones fewer writes: the lean agent's
 //!   mark, the card's heading, read-ahead for a message and for a helper's job, the recipe, the
 //!   tool lines of a helper of Claude Code's own kind.
@@ -245,5 +248,37 @@ fn the_words_the_check_looks_for_are_the_ones_the_hooks_write() {
     for (name, words) in [("AHEAD", AHEAD), ("AHEAD_JOB", AHEAD_JOB), ("RECIPE", RECIPE), ("JOB_KEY", JOB_KEY), ("AGENT_LINES", AGENT_LINES)] {
         assert!(check.contains(&format!("\n{name} = \"{words}\"\n")), "{CHECK} does not look for {name} as fewer writes it: {words}");
     }
+    c.done();
+}
+
+#[test]
+fn an_agents_own_compaction_gets_nothing_of_the_main_chats() {
+    let c = Case::new("agent-compact");
+    // the main chat's file (the hook's transcript_path, for the main chat and its agents alike):
+    // the person's message and Claude's reply; and a run that fails, for the card
+    let said = "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"fix the rate in rate.py: it must be 8\"}}";
+    let reply = "{\"type\":\"assistant\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"Done: RATE is 8 in rate.py now.\"}]}}";
+    fs::write(c.base.join("chat.jsonl"), format!("{said}\n{reply}\n")).unwrap();
+    c.cmd(&["run", "--short", "--", "sh", "-c", "exit 3"], NOW).stdout(Stdio::null()).stderr(Stdio::null()).status().unwrap();
+    // (Claude Code 2.1.332's fields for an agent's hooks)
+    let agent = "\"agent_id\":\"a636423358c4c74e3\",\"agent_type\":\"fewer-worker\",\"prompt_id\":\"p1\"";
+    let compact = "\"hook_event_name\":\"SessionStart\",\"source\":\"compact\",\"model\":\"claude-opus-5-5\"";
+    // the main chat's compaction: the carry-over, then the card and the folder
+    let main = c.hook("start", compact);
+    let context = str_of(&main, "additionalContext");
+    assert!(context.starts_with("Carried over from the chat before this compaction: where the person was.") && context.contains("fix the rate in rate.py") && context.contains(&format!("\n{CARD}\n")) && context.contains("\nthis folder ("), "{context}");
+    // started with --agent (its agent_type given, no agent_id): the same bytes
+    assert_eq!(c.hook("start", &format!("{compact},\"agent_type\":\"fewer-lean\"")), main);
+    // an agent's own compaction: nothing at all
+    assert_eq!(c.hook("start", &format!("{compact},{agent}")), "");
+    // an agent at its start, were the hook run there (Claude Code runs SubagentStart instead): as
+    // the main chat's start
+    let startup = "\"hook_event_name\":\"SessionStart\",\"source\":\"startup\"";
+    assert_eq!(c.hook("start", &format!("{startup},{agent}")), c.hook("start", startup));
+    // the agent's PreCompact with the sessions saved: not the short summary's instructions (they
+    // promise the main chat's card), Claude Code's own summary
+    fs::create_dir_all(c.claude()).unwrap();
+    fs::write(c.base.join("store").join("config"), "sessions = on\n").unwrap();
+    assert_eq!(c.hook("precompact", &format!("\"hook_event_name\":\"PreCompact\",\"trigger\":\"auto\",\"custom_instructions\":\"\",{agent}")), "");
     c.done();
 }
