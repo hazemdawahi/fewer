@@ -87,7 +87,10 @@ class Round:
 
     @property
     def fewer(self):
-        return " ".join(str(self.setup[k]) for k in ("fewer_version", "fewer_commit") if self.setup.get(k)) or None
+        # (bench.py's own names in a run's setup.json: "fewer", what fewer --version said, and
+        # "commit"; the commit said short)
+        said = [str(self.setup.get("fewer") or ""), str(self.setup.get("commit") or "")[:7]]
+        return " ".join(s for s in said if s and s != "unknown") or None
 
 
 def scan(results):
@@ -502,7 +505,7 @@ def drawing(name, theme, x, y, size, logo=True):
     if os.path.exists(path):
         return inline(path, x, y, size)
     if name == "elephant" and logo:
-        # the logo's elephant (its mark: from the comment 'the mark' to the one for 'the name'), until the cartoon's is there
+        # the logo's mark, the elephant holding up the goldfish's bowl (from the comment 'the mark' to the one for 'the name'), until the cartoon's elephant is there
         t = slurp(os.path.join(ROOT, "assets", "logo-%s.svg" % theme))
         mark = t.split("<!-- the mark", 1)[1].split("-->", 1)[1].split("<!-- the name", 1)[0]
         return '<g transform="translate(%s %s) scale(%.4f)">%s</g>' % (x, y, size / 160.0, mark.strip()), size
@@ -739,16 +742,22 @@ def main(argv):
     for m in msgs:
         print(m)
     rel = lambda p: os.path.relpath(p, root)
+    site = os.path.join(root, "site", "build.py")
+    site_args = [sys.executable, site, "--results", results, "--root", root]
     if check:
         for p in differs:
             print("differs from the results: %s" % rel(p))
         print("green: every number and picture is what the results give" if not differs else "%d differ: run python3 bench/pictures.py" % len(differs))
-        return 1 if differs else 0
+        # (the website's data.json and generated parts too: stale when they differ from what the results give)
+        site_bad = False
+        if os.path.exists(site) and not differs:
+            print("site/build.py --check:")
+            site_bad = subprocess.call(site_args + ["--check"], cwd=root) != 0
+        return 1 if differs or site_bad else 0
     print("rewritten: %s" % (", ".join(rel(p) for p in differs) if differs else "nothing (all as the results give)"))
-    site = os.path.join(root, "site", "build.py")
     if os.path.exists(site):
         print("site/build.py:")
-        return subprocess.call([sys.executable, site], cwd=root)
+        return subprocess.call(site_args, cwd=root)
     return 0
 
 

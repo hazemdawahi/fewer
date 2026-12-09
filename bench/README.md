@@ -124,8 +124,17 @@ CLAUDE.md too, as Claude Code's own agents always do):
 python3 bench/bench.py run ~/fewer-bench-rules --tasks M1,M2 --setups claude,fewer,fewer-rules --claude-md
 ```
 
+To measure Claude Code as the VS Code extension and the Agent SDK run it (the message goes in as stream-json, and
+`fewer web` cannot run there, so Fewer's web answers in short apply), add `--sdk` (the workflow's `sdk: yes`): every
+setup starts that way, nothing else differs. Its runs need a folder of their own (setup.json: `sdk: true`).
+
 To measure Fewer's helpers and workflow agents on a cheaper model than the chat's, add the setup
 `fewer-helpers-haiku` beside `fewer-plugin`: the same with `helper_model = haiku` in Fewer's config.
+
+To measure Fewer's helpers and workflow agents compacted at a point of their own (Claude Code's
+`autoCompactWindow` in fewer-worker's file), add `fewer-window` beside `fewer-plugin` on M2, A1
+and A2: the same with `helper_window = 100000` in Fewer's config (it stops where the install does
+not write that line).
 
 To measure PICK (a helper that only reads gets, of its job's files, the lines with the job's terms),
 add `fewer-pick` beside `fewer-plugin`: the same with `pick = on` (it stops where `fewer` does not know that line).

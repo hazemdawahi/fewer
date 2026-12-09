@@ -895,6 +895,25 @@ test('fresh helpers: at most 4 a job; a stopped or failed helper, a fork and a h
   expect(calls.length).toBe(4)
 })
 
+test("fresh helpers: a workflow's agent is never stopped: its answer goes to the workflow's script, and Claude Code raises no report for it (2.1.332)", async ($, on) => {
+  mock.clock(on)
+  machine(on, { '/home/u/.fewer': '', '/home/u/.fewer/config': 'savers.on = 2026-12-04\nfresh_helpers = on\n' }, { HOME: '/home/u' })
+  chat(on)
+  const { calls, ran } = helpers(on, $, () => ({ size: 20000, text: 'DONE' }))
+  await start($)
+  // (as the probe of 12-09 saw it: a workflow's agent with the type its script gave, in the
+  // foreground, its run named; past 200K its tools still run)
+  const wf = await $.agent.spawn({ ...spawnOf('SK-JOB the workflow part', false, 'fewer-worker'), workflow: { runId: 'wf_1', agentIndex: 1 } } as any)
+  await helperStep($, wf.agentId, 300000)
+  expect(refused(await $.tool.call({ tool: 'Read', file_path: 'l01.py', agentId: wf.agentId } as any))).toBe(false)
+  // (a helper the Agent tool started, as long: stopped, as before)
+  const helper = await $.agent.spawn(spawnOf('SK-JOB the helper part', false, 'fewer-worker'))
+  await helperStep($, helper.agentId, 300000)
+  expect(refused(await $.tool.call({ tool: 'Bash', command: 'x', agentId: helper.agentId } as any))).toBe(true)
+  expect(ran).toEqual([`${wf.agentId}:Read`])
+  expect(calls.length).toBe(0)
+})
+
 test('fresh helpers: where the fresh helper cannot start, the main chat gets the note and why', async ($, on) => {
   mock.clock(on)
   machine(on, { '/home/u/.fewer': '', '/home/u/.fewer/config': 'savers.on = 2026-12-04\nfresh_helpers = on\n' }, { HOME: '/home/u' })
@@ -2310,6 +2329,17 @@ test("elephant memory: in a chat the API keeps (the newest piece only, as on the
   const off = network()
   const f = await sendThrough(held({ on: false }), off, piece(), { ...AGENT_HEADERS, 'anthropic-routing-hint': '[redacted]' })
   expect(off.got[0]).toBe(f.text)
+  // (message threads on, as Claude Code 2.1.332 marks the request of a chat it continues, its
+  // tools in: as it came, and why said once an agent, however large its newest piece)
+  const at = held({ notes: [], seen: new Set() })
+  for (const chars of [8000, 400000]) {
+    const t: any = { ...agentRequest(0), thread: { type: 'continue', previous_message_id: 'msg_1' } }
+    t.messages = [{ role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_01Old0001', content: 'f1 '.padEnd(chars, 'x'), cache_control: { type: 'ephemeral' } }] }]
+    const tn = network()
+    const tt = await sendThrough(at, tn, t)
+    expect(tn.got).toEqual([tt.text])
+  }
+  expect(at.notes.filter((n: string) => n.includes('nothing added: message threads on')).length).toBe(1)
 })
 
 test("a request's shape: where it goes, the model, its messages and tools, its header names, never a header value or the query", () => {

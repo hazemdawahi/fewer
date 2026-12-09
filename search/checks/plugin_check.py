@@ -76,7 +76,12 @@ stand-in on PATH, which prints a stand-in install script (or fails as curl does 
   background when it is 10 minutes old or more and does not wait for it (held up on purpose
   here), and starts none within 10 minutes; without the plugin it starts none; `fewer on` makes it
   due again, `fewer off` empties it, also while a count started before it still runs, and
-  `fewer memory clear` deletes it.
+  `fewer memory clear` deletes it;
+- an agent's own compaction point (1.3), with `claude -p`: with `helper_window = 100000` in
+  Fewer's config, `fewer on` writes `autoCompactWindow: 100000` into fewer-worker's file, and an
+  agent of that type (the Agent tool's helper; a workflow's agent with agentType 'fewer-worker')
+  that reads 40 files one a step is compacted near that point, never reads 100,000 tokens in a
+  request, and finishes its job right; without the line the helper is never compacted.
 It prints the Claude Code version it ran.
 """
 import calendar, fcntl, http.server, importlib.util, json, os, queue, re, shlex, shutil, ssl, subprocess, sys, threading, time
@@ -178,6 +183,53 @@ def compact_reply(req, last):
     return None
 
 
+# (an agent's own compaction point, 1.3: the made-up model of the chats that say WINDOW_MARK. The
+# main chat starts one agent with WINDOW_JOB, through the Agent tool or a workflow (agentType
+# 'fewer-worker'); the agent reads the WINDOW_FILES files one a step, each holding its key, and
+# then reports the keys its chat holds; a compaction's own request gets a summary that carries
+# the job and the keys the chat holds, as a model's would. Each reply reads what its request
+# holds, a token for each 4 characters. What each request was: WINDOW_SEEN)
+WINDOW_MARK = "PLUGIN-CHECK-WINDOW"
+WINDOW_JOB = WINDOW_MARK + "-JOB read the window files one at a time, in order, and report the KEY line of each"
+WINDOW_FILES = 40
+WINDOW_SEEN = []
+
+
+def window_key(n):
+    return "WKEY-%02d=w%02dx" % (n, n)
+
+
+def window_reply(req, agent, size):
+    """The made-up model's reply to a request of WINDOW_MARK's chats: (block, stop, usage)."""
+    t = json.dumps(req.get("messages"))
+    users = [m for m in req.get("messages") or [] if m.get("role") == "user"]
+    last = json.dumps(users[-1].get("content")) if users else ""
+    names = [x.get("name") for x in req.get("tools") or []]
+    usage = dict(input_tokens=1, cache_creation_input_tokens=1000, cache_read_input_tokens=max(0, size // 4 - 1001), output_tokens=1)
+    compact = "create a detailed summary" in last
+    WINDOW_SEEN.append(dict(agent=agent, compact=compact, tokens=size // 4, has_report="WINDOW-REPORT " + window_key(1) in t))
+    if compact:
+        keys = " ".join(sorted(set(re.findall(r"WKEY-\d\d=w\d\dx", t))))
+        return dict(type="text", text="<summary>Primary request: %s. Found so far: %s</summary>" % (WINDOW_JOB if WINDOW_JOB in t else "none seen", keys)), "end_turn", usage
+    if agent:
+        if WINDOW_JOB not in t:
+            return dict(type="text", text="WINDOW-LOST"), "end_turn", usage
+        for n in range(1, WINDOW_FILES + 1):
+            if window_key(n) not in t:
+                WINDOW_SEEN[-1]["read"] = n
+                tid = "toolu_01WindowCheck%s%04d" % (agent[:8].ljust(8, "x"), len(WINDOW_SEEN))
+                return dict(type="tool_use", id=tid, name="Read", input=dict(file_path=os.path.join(proj, "window%02d.txt" % n))), "tool_use", usage
+        return dict(type="text", text="WINDOW-REPORT " + " ".join(window_key(n) for n in range(1, WINDOW_FILES + 1))), "end_turn", usage
+    if any(m.get("role") == "assistant" for m in req.get("messages") or []):
+        return dict(type="text", text="ok"), "end_turn", dict(input_tokens=1, output_tokens=1)
+    if "WINDOW-WF" in t and "Workflow" in names:
+        script = "export const meta = { name: 'window', description: 'an agent of the type' }\nconst r = await agent(%s, { agentType: 'fewer-worker', label: 'one' })\nreturn r\n" % json.dumps(WINDOW_JOB)
+        return dict(type="tool_use", id="toolu_01WindowCheckWorkflowCall001", name="Workflow", input=dict(script=script)), "tool_use", dict(input_tokens=1, output_tokens=1)
+    if "WINDOW-AGENT" in t and "Agent" in names:
+        return dict(type="tool_use", id="toolu_01WindowCheckAgentCall00001", name="Agent", input=dict(description="a long job", prompt=WINDOW_JOB, subagent_type="fewer-worker")), "tool_use", dict(input_tokens=1, output_tokens=1)
+    return dict(type="text", text="ok"), "end_turn", dict(input_tokens=1, output_tokens=1)
+
+
 # (the made-up commands the API has asked for, each once: ("wait" or "hold", the gate's name))
 BG_SENT = set()
 # (the small chat while work runs: its chat's mark, and the mark of the summary the made-up API
@@ -235,6 +287,16 @@ class Api(http.server.BaseHTTPRequestHandler):
         REQS.append(req)
         COMPACT_SENT.append((self.headers.get("x-claude-code-agent-id"), req, len(body), compact_tools_text(body, req.get("tools"))))
         model = req.get("model", "m")
+        # (an agent's own compaction point: its chats answered by window_reply alone, each reply
+        # with an id of its own, as the API gives them: Claude Code takes replies with one id for
+        # parts of one reply, and then never compacted an agent in this check)
+        if WINDOW_MARK in body and req.get("messages"):
+            block, stop, usage = window_reply(req, self.headers.get("x-claude-code-agent-id"), len(body))
+            mid = "msg_01WindowCheck%06d" % len(WINDOW_SEEN)
+            if req.get("stream"):
+                return self.answer(200, "text/event-stream", sse(model, block, stop, usage).replace(b'"id": "msg_plugin"', ('"id": "%s"' % mid).encode()))
+            msg = dict(id=mid, type="message", role="assistant", model=model, content=[block], stop_reason=stop, stop_sequence=None, usage=usage)
+            return self.answer(200, "application/json", json.dumps(msg).encode())
         usage = usage_of(req)
         said = [json.dumps(m.get("content")) for m in req.get("messages") or [] if m.get("role") == "user"] or [""]
         last = said[-1]
@@ -1338,6 +1400,54 @@ code, out, err = fewer("tokens")
 ok(code == 0 and (line_now() or {}).get("text") == "", "fewer tokens while Fewer is off: no line: %r" % line_now())
 code, out, err = fewer("memory", "clear", "--yes")
 ok(code == 0 and not os.path.exists(LINE), "fewer memory clear deletes the line too: %d %r" % (code, out[-400:]))
+
+# ---------------------------------------------------------------------------- an agent's own compaction point
+# (1.3) `helper_window = 100000` in Fewer's config: `fewer on` writes `autoCompactWindow: 100000`
+# into fewer-worker's file, and Claude Code compacts an agent of that type near that point (100K
+# less its 20K reserve): the Agent tool's helper, and a workflow's agent started with agentType
+# 'fewer-worker'. Each reads 40 files of about 4,700 tokens, one a step, message threads off
+# (every request holds the whole chat): each is compacted, no request of it reaches 100,000
+# tokens, and it finishes its job right (every file read once, in order, the report with every
+# key reaches the main chat). Without the line the same helper is never compacted (it reads
+# about 190,000 tokens a request at the end). Fewer's handoff is off here (handoff_at = off): the
+# window alone is checked.
+for n in range(1, WINDOW_FILES + 1):
+    with open(os.path.join(proj, "window%02d.txt" % n), "w") as f:
+        f.write(window_key(n) + "\n" + "".join("window file %02d line %03d: %s\n" % (n, j, "words " * 10) for j in range(200)) + window_key(n) + "\n")
+wstore, wclaude = os.path.join(WORK, "window-store"), os.path.join(WORK, "window-claude")
+os.makedirs(wstore)
+os.makedirs(wclaude)
+wenv = safe.env(FEWER_HOME=wstore, FEWER_CLAUDE_DIR=wclaude)
+
+
+def window_run(ask, line):
+    """Fewer on with `line` in its config, then one `claude -p` of WINDOW_MARK's chats: (exit of
+    fewer on, the worker's front matter, the run's exit, the agent's requests, the main chat's)."""
+    with open(os.path.join(wstore, "config"), "w") as f:
+        f.write("dna = off\nsessions = off\nhandoff_at = off\n" + line)
+    on_code, _, on_err = fewer("on", env=wenv)
+    wp = os.path.join(wclaude, "agents", "fewer-worker.md")
+    front = open(wp).read().split("---\n")[1] if os.path.exists(wp) else on_err[-300:]
+    n = len(WINDOW_SEEN)
+    code, out, err, _ = run_claude(["-p", ask, "--output-format", "json", "--allowedTools", "Workflow", "Bash", "Read", "Edit", "Agent"] + PLUG,
+                                   env=cenv(CLAUDE_CONFIG_DIR=wclaude, FEWER_HOME=wstore, CLAUDE_CODE_TETHER_LIVE="0", CLAUDE_CODE_DISABLE_WORKFLOWS="0"), timeout=300)
+    seen = WINDOW_SEEN[n:]
+    return on_code, front, code, [s for s in seen if s["agent"]], [s for s in seen if not s["agent"]]
+
+
+for how, ask in (("the Agent tool's helper", "WINDOW-AGENT " + WINDOW_MARK + " have a helper do the job"), ("a workflow's agent (agentType 'fewer-worker')", "WINDOW-WF " + WINDOW_MARK + " run the workflow")):
+    on_code, front, code, agent, main = window_run(ask, "helper_window = 100000\n")
+    steps = [s for s in agent if not s["compact"]]
+    compactions = [i for i, s in enumerate(agent) if s["compact"]]
+    reads = [s["read"] for s in agent if "read" in s]
+    ok(on_code == 0 and front.endswith("omitClaudeMd: true\nautoCompactWindow: 100000\n"), "an agent's compaction point: fewer on writes the worker's line: %d %r" % (on_code, front))
+    ok(code == 0 and len(compactions) >= 2 and all(60000 < agent[i - 1]["tokens"] < 100000 for i in compactions if i > 0), "an agent's compaction point, %s: compacted near 100K (exit %d; its compactions after requests of %s tokens)" % (how, code, [agent[i - 1]["tokens"] for i in compactions if i > 0]))
+    ok(steps and max(s["tokens"] for s in steps) < 100000, "an agent's compaction point, %s: no request of it reaches 100,000 tokens (the largest %d)" % (how, max([s["tokens"] for s in steps] or [0])))
+    ok(reads == list(range(1, WINDOW_FILES + 1)) and any(s["has_report"] for s in main), "an agent's compaction point, %s: finishes its job right: each file read once, in order (%s), the report with every key in the main chat (%s)" % (how, reads, any(s["has_report"] for s in main)))
+    print("an agent's compaction point, %s: %d requests of the agent, %d compactions, the largest %d tokens" % (how, len(steps), len(compactions), max([s["tokens"] for s in steps] or [0])))
+on_code, front, code, agent, main = window_run("WINDOW-AGENT " + WINDOW_MARK + " have a helper do the job", "")
+ok(on_code == 0 and "autoCompactWindow" not in front and code == 0 and not any(s["compact"] for s in agent) and max([s["tokens"] for s in agent] or [0]) > 150000 and any(s["has_report"] for s in main),
+   "an agent's compaction point: without the line no line, and the helper is never compacted (the largest request %d tokens)" % max([s["tokens"] for s in agent] or [0]))
 
 srv.shutdown()
 print("plugin_check: Claude Code %s; claude plugin test: %s; the plugin directory's profile: %s" % (version, tests, directory))
