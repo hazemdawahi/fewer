@@ -1325,6 +1325,7 @@ test('the smaller main chat with helpers together: each report is cut by itself,
 // fails; a monitor's task is its description, a workflow's its name. And a task's notification
 // as Claude Code writes it into the chat (no `how`: a monitor's line, the task still runs)
 function work(on: any) {
+  on('classic.Stop', () => ({}))
   on('tool.call', ($: unknown, e: any) => {
     if (e.tool === 'TaskStop') return { result: { message: 'stopped', task_id: e.task_id, task_type: 'local_bash' } }
     if (e.tool === 'Monitor') return { result: { taskId: e.description, timeoutMs: e.timeout_ms } }
@@ -1414,6 +1415,241 @@ test('the history librarian waits for background work too, and cuts once it has 
   await longChat($, 90000)
   for (let i = 0; i < 4 && commands.length < 1; i++) await clock.advance(250)
   expect(commands).toEqual(['compact'])
+})
+
+// Claude Code's own list of the work in flight at an end of a reply (the Stop event's
+// background_tasks), as 2.1.332 gives it
+const IN_FLIGHT = (...tasks: [string, string, string][]) => ({ stop_hook_active: false, background_tasks: tasks.map(([id, type, description]) => ({ id, type, status: 'running', description })), session_crons: [] })
+
+test('autoclear: a notification that says stopped ends its task, as completed, failed and killed do', async ($, on) => {
+  const clock = mock.clock(on)
+  machine(on, { '/home/u/.fewer': '', '/home/u/.fewer/config': 'savers.on = 2026-12-04\n' }, { HOME: '/home/u' })
+  chat(on)
+  const { commands } = engine(on)
+  work(on)
+  await start($)
+  await $.tool.call({ tool: 'Workflow', name: 'w1' } as any)
+  await longChat($, 200000)
+  expect((await $.prompt.submit({ text: LONG_ASK, ...TYPED })).drop).toBeUndefined()
+  await $.prompt.submit({ text: NOTICE('w1', 'stopped'), ...NOTIFIED } as any)
+  expect((await $.prompt.submit({ text: LONG_ASK, ...TYPED })).drop).toContain('Fewer:')
+  for (let i = 0; i < 4 && commands.length < 1; i++) await clock.advance(250)
+  expect(commands).toEqual(['clear'])
+})
+
+test("autoclear: work Claude Code no longer lists at a reply's end has ended (a monitor at its time limit, a workflow or a helper with no notification, work with no task named); a helper's Stop, or one with no list, changes nothing", async ($, on) => {
+  const clock = mock.clock(on)
+  machine(on, { '/home/u/.fewer': '', '/home/u/.fewer/config': 'savers.on = 2026-12-04\n' }, { HOME: '/home/u' })
+  chat(on)
+  const { commands } = engine(on)
+  work(on)
+  on('agent.spawn', () => ({ model: 'claude-opus-5-5', agentId: 'a1' }))
+  await start($)
+  await $.tool.call({ tool: 'Monitor', description: 'm1', timeout_ms: 4000, command: 'tail -f build.log' } as any)
+  await $.tool.call({ tool: 'Workflow', name: 'w1' } as any)
+  await $.tool.call({ tool: 'Bash', command: 'make serve', run_in_background: true } as any)
+  await $.agent.spawn(spawnOf('SK-JOB background'))
+  const stays = async () => (await $.prompt.submit({ text: LONG_ASK, ...TYPED })).drop === undefined
+  await $.classic.Stop(IN_FLIGHT(['m1', 'monitor', 'm1'], ['w1', 'workflow', 'w1'], ['bs', 'shell', 'make serve'], ['a1', 'subagent', 'SK-JOB']))
+  await longChat($, 200000)
+  expect(await stays()).toBe(true)
+  // (the monitor reached its time limit: no notification; the rest still runs)
+  await $.classic.Stop(IN_FLIGHT(['w1', 'workflow', 'w1'], ['bs', 'shell', 'make serve'], ['a1', 'subagent', 'SK-JOB']))
+  await longChat($, 200000)
+  expect(await stays()).toBe(true)
+  // (a helper's own Stop, and one with no list, as an older Claude Code raises it: nothing ends)
+  await $.classic.Stop({ ...IN_FLIGHT(), agent_id: 'a1', agent_type: 'general-purpose' })
+  await $.classic.Stop({ stop_hook_active: false })
+  await longChat($, 200000)
+  expect(await stays()).toBe(true)
+  // (the workflow and the helper ended with no notification; the command with no task named still runs)
+  await $.classic.Stop(IN_FLIGHT(['bs', 'shell', 'make serve']))
+  await longChat($, 200000)
+  expect(await stays()).toBe(true)
+  expect(commands).toEqual([])
+  // (nothing in flight)
+  await $.classic.Stop(IN_FLIGHT())
+  await longChat($, 200000)
+  expect((await $.prompt.submit({ text: LONG_ASK, ...TYPED })).drop).toContain('Fewer:')
+  for (let i = 0; i < 4 && commands.length < 1; i++) await clock.advance(250)
+  expect(commands).toEqual(['clear'])
+})
+
+// The small chat while work runs (1.3; `busy = compact` or `busy = fresh`). Claude Code beneath
+// the plugin: each command recorded; /compact runs until the test has raised its compaction
+// (`compacting`: Claude Code's own summary, beneath the plugin's hook, and the compacted chat's
+// start, Fewer's card beneath as Fewer's start hook gives it), whose context is kept in `told`;
+// /clear the same way (`clearing`: the chat's end and the fresh one's start); the plugin's log
+function busy(on: any, $: any, clock: any) {
+  const commands: string[] = []
+  const told: string[][] = []
+  const written: Record<string, string> = {}
+  let release = () => {}
+  on('prompt.submit', ($x: unknown, e: any) => ({ text: e.text, origin: e.origin }))
+  on('session.compact', () => ({ messages: [{ role: 'user', text: 'summary', toolUses: [] }] }))
+  on('classic.SessionStart', ($x: unknown, e: any) => ({ additionalContext: [`Carried over from the chat before this ${e.source === 'compact' ? 'compaction' : '/clear'}: where the person was.`] }))
+  on('fs.write', ($x: unknown, e: any) => {
+    written[e.path] = e.text
+    return { value: undefined }
+  })
+  on('command.run', async ($x: unknown, e: any) => {
+    commands.push(e.command)
+    if (e.command === 'compact' || e.command === 'clear') await new Promise<void>((r) => (release = r))
+    return { text: '' }
+  })
+  const compacting = async () => {
+    const summary = await $.session.compact({ trigger: 'manual', messages: history(2) })
+    told.push((await $.classic.SessionStart({ source: 'compact' })).additionalContext)
+    release()
+    await clock.advance(1)
+    return summary
+  }
+  const clearing = async () => {
+    await $.session.end({ reason: 'clear', sessionId: 's1' })
+    told.push((await $.classic.SessionStart({ source: 'clear' })).additionalContext)
+    release()
+    await clock.advance(1)
+  }
+  const log = () => JSON.parse(written['/home/u/.fewer/plugin-log.json'] ?? '[]').map((n: { what: string }) => n.what).filter((w: string) => w.startsWith('busy '))
+  return { commands, told, compacting, clearing, log }
+}
+
+test("the small chat while work runs (busy = compact): from 150K a reply while work runs, Claude Code's own /compact once the reply has ended, its workflows named; none under it, none with no work, none with no line; the next once the chat was under it again", async ($, on) => {
+  const clock = mock.clock(on)
+  const files: Files = { '/home/u/.fewer': '', '/home/u/.fewer/config': 'savers.on = 2026-12-04\n' }
+  machine(on, files, { HOME: '/home/u' })
+  chat(on)
+  work(on)
+  const b = busy(on, $, clock)
+  await start($)
+  const ended = async (tokens: number) => {
+    await longChat($, tokens)
+    for (let i = 0; i < 4; i++) await clock.advance(250)
+  }
+  await $.tool.call({ tool: 'Bash', command: 'make all # b1', run_in_background: true } as any)
+  await $.tool.call({ tool: 'Workflow', name: 'w1' } as any)
+  await $.classic.Stop(IN_FLIGHT(['b1', 'shell', 'make all'], ['w1', 'workflow', 'review the ledgers']))
+  // (no line: nothing new, whatever the size)
+  await ended(400000)
+  expect(b.commands).toEqual([])
+  expect((await $.prompt.submit({ text: LONG_ASK, ...TYPED })).drop).toBeUndefined()
+  files['/home/u/.fewer/config'] += 'busy = compact\n'
+  await ended(149999)
+  expect(b.commands).toEqual([])
+  await ended(150000)
+  expect(b.commands).toEqual(['compact'])
+  // (Claude Code's own summary; the compacted chat told of the workflow, beside Fewer's card: the
+  // command Claude Code names there itself)
+  expect((await b.compacting()).messages[0].text).toBe('summary')
+  expect(b.told[0][0]).toBe('Carried over from the chat before this compaction: where the person was.')
+  expect(b.told[0][1]).toBe('Fewer: this work, started before the compaction, still runs in the background: it reports with a task notification when it ends, and TaskStop stops it by its id.\n- workflow w1: review the ledgers')
+  expect(b.told[0].length).toBe(2)
+  // (its sizes in the plugin's log at the next reply's end, numbers only; still past 150K: the next
+  // waits until the chat was under it)
+  await ended(160000)
+  expect(b.log()).toEqual(['busy compact: 150000 tokens a reply before, 160000 after'])
+  expect(b.commands).toEqual(['compact'])
+  await ended(20000)
+  await ended(150000)
+  expect(b.commands).toEqual(['compact', 'compact'])
+  await b.compacting()
+  // (a compaction of no one's: Claude Code's /compact, or its own near the window's end, is told nothing)
+  await $.session.compact({ trigger: 'auto', messages: history(2) })
+  expect((await $.classic.SessionStart({ source: 'compact' })).additionalContext).toEqual(['Carried over from the chat before this compaction: where the person was.'])
+  // (the work ended: no compaction, and the next message goes to a fresh chat as any other)
+  await $.prompt.submit({ text: NOTICE('b1', 'completed'), ...NOTIFIED } as any)
+  await $.classic.Stop(IN_FLIGHT())
+  await ended(20000)
+  await ended(400000)
+  expect(b.commands).toEqual(['compact', 'compact'])
+  expect((await $.prompt.submit({ text: LONG_ASK, ...TYPED })).drop).toContain('Fewer:')
+  for (let i = 0; i < 4 && b.commands.length < 3; i++) await clock.advance(250)
+  expect(b.commands).toEqual(['compact', 'compact', 'clear'])
+  await b.clearing()
+  expect(b.told[2]).toEqual(['Carried over from the chat before this /clear: where the person was.'])
+})
+
+test('busy = compact: none in a helper, none with a notification come in the same moment (the next reply tries again), none with a message held for a fresh chat; busy_at read, and refused out of bounds', async ($, on) => {
+  const clock = mock.clock(on)
+  const files: Files = { '/home/u/.fewer': '', '/home/u/.fewer/config': 'savers.on = 2026-12-04\nbusy = compact\nbusy_at = 100000 # mine\n' }
+  machine(on, files, { HOME: '/home/u' })
+  chat(on)
+  work(on)
+  const b = busy(on, $, clock)
+  await start($)
+  await $.tool.call({ tool: 'Monitor', description: 'm1', timeout_ms: 300000, command: 'tail -f build.log' } as any)
+  // (a helper's turn: never)
+  await replied($, 99999)
+  await $.turn.complete({ turnId: 't', answer: 'ok', durationMs: 5, isAborted: false, usage: usage(99999) })
+  await $.turn.complete({ turnId: 'h', agentId: 'a1', answer: 'ok', durationMs: 5, isAborted: false, usage: usage(500000) })
+  for (let i = 0; i < 4; i++) await clock.advance(250)
+  expect(b.commands).toEqual([])
+  // (a monitor's line came as the reply ended: none; its own reply's end tries again)
+  await longChat($, 100000)
+  await $.prompt.submit({ text: NOTICE('m1'), ...NOTIFIED } as any)
+  for (let i = 0; i < 4; i++) await clock.advance(250)
+  expect(b.commands).toEqual([])
+  await longChat($, 100000)
+  for (let i = 0; i < 4; i++) await clock.advance(250)
+  expect(b.commands).toEqual(['compact'])
+  await b.compacting()
+  // (busy_at out of bounds, or not a whole number: 150K)
+  for (const at of ['49999', '900001', '1e5', '120K']) {
+    files['/home/u/.fewer/config'] = `savers.on = 2026-12-04\nbusy = compact\nbusy_at = ${at}\n`
+    await longChat($, 20000)
+    await longChat($, 149999)
+    for (let i = 0; i < 4; i++) await clock.advance(250)
+    expect(b.commands).toEqual(['compact'])
+  }
+  await longChat($, 150000)
+  for (let i = 0; i < 4; i++) await clock.advance(250)
+  expect(b.commands).toEqual(['compact', 'compact'])
+  await b.compacting()
+  // (Fewer turned off: none)
+  files['/home/u/.fewer/config'] = 'savers.off = 2026-12-05\nbusy = compact\n'
+  await longChat($, 20000)
+  await longChat($, 400000)
+  for (let i = 0; i < 4; i++) await clock.advance(250)
+  expect(b.commands).toEqual(['compact', 'compact'])
+})
+
+test('busy = fresh: from 150K a reply while work runs, the next message goes to a fresh chat, told of each task still running; the work stays noted there until it ends', async ($, on) => {
+  const clock = mock.clock(on)
+  const files: Files = { '/home/u/.fewer': '', '/home/u/.fewer/config': 'savers.on = 2026-12-04\nbusy = fresh\n' }
+  machine(on, files, { HOME: '/home/u' })
+  chat(on)
+  work(on)
+  const b = busy(on, $, clock)
+  await start($)
+  await $.tool.call({ tool: 'Bash', command: 'make all # b1', run_in_background: true } as any)
+  await $.tool.call({ tool: 'Monitor', description: 'm1', timeout_ms: 300000, command: 'tail -f build.log' } as any)
+  await $.classic.Stop(IN_FLIGHT(['b1', 'shell', 'make all'], ['m1', 'monitor', 'watch the build log']))
+  // (under 150K while work runs: it stays; no compaction with this line)
+  await longChat($, 149999)
+  for (let i = 0; i < 4; i++) await clock.advance(250)
+  expect((await $.prompt.submit({ text: LONG_ASK, ...TYPED })).drop).toBeUndefined()
+  await longChat($, 150000)
+  expect((await $.prompt.submit({ text: LONG_ASK, ...TYPED })).drop).toContain('Fewer:')
+  for (let i = 0; i < 4 && b.commands.length < 1; i++) await clock.advance(250)
+  expect(b.commands).toEqual(['clear'])
+  await b.clearing()
+  expect(b.told[0]).toEqual([
+    'Carried over from the chat before this /clear: where the person was.',
+    'Fewer: this fresh chat goes on from a longer one, whose work still runs in the background: each task reports here with a task notification when it ends, and TaskStop stops it by its id.\n- shell b1: make all\n- monitor m1: watch the build log',
+  ])
+  // (the work still runs in the fresh chat: from 80K its next message stays, until the work ends)
+  await longChat($, 90000)
+  expect(b.log()).toEqual(['busy fresh: 150000 tokens a reply before, 90000 after'])
+  expect((await $.prompt.submit({ text: LONG_ASK, ...TYPED })).drop).toBeUndefined()
+  await $.prompt.submit({ text: NOTICE('b1', 'completed'), ...NOTIFIED } as any)
+  await $.tool.call({ tool: 'TaskStop', task_id: 'm1' } as any)
+  await longChat($, 90000)
+  expect((await $.prompt.submit({ text: LONG_ASK, ...TYPED })).drop).toContain('Fewer:')
+  for (let i = 0; i < 4 && b.commands.length < 2; i++) await clock.advance(250)
+  expect(b.commands).toEqual(['clear', 'clear'])
+  await b.clearing()
+  // (with nothing running, the fresh chat is told nothing more)
+  expect(b.told[1]).toEqual(['Carried over from the chat before this /clear: where the person was.'])
 })
 
 // Fewer's own slash commands (1.3). Claude Code beneath the plugin: the commands' own run, as

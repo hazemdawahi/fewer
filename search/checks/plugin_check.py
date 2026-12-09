@@ -28,7 +28,15 @@ stand-in on PATH, which prints a stand-in install script (or fails as curl does 
   that re-reads 90,000 tokens a reply: while a command its reply started in the background runs,
   the next message stays in the chat; once the command has ended and Claude Code's notification
   of it is in the chat, the next message goes to a fresh chat (its request holds nothing of the
-  chat before); the same when the command ended while Claude was still working;
+  chat before); the same when the command ended while Claude was still working; and once a
+  monitor was stopped at its time limit, of which no notification comes (Claude Code no longer
+  lists it at the next reply's end);
+- the small chat while work runs (1.3), in such a session with `busy = compact`: a reply that read
+  160,000 tokens started a command in the background, and right after it the plugin's /compact
+  compacts the chat (Claude Code's own summary, the made-up API's); the command goes on, its
+  notification comes into the compacted chat, which answers it, and that request holds nothing of
+  the long prompt before (its messages under a quarter of the characters); the plugin's log has
+  the sizes before and after, numbers only;
 - web answers in short (1.3), in such a session, where `fewer web` reads nothing and Claude uses
   WebFetch: the made-up API's reply asks for a WebFetch of a page that a made-up https server on
   127.0.0.1 serves (its certificate made here with openssl and trusted through
@@ -172,6 +180,10 @@ def compact_reply(req, last):
 
 # (the made-up commands the API has asked for, each once: ("wait" or "hold", the gate's name))
 BG_SENT = set()
+# (the small chat while work runs: its chat's mark, and the mark of the summary the made-up API
+# gives Claude Code's compaction there)
+BUSY_MARK = "PLUGIN-CHECK-BUSY"
+BUSY_SUMMARY = "PLUGIN-CHECK-BUSY-SUMMARY"
 # (web answers in short: the made-up page, a long one with one line that answers WEB_ASK; its
 # address once its server runs; each time it was fetched)
 WEB_LIMIT = "The zebra limit is 42 stripes per request."
@@ -268,6 +280,28 @@ class Api(http.server.BaseHTTPRequestHandler):
                 hold = "touch '%s'; sleep 5; echo held" % os.path.join(WORK, gate)
                 block = dict(type="tool_use", id="toolu_01BgCheckHoldsCall%07d" % len(REQS), name="Bash", input=dict(command=hold, description="hold the turn"))
                 stop = "tool_use"
+        # (BG-MONITOR in the chat: the reply loads the Monitor tool, then starts a monitor that
+        # runs until its time limit, 1 second, once)
+        if any("BG-MONITOR" in t for t in said) and req.get("tools") and "monitor" not in BG_SENT:
+            if "Monitor" in [t.get("name") for t in req.get("tools") or []]:
+                BG_SENT.add("monitor")
+                block = dict(type="tool_use", id="toolu_01BgCheckMonitorCall%07d" % len(REQS), name="Monitor", input=dict(description="watch until the time limit", command="while true; do sleep 1; done", timeout_ms=1000))
+                stop = "tool_use"
+            elif "load" not in BG_SENT:
+                BG_SENT.add("load")
+                block = dict(type="tool_use", id="toolu_01BgCheckLoadsMonitor%07d" % len(REQS), name="ToolSearch", input=dict(query="select:Monitor", max_results=1))
+                stop = "tool_use"
+        # (the small chat while work runs: in its chat, Claude Code's own compaction asks for a
+        # summary, given with its mark; a notification of a task is answered with the task's id; a
+        # request after the compaction reads what its characters make, a token for each 4)
+        if BUSY_MARK in json.dumps(req.get("messages")):
+            if "create a detailed summary" in last:
+                block, stop = dict(type="text", text="<summary>%s: the person asked for a command in the background.</summary>" % BUSY_SUMMARY), "end_turn"
+            elif "<task-notification>" in last:
+                tid = re.search(r"<task-id>([^<]*)</task-id>", last)
+                block, stop = dict(type="text", text="BUSY-NOTICE-ANSWER %s" % (tid.group(1) if tid else "?")), "end_turn"
+            if BUSY_SUMMARY in " ".join(said):
+                usage = dict(input_tokens=1, cache_creation_input_tokens=0, cache_read_input_tokens=len(body) // 4, output_tokens=1)
         # (compact tool descriptions: its own two prompts, which no branch above answers)
         if compact_reply(req, last):
             block, stop = compact_reply(req, last), "tool_use"
@@ -659,12 +693,12 @@ def carried(mark):
     return None
 
 
-def notices():
-    """The background tasks that Claude Code's notifications, in the requests, say have ended (a
-    notification that starts a turn is a message of the person's side; one folded into a running
-    turn is in the "system" message that follows the tool results)."""
+def notices(since=0):
+    """The background tasks that Claude Code's notifications, in the requests from the `since`th,
+    say have ended (a notification that starts a turn is a message of the person's side; one
+    folded into a running turn is in the "system" message that follows the tool results)."""
     found = set()
-    for req in REQS:
+    for req in REQS[since:]:
         for t in [json.dumps(m.get("content")) for m in req.get("messages") or []]:
             for part in t.split("<task-notification>")[1:]:
                 m = re.search(r"<task-id>([^<]*)</task-id>", part)
@@ -720,6 +754,16 @@ turns = calm(c) - turns
 moved = ask(c, "PLUGIN-CHECK-AUTO MOVE-TWO SIZE=90000: now review the lexer module", "MOVE-TWO")
 calm(c)
 ok(len(notices()) == 2 and moved is False, "fresh chats after background work: a command that ended while Claude worked (%d turn(s) ended meanwhile): the next message goes to a fresh chat (the chat before came with it: %r; ended: %r)" % (turns, moved, sorted(notices())))
+# a monitor stopped at its time limit: no notification comes into the chat (Claude Code's own
+# stream says "stopped"), and from the end of the next reply, where Claude Code no longer lists it,
+# the next message goes to a fresh chat
+c.prompt("PLUGIN-CHECK-AUTO BG-MONITOR SIZE=90000: start the monitor", "turn.complete")
+time.sleep(3)
+ask(c, "PLUGIN-CHECK-AUTO STAY-MON SIZE=90000: say whether it still runs", "STAY-MON")
+calm(c)
+moved = ask(c, "PLUGIN-CHECK-AUTO MOVE-THREE SIZE=90000: now review the tokens module", "MOVE-THREE")
+calm(c)
+ok("monitor" in BG_SENT and len(notices()) == 2 and moved is False, "fresh chats after background work: a monitor stopped at its time limit, with no notification: the next message goes to a fresh chat (the chat before came with it: %r; ended: %r)" % (moved, sorted(notices())))
 # (what each request of this part held, for reading after a failure: its messages, a line each)
 with open(os.path.join(WORK, "auto-requests.jsonl"), "w") as f:
     for i, req in enumerate(REQS):
@@ -736,6 +780,52 @@ text, bad = problems(debug)
 # (the plugin's own /clear and its sending the message again do not run its own hooks: no fault)
 bad = [l for l in bad if "skipped: re-entry (the plugin's own code raised it" not in l]
 ok(code == 0 and not bad, "fresh chats after background work: the session ended well, no error of the plugin in its debug log: %d %r %r" % (code, bad[:5], err[-300:]))
+
+# ---------------------------------------------------------------------------- the small chat while work runs
+# (1.3; `busy = compact`; the session as the VS Code extension runs it) A reply that read 160,000
+# tokens started a command in the background: right after it, the plugin runs Claude Code's own
+# /compact (its summary, from the made-up API). The command goes on through it; once it ends, its
+# notification comes into the compacted chat, which answers it; that request is small (no word of
+# the long prompt before), and the plugin's log has the sizes before and after
+busy_store = os.path.join(WORK, "busy-store")
+write_line(busy_store, SAVED)
+with open(os.path.join(busy_store, "config"), "w") as f:
+    f.write("savers.on = 2026-12-04\nbusy = compact\n")
+debug = os.path.join(WORK, "debug-busy.txt")
+filler = " ".join("%s-FILLER-%d" % (BUSY_MARK, i) for i in range(5000))
+c = Chat(PLUG, cenv(FEWER_HOME=busy_store), debug)
+c.until("session.start", 1)
+first = len(REQS)
+done = c.prompt("%s BG-COMMAND GATE=gate-busy SIZE=160000: start the command. %s" % (BUSY_MARK, filler), "turn.complete")
+boundary = c.wait(lambda j: j.get("type") == "system" and j.get("subtype") == "compact_boundary", 60)
+summaries = [i for i, req in enumerate(REQS) if i >= first and "create a detailed summary" in (user_texts(req) or [""])[-1]]
+before = max((len(json.dumps(req.get("messages"))) for req in REQS[first:] if filler[-40:] in json.dumps(req.get("messages"))), default=0)
+ok(done == "success" and boundary is not None and len(summaries) == 1 and not notices(first), "the small chat while work runs: once the reply that started the command has ended, the plugin's /compact compacts the chat while it runs (Claude Code's summary asked for %d time(s)): %s %r %r" % (len(summaries), done, (boundary or {}).get("compact_metadata"), sorted(notices(first))))
+with open(os.path.join(WORK, "gate-busy"), "w"):
+    pass
+answered = c.wait(lambda j: j.get("type") == "result" and "BUSY-NOTICE-ANSWER" in (j.get("result") or ""), 60)
+calm(c)
+after = [req for req in REQS[first:] if any("<task-notification>" in t for t in user_texts(req)[-1:]) and BUSY_SUMMARY in json.dumps(req.get("messages"))]
+small = len(json.dumps(after[0].get("messages"))) if after else 0
+ok(len(notices(first)) == 1 and after and filler[-40:] not in json.dumps(after[0].get("messages")) and 0 < small < before // 4, "the small chat while work runs: the command's notification came into the compacted chat, whose request holds nothing of the long prompt before (its messages: %d characters, %d before): %r" % (small, before, sorted(notices(first))))
+tid = re.search(r"<task-id>([^<]*)</task-id>", user_texts(after[0])[-1]).group(1) if after else "?"
+ok(answered is not None and answered.get("result") == "BUSY-NOTICE-ANSWER %s" % tid, "the small chat while work runs: the compacted chat answers the notification: %r" % ((answered or {}).get("result"),))
+try:
+    log = [n.get("what") for n in json.load(open(os.path.join(busy_store, "plugin-log.json"))) if n.get("what", "").startswith("busy ")]
+except (OSError, ValueError):
+    log = []
+sizes = re.match(r"busy compact: (\d+) tokens a reply before, (\d+) after$", log[0]) if len(log) == 1 else None
+ok(sizes is not None and sizes.group(1) == "160000" and 0 < int(sizes.group(2)) < 40000, "the small chat while work runs: the plugin's log has the sizes before and after, numbers only: %r" % log)
+print("the small chat while work runs: the chat's messages %d characters before the compaction, %d after; the plugin's log: %r" % (before, small, log))
+try:
+    code, err = c.close()
+except subprocess.TimeoutExpired:
+    c.p.kill()
+    c.timer.cancel()
+    code, err = -9, "the session did not end within 60 seconds of its input closing"
+text, bad = problems(debug)
+bad = [l for l in bad if "skipped: re-entry (the plugin's own code raised it" not in l]
+ok(code == 0 and not bad, "the small chat while work runs: the session ended well, no error of the plugin in its debug log: %d %r %r" % (code, bad[:5], err[-300:]))
 
 # ---------------------------------------------------------------------------- Fewer's own slash commands
 # (1.3) A slash command of Fewer's, as `fewer install` writes its file into Claude Code's commands
