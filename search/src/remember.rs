@@ -1207,16 +1207,102 @@ b = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(b)
 facts = dict(L1=[["share_l03"], ["245"]], L1_not=["share_l01"])
 report = "Modules that divide without a check: ledger/l03.py.\n(a) The RATE of ledger/l04.py is 245.\n"
-notes = sys.argv[2] + "\n- ledger/l01.py: RATE 245. share_l01 checks for zero.\n- ledger/l03.py: Unguarded: share_l03, line 9.\n"
+items = "- ledger/l01.py: RATE 245. share_l01 checks for zero.\n- ledger/l03.py: RATE 31, OWNER 'Eli Novak'. Unguarded: share_l03, line 9.\n"
+notes = sys.argv[2] + "\n" + items
 wrong = "share_l01 divides without a check too.\n"
-answers = [report + "\n" + notes, report + wrong + "\n" + notes, notes + "\n" + report, report + "\n" + notes + "\n" + wrong, notes]
+def five(notes):
+    return [report + "\n" + notes, report + wrong + "\n" + notes, notes + "\n" + report, report + "\n" + notes + "\n" + wrong, notes]
 for t in ("A2", "A3M", "A3", b.A3_FIRST, "L1"):
-    print(t + ": " + " | ".join(b.score(t, dict(result=a), facts) for a in answers))
+    print(t + ": " + " | ".join(b.score(t, dict(result=a), facts) for a in five(notes)))
+# the same notes under three other headings, in bold, numbered or unnamed, score the same as under
+# fewer's own (the form is the list's, not the heading's), and so does a path written another way
+for head in ("**1. One-line notes**", "Remarks, file by file:", "", "Notes per file"):
+    print('heading "' + head + '": ' + " | ".join(b.score("A2", dict(result=a), facts) for a in five(head + "\n" + items)))
+print("path: " + " | ".join(b.score("A2", dict(result=a), facts) for a in five("Notes:\n- `l01.py` - RATE 245. share_l01 checks for zero.\n- /tmp/w/ledger/l03.py: RATE 31, OWNER 'Eli Novak'. Unguarded: share_l03, line 9.\n")))
+# the report's own list of the modules (no note's word, fewer than 12 files) is read, under any heading;
+# a long list of files with no note's word is a per-file list, left out whatever its heading
+two = "Modules with a division:\n- ledger/l03.py: share_l03\n- ledger/l09.py: share_l09\n"
+long = "Remarks:\n" + "".join("- ledger/l%02d.py: share_l%02d checks\n" % (i, i) for i in range(1, 14))
+f2 = dict(L1=[["share_l03"], ["share_l09"]], L1_not=["share_l01"])
+print("list: " + " | ".join(b.score("A2", dict(result=a), f2) for a in (two, two + long, long + two, long)))
 "#;
         let out = std::process::Command::new(python).args(["-I", "-B", "-c", program]).arg(&bench).arg(HEAD).env_clear().env("PATH", "/usr/bin:/bin").stdin(std::process::Stdio::null()).output().unwrap();
         let four = "right | 2 of 2 facts, 1 wrong | right | 2 of 2 facts, 1 wrong | 0 of 2 facts";
         let want = ["A2", "A3M", "A3", "A3P1"].map(|t| format!("{t}: {four}\n")).concat() + &format!("L1: {}\n", ["2 of 2 facts, 1 wrong"; 5].join(" | "));
+        let same = ["**1. One-line notes**", "Remarks, file by file:", "", "Notes per file"].map(|h| format!("heading {h:?}: {four}\n")).concat() + &format!("path: {four}\n") + "list: right | right | right | 0 of 2 facts\n";
+        let want = want + &same;
         assert_eq!(String::from_utf8_lossy(&out.stdout), want, "{}", String::from_utf8_lossy(&out.stderr));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_bench_says_which_fewer_each_run_measured() {
+        use std::os::unix::fs::PermissionsExt;
+        let Some(python) = ["/usr/bin/python3", "/bin/python3"].into_iter().find(|p| Path::new(p).exists()) else {
+            eprintln!("no python3 in /usr/bin or /bin: bench.py's setup.json not run");
+            return;
+        };
+        let bench = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("bench/bench.py");
+        let d = crate::capture::tests::tmpdir("bench-which");
+        for (name, text) in [("fewer", "#!/bin/sh\necho 'fewer 9.9.9'\n"), ("claude", "#!/bin/sh\necho '2.1.332 (Claude Code)'\n")] {
+            fs::write(d.join(name), text).unwrap();
+            fs::set_permissions(d.join(name), fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        // made-up folders and stand-ins for fewer and claude; the commit comes from GITHUB_SHA where
+        // set, else from the checkout (40 hex digits) or "unknown" outside one
+        let program = r#"import importlib.util, json, os, sys
+spec = importlib.util.spec_from_file_location("bench", sys.argv[1])
+b = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(b)
+root, fewer, claude = sys.argv[2], sys.argv[3], sys.argv[4]
+w = b.which_fewer(fewer)
+print("version " + w["fewer"], "commit ok", w["commit"] == "unknown" or len(w["commit"]) == 40, "clean", w["tree_clean"] in (True, False, None))
+os.environ["GITHUB_SHA"] = "aaaaaaaaaaaa1111"
+print("github " + b.which_fewer(fewer)["commit"], "no fewer " + b.which_fewer(root + "/none")["fewer"])
+one, two, old, nothing = [os.path.join(root, x) for x in ("one", "two", "old", "nothing")]
+for x in (one, two, old, nothing):
+    os.makedirs(x)
+b.setup_of(one, claude, "m", False, fewer)
+b.setup_of(two, claude, "m", False, fewer)
+saved = json.load(open(one + "/setup.json"))
+print("keys " + " ".join(sorted(saved)), "commit " + saved["commit"], "fewer " + saved["fewer"])
+b.setup_of(one, claude, "m", False, fewer)
+print("same again: also", len(json.load(open(one + "/setup.json")).get("also") or []))
+os.environ["GITHUB_SHA"] = "bbbbbbbbbbbb2222"
+b.setup_of(one, claude, "m", False, fewer)
+b.setup_of(one, claude, "m", False, fewer)
+print("another commit: also", len(json.load(open(one + "/setup.json"))["also"]), "commit stays " + json.load(open(one + "/setup.json"))["commit"])
+with open(old + "/setup.json", "w") as f:
+    json.dump(dict(claude_code="2.1.332", model="m", clean=False, system="Linux"), f)
+for ws in ([two], [one], [one, two], [old], [nothing], [two, old]):
+    for line in b.fewer_lines(ws):
+        print(line)
+    print("--")
+"#;
+        let out = std::process::Command::new(python).args(["-I", "-B", "-c", program]).arg(&bench).arg(&d).arg(d.join("fewer")).arg(d.join("claude")).env_clear().env("PATH", "/usr/bin:/bin").stdin(std::process::Stdio::null()).output().unwrap();
+        let said = String::from_utf8_lossy(&out.stdout).to_string();
+        let err = String::from_utf8_lossy(&out.stderr).to_string();
+        let lines: Vec<&str> = said.lines().collect();
+        assert_eq!(lines[0], "version fewer 9.9.9 commit ok True clean True", "{said}{err}");
+        assert_eq!(lines[1], "github aaaaaaaaaaaa1111 no fewer unknown");
+        assert_eq!(lines[2], "keys claude_code claude_md clean commit fewer model system tree_clean commit aaaaaaaaaaaa1111 fewer fewer 9.9.9");
+        assert_eq!(lines[3], "same again: also 0");
+        // (another commit of the same folder: saved once, said, not stopped; the first stays)
+        let at = lines.iter().position(|l| l.starts_with("another commit")).unwrap();
+        assert_eq!(lines[at], "another commit: also 1 commit stays aaaaaaaaaaaa1111", "{said}{err}");
+        let rest = lines[at + 1..].join("\n");
+        let parts: Vec<&str> = rest.split("\n--").map(|x| x.trim_matches('\n')).collect();
+        // (one commit: one line, no word of a mix; the same folder with a later commit: a line each, and the mix said;
+        // a folder from before the fields, or with no setup.json: not recorded)
+        assert!(parts[0].starts_with("Fewer: fewer 9.9.9, benchmark files from commit aaaaaaaaaaaa ("), "{said}{err}");
+        assert_eq!(parts[0].lines().count(), 1);
+        assert_eq!(parts[1].lines().count(), 3, "{parts:?}");
+        assert!(parts[1].contains("commit bbbbbbbbbbbb (") && parts[1].lines().last().unwrap().starts_with("These folders were not all made with one Fewer and commit (") && parts[1].contains("reported together all the same"));
+        assert_eq!(parts[2].lines().count(), 3, "{parts:?}");
+        assert_eq!(parts[3], "Fewer: not recorded (made before runs said which Fewer they measured), in old.");
+        assert_eq!(parts[4], "Fewer: not recorded (made before runs said which Fewer they measured), in nothing.");
+        assert_eq!(parts[5].lines().count(), 2);
+        assert!(!parts[5].contains("not all made") && parts[5].contains("in two.") && parts[5].contains("in old."));
     }
 }
 

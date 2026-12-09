@@ -928,10 +928,12 @@ def score(t, res, facts):
         return next((g for g in (score("L1", dict(result=x), facts) for x in texts) if g == "right"), score("L1", dict(result=texts[0]), facts))
     if t in ("A2", "A3M", A3_FIRST, "A3"):
         # (the report as L1's last message, as A1's, with no fixes before it; read without a
-        # helper's notes for Fewer's store where a reply holds them (without_notes): with
-        # `remember = on` a helper ends its report with them and the main chat passes them on, and
-        # a note says what its file has, so it may name a guarded function ("share_l01 checks for
-        # zero"): no finding of the report, right or wrong)
+        # per-file lists of notes (without_notes), the same for every setup and whatever their
+        # heading: the job asks for a note after each file, and with `remember = on` a helper
+        # writes them for Fewer's store too; a note says what its file has, so it may name a
+        # guarded function ("share_l01 checks for zero"), or the RATE of l04: no finding and no
+        # answer of the report, right or wrong. fixed 2026-12-09: before, only a list under
+        # Fewer's own heading was left out, so a setup was scored on notes another was excused from)
         texts = [without_notes(x) for x in [res.get("result") or ""] + list(reversed(res.get("_replies") or []))]
         return next((g for g in (score("L1", dict(result=x), facts) for x in texts) if g == "right"), score("L1", dict(result=texts[0]), facts))
     if t == "E1":
@@ -1603,9 +1605,15 @@ NOTES_ASK, NOTES_GIVEN, NOTES_CHANGED = "fewer keeps your notes for the next hel
 NOTES_HEAD = "notes per file"
 LEDGER_NAMED = re.compile(r"(?<![A-Za-z0-9_])l(\d\d)\.py(?![A-Za-z0-9_])")
 LEDGER_AHEAD = re.compile(r"(?m)^== .*?(?<![A-Za-z0-9_])l(\d\d)\.py \([^()\n]*\)$")
-# a note's line under that head, in the form Fewer asks for (remember.rs ASK, `- PATH: NOTE`): a
-# list item whose first word ends in a colon (the file, in bold or in backticks too)
-NOTE_ITEM = re.compile(r"[-*] \S+:[*_`]*(?:[ \t]|$)")
+# a per-file note's line, by its form alone and whatever heading stands above it: a list item (or a
+# bare line) that begins with a path of the made-up project (ledger/l07.py, `l07.py`, l07, in bold or
+# in backticks, under any folders) and then a colon or a dash (Fewer asks for `- PATH: NOTE`)
+NOTE_ITEM = re.compile(r"\s*(?:[-*+]|\d+[.)])?\s*[*_`]*(?:[\w.~-]*/)*l\d\d(?:\.py)?[*_`]*\s*(?::|-|–|—)")
+# a list of that form is the helper's per-file notes (and no finding of the report) when it names at
+# least this many files, or when every item holds what the job's note asks for (RATE, OWNER): the
+# report's own list of the modules that divide has 8 items and none of that
+NOTES_LIST_MIN = 12
+NOTE_WORDS = re.compile(r"\b(?:RATE|OWNER)\b")
 
 
 def notes_head(line):
@@ -1616,20 +1624,32 @@ def notes_head(line):
 
 
 def without_notes(text):
-    """An answer without the notes a helper wrote for Fewer's store: each line `Notes per file:`
-    (notes_head) and the list under it, up to the first line that is none of the list's: an empty
-    line or a code fence's, a note's (NOTE_ITEM), a line set in (a note that goes on). All else
-    stays, above the notes and after them, so a report under them is still read; a text without
-    that line is as it is."""
-    out, under = [], False
-    for line in text.split("\n"):
-        if notes_head(line):
-            under = True
+    """An answer without its per-file lists of notes, the same for every setup and whatever the
+    heading over them (the job asks for a one-line note after each file, then the report: the
+    score reads the report; a helper's notes for Fewer's store are such a list). A list of notes
+    is a run of 2 or more lines of the form NOTE_ITEM (a line set in under one is its note's own)
+    that names NOTES_LIST_MIN files or more, or whose every line holds a word of the job's note
+    (NOTE_WORDS), with the heading line above it (a short line that does not end in a full stop).
+    All else stays, above the notes and after them; a text without such a list is as it is."""
+    lines, out, i = text.split("\n"), [], 0
+    while i < len(lines):
+        if not NOTE_ITEM.match(lines[i]):
+            out.append(lines[i])
+            i += 1
             continue
-        if under and (not line.strip("` \t\r") or line[0] in " \t" or NOTE_ITEM.match(line)):
-            continue
-        under = False
-        out.append(line)
+        j = i
+        while j < len(lines) and (NOTE_ITEM.match(lines[j]) or (lines[j][:1] in (" ", "\t") and lines[j].strip())):
+            j += 1
+        items = [x for x in lines[i:j] if NOTE_ITEM.match(x)]
+        if len(items) >= 2 and (len(items) >= NOTES_LIST_MIN or all(NOTE_WORDS.search(x) for x in items)):
+            k = len(out)
+            while k and not out[k - 1].strip():
+                k -= 1
+            if k and len(out[k - 1]) <= 120 and not out[k - 1].rstrip().endswith(".") and not NOTE_ITEM.match(out[k - 1]):
+                del out[k - 1:]
+        else:
+            out.extend(lines[i:j])
+        i = j
     return "\n".join(out)
 
 
@@ -1780,11 +1800,39 @@ def claude_version(claude):
     return (r.stdout.split() or ["unknown"])[0]
 
 
-def setup_of(work, claude, model, claude_md=False):
+def which_fewer(fewer):
+    """Which Fewer a run measures, saved in its setup.json (fixed 2026-12-09): what `fewer
+    --version` prints ("fewer 1.3.0", "unknown" when it does not run), the commit the benchmark's
+    files are from (GITHUB_SHA when GitHub gives it, else git rev-parse HEAD in the checkout this
+    file is in, else "unknown") and whether the checkout's tracked files had no change (True,
+    False, or None when git does not say)."""
+    try:
+        r = subprocess.run([fewer, "--version"], capture_output=True, text=True, timeout=60)
+        version = r.stdout.strip() if r.returncode == 0 and r.stdout.strip() else "unknown"
+    except (OSError, subprocess.SubprocessError):
+        version = "unknown"
+    here = os.path.dirname(os.path.abspath(__file__))
+
+    def git(*args):
+        try:
+            r = subprocess.run(["git", "-C", here] + list(args), capture_output=True, text=True, timeout=60)
+            return r.stdout.strip() if r.returncode == 0 else None
+        except (OSError, subprocess.SubprocessError):
+            return None
+
+    commit = os.environ.get("GITHUB_SHA") or git("rev-parse", "HEAD") or "unknown"
+    changes = git("status", "--porcelain", "--untracked-files=no")
+    return {"fewer": version, "commit": commit, "tree_clean": None if changes is None or git("rev-parse", "HEAD") is None else not changes}
+
+
+def setup_of(work, claude, model, claude_md=False, fewer=None):
     """How the runs in WORK are made (saved with the first run; later runs must match):
-    Claude Code's version, the model, whether your own Claude Code is left out, the system, and
-    whether the project has a CLAUDE.md (--claude-md)."""
+    Claude Code's version, the model, whether your own Claude Code is left out, the system,
+    whether the project has a CLAUDE.md (--claude-md), and which Fewer (which_fewer: its version,
+    the benchmark's commit, a clean tree). A later run of another Fewer or commit does not stop:
+    it is written under "also" and said, and the report says so."""
     now = {"claude_code": claude_version(claude), "model": model, "clean": bool(clean_claude(work)), "system": platform.system(), "claude_md": claude_md}
+    which = which_fewer(fewer) if fewer else None
     p = os.path.join(work, "setup.json")
     if os.path.exists(p):
         was = json.load(open(p))
@@ -1792,7 +1840,14 @@ def setup_of(work, claude, model, claude_md=False):
             die("the runs in %s were made with Claude Code %s, and this is %s: each Claude Code version's runs go in a folder of their own (use a new folder)" % (work, was.get("claude_code"), now["claude_code"]))
         if (was.get("model"), was.get("clean"), bool(was.get("claude_md"))) != (now["model"], now["clean"], now["claude_md"]):
             die("the runs in %s were made another way (%s); these would not compare: use a new folder" % (work, json.dumps(was)))
+        if which and "fewer" in was and (was.get("fewer"), was.get("commit"), was.get("tree_clean")) != (which["fewer"], which["commit"], which["tree_clean"]):
+            if which not in was.setdefault("also", []):
+                was["also"].append(which)
+                with open(p, "w") as f:
+                    json.dump(was, f, indent=1)
+            print("These runs go into %s, made before by %s at commit %s: this one is %s at commit %s%s." % (work, was["fewer"], was["commit"], which["fewer"], which["commit"], " (changed files)" if which["tree_clean"] is False else ""), flush=True)
     else:
+        now.update(which or {})
         with open(p, "w") as f:
             json.dump(now, f, indent=1)
     return now
@@ -2209,7 +2264,7 @@ def run(work, argv):
         die("the project in %s was made without the long tasks' files: use a new folder for them" % work)
     if missing := [t for t in tasks if (t in MULTI or t == "W1") and t not in facts]:
         die("the project in %s was made before %s: use a new folder for them" % (work, ", ".join(missing)))
-    how = setup_of(work, claude, model, claude_md)
+    how = setup_of(work, claude, model, claude_md, fewer)
     print("Claude Code %s, %s, %s" % (how["claude_code"], how["model"], "none of your own Claude Code loaded" if how["clean"] else "your own login and Claude Code setup (no login token given)"), flush=True)
     try:
         return run_all(work, tasks, runs, setups, model, claude, fewer, project, facts)
@@ -2968,6 +3023,38 @@ def many_helpers(got):
         print("\n%d runs had agents' replies their result's modelUsage left out: added to their tokens." % unc)
 
 
+def fewer_lines(works):
+    """The first lines of a report: which Fewer each folder's runs measured (setup.json: `fewer`,
+    `commit`, `tree_clean`, and `also` for later runs of another one), one line for each, and one
+    line more when the folders are of different commits or versions (they are reported together
+    all the same). A folder without the fields (made before 1.3, or without a setup.json) is "not
+    recorded"."""
+    kinds, lines = [], []
+    for w in works:
+        sp = os.path.join(w, "setup.json")
+        how = json.load(open(sp)) if os.path.exists(sp) else dict()
+        whiches = ([how] if "fewer" in how else []) + [x for x in how.get("also") or [] if isinstance(x, dict)]
+        name = os.path.basename(os.path.normpath(w))
+        for x in whiches or [None]:
+            key = None if x is None else (x.get("fewer"), x.get("commit"), x.get("tree_clean"))
+            for k in kinds:
+                if k[0] == key:
+                    k[1].append(name)
+                    break
+            else:
+                kinds.append((key, [name]))
+    for key, names in kinds:
+        if key is None:
+            lines.append("Fewer: not recorded (made before runs said which Fewer they measured), in %s." % ", ".join(names))
+        else:
+            v, c, clean = key
+            lines.append("Fewer: %s, benchmark files from commit %s (%s), in %s." % (v, c if c in (None, "unknown") else c[:12], "tracked files unchanged" if clean else "tracked files CHANGED since that commit" if clean is False else "whether they changed: not known", ", ".join(names)))
+    seen = [k[0] for k in kinds if k[0] is not None]
+    if len(set((k[0], k[1]) for k in seen)) > 1:
+        lines.append("These folders were not all made with one Fewer and commit (%s): their runs are reported together all the same." % "; ".join("%s at %s" % (k[0], k[1] if k[1] in (None, "unknown") else k[1][:12]) for k in sorted(set((k[0], k[1]) for k in seen), key=str)))
+    return lines
+
+
 def report(*works):
     """Each task's median tokens, dollars and time with Claude Code alone and with Fewer, and how
     many answers were right; given several WORK folders (rounds, systems), all their runs together,
@@ -2982,6 +3069,8 @@ def report(*works):
     if len(versions) > 1:
         die("the runs in these folders were made with different Claude Code versions (%s): each version's runs are reported on their own, so report one version's folders at a time"
             % "; ".join("%s: %s" % (v, ", ".join(ws)) for v, ws in versions.items()))
+    for line in fewer_lines(works):
+        print(line)
     each = [(w, load(w)) for w in works]
     got = {}
     for _, g in each:
