@@ -1,0 +1,138 @@
+{
+ "duration_api_ms": 6013,
+ "stop_reason": "end_turn",
+ "session_id": "da2a6a65-48be-4ed9-acd8-b012b503cbab",
+ "total_cost_usd": 0.00221797,
+ "usage": {
+  "input_tokens": 6,
+  "cache_creation_input_tokens": 5595,
+  "cache_read_input_tokens": 52737,
+  "output_tokens": 1142,
+  "output_tokens_details": {
+   "thinking_tokens": 239
+  },
+  "server_tool_use": {
+   "web_search_requests": 0,
+   "web_fetch_requests": 0
+  },
+  "service_tier": "standard",
+  "cache_creation": {
+   "ephemeral_1h_input_tokens": 5595,
+   "ephemeral_5m_input_tokens": 0
+  },
+  "inference_geo": "global",
+  "iterations": [
+   {
+    "input_tokens": 2,
+    "output_tokens": 412,
+    "cache_read_input_tokens": 19336,
+    "cache_creation_input_tokens": 803,
+    "cache_creation": {
+     "ephemeral_5m_input_tokens": 0,
+     "ephemeral_1h_input_tokens": 803
+    },
+    "type": "message"
+   }
+  ],
+  "speed": "standard",
+  "fallback_credit": null
+ },
+ "modelUsage": {
+  "claude-haiku-5-5": {
+   "inputTokens": 6,
+   "outputTokens": 1142,
+   "cacheReadInputTokens": 52737,
+   "cacheCreationInputTokens": 5595,
+   "webSearchRequests": 0,
+   "costUSD": 0.00221797,
+   "contextWindow": 1000000,
+   "maxOutputTokens": 128000,
+   "thinkingTokens": 239,
+   "cacheCreationEphemeral5mInputTokens": 0,
+   "cacheCreationEphemeral1hInputTokens": 5595,
+   "canonicalModel": "claude-haiku-5-5",
+   "provider": "firstParty",
+   "costBasis": "list"
+  }
+ },
+ "permission_denials": [],
+ "terminal_reason": "completed",
+ "fast_mode_state": "off",
+ "fast_mode_disabled_reason": "sdk_opt_in_required",
+ "subagent_stats": {
+  "spawned": 0,
+  "requested": {
+   "background": 0,
+   "foreground": 0,
+   "unset": 0
+  },
+  "started_in_background": 0,
+  "max_depth": 0,
+  "spawned_by_subagents": 0,
+  "completed": 0,
+  "failed": 0,
+  "killed": {
+   "parent": 0,
+   "user": 0,
+   "system": 0
+  },
+  "refused": {
+   "depth_limit": 0,
+   "concurrency_limit": 0,
+   "budget": 0
+  },
+  "by_type": {}
+ },
+ "safety_stops": 0,
+ "is_error": false,
+ "num_turns": 3,
+ "subtype": "success",
+ "api_error_status": null,
+ "result": "In `logs/app.log`, 1,592 requests returned a 5xx status. All 20,000 lines follow the same format, so every line was counted.\n\nCounts per endpoint, grouped by method and path:\n\n| Endpoint | 5xx count |\n|---|---|\n| GET /api/cart | 178 |\n| POST /api/cart | 209 |\n| GET /api/login | 187 |\n| POST /api/login | 215 |\n| GET /api/pay | 202 |\n| POST /api/pay | 214 |\n| GET /api/search | 187 |\n| POST /api/search | 200 |\n\nIf you group by path only, regardless of method: `/api/cart` 387, `/api/login` 402, `/api/pay` 416, `/api/search` 387.\n\nThe 1,592 total is 623 `500`s, 598 `502`s and 371 `503`s.",
+ "ttft_ms": 1133,
+ "type": "result",
+ "duration_ms": 6574,
+ "uuid": "7bab10c5-fcdf-4967-8682-443b7d1f83f5",
+ "ttft_stream_ms": 781,
+ "time_to_request_ms": 127,
+ "first_content_frame_ms": 782,
+ "queued_turn_count": 0,
+ "result_index": 0,
+ "_seconds": 7.4,
+ "_cpu_seconds": 1.6,
+ "_peak_mb": 239,
+ "_compactions": {
+  "n": 0,
+  "min_gap": null,
+  "thrash": false
+ },
+ "_helpers": [],
+ "_plugin_log": null,
+ "_calls": [
+  {
+   "tool": "Bash",
+   "input": "ls -la logs/ && wc -l logs/app.log && head -n 5 logs/app.log",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Bash",
+   "input": "cd /home/runner/work/_temp/bench/runs/T3-claude-3 && ls -la logs/ && wc -l logs/app.log && head -n 5 logs/app.log",
+   "error": null,
+   "read": false
+  },
+  {
+   "tool": "Bash",
+   "input": "echo \"lines not matching standard format:\" && grep -vcE '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]+ [A-Z]+ req=[0-9]+ [A-Z]+ /\\S* status=[0-9]{3} dur_ms=[0-9]+$' logs/app.log; grep -vE '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]+ [A-Z]+ req=[0-9]+ [A-Z]+ /\\S* status=[0-9]{3} dur_ms=[0-9]+$' logs/app.log | head -n ",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Bash",
+   "input": "cd /home/runner/work/_temp/bench/runs/T3-claude-3 && echo \"lines not matching standard format:\" && grep -vcE '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]+ [A-Z]+ req=[0-9]+ [A-Z]+ /\\S* status=[0-9]{3} dur_ms=[0-9]+$' logs/app.log; grep -vE '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]+ [A-Z]+ req=[0-9]+ [A-Z]+ /\\S* st",
+   "error": null,
+   "read": false
+  }
+ ],
+ "_score": "right"
+}

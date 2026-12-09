@@ -1,0 +1,137 @@
+{
+ "duration_api_ms": 6971,
+ "stop_reason": "end_turn",
+ "session_id": "41c061a3-2ef8-46d3-b39f-f4ad319c4d32",
+ "total_cost_usd": 0.0805184,
+ "usage": {
+  "input_tokens": 6,
+  "cache_creation_input_tokens": 7237,
+  "cache_read_input_tokens": 45892,
+  "output_tokens": 671,
+  "output_tokens_details": {
+   "thinking_tokens": 44
+  },
+  "server_tool_use": {
+   "web_search_requests": 0,
+   "web_fetch_requests": 0
+  },
+  "service_tier": "standard",
+  "cache_creation": {
+   "ephemeral_1h_input_tokens": 7237,
+   "ephemeral_5m_input_tokens": 0
+  },
+  "inference_geo": "global",
+  "iterations": [
+   {
+    "input_tokens": 2,
+    "output_tokens": 234,
+    "cache_read_input_tokens": 17643,
+    "cache_creation_input_tokens": 397,
+    "cache_creation": {
+     "ephemeral_5m_input_tokens": 0,
+     "ephemeral_1h_input_tokens": 397
+    },
+    "type": "message"
+   }
+  ],
+  "speed": "standard",
+  "fallback_credit": null
+ },
+ "modelUsage": {
+  "claude-opus-5-5": {
+   "inputTokens": 6,
+   "outputTokens": 671,
+   "cacheReadInputTokens": 45892,
+   "cacheCreationInputTokens": 7237,
+   "webSearchRequests": 0,
+   "costUSD": 0.0805184,
+   "contextWindow": 1000000,
+   "maxOutputTokens": 128000,
+   "thinkingTokens": 44,
+   "cacheCreationEphemeral5mInputTokens": 0,
+   "cacheCreationEphemeral1hInputTokens": 7237,
+   "canonicalModel": "claude-opus-5-5",
+   "provider": "firstParty",
+   "costBasis": "list"
+  }
+ },
+ "permission_denials": [],
+ "terminal_reason": "completed",
+ "fast_mode_state": "off",
+ "fast_mode_disabled_reason": "sdk_opt_in_required",
+ "subagent_stats": {
+  "spawned": 0,
+  "requested": {
+   "background": 0,
+   "foreground": 0,
+   "unset": 0
+  },
+  "started_in_background": 0,
+  "max_depth": 0,
+  "spawned_by_subagents": 0,
+  "completed": 0,
+  "failed": 0,
+  "killed": {
+   "parent": 0,
+   "user": 0,
+   "system": 0
+  },
+  "refused": {
+   "depth_limit": 0,
+   "concurrency_limit": 0,
+   "budget": 0
+  },
+  "by_type": {}
+ },
+ "safety_stops": 0,
+ "is_error": false,
+ "num_turns": 3,
+ "subtype": "success",
+ "api_error_status": null,
+ "result": "**Total amount by region:**\n\n| Region | Total |\n|---|---|\n| East | $326,980.99 |\n| North | $361,168.15 |\n| South | $336,029.54 |\n| West | $341,411.07 |\n\n**Most units sold: anvil, with 13,385 units.** Next were crank (12,796), bolt (11,847), easel (11,838) and dowel (11,517).\n\nThe file has 3,000 rows, and all of them were read without errors. The `amount_cents` values are whole cents, so I added them up exactly and converted to dollars at the end, with no rounding.",
+ "ttft_ms": 1369,
+ "type": "result",
+ "duration_ms": 7122,
+ "uuid": "bff24f94-b63a-4af0-83f9-1193bc3ed757",
+ "ttft_stream_ms": 631,
+ "time_to_request_ms": 72,
+ "first_content_frame_ms": 631,
+ "queued_turn_count": 0,
+ "result_index": 0,
+ "_wrap": [
+  "\u2554\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2557",
+  "\u2551            HEADROOM WRAP: CLAUDE              \u2551",
+  "\u255a\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u255d",
+  "Proxy already running \u2014 dashboard: http://127.0.0.1:8799/dashboard",
+  "Launching Claude Code (API routed through Headroom)...",
+  "ANTHROPIC_BASE_URL=http://127.0.0.1:8799",
+  "Remote Control (/rc) is disabled while routed through Headroom \u2014 run `claude` directly (no wrap) for sessions that need it.",
+  "On-demand tool loading: kept on (this session)"
+ ],
+ "_seconds": 9.2,
+ "_cpu_seconds": 2.9,
+ "_peak_mb": 434,
+ "_compactions": {
+  "n": 0,
+  "min_gap": null,
+  "thrash": false
+ },
+ "_helpers": [],
+ "_plugin_log": null,
+ "_calls": [
+  {
+   "tool": "Bash",
+   "input": "cd /home/runner/work/_temp/bench/runs/T5-headroom-1; head -5 data/sales.csv; wc -l data/sales.csv",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Bash",
+   "input": "cd /home/runner/work/_temp/bench/runs/T5-headroom-1; python3 -I -c \"\nimport csv,collections\nr=collections.Counter();p=collections.Counter();n=0;bad=[]\nfor i,row in enumerate(csv.DictReader(open('data/sales.csv')),2):\n  try: r[row['region'].strip()]+=int(row['amount_cents']); p[row['product'].strip()",
+   "error": false,
+   "read": false
+  }
+ ],
+ "_tool": "Headroom 0.45.0",
+ "_score": "right"
+}

@@ -1,0 +1,138 @@
+{
+ "duration_api_ms": 6199,
+ "stop_reason": "end_turn",
+ "session_id": "537ecbf8-120f-4037-ab83-82166513788c",
+ "total_cost_usd": 0.1711566,
+ "usage": {
+  "input_tokens": 6,
+  "cache_creation_input_tokens": 8396,
+  "cache_read_input_tokens": 51063,
+  "output_tokens": 664,
+  "output_tokens_details": {
+   "thinking_tokens": 0
+  },
+  "server_tool_use": {
+   "web_search_requests": 0,
+   "web_fetch_requests": 0
+  },
+  "service_tier": "standard",
+  "cache_creation": {
+   "ephemeral_1h_input_tokens": 8396,
+   "ephemeral_5m_input_tokens": 0
+  },
+  "inference_geo": "global",
+  "iterations": [
+   {
+    "input_tokens": 2,
+    "output_tokens": 185,
+    "cache_read_input_tokens": 19764,
+    "cache_creation_input_tokens": 469,
+    "cache_creation": {
+     "ephemeral_5m_input_tokens": 0,
+     "ephemeral_1h_input_tokens": 469
+    },
+    "type": "message"
+   }
+  ],
+  "speed": "standard",
+  "fallback_credit": null
+ },
+ "modelUsage": {
+  "claude-fable-5-2": {
+   "inputTokens": 6,
+   "outputTokens": 664,
+   "cacheReadInputTokens": 51063,
+   "cacheCreationInputTokens": 8396,
+   "webSearchRequests": 0,
+   "costUSD": 0.1711566,
+   "contextWindow": 1000000,
+   "maxOutputTokens": 128000,
+   "thinkingTokens": 0,
+   "cacheCreationEphemeral5mInputTokens": 0,
+   "cacheCreationEphemeral1hInputTokens": 8396,
+   "canonicalModel": "claude-fable-5-2",
+   "provider": "firstParty",
+   "costBasis": "list"
+  }
+ },
+ "permission_denials": [],
+ "terminal_reason": "completed",
+ "fast_mode_state": "off",
+ "fast_mode_disabled_reason": "sdk_opt_in_required",
+ "subagent_stats": {
+  "spawned": 0,
+  "requested": {
+   "background": 0,
+   "foreground": 0,
+   "unset": 0
+  },
+  "started_in_background": 0,
+  "max_depth": 0,
+  "spawned_by_subagents": 0,
+  "completed": 0,
+  "failed": 0,
+  "killed": {
+   "parent": 0,
+   "user": 0,
+   "system": 0
+  },
+  "refused": {
+   "depth_limit": 0,
+   "concurrency_limit": 0,
+   "budget": 0
+  },
+  "by_type": {}
+ },
+ "safety_stops": 0,
+ "is_error": false,
+ "num_turns": 3,
+ "subtype": "success",
+ "api_error_status": null,
+ "result": "All 3,000 rows in `data/sales.csv` parsed cleanly; amounts are stored as integer cents, so the totals are exact.\n\n| Region | Total amount |\n|---|---|\n| east | 326,980.99 |\n| north | 361,168.15 |\n| south | 336,029.54 |\n| west | 341,411.07 |\n\nThe four regions sum to 1,365,589.75.\n\n**Anvil** sold the most units overall, at 13,385. The rest were crank (12,796), bolt (11,847), easel (11,838) and dowel (11,517).",
+ "ttft_ms": 1362,
+ "type": "result",
+ "duration_ms": 6754,
+ "uuid": "837156b3-2cf6-4760-b13d-c54d59e3b017",
+ "ttft_stream_ms": 538,
+ "time_to_request_ms": 148,
+ "first_content_frame_ms": 538,
+ "queued_turn_count": 0,
+ "result_index": 0,
+ "_seconds": 7.5,
+ "_cpu_seconds": 1.5,
+ "_peak_mb": 243,
+ "_compactions": {
+  "n": 0,
+  "min_gap": null,
+  "thrash": false
+ },
+ "_helpers": [],
+ "_plugin_log": null,
+ "_calls": [
+  {
+   "tool": "Bash",
+   "input": "wc -l data/sales.csv && head -15 data/sales.csv",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Bash",
+   "input": "cd /home/runner/work/_temp/bench/runs/T5-claude-2 && wc -l data/sales.csv && head -15 data/sales.csv",
+   "error": null,
+   "read": false
+  },
+  {
+   "tool": "Bash",
+   "input": "python3 -I -c \"\nimport csv,collections,sys\nr=collections.Counter();p=collections.Counter();n=0;bad=[]\nfor i,row in enumerate(csv.DictReader(open('data/sales.csv')),2):\n    try:\n        u=int(row['units']);a=int(row['amount_cents'])\n    except Exception as e:\n        bad.append((i,row));continue\n    ",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Bash",
+   "input": "cd /home/runner/work/_temp/bench/runs/T5-claude-2 && python3 -I -c \"\nimport csv,collections,sys\nr=collections.Counter();p=collections.Counter();n=0;bad=[]\nfor i,row in enumerate(csv.DictReader(open('data/sales.csv')),2):\n    try:\n        u=int(row['units']);a=int(row['amount_cents'])\n    except Exce",
+   "error": null,
+   "read": false
+  }
+ ],
+ "_score": "right"
+}

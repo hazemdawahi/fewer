@@ -5,15 +5,24 @@
     python3 bench/pictures.py --check    change nothing; exit 1 naming each number or picture that differs
     python3 bench/pictures.py --results DIR   (the folder holding the work folders; default bench/results)
 
-Reads every work folder under bench/results (a folder = one round) and groups the runs by what the
-files say: setup.json's model and Claude Code version (and Fewer's, where it says), never a folder's name.
-bench.py's own load() and totals() do the adding; nothing is added up twice here. Standard library only.
+Reads every work folder under bench/results (a folder = one round: its setup.json and results/; where it
+has no facts.json, each run's own _score, which bench.py wrote when it scored the run, says whether it
+was right) and groups the runs by what the files say: setup.json's model and Claude Code version, never
+a folder's name. The Fewer commits a group's folders name are said in the output, never split on (the
+pictures' small line names Fewer's version where every folder names the same one). A folder that holds
+another tool's setup (bench.OTHERS) is the tools' batch: its runs are drawn in the tools' picture only.
+A folder of runs made as the VS Code extension makes them (setup.json: sdk) is in no picture yet. A
+folder with a run that ended in an error is left out of every number, and the output says why.
+bench.py's own load() and summed() do the adding; nothing is added up twice here. Standard library only.
+
+Every saving is said as each round's own (the range of the rounds), the bars as the runs' medians.
 
 To add or change a picture: one entry in PICTURES below (file, title, what it shows: the model(s), the
 tasks, the setups, and the drawing function's name). A picture whose rows are not in the results is left
-as it is ("not in the results: kept"); the numbers in README.md sit between <!--n:NAME-->...<!--/n-->.
+as it is ("not in the results: kept"); the numbers in README.md sit between <!--n:NAME-->...<!--/n-->
+(numbers() below: each name). A new folder is taken as it comes: no change here.
 """
-import copy, glob, json, os, re, statistics, subprocess, sys
+import copy, glob, json, math, os, re, statistics, subprocess, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -24,24 +33,34 @@ OPUS, SONNET, HAIKU, FABLE = "claude-opus-5-5", "claude-sonnet-5-5", "claude-hai
 EVERYDAY = tuple(bench.MAIN)
 
 # One entry a picture. draw: the function that draws it (below); model(s): setup.json's model; tasks and
-# setups: the rows it needs (a picture is drawn only when all of them are in the results); labels: short
-# names for tasks (where bench.NAMES is too long for the picture).
+# setups: the rows it needs (a picture is drawn only when all of them are in the results), and the
+# rounds it takes: those that ran all of them (or the tasks of need), on the systems of systems where
+# it names them; each=True: a task's rows from every round that ran it; more: tasks drawn when they are
+# in the results; batch="tools": the tools' batch only. labels: short names for tasks (where
+# bench.NAMES is too long for the picture).
 PICTURES = [
     dict(file="benchmark", title="Tokens used on the same tasks", draw="main", models=(OPUS,), tasks=EVERYDAY, setups=("claude", "fewer")),
     dict(file="bench-tasks", title="Each task, before and after", draw="tasks", models=(OPUS,), tasks=EVERYDAY, setups=("claude", "fewer")),
-    dict(file="bench-models", title="fewer tokens, on every Claude model", draw="models", models=(OPUS, SONNET, HAIKU, FABLE), tasks=EVERYDAY, setups=("claude", "fewer")),
+    # (Opus: the main page's Linux rounds; the other models ran on Linux)
+    dict(file="bench-models", title="fewer tokens, on every Claude model", draw="models", models=(OPUS, SONNET, HAIKU, FABLE), tasks=EVERYDAY, setups=("claude", "fewer"),
+         systems=("Linux",)),
     # (drawn by hand today: its per-message curve is not drawn by code yet; kept as it is)
     dict(file="bench-workday", title="A long workday", draw=None, models=(OPUS,), tasks=("L3",), setups=("claude", "fewer", "fewer-clear")),
-    dict(file="bench-tools", title="Other tools, on the same 9 jobs", draw="tools", models=(OPUS,), tasks=EVERYDAY,
+    dict(file="bench-tools", title="Other tools, on the same 9 jobs", draw="tools", models=(OPUS,), tasks=EVERYDAY, batch="tools",
          setups=("claude", "fewer", "concise", "rtk", "caveman", "headroom", "context-mode")),
-    dict(file="bench-agents", title="Long jobs with helpers", draw="tasks", models=(OPUS,), tasks=("A1", "A2", "A3", "M1", "M2", "W1"), setups=("claude", "fewer-plugin"),
-         labels=dict(A1="One helper: fix 10 bugs, review 40 files", A2="One helper: read 40 files, then early ones",
-                     A3="The same 40-file review asked again", M1="Helpers review 20 files at once", M2="A workflow of helpers",
-                     W1="A long chat with a command and a helper"), alt_title="Long jobs with helpers, Claude Code alone then with Fewer's plugin"),
-    dict(file="bench-fable", title="Dollars on the 9 everyday jobs", draw="fable", models=(FABLE, OPUS), tasks=EVERYDAY, setups=("claude", "fewer")),
+    # (the labels: bench.NAMES said short)
+    dict(file="bench-agents", title="Long jobs with helpers", draw="tasks", models=(OPUS,), tasks=("A2", "M1", "M2", "E1"), more=("W1",), each=True,
+         setups=("claude", "fewer-plugin"),
+         labels=dict(A2="One helper reads 40 files, one at a time", M1="Four helpers at once review 20 files", M2="A workflow of four agents reviews 20 files",
+                     E1="An Explore agent reviews 20 files", W1="A long chat with a command and a helper")),
+    dict(file="bench-fable", title="Dollars on the 9 everyday jobs", draw="fable", models=(FABLE, OPUS), tasks=EVERYDAY, setups=("claude", "fewer"), systems=("Linux",)),
     dict(file="headline", title="Fewer in numbers", draw="headline", models=(OPUS,), tasks=EVERYDAY, setups=("claude", "fewer")),
-    dict(file="before-after", title="One job, before and after", draw="before_after", models=(OPUS,), tasks=("T9",), setups=("claude", "fewer")),
+    # (the long review of the main page's rounds: need, the tasks a round must have run)
+    dict(file="before-after", title="One job, before and after", draw="before_after", models=(OPUS,), tasks=("T9",), need=EVERYDAY, setups=("claude", "fewer")),
 ]
+# The controls: no picture, one README line each: each round's tokens of each setup (README: n:NAME-SETUP,
+# where SETUP is said without "fewer-": a1-plugin, a1-handoff100) and n:NAME-right
+CONTROLS = [dict(name="a1", model=OPUS, tasks=("A1",), setups=("fewer-plugin", "fewer-handoff100"))]
 
 LIGHT = dict(ink="#1F2937", mute="#6B7280", bar="#D1D5DB", teal="#0D9488", rule="#E5E7EB", deep="#9CA3AF", mint="#5EEAD4", card="#F3F4F6")
 DARK = dict(ink="#E6EDF3", mute="#9CA3AF", bar="#484F58", teal="#2DD4BF", rule="#30363D", deep="#6E7681", mint="#115E59", card="#161B22")
@@ -54,28 +73,60 @@ MONO = "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
 
 # ---------------------------------------------------------------- the results
 
+def task_setup(fn):
+    """T1-fewer-plugin-3.json -> (T1, fewer-plugin), as bench.load reads a run's file name."""
+    t, rest = fn[:-5].split("-", 1)
+    return t, rest.rsplit("-", 1)[0]
+
+
+def load_scored(work):
+    """bench.load's rows for a folder with no facts.json (GitHub's artifact): whether a run was right is
+    its own _score, which bench.py wrote when it scored the run; the rest as bench.load reads it."""
+    got = dict()
+    rd = os.path.join(work, "results")
+    for fn in sorted(os.listdir(rd)):
+        if not fn.endswith(".json"):
+            continue
+        t, s = task_setup(fn)
+        res = slurp(os.path.join(rd, fn), True)
+        right = not res.get("error") and res.get("_score") == "right"
+        checked = t not in bench.WEB or res.get("_calls") is not None
+        got.setdefault((t, s), []).append((bench.tokens(res), right, bench.cost(res), checked, res.get("_compactions"), res.get("_agents"),
+                                          res.get("_seconds"), res.get("_cpu_seconds"), res.get("_peak_mb"), res.get("_fresh")))
+    return got
+
+
 class Round:
-    """One work folder: its setup.json, its runs (bench.load) and whether it is clean (no run ended in an error)."""
+    """One work folder: its setup.json, its runs (bench.load where it has facts.json, else each run's own
+    _score), the runs that ended in an error (a round with one is not clean) and its kind: "sdk"
+    (setup.json: sdk), "tools" (it holds another tool's setup: the tools' batch) or "plain"."""
 
     def __init__(self, path):
         self.path = path
         self.name = os.path.basename(os.path.normpath(path))
         sp = os.path.join(path, "setup.json")
         self.setup = slurp(sp, True) if os.path.exists(sp) else dict()
-        self.got = bench.load(path)
+        fp = os.path.join(path, "facts.json")
+        self.facts = slurp(fp, True) if os.path.exists(fp) else None
+        self.got = bench.load(path) if self.facts is not None else load_scored(path)
         self.raw = dict()
-        self.clean = True
+        self.errors = []
         rd = os.path.join(path, "results")
         for fn in sorted(os.listdir(rd)):
             if not fn.endswith(".json"):
                 continue
             res = slurp(os.path.join(rd, fn), True)
-            t, rest = fn[:-5].split("-", 1)
-            s, _ = rest.rsplit("-", 1)
-            self.raw.setdefault((t, s), []).append((fn[:-5], res))
+            self.raw.setdefault(task_setup(fn), []).append((fn[:-5], res))
             if res.get("error") or res.get("is_error"):
-                self.clean = False
-        self.facts = slurp(os.path.join(path, "facts.json"), True)
+                self.errors.append((fn[:-5], " ".join(str(res.get("error") or res.get("result") or "no message").split())))
+        self.clean = not self.errors
+        self.kind = "sdk" if self.setup.get("sdk") else "tools" if set(s for _, s in self.raw) & set(bench.OTHERS) else "plain"
+
+    def right(self, task, res):
+        """Whether one run was right: checked again against facts.json where the folder has one, else its own _score."""
+        if res.get("error"):
+            return False
+        return bench.score(task, res, self.facts) == "right" if self.facts is not None else res.get("_score") == "right"
 
     @property
     def model(self):
@@ -85,46 +136,65 @@ class Round:
     def version(self):
         return self.setup.get("claude_code")
 
+    def _said(self):
+        # (bench.py's own names in setup.json: "fewer", what fewer --version said, "commit", and "also":
+        # a later run's, made by another Fewer or commit)
+        return [self.setup] + [x for x in self.setup.get("also") or [] if isinstance(x, dict)]
+
     @property
-    def fewer(self):
-        # (bench.py's own names in a run's setup.json: "fewer", what fewer --version said, and
-        # "commit"; the commit said short)
-        said = [str(self.setup.get("fewer") or ""), str(self.setup.get("commit") or "")[:7]]
-        return " ".join(s for s in said if s and s != "unknown") or None
+    def fewers(self):
+        """The Fewer versions its setup.json names ("1.3.0"); none in a folder made before bench.py named them."""
+        return sorted(set(str(x["fewer"]).replace("fewer ", "") for x in self._said() if x.get("fewer") and x.get("fewer") != "unknown"))
+
+    @property
+    def commits(self):
+        out = []
+        for x in self._said():
+            c = str(x.get("commit") or "")[:7]
+            if c and c != "unknown" and c not in out:
+                out.append(c)
+        return out
 
 
 def scan(results):
-    """Every work folder under RESULTS: (rounds, notes)."""
-    rounds, notes = [], []
+    """Every work folder under RESULTS (one with results/): (rounds, notes)."""
+    rounds, notes, sdk = [], [], []
     for d in sorted(glob.glob(os.path.join(results, "*"))):
-        if not (os.path.isdir(os.path.join(d, "results")) and os.path.exists(os.path.join(d, "facts.json"))):
+        if not os.path.isdir(os.path.join(d, "results")):
             continue
         r = Round(d)
         if not r.model or not r.version:
             notes.append("%s: no model or Claude Code version in its setup.json: left out" % r.name)
+        elif r.kind == "sdk":
+            sdk.append(r.name)
         elif not r.clean:
-            notes.append("%s: a run ended in an error (%s, %s): left out, never drawn" % (r.name, bench_name(r.model), r.version))
+            name, said = r.errors[0]
+            notes.append("%s: left out, never drawn (%s, Claude Code %s): its run %s ended in an error: %s%s" % (
+                r.name, bench_name(r.model), r.version, name, said[:120], "" if len(r.errors) == 1 else " (and %d more)" % (len(r.errors) - 1)))
         else:
             rounds.append(r)
+    if sdk:
+        notes.append("sdk: %d folder%s, in no picture (%s: Claude Code started as the VS Code extension starts it)" % (len(sdk), "" if len(sdk) == 1 else "s", ", ".join(sdk)))
     return rounds, notes
 
 
 class Group:
-    """The clean rounds of one model (and of one Claude Code version, the one with most runs): their runs together."""
+    """The clean rounds of one model and one kind ("plain", or "tools": the tools' batch), of one Claude
+    Code version (the one with most runs), whatever Fewer commit made them: their runs together."""
 
-    def __init__(self, model, rounds, notes):
-        mine = [r for r in rounds if r.model == model]
+    def __init__(self, model, rounds, notes, kind="plain"):
+        mine = [r for r in rounds if r.model == model and r.kind == kind]
         versions = dict()
         for r in mine:
-            versions.setdefault((r.version, r.fewer), []).append(r)
-        self.model, self.rounds, self.version, self.fewer = model, [], None, None
+            versions.setdefault(r.version, []).append(r)
+        self.model, self.kind, self.rounds, self.version = model, kind, [], None
         if versions:
-            best = max(versions, key=lambda v: sum(len(x) for r in versions[v] for x in r.got.values()))
+            best = max(versions, key=lambda v: (sum(len(x) for r in versions[v] for x in r.got.values()), v))
             self.rounds = versions[best]
-            self.version, self.fewer = best
+            self.version = best
             for v, rs in versions.items():
                 if v != best:
-                    notes.append("%s: %s, Claude Code %s, Fewer %s: not added to the runs of Claude Code %s, Fewer %s" % (", ".join(r.name for r in rs), bench_name(model), v[0], v[1] or "?", best[0], best[1] or "?"))
+                    notes.append("%s: %s, Claude Code %s: not added to the runs of Claude Code %s" % (", ".join(r.name for r in rs), bench_name(model), v, best))
         self._pool()
 
     def _pool(self):
@@ -134,12 +204,35 @@ class Group:
                 self.got.setdefault(k, []).extend(v)
         self.systems = sorted(set(r.setup.get("system") for r in self.rounds if r.setup.get("system")))
 
-    def only(self, tasks, setups):
-        """The same group with only the rounds that ran all of these (a picture that sets setups side by side)."""
+    def only(self, tasks, setups, systems=None, any_task=False):
+        """The same group with only the rounds that ran all of these (any_task: any one task with all the
+        setups), on SYSTEMS where it names them."""
         sub = copy.copy(self)
-        sub.rounds = self.of_rounds(tasks, setups)
+        if any_task:
+            sub.rounds = [r for r in self.rounds if any(all(r.got.get((t, s)) for s in setups) for t in tasks)]
+        else:
+            sub.rounds = self.of_rounds(tasks, setups)
+        sub.rounds = [r for r in sub.rounds if not systems or r.setup.get("system") in systems]
         sub._pool()
         return sub
+
+    @property
+    def fewer(self):
+        """The Fewer version every one of its rounds names, the same; else None."""
+        vs = set(tuple(r.fewers) for r in self.rounds)
+        return vs.pop()[0] if len(vs) == 1 and len(next(iter(vs))) == 1 else None
+
+    def made_say(self):
+        """Which Fewer made its runs, as its folders name it: versions and commits (older folders name none)."""
+        named = [r for r in self.rounds if r.fewers]
+        if not named:
+            return "Fewer not named in setup.json"
+        cs = []
+        for r in named:
+            cs.extend(c for c in r.commits if c not in cs)
+        none = [r.name for r in self.rounds if not r.fewers]
+        return "Fewer %s at %s%s" % (", ".join(sorted(set(v for r in named for v in r.fewers))), ", ".join(cs) or "no commit named",
+                                     "; %s name%s none" % (", ".join(none), "s" if len(none) == 1 else "") if none else "")
 
     def has(self, tasks, setups):
         return all(self.got.get((t, s)) for t in tasks for s in setups)
@@ -214,6 +307,47 @@ def right_say(ok, n, both=False):
     return ("Every answer was right%s." % (" both ways" if both else "")) if ok == n else "Right answers: %d of %d." % (ok, n)
 
 
+def per_round(g, tasks, setup, field=bench.TOKENS):
+    """Each round's own saving with SETUP against Claude Code alone on TASKS, in percent (the sums of
+    its own medians), the rounds that ran both: one number a round."""
+    out = []
+    for r in g.of_rounds(tasks, ("claude", setup)):
+        a, m = bench.summed(r.got, tasks, "claude", field), bench.summed(r.got, tasks, setup, field)
+        if a and m is not None:
+            out.append(100 * (1 - m / a))
+    return out
+
+
+def saving(g, tasks, setup, field=bench.TOKENS):
+    """The rounds' range of a saving ("89–94%"); where no round ran every one of TASKS (each job from
+    its own rounds), the saving of the medians of all the runs."""
+    rs = per_round(g, tasks, setup, field)
+    if rs:
+        return rng(rs)
+    return "%d%%" % pct(bench.summed(g.got, tasks, "claude", field), bench.summed(g.got, tasks, setup, field))
+
+
+def times_say(g, tasks, setup):
+    """How many times each task ran with SETUP: "12 times (4 rounds)", "twice (2 rounds)", "once"."""
+    n = runs_each(g, tasks, setup)
+    ns = [len(g.got.get((t, setup), [])) for t in tasks]
+    word = {1: "once", 2: "twice"}.get(n, "%d times" % n) if n else "%d to %d times" % (min(ns), max(ns))
+    rs = set(sum(1 for r in g.rounds if r.got.get((t, setup))) for t in tasks)
+    nr = rs.pop() if len(rs) == 1 else None
+    return word + (" (%d rounds)" % nr if nr and nr > 1 else "")
+
+
+def rounds_word(n):
+    return "one round" if n == 1 else "%s rounds" % {2: "two", 3: "three", 4: "four"}.get(n, str(n))
+
+
+def rounds_right(oks, ns):
+    """Each round's right answers: "8 of 9 right each round", "8 of 9, then 9 of 9 right"."""
+    if len(set(oks)) == 1 and len(set(ns)) == 1:
+        return "%d of %d right%s" % (oks[0], ns[0], " each round" if len(oks) > 1 else "")
+    return "%s right" % ", then ".join("%d of %d" % x for x in zip(oks, ns))
+
+
 class Svg:
     def __init__(self, w, h, title, desc, pal):
         self.w, self.h, self.pal = w, h, pal
@@ -239,19 +373,23 @@ class Svg:
         return "\n".join(self.out + ["</g></svg>"]) + ("" if self.pal in (MAIN_LIGHT, MAIN_DARK) else "\n")
 
 
-def legend(sv, x1, x2, y=74):
+def legend(sv, x1, x2, y=74, mine="with Fewer"):
     p = sv.pal
     sv.rect(x1, y, 14, 10, 2, p["bar"])
     sv.text(x1 + 20, y + 9, "Claude Code alone", 12, p["mute"])
     sv.rect(x2, y, 14, 10, 2, p["teal"])
-    sv.text(x2 + 20, y + 9, "with Fewer", 12, p["teal"], 600)
+    sv.text(x2 + 20, y + 9, mine, 12, p["teal"], 600)
     sv.out[-4:] = [sv.out[-4] + sv.out[-3], sv.out[-2] + sv.out[-1]]
 
 
 def small_stats(g, tasks, setups):
-    """Words for the footer: the runs a task, the rounds."""
-    n = runs_each(g, tasks, setups[0])
-    return n, len(g.of_rounds(tasks, setups))
+    """The runs a task in each round (None where the rounds differ) and the rounds."""
+    n, nr = runs_each(g, tasks, setups[0]), len(g.of_rounds(tasks, setups))
+    return (n // nr if n and nr and n % nr == 0 else None), nr
+
+
+def runs_a_task(n):
+    return "%d run%s a task" % (n, "" if n == 1 else "s") if n else "runs"
 
 
 # ---------------------------------------------------------------- the pictures; each: (svg light, svg dark, alt) or None
@@ -264,8 +402,9 @@ def draw_main(e, groups, pal):
     ok, n = g.right(e["tasks"], e["setups"])
     sub = "%d real Claude Code runs (%s) on clean %s machines; %s" % (n, bench_name(g.model), systems_say(g.systems), "every answer right" if ok == n else "%d of %d answers right" % (ok, n))
     vals = [(bench.summed(g.got, ts, "claude"), bench.summed(g.got, ts, "fewer")) for _, ts, _ in cols]
-    desc_bits = ["Code tasks: Fewer %s tokens (%d%% fewer than Claude Code alone, %s)" % (comma(vals[0][1]), pct(*vals[0]), comma(vals[0][0])),
-                 "web tasks: Fewer %s (%d%% fewer than %s)" % (comma(vals[1][1]), pct(*vals[1]), comma(vals[1][0]))]
+    each = [saving(g, ts, "fewer") for _, ts, _ in cols]
+    desc_bits = ["Code tasks: Fewer %s tokens against %s alone (each round %s fewer)" % (comma(vals[0][1]), comma(vals[0][0]), each[0]),
+                 "web tasks: Fewer %s against %s (each round %s fewer)" % (comma(vals[1][1]), comma(vals[1][0]), each[1])]
     desc = "%d real Claude Code runs. %s." % (n, "; ".join(desc_bits))
     alt = "%s. %s." % (e["title"], "; ".join(desc_bits))
     out = []
@@ -282,10 +421,10 @@ def draw_main(e, groups, pal):
             sv.rect(x + 1, 115, 190, 16, 3, p["bar"])
             sv.text(x + 198, 127, kilo(a), 12, p["mute"], 400)
         sv.text(20, 159, "With Fewer", 13, p["ink"], 700)
-        for (name, _, x), (a, m) in zip(cols, vals):
+        for (name, _, x), (a, m), s in zip(cols, vals, each):
             w = round(190 * m / a)
             sv.rect(x + 1, 147, w, 16, 3, p["teal"])
-            sv.text(x + 1 + w + 7, 159, "%s  ·  %d%% fewer" % (kilo(m), pct(a, m)), 12, p["teal"], 700)
+            sv.text(x + 1 + w + 7, 159, "%s  ·  %s fewer" % (kilo(m), s), 12, p["teal"], 700)
         out.append(sv.done())
     return out[0], out[1], alt
 
@@ -299,32 +438,36 @@ def draw_tasks(e, groups, pal):
     a_s, m_s = e["setups"]
     rows = sorted(e["tasks"], key=lambda t: -bench.median_of(g.got[(t, a_s)]))
     med = {t: (bench.median_of(g.got[(t, a_s)]), bench.median_of(g.got[(t, m_s)])) for t in rows}
+    each = {t: saving(g, (t,), m_s) for t in rows}
     top = max(a for a, _ in med.values())
     tot_a, tot_m = bench.summed(g.got, rows, a_s), bench.summed(g.got, rows, m_s)
-    title = e.get("alt_title") and e["title"] or e["title"]
+    title = e["title"]
     ok_a, n_a = g.right(rows, (a_s,))
     ok_m, n_m = g.right(rows, (m_s,))
-    each = runs_each(g, rows, a_s)
+    with_ = "with Fewer" if m_s == "fewer" else "with Fewer's plugin"
     if ok_a == n_a and ok_m == n_m:
         said_right = "Every answer was right both ways."
     else:
-        said_right = "Right answers: %d of %d alone, %d of %d with Fewer." % (ok_a, n_a, ok_m, n_m)
-    sub = "%s: each task run %s with and without Fewer. %s" % (bench_name(g.model), "%d times" % each if each else "several times", said_right)
-    if m_s != "fewer":
-        sub = "%s: each task run %s alone and with Fewer's plugin. %s" % (bench_name(g.model), "%d times" % each if each else "several times", said_right)
-    desc = "; ".join("%s: %s alone, %s with Fewer, %d%% fewer" % (task_label(e, t), comma(med[t][0]), comma(med[t][1]), pct(*med[t])) for t in rows)
-    alt = "%s, Claude Code alone then with Fewer: %s. All %d tasks: %s then %s (%d%%)." % (
-        "Each task" if e["file"] == "bench-tasks" else e.get("alt_title", title),
-        "; ".join("%s %s then %s (%d%%%s)" % (task_label(e, t)[0].lower() + task_label(e, t)[1:], comma(med[t][0]), comma(med[t][1]), pct(*med[t]), " fewer" if i == 0 else "") for i, t in enumerate(rows)),
-        len(rows), comma(tot_a), comma(tot_m), pct(tot_a, tot_m))
+        said_right = "Right answers: %d of %d alone, %d of %d %s." % (ok_a, n_a, ok_m, n_m, with_)
+    sub = "%s%s: each %s run %s, alone and %s." % (bench_name(g.model), ", Fewer " + g.fewer if g.fewer else "", "task" if e["file"] == "bench-tasks" else "job",
+                                                  times_say(g, rows, a_s), with_)
+    # (one line where it fits, else the right answers on a line of their own)
+    subs = [sub + " " + said_right] if len(sub) + len(said_right) < 112 else [sub, said_right]
+    down = 18 * (len(subs) - 1)
+    desc = "; ".join("%s: %s alone, %s %s, %s fewer" % (task_label(e, t), comma(med[t][0]), comma(med[t][1]), with_, each[t]) for t in rows)
+    alt = "%s, Claude Code alone then %s (each round's saving): %s. All %d %s: %s then %s (%s). %s" % (
+        "Each task" if e["file"] == "bench-tasks" else title, with_,
+        "; ".join("%s %s then %s (%s%s)" % (task_label(e, t)[0].lower() + task_label(e, t)[1:], comma(med[t][0]), comma(med[t][1]), each[t], " fewer" if i == 0 else "") for i, t in enumerate(rows)),
+        len(rows), "tasks" if e["file"] == "bench-tasks" else "jobs", comma(tot_a), comma(tot_m), saving(g, rows, m_s), said_right)
     out = []
     for p in pal:
-        sv = Svg(880, 120 + 40 * len(rows), title, desc, p)
+        sv = Svg(880, 120 + down + 40 * len(rows), title, desc, p)
         sv.text(20, 32, title, 20, p["ink"], 700)
-        sv.text(20, 56, sub, 13, p["mute"])
-        legend(sv, 330, 470)
+        for j, s in enumerate(subs):
+            sv.text(20, 56 + 18 * j, s, 13, p["mute"])
+        legend(sv, 330, 470, 74 + down, with_)
         for i, t in enumerate(rows):
-            y = 108 + 40 * i
+            y = 108 + down + 40 * i
             a, m = med[t]
             wa, wm = round(400 * a / top, 1), round(400 * m / top, 1)
             sv.text(20, y + 14, task_label(e, t), 13, p["ink"], 400)
@@ -332,35 +475,35 @@ def draw_tasks(e, groups, pal):
             sv.text("%.1f" % (330 + wa + 8), y + 8, kilo(a), 12, p["mute"])
             sv.rect(330, y + 14, "%.1f" % wm, 10, 3, p["teal"])
             sv.text("%.1f" % (330 + wm + 8), y + 22, kilo(m), 12, p["teal"], 600)
-            sv.text(860, y + 19, "%d%%" % pct(a, m), 16, p["teal"], 800, "end")
+            sv.text(860, y + 19, each[t], 16, p["teal"], 800, "end")
             if i < len(rows) - 1:
                 sv.line(20, y + 30, 860, y + 30, p["rule"])
         out.append(sv.done())
     return out[0], out[1], alt
 
 
-def round_pcts(g, tasks, setups):
-    """Each round's own saving: the tokens of its totals (bench.totals), one number a round."""
-    return [100 * (1 - m / a) for a, m in (bench.totals(r.got, setups[1]) for r in g.of_rounds(tasks, setups))]
-
-
 def draw_models(e, groups, pal):
     rows = []
     for g in groups:
         a, m = bench.summed(g.got, e["tasks"], "claude"), bench.summed(g.got, e["tasks"], "fewer")
-        rows.append(dict(g=g, a=a, m=m, rounds=round_pcts(g, e["tasks"], e["setups"])))
+        rows.append(dict(g=g, a=a, m=m, rounds=per_round(g, e["tasks"], "fewer")))
     top = max(r["a"] for r in rows)
-    lows = [min(pct(r["a"], r["m"]), min(r["rounds"])) for r in rows]
-    highs = [max(pct(r["a"], r["m"]), max(r["rounds"])) for r in rows]
-    title = "%s %s" % (rng([round(min(lows)), round(max(highs))]), e["title"])
-    bad = [(short_name(r["g"].model), *r["g"].right(e["tasks"], ("fewer",))) for r in rows if r["g"].right(e["tasks"], ("fewer",))[0] != r["g"].right(e["tasks"], ("fewer",))[1]]
-    sub = "The same %d tasks, with and without Fewer. %s" % (len(e["tasks"]), "Every answer was right with Fewer." if not bad else "Right with Fewer: %s." % ", ".join(
-        "%s %d of %d" % b for b in bad))
-    foot = "Runs a task and rounds are under each name. On GitHub's clean machines (%s), Claude Code %s." % (
-        systems_say(sorted(set(s for r in rows for s in r["g"].systems))), groups[0].version)
-    desc = "; ".join("%s: %s alone, %s with Fewer, %s fewer" % (bench_name(r["g"].model), comma(r["a"]), comma(r["m"]), rng(r["rounds"], "%")) for r in rows)
-    alt = "The same %d tasks on every Claude model, Claude Code alone then with Fewer: %s." % (len(e["tasks"]), "; ".join(
-        "%s %s then %s (%s%s)" % (short_name(r["g"].model), comma(r["a"]), comma(r["m"]), rng(r["rounds"], "%"), " fewer" if i == 0 else "") for i, r in enumerate(rows)))
+    title = "%s %s" % (rng([v for r in rows for v in r["rounds"]]), e["title"])
+    bad = []
+    for r in rows:
+        for s, said_s in (("fewer", "with Fewer"), ("claude", "alone")):
+            ok, n = r["g"].right(e["tasks"], (s,))
+            if ok != n:
+                bad.append("%s %s, %d of %d" % (short_name(r["g"].model), said_s, ok, n))
+    sub = "The same %d tasks, with and without Fewer. %s" % (len(e["tasks"]), "Every answer was right both ways." if not bad else "Every answer right but: %s." % "; ".join(bad))
+    fewer = set(r["g"].fewer for r in rows)
+    foot = "Each model on GitHub's clean %s machine%s, Claude Code %s%s; its runs a task and rounds are under its name." % (
+        systems_say(sorted(set(s for r in rows for s in r["g"].systems))), "s" if len(set(s for r in rows for s in r["g"].systems)) > 1 else "", groups[0].version,
+        ", Fewer %s" % fewer.pop() if len(fewer) == 1 and None not in fewer else "")
+    one = lambda r: ", one round" if len(r["rounds"]) == 1 else ""
+    desc = "; ".join("%s: %s alone, %s with Fewer, %s fewer%s" % (bench_name(r["g"].model), comma(r["a"]), comma(r["m"]), rng(r["rounds"]), one(r)) for r in rows)
+    alt = "The same %d tasks on every Claude model, Claude Code alone then with Fewer, each round's saving: %s. %s" % (len(e["tasks"]), "; ".join(
+        "%s %s then %s (%s%s%s)" % (short_name(r["g"].model), comma(r["a"]), comma(r["m"]), rng(r["rounds"]), " fewer" if i == 0 else "", one(r)) for i, r in enumerate(rows)), sub.split(". ", 1)[1])
     out = []
     for p in pal:
         sv = Svg(880, 132 + 62 * len(rows) + 16, title, desc, p)
@@ -371,9 +514,8 @@ def draw_models(e, groups, pal):
             y = 115 + 62 * i
             wa, wm = round(470 * r["a"] / top, 1), round(470 * r["m"] / top, 1)
             n, nr = small_stats(r["g"], e["tasks"], e["setups"])
-            ok, tot = r["g"].right(e["tasks"], ("fewer",))
             sv.text(20, y + 18, bench_name(r["g"].model), 15, p["ink"], 700)
-            sv.text(20, y + 36, "%s a task, %s%s" % ("%d runs" % n if n else "runs", "%d rounds" % nr if nr > 1 else "1 round only", "" if ok == tot else ", %d of %d right" % (ok, tot)), 11, p["mute"])
+            sv.text(20, y + 36, "%s, %s" % (runs_a_task(n), rounds_word(nr)), 11, p["mute"])
             sv.rect(230, y, "%.1f" % wa, 14, 3, p["bar"])
             sv.text("%.1f" % (230 + wa + 8), y + 12, kilo(r["a"]), 12, p["mute"])
             sv.rect(230, y + 18, "%.1f" % wm, 14, 3, p["teal"])
@@ -397,10 +539,11 @@ def draw_tools(e, groups, pal):
     rows = []
     for s in others:
         rs = g.of_rounds(e["tasks"], ("claude", s))
-        vals = [bench.totals(r.got, s) for r in rs]
-        dols = [bench.totals(r.got, s, bench.DOLLARS) for r in rs]
-        ok, n = g.right(e["tasks"], (s,))
-        rows.append(dict(s=s, vals=vals, dols=dols, ok=ok, n=n))
+        vals = [(bench.summed(r.got, e["tasks"], "claude"), bench.summed(r.got, e["tasks"], s)) for r in rs]
+        dols = [(bench.summed(r.got, e["tasks"], "claude", bench.DOLLARS), bench.summed(r.got, e["tasks"], s, bench.DOLLARS)) for r in rs]
+        oks = [sum(1 for t in e["tasks"] for x in r.got[(t, s)] if x[1]) for r in rs]
+        ns = [sum(len(r.got[(t, s)]) for t in e["tasks"]) for r in rs]
+        rows.append(dict(s=s, vals=vals, dols=dols, right=rounds_right(oks, ns)))
     allp = [100 * (m / a - 1) for r in rows for a, m in r["vals"]]
     lo, hi = -100, max(20, int((max(allp) + 19) // 20 * 20))
     x0, x1 = 250, 560
@@ -408,9 +551,9 @@ def draw_tools(e, groups, pal):
     def X(v):
         return x0 + (v - lo) / (hi - lo) * (x1 - x0)
 
-    n_each = runs_each(g, e["tasks"], "claude")
-    sub = "The same %d jobs, %s a round: every dot is one round; left of the line is fewer tokens than Claude Code alone, right is more." % (
-        len(e["tasks"]), "%d run%s" % (n_each // max(1, len(g.rounds)), "" if n_each == len(g.rounds) else "s") if n_each else "some runs")
+    n_each = small_stats(g, e["tasks"], ("claude",))[0]
+    sub = "The same %d jobs, each run %s a round: every dot is one round; left of the line is fewer tokens than Claude Code alone, right is more." % (
+        len(e["tasks"]), {1: "once", 2: "twice"}.get(n_each, "%d times" % n_each) if n_each else "several times")
     desc = "; ".join("%s: %s" % (tool_name(r["s"]), ", ".join(said(m, a) for a, m in r["vals"])) for r in rows)
     alt = "Tokens against Claude Code alone on the same %d jobs, each round on its own: %s." % (len(e["tasks"]), desc)
     out = []
@@ -431,7 +574,7 @@ def draw_tools(e, groups, pal):
             fewer = r["s"] == "fewer"
             colour = p["teal"] if fewer else p["ink"]
             sv.text(20, y + 8, tool_name(r["s"]), 14, p["ink"], 700 if fewer else 600)
-            sv.text(20, y + 26, "%d of %d right" % (r["ok"], r["n"]), 11, p["mute"])
+            sv.text(20, y + 26, r["right"], 11, p["mute"])
             sv.line(x0, mid, x1, mid, p["rule"])
             ps = [100 * (m / a - 1) for a, m in r["vals"]]
             if len(ps) > 1:
@@ -453,19 +596,22 @@ def draw_tools(e, groups, pal):
 def draw_fable(e, groups, pal):
     rows = []
     for g in groups:
-        a, m = bench.totals(g.got, "fewer", bench.DOLLARS)
-        rows.append((short_name(g.model) + " alone", a, g, False))
+        rows.append((short_name(g.model) + " alone", bench.summed(g.got, e["tasks"], "claude", bench.DOLLARS), g, False))
     for g in groups:
-        a, m = bench.totals(g.got, "fewer", bench.DOLLARS)
-        rows.append((short_name(g.model) + " + Fewer", m, g, True))
+        rows.append((short_name(g.model) + " + Fewer", bench.summed(g.got, e["tasks"], "fewer", bench.DOLLARS), g, True))
     top = max(v for _, v, _, _ in rows)
-    fable_f = [v for n, v, g, f in rows if f and g.model == FABLE][0]
-    opus_a = [v for n, v, g, f in rows if not f and g.model == OPUS][0]
-    cmp_ = bench.less(fable_f, opus_a, "")
-    caption = "Fable with Fewer: %s; Opus alone: %s (%s than Opus alone)." % (bench.usd(fable_f), bench.usd(opus_a), cmp_.replace(" less", " less").replace(" more", " more"))
+    # the caption: Fable with Fewer against Opus alone, each round's own sums (every pair of rounds)
+    fg, og = [g for g in groups if g.model == FABLE][0], [g for g in groups if g.model == OPUS][0]
+    fable_f = [bench.summed(r.got, e["tasks"], "fewer", bench.DOLLARS) for r in fg.of_rounds(e["tasks"], e["setups"])]
+    opus_a = [bench.summed(r.got, e["tasks"], "claude", bench.DOLLARS) for r in og.of_rounds(e["tasks"], e["setups"])]
+    vs = [100 * (1 - f / o) for f in fable_f for o in opus_a]
+    cmp_ = ("%s less" % rng(vs)) if min(vs) >= 0 else ("%s more" % rng([-v for v in vs])) if max(vs) < 0 else "from %d%% more to %d%% less" % (round(-min(vs)), round(max(vs)))
+    caption = "%s with Fewer%s: %s than %s alone (%s against %s)." % (short_name(FABLE), ", one round" if len(fable_f) == 1 else "", cmp_, short_name(OPUS),
+                                                                    " and ".join(bench.usd(x) for x in fable_f), " and ".join(bench.usd(x) for x in opus_a))
     sub = "The same %d jobs, in dollars at Claude Code's list prices (the sum of each job's median run)." % len(e["tasks"])
-    notes = "; ".join("%s: %d round%s, %s a task" % (short_name(g.model), len(g.of_rounds(e["tasks"], e["setups"])), "" if len(g.of_rounds(e["tasks"], e["setups"])) == 1 else "s",
-                                                    "%d runs" % runs_each(g, e["tasks"], "claude") if runs_each(g, e["tasks"], "claude") else "runs") for g in groups)
+    notes = "; ".join("%s: %s, %s" % (short_name(g.model), rounds_word(small_stats(g, e["tasks"], e["setups"])[1]), runs_a_task(small_stats(g, e["tasks"], e["setups"])[0]))
+                      for g in groups)
+    notes += ". On GitHub's clean %s machine%s." % (systems_say(sorted(set(s for g in groups for s in g.systems))), "s" if len(set(s for g in groups for s in g.systems)) > 1 else "")
     desc = "; ".join("%s %s" % (n, bench.usd(v)) for n, v, _, _ in rows) + ". " + caption
     alt = "The same %d everyday jobs in dollars: %s. %s" % (len(e["tasks"]), "; ".join("%s %s" % (n, bench.usd(v)) for n, v, _, _ in rows), caption)
     out = []
@@ -479,7 +625,7 @@ def draw_fable(e, groups, pal):
             sv.text(20, y + 17, n, 14, p["ink"], 700 if f else 400)
             sv.rect(190, y, "%.1f" % w, 24, 4, p["teal"] if f else p["bar"])
             sv.text("%.1f" % (190 + w + 8), y + 17, bench.usd(v), 14, p["teal"] if f else p["mute"], 700 if f else 400)
-        sv.text(20, 276, caption, 15, p["ink"], 700)
+        sv.text(20, 276, caption, 14, p["ink"], 700)
         sv.text(20, 302, notes, 12, p["mute"])
         out.append(sv.done())
     return out[0], out[1], alt
@@ -513,28 +659,32 @@ def drawing(name, theme, x, y, size, logo=True):
 
 
 def headline_facts(g, e):
-    t9a, t9m = bench.median_of(g.got[("T9", "claude")]), bench.median_of(g.got[("T9", "fewer")])
-    d9a, d9m = bench.median_of(g.got[("T9", "claude")], bench.DOLLARS), bench.median_of(g.got[("T9", "fewer")], bench.DOLLARS)
-    ta, tm = bench.totals(g.got, "fewer")
-    da, dm = bench.totals(g.got, "fewer", bench.DOLLARS)
-    sa, sm = bench.totals(g.got, "fewer", bench.SECONDS)
+    """The long review's "up to": the LOWEST round's percent, rounded down, and its dollars, Claude Code
+    alone over Fewer, the lowest round's; the 9 jobs: each round's own savings (a range)."""
+    t9 = per_round(g, ("T9",), "fewer")
+    ratios = []
+    for r in g.of_rounds(("T9",), ("claude", "fewer")):
+        d9a, d9m = bench.median_of(r.got[("T9", "claude")], bench.DOLLARS), bench.median_of(r.got[("T9", "fewer")], bench.DOLLARS)
+        if d9m:
+            ratios.append(d9a / d9m)
     ok, n = g.right(e["tasks"], e["setups"])
-    return dict(t9=pct(t9a, t9m), t9a=t9a, t9m=t9m, ratio=d9a / d9m if d9m else None, tokens=pct(ta, tm), dollars=pct(da, dm), seconds=pct(sa, sm) if sa and sm else None, ok=ok, n=n,
-                runs=g.runs(e["tasks"], e["setups"]), ta=ta, tm=tm, da=da, dm=dm)
+    return dict(t9=int(math.floor(min(t9))), t9_rounds=t9, ratio=min(ratios) if ratios else None, ratios=ratios,
+                tokens=per_round(g, e["tasks"], "fewer"), dollars=per_round(g, e["tasks"], "fewer", bench.DOLLARS),
+                seconds=per_round(g, e["tasks"], "fewer", bench.SECONDS) or None, ok=ok, n=n, runs=g.runs(e["tasks"], e["setups"]))
 
 
 def draw_headline(e, groups, pal):
     g = groups[0]
     f = headline_facts(g, e)
-    tiles = [("%d%%" % f["tokens"], "fewer tokens, 9 everyday jobs together"), ("%d%%" % f["dollars"], "less in dollars, the same 9 jobs")]
+    tiles = [(rng(f["tokens"]), "fewer tokens, 9 everyday jobs together"), (rng(f["dollars"]), "less in dollars, the same 9 jobs")]
     if f["seconds"] is not None:
-        tiles.append(("%d%%" % f["seconds"], "less time waiting, the same 9 jobs"))
+        tiles.append((rng(f["seconds"]), "less time waiting, the same 9 jobs"))
     tiles.append(("%d of %d" % (f["ok"], f["n"]), "answers right, with and without Fewer"))
     small = "%s, Claude Code %s%s, measured on GitHub's machines: %s real runs." % (bench_name(g.model), g.version, ", Fewer %s" % g.fewer if g.fewer else "", comma(f["runs"]))
     title = "Fewer in numbers"
-    desc = "Up to %d%% fewer tokens (the long review). The 9 everyday jobs together: %s." % (f["t9"], "; ".join("%s %s" % a for a in tiles)) + " " + small
-    alt = "Fewer in numbers: up to %d%% fewer tokens on a long review; on the 9 everyday jobs together %d%% fewer tokens, %d%% less in dollars%s; %d of %d answers right. %s" % (
-        f["t9"], f["tokens"], f["dollars"], ", %d%% less time" % f["seconds"] if f["seconds"] is not None else "", f["ok"], f["n"], small)
+    desc = "Up to %d%% fewer tokens (the long review, its lowest round). The 9 everyday jobs together, each round: %s." % (f["t9"], "; ".join("%s %s" % a for a in tiles)) + " " + small
+    alt = "Fewer in numbers: up to %d%% fewer tokens on a long review; on the 9 everyday jobs together, each round, %s fewer tokens, %s less in dollars%s; %d of %d answers right. %s" % (
+        f["t9"], rng(f["tokens"]), rng(f["dollars"]), ", %s less time" % rng(f["seconds"]) if f["seconds"] is not None else "", f["ok"], f["n"], small)
     out = []
     for th, p in zip(("light", "dark"), pal):
         sv = Svg(880, 330, title, desc, p)
@@ -563,7 +713,7 @@ def median_record(g, task, setup):
     runs = []
     for r in g.rounds:
         for name, res in r.raw.get((task, setup), []):
-            runs.append((bench.tokens(res), r.name, name, res, not res.get("error") and bench.score(task, res, r.facts) == "right"))
+            runs.append((bench.tokens(res), r.name, name, res, r.right(task, res)))
     med = statistics.median(x[0] for x in runs)
     runs.sort(key=lambda x: (abs(x[0] - med), x[1], x[2]))
     return runs[0][1:], len(runs)
@@ -649,19 +799,73 @@ MAIN_STYLE = ("main",)
 
 # ---------------------------------------------------------------- the README's numbers
 
-def numbers(g, e):
-    """name -> text for every <!--n:NAME--> in README.md that the results give (the headline group's)."""
-    f = headline_facts(g, e)
-    rounds = [100 * (1 - m / a) for a, m in (bench.totals(r.got, "fewer") for r in g.of_rounds(e["tasks"], e["setups"]))]
-    each = set(len(g.got[(t, "claude")]) for t in e["tasks"])
-    ratio = f["ratio"]
-    t = lambda x: ("%d%%" % pct(bench.median_of(g.got[(x, "claude")]), bench.median_of(g.got[(x, "fewer")]))) if g.has((x,), ("claude", "fewer")) else None
-    return {"t9-tokens": "%d%%" % f["t9"],
-            # (the README says "up to 30": the dollars ratio of the long review, rounded down to a multiple of 5)
-            "t9-sessions": "%d" % (int(ratio // 5 * 5) if ratio >= 5 else int(ratio)),
-            "tasks-count": "%d" % len(e["tasks"]), "runs-each": "%d" % each.pop() if len(each) == 1 else None,
-            "rounds-tokens": rng(rounds), "dollars-less": "%d%%" % f["dollars"], "t6-tokens": t("T6"), "t1-tokens": t("T1"),
-            "claude-code-version": g.version, "model-name": short_name(g.model)}
+# every number README.md may mark; one the results do not give is left as it is
+NUMBER_NAMES = ("t9-tokens", "t9-sessions", "tasks-count", "runs-each", "rounds-tokens", "dollars-less", "main-right", "t6-tokens", "t1-tokens",
+                "claude-code-version", "model-name", "plugin-within", "plugin-right", "models-dollars", "tools-runs") + tuple(
+    "%s-%s" % (m, k) for m in ("opus", "sonnet", "haiku", "fable") for k in ("tokens", "right", "rounds")) + tuple(
+    "%s-%s" % (c["name"], k) for c in CONTROLS for k in tuple(s.replace("fewer-", "") for s in c["setups"]) + ("right",))
+
+
+def right_words(ok, n):
+    return "every answer right" if ok == n else "%d of %d answers right" % (ok, n)
+
+
+def numbers(used, controls):
+    """name -> text for every <!--n:NAME--> in README.md that the results give: the main page's (the
+    headline's rounds), the models', the tools' and the controls'; None where they do not."""
+    out = dict((k, None) for k in NUMBER_NAMES)
+    if "headline" in used:
+        (g,), e = used["headline"]
+        f = headline_facts(g, e)
+        each = set(len(g.got[(t, "claude")]) for t in e["tasks"])
+        ratio = f["ratio"]
+        t = lambda x: saving(g, (x,), "fewer") if g.has((x,), ("claude", "fewer")) else None
+        ok_a, n_a = g.right(e["tasks"], ("claude",))
+        ok_m, n_m = g.right(e["tasks"], ("fewer",))
+        out.update({"t9-tokens": "%d%%" % f["t9"],
+                    # (the README says "up to 30": the long review's dollars, Claude Code alone over Fewer, the lowest round's, rounded down to a multiple of 5)
+                    "t9-sessions": "%d" % (int(ratio // 5 * 5) if ratio >= 5 else int(ratio)) if ratio else None,
+                    "tasks-count": "%d" % len(e["tasks"]), "runs-each": "%d" % each.pop() if len(each) == 1 else None,
+                    "rounds-tokens": rng(f["tokens"]), "dollars-less": rng(f["dollars"]), "t6-tokens": t("T6"), "t1-tokens": t("T1"),
+                    "main-right": "Every answer was right both ways" if (ok_a, ok_m) == (n_a, n_m) else "Right answers: %d of %d alone, %d of %d with Fewer" % (ok_a, n_a, ok_m, n_m),
+                    "claude-code-version": g.version, "model-name": short_name(g.model)})
+        # Fewer with its plugin (installed as a person installs it), in the same rounds: how near Fewer's tokens, each round
+        pr = g.of_rounds(e["tasks"], ("fewer", "fewer-plugin"))
+        if pr:
+            far = max(abs(bench.summed(r.got, e["tasks"], "fewer-plugin") / bench.summed(r.got, e["tasks"], "fewer") - 1) * 100 for r in pr)
+            out["plugin-within"] = "%d%%" % max(1, math.ceil(far))
+            out["plugin-right"] = right_words(*g.only(e["tasks"], ("fewer-plugin",)).right(e["tasks"], ("fewer-plugin",)))
+    if "bench-models" in used:
+        groups, e = used["bench-models"]
+        for g in groups:
+            k = short_name(g.model).split()[0].lower()
+            out["%s-tokens" % k] = rng(per_round(g, e["tasks"], "fewer"))
+            out["%s-right" % k] = "%d of %d" % g.right(e["tasks"], ("fewer",))
+            out["%s-rounds" % k] = rounds_word(len(g.of_rounds(e["tasks"], e["setups"])))
+        # (in dollars, the models but the main page's)
+        out["models-dollars"] = rng([v for g in groups if g.model != OPUS for v in per_round(g, e["tasks"], "fewer", bench.DOLLARS)])
+    if "bench-tools" in used:
+        (g,), e = used["bench-tools"]
+        n = set(len(r.got[(t, "claude")]) for r in g.of_rounds(e["tasks"], e["setups"]) for t in e["tasks"])
+        out["tools-runs"] = ("one run" if n == set([1]) else "%d runs" % min(n)) if len(n) == 1 else None
+    out.update(controls)
+    return out
+
+
+def control_numbers(rounds, msgs):
+    """The controls' numbers (CONTROLS): each round's tokens of each setup, in the folders' order, and the right answers."""
+    out = dict()
+    for c in CONTROLS:
+        g = Group(c["model"], rounds, [], "plain").only(c["tasks"], c["setups"])
+        if not g.rounds:
+            msgs.append("controls %s: not in the results (%s against %s on %s)" % (c["name"], c["setups"][0], c["setups"][1], ", ".join(c["tasks"])))
+            continue
+        for s in c["setups"]:
+            out["%s-%s" % (c["name"], s.replace("fewer-", ""))] = " and ".join(kilo(bench.summed(r.got, c["tasks"], s)) for r in g.rounds)
+        out["%s-right" % c["name"]] = right_words(*g.right(c["tasks"], c["setups"]))
+        msgs.append("controls %s: from %s (%s, %d runs: %s; %s)" % (c["name"], short_name(g.model), rounds_word(len(g.rounds)), g.runs(c["tasks"], c["setups"]),
+                                                               ", ".join(r.name for r in g.rounds), g.made_say()))
+    return out
 
 
 MARK = re.compile(r"<!--n:([a-z0-9-]+)-->(.*?)<!--/n-->", re.S)
@@ -692,31 +896,41 @@ def build(results, root):
     """(files, messages): files = path -> new text of every picture drawn and of README.md; messages = what was said of each picture."""
     rounds, notes = scan(results)
     msgs = list(notes)
-    files, alts = dict(), dict()
-    by_model = dict()
-    headline = None
+    files, alts, used = dict(), dict(), dict()
+    whole = dict()
     for e in PICTURES:
         pal = (MAIN_LIGHT, MAIN_DARK) if e["draw"] in MAIN_STYLE else (LIGHT, DARK)
-        groups = [by_model.setdefault(m, Group(m, rounds, msgs)) for m in e["models"]]
-        have = all(g.has(e["tasks"], e["setups"]) for g in groups)
+        kind = e.get("batch", "plain")
+        groups = []
+        for m in e["models"]:
+            if (m, kind) not in whole:
+                whole[(m, kind)] = Group(m, rounds, msgs, kind)
+            g = whole[(m, kind)]
+            if e.get("each"):
+                groups.append(g.only(tuple(e["tasks"]) + tuple(e.get("more", ())), e["setups"], e.get("systems"), any_task=True))
+            else:
+                groups.append(g.only(e.get("need", e["tasks"]), e["setups"], e.get("systems")))
+        tasks = tuple(e["tasks"]) + tuple(t for t in e.get("more", ()) if all(g.has((t,), e["setups"]) for g in groups))
+        have = all(g.rounds and g.has(tasks, e["setups"]) for g in groups)
         if e["draw"] is None or not have:
             msgs.append("%s: not in the results: %s" % (e["file"], "kept" if os.path.exists(os.path.join(root, "assets", e["file"] + "-light.svg")) else "not drawn"))
             continue
+        e = dict(e, tasks=tasks)
         light, dark, alt = DRAW[e["draw"]](e, groups, pal)
         files[os.path.join(root, "assets", e["file"] + "-light.svg")] = light
         files[os.path.join(root, "assets", e["file"] + "-dark.svg")] = dark
         alts[e["file"]] = alt
+        used[e["file"]] = (groups, e)
         for g in groups:
-            if len(g.of_rounds(e["tasks"], e["setups"])) == 1 and len(g.rounds) >= 1 and e["draw"] in ("models", "tools", "fable"):
+            if len(g.rounds) == 1 and e["draw"] in ("models", "tools", "fable", "tasks"):
                 msgs.append("%s: %s has one round only" % (e["file"], short_name(g.model)))
-        msgs.append("%s: drawn from %s" % (e["file"], "; ".join("%s (%d round%s, %d runs)" % (short_name(g.model), len(g.of_rounds(e["tasks"], e["setups"])), "" if len(g.of_rounds(e["tasks"], e["setups"])) == 1 else "s", g.runs(e["tasks"], e["setups"])) for g in groups)))
-        if e["file"] == "headline":
-            headline = (groups[0], e)
+        msgs.append("%s: drawn from %s" % (e["file"], "; ".join("%s (%d round%s, %d runs: %s; %s)" % (
+            short_name(g.model), len(g.rounds), "" if len(g.rounds) == 1 else "s", g.runs(tasks, e["setups"]), ", ".join(r.name for r in g.rounds), g.made_say()) for g in groups)))
+    ctl = control_numbers(rounds, msgs)
     rp = os.path.join(root, "README.md")
     if os.path.exists(rp):
         text = slurp(rp)
-        nums = numbers(*headline) if headline else dict((k, None) for k in ("t9-tokens", "t9-sessions", "tasks-count", "runs-each", "rounds-tokens", "dollars-less", "t6-tokens", "t1-tokens", "claude-code-version", "model-name"))
-        new, problems = readme_new(text, nums, alts)
+        new, problems = readme_new(text, numbers(used, ctl), alts)
         msgs.extend(problems)
         files[rp] = new
     return files, msgs

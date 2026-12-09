@@ -1,0 +1,138 @@
+{
+ "duration_api_ms": 9407,
+ "stop_reason": "end_turn",
+ "session_id": "9102feae-1b08-4a7a-a3a2-cc59e7deb4d6",
+ "total_cost_usd": 0.08828079999999999,
+ "usage": {
+  "input_tokens": 6,
+  "cache_creation_input_tokens": 7394,
+  "cache_read_input_tokens": 48724,
+  "output_tokens": 968,
+  "output_tokens_details": {
+   "thinking_tokens": 192
+  },
+  "server_tool_use": {
+   "web_search_requests": 0,
+   "web_fetch_requests": 0
+  },
+  "service_tier": "standard",
+  "cache_creation": {
+   "ephemeral_1h_input_tokens": 7394,
+   "ephemeral_5m_input_tokens": 0
+  },
+  "inference_geo": "global",
+  "iterations": [
+   {
+    "input_tokens": 2,
+    "output_tokens": 715,
+    "cache_read_input_tokens": 18799,
+    "cache_creation_input_tokens": 432,
+    "cache_creation": {
+     "ephemeral_5m_input_tokens": 0,
+     "ephemeral_1h_input_tokens": 432
+    },
+    "type": "message"
+   }
+  ],
+  "speed": "standard",
+  "fallback_credit": null
+ },
+ "modelUsage": {
+  "claude-opus-5-5": {
+   "inputTokens": 6,
+   "outputTokens": 968,
+   "cacheReadInputTokens": 48724,
+   "cacheCreationInputTokens": 7394,
+   "webSearchRequests": 0,
+   "costUSD": 0.08828079999999999,
+   "contextWindow": 1000000,
+   "maxOutputTokens": 128000,
+   "thinkingTokens": 192,
+   "cacheCreationEphemeral5mInputTokens": 0,
+   "cacheCreationEphemeral1hInputTokens": 7394,
+   "canonicalModel": "claude-opus-5-5",
+   "provider": "firstParty",
+   "costBasis": "list"
+  }
+ },
+ "permission_denials": [],
+ "terminal_reason": "completed",
+ "fast_mode_state": "off",
+ "fast_mode_disabled_reason": "sdk_opt_in_required",
+ "subagent_stats": {
+  "spawned": 0,
+  "requested": {
+   "background": 0,
+   "foreground": 0,
+   "unset": 0
+  },
+  "started_in_background": 0,
+  "max_depth": 0,
+  "spawned_by_subagents": 0,
+  "completed": 0,
+  "failed": 0,
+  "killed": {
+   "parent": 0,
+   "user": 0,
+   "system": 0
+  },
+  "refused": {
+   "depth_limit": 0,
+   "concurrency_limit": 0,
+   "budget": 0
+  },
+  "by_type": {}
+ },
+ "safety_stops": 0,
+ "is_error": false,
+ "num_turns": 3,
+ "subtype": "success",
+ "api_error_status": null,
+ "result": "The last commit (`a48e70a`, \"retry longer; lower tax on big orders\") changed two functions, each by a single line.\n\n**1. `tax(price)` in `calc/pricing.py:10`**\n- **Before:** every price was taxed at `TAX_RATE` (8%).\n- **After:** prices under 1000 are still taxed at 8%, but prices of 1000 or more are taxed at a hardcoded 5%.\n- **Side effect:** the whole price gets the lower rate once it crosses 1000, so the tax drops sharply at that point. A price of 999.99 is taxed 80.00, while a price of 1000 is taxed only 50.00. The 5% rate is also written inline rather than as a named constant next to `TAX_RATE`.\n\n**2. `backoff(attempt)` in `calc/upload.py:8`**\n- **Before:** the wait between retries doubled each time (`2 ** attempt` seconds) up to a cap of 30 seconds.\n- **After:** the cap is raised to 60 seconds.\n- **What \"retry longer\" means here:** the number of retries didn't change. `MAX_UPLOAD_RETRIES` is still 7, set by `CALC_UPLOAD_RETRIES`. Only the waits got longer. With the default 7 attempts, only the last wait changes: it goes from 30s to 60s, so the most `upload` can spend sleeping rises from about 91s to about 123s. `upload` also still sleeps after its final failed attempt, so a failed upload now waits an extra 60s before it returns `False`.\n\n`upload` itself and `apply_discount` were not modified.",
+ "ttft_ms": 1356,
+ "type": "result",
+ "duration_ms": 9795,
+ "uuid": "3636b900-459e-463c-80b8-efc9cb4e1093",
+ "ttft_stream_ms": 668,
+ "time_to_request_ms": 122,
+ "first_content_frame_ms": 669,
+ "queued_turn_count": 0,
+ "result_index": 0,
+ "_seconds": 10.5,
+ "_cpu_seconds": 1.2,
+ "_peak_mb": 240,
+ "_compactions": {
+  "n": 0,
+  "min_gap": null,
+  "thrash": false
+ },
+ "_helpers": [],
+ "_plugin_log": null,
+ "_calls": [
+  {
+   "tool": "Bash",
+   "input": "git show --stat HEAD && git show HEAD",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Bash",
+   "input": "cd /home/runner/work/_temp/bench/runs/T7-claude-1 && git show --stat HEAD && git show HEAD",
+   "error": null,
+   "read": false
+  },
+  {
+   "tool": "Bash",
+   "input": "cat calc/pricing.py calc/upload.py",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Bash",
+   "input": "cd /home/runner/work/_temp/bench/runs/T7-claude-1 && cat calc/pricing.py calc/upload.py",
+   "error": null,
+   "read": false
+  }
+ ],
+ "_score": "right"
+}

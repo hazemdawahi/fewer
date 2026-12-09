@@ -1,0 +1,132 @@
+{
+ "duration_api_ms": 4983,
+ "stop_reason": "end_turn",
+ "session_id": "d25de727-649a-45a5-ab7a-ec4ee8ff6745",
+ "total_cost_usd": 0.031250200000000006,
+ "usage": {
+  "input_tokens": 6,
+  "cache_creation_input_tokens": 5141,
+  "cache_read_input_tokens": 50442,
+  "output_tokens": 563,
+  "output_tokens_details": {
+   "thinking_tokens": 118
+  },
+  "server_tool_use": {
+   "web_search_requests": 0,
+   "web_fetch_requests": 0
+  },
+  "service_tier": "standard",
+  "cache_creation": {
+   "ephemeral_1h_input_tokens": 5141,
+   "ephemeral_5m_input_tokens": 0
+  },
+  "inference_geo": "global",
+  "iterations": [
+   {
+    "input_tokens": 2,
+    "output_tokens": 225,
+    "cache_read_input_tokens": 18612,
+    "cache_creation_input_tokens": 270,
+    "cache_creation": {
+     "ephemeral_5m_input_tokens": 0,
+     "ephemeral_1h_input_tokens": 270
+    },
+    "type": "message"
+   }
+  ],
+  "speed": "standard",
+  "fallback_credit": null
+ },
+ "modelUsage": {
+  "claude-sonnet-5-5": {
+   "inputTokens": 6,
+   "outputTokens": 563,
+   "cacheReadInputTokens": 50442,
+   "cacheCreationInputTokens": 5141,
+   "webSearchRequests": 0,
+   "costUSD": 0.031250200000000006,
+   "contextWindow": 1000000,
+   "maxOutputTokens": 128000,
+   "thinkingTokens": 118,
+   "cacheCreationEphemeral5mInputTokens": 0,
+   "cacheCreationEphemeral1hInputTokens": 5141,
+   "canonicalModel": "claude-sonnet-5-5",
+   "provider": "firstParty",
+   "costBasis": "list"
+  }
+ },
+ "permission_denials": [],
+ "terminal_reason": "completed",
+ "fast_mode_state": "off",
+ "fast_mode_disabled_reason": "sdk_opt_in_required",
+ "subagent_stats": {
+  "spawned": 0,
+  "requested": {
+   "background": 0,
+   "foreground": 0,
+   "unset": 0
+  },
+  "started_in_background": 0,
+  "max_depth": 0,
+  "spawned_by_subagents": 0,
+  "completed": 0,
+  "failed": 0,
+  "killed": {
+   "parent": 0,
+   "user": 0,
+   "system": 0
+  },
+  "refused": {
+   "depth_limit": 0,
+   "concurrency_limit": 0,
+   "budget": 0
+  },
+  "by_type": {}
+ },
+ "safety_stops": 0,
+ "is_error": false,
+ "num_turns": 3,
+ "subtype": "success",
+ "api_error_status": null,
+ "result": "(a) `DEFAULT_TIMEOUT` is **45**, set in `calc/m03.py:4`.\n\n(b) `normalize()` in **`calc/m07.py`** raises `ValueError(\"empty name\")`. It is the only `normalize` defined in `calc/`.\n\n(c) **`m04.py` and `m11.py`** import `json`. Both use it in `json.dumps(x)`. No other module mentions `json`.\n\n(d) `LIMIT` in `calc/m09.py` is **1337**.\n\n(e) **`calc/m10.py`** calls `send_report(rows)`. It imports the function from `calc.report`, where it is defined in `report.py:4`.",
+ "ttft_ms": 1199,
+ "type": "result",
+ "duration_ms": 5377,
+ "uuid": "6de7843e-5260-4426-bf2a-feff3eaaf7c0",
+ "ttft_stream_ms": 702,
+ "time_to_request_ms": 103,
+ "first_content_frame_ms": 703,
+ "queued_turn_count": 0,
+ "result_index": 0,
+ "_seconds": 6.0,
+ "_cpu_seconds": 1.2,
+ "_peak_mb": 241,
+ "_compactions": {
+  "n": 0,
+  "min_gap": null,
+  "thrash": false
+ },
+ "_helpers": [],
+ "_plugin_log": null,
+ "_calls": [
+  {
+   "tool": "Bash",
+   "input": "cd calc && ls && grep -n \"DEFAULT_TIMEOUT\\|def normalize\\|raise ValueError\\|import json\\|^LIMIT\\|send_report\" *.py",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Bash",
+   "input": "grep -nE \"json\" *.py | grep -v \"^m04.py:4\\|^m11.py:4\"",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Bash",
+   "input": "cd /home/runner/work/_temp/bench/runs/T8-claude-3/calc && grep -nE \"json\" *.py | grep -v \"^m04.py:4\\|^m11.py:4\"",
+   "error": null,
+   "read": false
+  }
+ ],
+ "_score": "5 of 6 facts"
+}

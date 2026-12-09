@@ -1,0 +1,139 @@
+{
+ "duration_api_ms": 9038,
+ "stop_reason": "end_turn",
+ "session_id": "3f16efaf-2fdf-4a85-afd2-89ceeb3c97ce",
+ "total_cost_usd": 0.07379000000000001,
+ "usage": {
+  "input_tokens": 6,
+  "cache_creation_input_tokens": 5653,
+  "cache_read_input_tokens": 53010,
+  "output_tokens": 897,
+  "output_tokens_details": {
+   "thinking_tokens": 143
+  },
+  "server_tool_use": {
+   "web_search_requests": 0,
+   "web_fetch_requests": 0
+  },
+  "service_tier": "standard",
+  "cache_creation": {
+   "ephemeral_1h_input_tokens": 5653,
+   "ephemeral_5m_input_tokens": 0
+  },
+  "inference_geo": "global",
+  "iterations": [
+   {
+    "input_tokens": 2,
+    "output_tokens": 615,
+    "cache_read_input_tokens": 19623,
+    "cache_creation_input_tokens": 351,
+    "cache_creation": {
+     "ephemeral_5m_input_tokens": 0,
+     "ephemeral_1h_input_tokens": 351
+    },
+    "type": "message"
+   }
+  ],
+  "speed": "standard",
+  "fallback_credit": null
+ },
+ "modelUsage": {
+  "claude-opus-5-5": {
+   "inputTokens": 6,
+   "outputTokens": 897,
+   "cacheReadInputTokens": 53010,
+   "cacheCreationInputTokens": 5653,
+   "webSearchRequests": 0,
+   "costUSD": 0.07379000000000001,
+   "contextWindow": 1000000,
+   "maxOutputTokens": 128000,
+   "thinkingTokens": 143,
+   "cacheCreationEphemeral5mInputTokens": 0,
+   "cacheCreationEphemeral1hInputTokens": 5653,
+   "canonicalModel": "claude-opus-5-5",
+   "provider": "firstParty",
+   "costBasis": "list"
+  }
+ },
+ "permission_denials": [],
+ "terminal_reason": "completed",
+ "fast_mode_state": "off",
+ "fast_mode_disabled_reason": "sdk_opt_in_required",
+ "subagent_stats": {
+  "spawned": 0,
+  "requested": {
+   "background": 0,
+   "foreground": 0,
+   "unset": 0
+  },
+  "started_in_background": 0,
+  "max_depth": 0,
+  "spawned_by_subagents": 0,
+  "completed": 0,
+  "failed": 0,
+  "killed": {
+   "parent": 0,
+   "user": 0,
+   "system": 0
+  },
+  "refused": {
+   "depth_limit": 0,
+   "concurrency_limit": 0,
+   "budget": 0
+  },
+  "by_type": {}
+ },
+ "safety_stops": 0,
+ "is_error": false,
+ "num_turns": 3,
+ "subtype": "success",
+ "api_error_status": null,
+ "result": "The last commit (`465964d`, \"retry longer; lower tax on big orders\") changed two functions, one line each:\n\n**1. `tax(price)` in `calc/pricing.py`**\n- **Before:** tax was always `price * TAX_RATE`, and `TAX_RATE` is 0.08.\n- **After:** prices under 1000 still use 8%. Prices of 1000 or more use a hardcoded 5%.\n- Because the cutoff is `price < 1000`, a price of exactly 1000 gets the lower rate. The 5% is a literal number in the code, not a named constant like `TAX_RATE`.\n- This creates a jump at the cutoff: a 999 order pays 79.92 in tax, but a 1000 order pays only 50.00.\n\n**2. `backoff(attempt)` in `calc/upload.py`**\n- **Before:** the wait between upload retries was `2 ** attempt` seconds, capped at 30.\n- **After:** the cap is now 60 seconds.\n- By default there are 7 retries (set by `CALC_UPLOAD_RETRIES`). With that, the waits change from 1, 2, 4, 8, 16, 30, 30 (91 seconds total) to 1, 2, 4, 8, 16, 32, 60 (123 seconds total).\n- `upload()` waits after every failed attempt, including the last one. So a failed upload now takes about 2 minutes before it returns `False`, up from about 1.5 minutes.\n\nNo other files were changed.",
+ "ttft_ms": 1543,
+ "type": "result",
+ "duration_ms": 9715,
+ "uuid": "aa94fa1c-a8f3-4d64-9e3c-44879d423a8d",
+ "ttft_stream_ms": 904,
+ "time_to_request_ms": 114,
+ "first_content_frame_ms": 904,
+ "queued_turn_count": 0,
+ "result_index": 0,
+ "_seconds": 10.7,
+ "_cpu_seconds": 2.2,
+ "_peak_mb": 381,
+ "_compactions": {
+  "n": 0,
+  "min_gap": null,
+  "thrash": false
+ },
+ "_helpers": [],
+ "_plugin_log": null,
+ "_calls": [
+  {
+   "tool": "Bash",
+   "input": "git show 465964d",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Bash",
+   "input": "cd /home/runner/work/_temp/bench/runs/T7-context-mode-1 && git show 465964d",
+   "error": null,
+   "read": false
+  },
+  {
+   "tool": "Bash",
+   "input": "grep -n \"TAX_RATE =\" calc/pricing.py; sed -n 1,30p calc/upload.py",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Bash",
+   "input": "cd /home/runner/work/_temp/bench/runs/T7-context-mode-1 && grep -n \"TAX_RATE =\" calc/pricing.py; sed -n 1,30p calc/upload.py",
+   "error": null,
+   "read": false
+  }
+ ],
+ "_tool": "context-mode 2.2.11",
+ "_score": "right"
+}

@@ -1,0 +1,120 @@
+{
+ "duration_api_ms": 5151,
+ "stop_reason": "end_turn",
+ "session_id": "c5bd45d9-cbf7-4ca4-8fb0-38f98ee0f794",
+ "total_cost_usd": 0.020086399999999997,
+ "usage": {
+  "input_tokens": 2,
+  "cache_creation_input_tokens": 4624,
+  "cache_read_input_tokens": 9664,
+  "output_tokens": 62,
+  "output_tokens_details": {
+   "thinking_tokens": 0
+  },
+  "server_tool_use": {
+   "web_search_requests": 0,
+   "web_fetch_requests": 0
+  },
+  "service_tier": "standard",
+  "cache_creation": {
+   "ephemeral_1h_input_tokens": 4624,
+   "ephemeral_5m_input_tokens": 0
+  },
+  "inference_geo": "global",
+  "iterations": [
+   {
+    "input_tokens": 2,
+    "output_tokens": 62,
+    "cache_read_input_tokens": 9664,
+    "cache_creation_input_tokens": 4624,
+    "cache_creation": {
+     "ephemeral_5m_input_tokens": 0,
+     "ephemeral_1h_input_tokens": 4624
+    },
+    "type": "message"
+   }
+  ],
+  "speed": "standard",
+  "fallback_credit": null
+ },
+ "modelUsage": {
+  "claude-sonnet-5-5": {
+   "inputTokens": 2,
+   "outputTokens": 62,
+   "cacheReadInputTokens": 9664,
+   "cacheCreationInputTokens": 4624,
+   "webSearchRequests": 0,
+   "costUSD": 0.020086399999999997,
+   "contextWindow": 1000000,
+   "maxOutputTokens": 128000,
+   "thinkingTokens": 0,
+   "cacheCreationEphemeral5mInputTokens": 0,
+   "cacheCreationEphemeral1hInputTokens": 4624,
+   "canonicalModel": "claude-sonnet-5-5",
+   "provider": "firstParty",
+   "costBasis": "list"
+  }
+ },
+ "permission_denials": [],
+ "terminal_reason": "completed",
+ "fast_mode_state": "off",
+ "fast_mode_disabled_reason": "sdk_opt_in_required",
+ "subagent_stats": {
+  "spawned": 0,
+  "requested": {
+   "background": 0,
+   "foreground": 0,
+   "unset": 0
+  },
+  "started_in_background": 0,
+  "max_depth": 0,
+  "spawned_by_subagents": 0,
+  "completed": 0,
+  "failed": 0,
+  "killed": {
+   "parent": 0,
+   "user": 0,
+   "system": 0
+  },
+  "refused": {
+   "depth_limit": 0,
+   "concurrency_limit": 0,
+   "budget": 0
+  },
+  "by_type": {}
+ },
+ "safety_stops": 0,
+ "is_error": false,
+ "num_turns": 1,
+ "subtype": "success",
+ "api_error_status": null,
+ "result": "According to RFC 9110:\n\n- **Range Not Satisfiable: 416** (Section 15.5.17)\n- **Misdirected Request: 421** (Section 15.5.20)",
+ "ttft_ms": 5740,
+ "type": "result",
+ "duration_ms": 5759,
+ "uuid": "3dcddac1-0650-46e2-8c46-c1de8ae21ef1",
+ "ttft_stream_ms": 5307,
+ "time_to_request_ms": 607,
+ "first_content_frame_ms": 5307,
+ "queued_turn_count": 0,
+ "result_index": 0,
+ "_seconds": 6.3,
+ "_cpu_seconds": 1.0,
+ "_peak_mb": 264,
+ "_compactions": {
+  "n": 0,
+  "min_gap": null,
+  "thrash": false
+ },
+ "_helpers": [],
+ "_plugin_log": null,
+ "_calls": [
+  {
+   "tool": "read-ahead",
+   "input": "fewer web, before the first reply",
+   "error": false,
+   "read": true
+  }
+ ],
+ "_score": "right"
+}

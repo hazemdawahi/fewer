@@ -1,0 +1,113 @@
+{
+ "duration_api_ms": 2759,
+ "stop_reason": "end_turn",
+ "session_id": "82e26919-d6ea-4b9b-9091-5108661f4d79",
+ "total_cost_usd": 0.009278600000000001,
+ "usage": {
+  "input_tokens": 2,
+  "cache_creation_input_tokens": 0,
+  "cache_read_input_tokens": 14653,
+  "output_tokens": 317,
+  "output_tokens_details": {
+   "thinking_tokens": 115
+  },
+  "server_tool_use": {
+   "web_search_requests": 0,
+   "web_fetch_requests": 0
+  },
+  "service_tier": "standard",
+  "cache_creation": {
+   "ephemeral_1h_input_tokens": 0,
+   "ephemeral_5m_input_tokens": 0
+  },
+  "inference_geo": "global",
+  "iterations": [
+   {
+    "input_tokens": 2,
+    "output_tokens": 317,
+    "cache_read_input_tokens": 14653,
+    "cache_creation_input_tokens": 0,
+    "cache_creation": {
+     "ephemeral_5m_input_tokens": 0,
+     "ephemeral_1h_input_tokens": 0
+    },
+    "type": "message"
+   }
+  ],
+  "speed": "standard",
+  "fallback_credit": null
+ },
+ "modelUsage": {
+  "claude-opus-5-5": {
+   "inputTokens": 2,
+   "outputTokens": 317,
+   "cacheReadInputTokens": 14653,
+   "cacheCreationInputTokens": 0,
+   "webSearchRequests": 0,
+   "costUSD": 0.009278600000000001,
+   "contextWindow": 1000000,
+   "maxOutputTokens": 128000,
+   "thinkingTokens": 115,
+   "cacheCreationEphemeral5mInputTokens": 0,
+   "cacheCreationEphemeral1hInputTokens": 0,
+   "canonicalModel": "claude-opus-5-5",
+   "provider": "firstParty",
+   "costBasis": "list"
+  }
+ },
+ "permission_denials": [],
+ "terminal_reason": "completed",
+ "fast_mode_state": "off",
+ "fast_mode_disabled_reason": "sdk_opt_in_required",
+ "subagent_stats": {
+  "spawned": 0,
+  "requested": {
+   "background": 0,
+   "foreground": 0,
+   "unset": 0
+  },
+  "started_in_background": 0,
+  "max_depth": 0,
+  "spawned_by_subagents": 0,
+  "completed": 0,
+  "failed": 0,
+  "killed": {
+   "parent": 0,
+   "user": 0,
+   "system": 0
+  },
+  "refused": {
+   "depth_limit": 0,
+   "concurrency_limit": 0,
+   "budget": 0
+  },
+  "by_type": {}
+ },
+ "safety_stops": 0,
+ "is_error": false,
+ "num_turns": 1,
+ "subtype": "success",
+ "api_error_status": null,
+ "result": "In `logs/app.log`, 1,592 of the 20,000 requests returned a 5xx status:\n\n| Endpoint | 500 | 502 | 503 | **Total 5xx** |\n|---|---|---|---|---|\n| /api/cart | 148 | 150 | 89 | **387** |\n| /api/login | 163 | 144 | 95 | **402** |\n| /api/pay | 166 | 153 | 97 | **416** |\n| /api/search | 146 | 151 | 90 | **387** |\n\nAll 5xx responses are logged at ERROR level, and every ERROR line is a 5xx.",
+ "ttft_ms": 1635,
+ "type": "result",
+ "duration_ms": 3061,
+ "uuid": "c4634e05-c85e-4435-9f26-546984ea9b83",
+ "ttft_stream_ms": 759,
+ "time_to_request_ms": 300,
+ "first_content_frame_ms": 759,
+ "queued_turn_count": 0,
+ "result_index": 0,
+ "_seconds": 4.0,
+ "_cpu_seconds": 1.2,
+ "_peak_mb": 281,
+ "_compactions": {
+  "n": 0,
+  "min_gap": null,
+  "thrash": false
+ },
+ "_helpers": [],
+ "_plugin_log": null,
+ "_calls": [],
+ "_score": "right"
+}

@@ -1,0 +1,151 @@
+{
+ "duration_api_ms": 8628,
+ "stop_reason": "end_turn",
+ "session_id": "989fc404-519e-4d1b-9cd4-1127114407c8",
+ "total_cost_usd": 0.10001660000000001,
+ "usage": {
+  "input_tokens": 8,
+  "cache_creation_input_tokens": 8326,
+  "cache_read_input_tokens": 77283,
+  "output_tokens": 896,
+  "output_tokens_details": {
+   "thinking_tokens": 46
+  },
+  "server_tool_use": {
+   "web_search_requests": 0,
+   "web_fetch_requests": 0
+  },
+  "service_tier": "standard",
+  "cache_creation": {
+   "ephemeral_1h_input_tokens": 8326,
+   "ephemeral_5m_input_tokens": 0
+  },
+  "inference_geo": "global",
+  "iterations": [
+   {
+    "input_tokens": 2,
+    "output_tokens": 338,
+    "cache_read_input_tokens": 21872,
+    "cache_creation_input_tokens": 272,
+    "cache_creation": {
+     "ephemeral_5m_input_tokens": 0,
+     "ephemeral_1h_input_tokens": 272
+    },
+    "type": "message"
+   }
+  ],
+  "speed": "standard",
+  "fallback_credit": null
+ },
+ "modelUsage": {
+  "claude-opus-5-5": {
+   "inputTokens": 8,
+   "outputTokens": 896,
+   "cacheReadInputTokens": 77283,
+   "cacheCreationInputTokens": 8326,
+   "webSearchRequests": 0,
+   "costUSD": 0.10001660000000001,
+   "contextWindow": 1000000,
+   "maxOutputTokens": 128000,
+   "thinkingTokens": 46,
+   "cacheCreationEphemeral5mInputTokens": 0,
+   "cacheCreationEphemeral1hInputTokens": 8326,
+   "canonicalModel": "claude-opus-5-5",
+   "provider": "firstParty",
+   "costBasis": "list"
+  }
+ },
+ "permission_denials": [],
+ "terminal_reason": "completed",
+ "fast_mode_state": "off",
+ "fast_mode_disabled_reason": "sdk_opt_in_required",
+ "subagent_stats": {
+  "spawned": 0,
+  "requested": {
+   "background": 0,
+   "foreground": 0,
+   "unset": 0
+  },
+  "started_in_background": 0,
+  "max_depth": 0,
+  "spawned_by_subagents": 0,
+  "completed": 0,
+  "failed": 0,
+  "killed": {
+   "parent": 0,
+   "user": 0,
+   "system": 0
+  },
+  "refused": {
+   "depth_limit": 0,
+   "concurrency_limit": 0,
+   "budget": 0
+  },
+  "by_type": {}
+ },
+ "safety_stops": 0,
+ "is_error": false,
+ "num_turns": 4,
+ "subtype": "success",
+ "api_error_status": null,
+ "result": "I searched the 38 `.py` files in `calc/` for these names instead of reading each one in full.\n\n- **(a)** `DEFAULT_TIMEOUT = 45`, defined in `calc/m03.py:4`. It is not defined anywhere else.\n- **(b)** `calc/m07.py` is the only module with a `normalize()`. It raises `ValueError(\"empty name\")` at `calc/m07.py:6`.\n- **(c)** Two modules import `json`: `calc/m04.py:4` and `calc/m11.py:4`.\n- **(d)** `LIMIT = 1337`, in `calc/m09.py:4`.\n- **(e)** `close_month(rows)` in `calc/m10.py:7` calls `send_report()`, which it imports from `calc.report` (defined at `calc/report.py:4`). Nothing else in `calc/` calls it.",
+ "ttft_ms": 2246,
+ "type": "result",
+ "duration_ms": 9265,
+ "uuid": "5fb1ee40-0860-4fcc-896a-e92a46cfa859",
+ "ttft_stream_ms": 913,
+ "time_to_request_ms": 156,
+ "first_content_frame_ms": 913,
+ "queued_turn_count": 0,
+ "result_index": 0,
+ "_seconds": 10.1,
+ "_cpu_seconds": 1.9,
+ "_peak_mb": 257,
+ "_compactions": {
+  "n": 0,
+  "min_gap": null,
+  "thrash": false
+ },
+ "_helpers": [],
+ "_plugin_log": null,
+ "_calls": [
+  {
+   "tool": "Bash",
+   "input": "ls calc && wc -l calc/*.py | tail -1 && grep -n \"DEFAULT_TIMEOUT\\|def normalize\\|ValueError\\|import json\\|^LIMIT\\|send_report\\|^def \\|^from\\|^import\" calc/*.py",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Bash",
+   "input": "cd /home/runner/work/_temp/bench/runs/T8-caveman-1 && ls calc && wc -l calc/*.py | tail -1 && grep -n \"DEFAULT_TIMEOUT\\|def normalize\\|ValueError\\|import json\\|^LIMIT\\|send_report\\|^def \\|^from\\|^import\" calc/*.py",
+   "error": null,
+   "read": false
+  },
+  {
+   "tool": "Bash",
+   "input": "grep -rn \"DEFAULT_TIMEOUT\\|def normalize\\|raise ValueError\\|import json\\|json\\b.*import\\|LIMIT\\|send_report\" calc/*.py",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Bash",
+   "input": "cd /home/runner/work/_temp/bench/runs/T8-caveman-1 && grep -rn \"DEFAULT_TIMEOUT\\|def normalize\\|raise ValueError\\|import json\\|json\\b.*import\\|LIMIT\\|send_report\" calc/*.py",
+   "error": null,
+   "read": false
+  },
+  {
+   "tool": "Bash",
+   "input": "sed -n 1,10p calc/m10.py; grep -rn \"json\" calc/*.py | grep -i import; grep -rn \"LIMIT\\s*=\" calc/",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Bash",
+   "input": "cd /home/runner/work/_temp/bench/runs/T8-caveman-1 && sed -n 1,10p calc/m10.py; grep -rn \"json\" calc/*.py | grep -i import; grep -rn \"LIMIT\\s*=\" calc/",
+   "error": null,
+   "read": false
+  }
+ ],
+ "_tool": "Caveman 5.1.0",
+ "_score": "right"
+}

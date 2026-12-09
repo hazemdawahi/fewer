@@ -1,0 +1,133 @@
+{
+ "duration_api_ms": 1362,
+ "stop_reason": "end_turn",
+ "session_id": "2f006f27-b7ad-4646-9e9f-8fa5e38700e3",
+ "total_cost_usd": 0.0413084,
+ "usage": {
+  "input_tokens": 2,
+  "cache_creation_input_tokens": 4636,
+  "cache_read_input_tokens": 9662,
+  "output_tokens": 114,
+  "output_tokens_details": {
+   "thinking_tokens": 0
+  },
+  "server_tool_use": {
+   "web_search_requests": 0,
+   "web_fetch_requests": 0
+  },
+  "service_tier": "standard",
+  "cache_creation": {
+   "ephemeral_1h_input_tokens": 4636,
+   "ephemeral_5m_input_tokens": 0
+  },
+  "inference_geo": "global",
+  "iterations": [
+   {
+    "input_tokens": 2,
+    "output_tokens": 114,
+    "cache_read_input_tokens": 9662,
+    "cache_creation_input_tokens": 4636,
+    "cache_creation": {
+     "ephemeral_5m_input_tokens": 0,
+     "ephemeral_1h_input_tokens": 4636
+    },
+    "type": "message"
+   }
+  ],
+  "speed": "standard",
+  "fallback_credit": null
+ },
+ "modelUsage": {
+  "claude-opus-5-5": {
+   "inputTokens": 2,
+   "outputTokens": 114,
+   "cacheReadInputTokens": 9662,
+   "cacheCreationInputTokens": 4636,
+   "webSearchRequests": 0,
+   "costUSD": 0.0413084,
+   "contextWindow": 1000000,
+   "maxOutputTokens": 128000,
+   "thinkingTokens": 0,
+   "cacheCreationEphemeral5mInputTokens": 0,
+   "cacheCreationEphemeral1hInputTokens": 4636,
+   "canonicalModel": "claude-opus-5-5",
+   "provider": "firstParty",
+   "costBasis": "list"
+  }
+ },
+ "permission_denials": [],
+ "terminal_reason": "completed",
+ "fast_mode_state": "off",
+ "fast_mode_disabled_reason": "sdk_opt_in_required",
+ "subagent_stats": {
+  "spawned": 0,
+  "requested": {
+   "background": 0,
+   "foreground": 0,
+   "unset": 0
+  },
+  "started_in_background": 0,
+  "max_depth": 0,
+  "spawned_by_subagents": 0,
+  "completed": 0,
+  "failed": 0,
+  "killed": {
+   "parent": 0,
+   "user": 0,
+   "system": 0
+  },
+  "refused": {
+   "depth_limit": 0,
+   "concurrency_limit": 0,
+   "budget": 0
+  },
+  "by_type": {}
+ },
+ "safety_stops": 0,
+ "is_error": false,
+ "num_turns": 1,
+ "subtype": "success",
+ "api_error_status": null,
+ "result": "In RFC 9110:\n- **416** means Range Not Satisfiable (Section 15.5.17). None of the requested ranges can be served, or the client asked for too many small or overlapping ranges.\n- **421** means Misdirected Request (Section 15.5.20). The request went to a server that can't or won't give an authoritative response for the target URI.",
+ "ttft_ms": 2140,
+ "type": "result",
+ "duration_ms": 2164,
+ "uuid": "d2f4c843-9132-4d8e-ad24-f7b156a4c2b8",
+ "ttft_stream_ms": 1258,
+ "time_to_request_ms": 800,
+ "first_content_frame_ms": 1259,
+ "queued_turn_count": 0,
+ "result_index": 0,
+ "_seconds": 3.3,
+ "_cpu_seconds": 1.5,
+ "_peak_mb": 324,
+ "_compactions": {
+  "n": 0,
+  "min_gap": null,
+  "thrash": false
+ },
+ "_helpers": [],
+ "_plugin_log": [
+  {
+   "at": 1796846415216,
+   "what": "request 1 from engine / main: POST api.anthropic.com/v1/messages, 41699 characters, model claude-opus-5-5, stream true, 2 messages (last: system, marked), 9 tools, max_tokens 128000, class [redacted], headers: accept anthropic-beta anthropic-dangerous-direct-browser-access anthropic-dispatch-id anthropic-version authorization content-type user-agent x-app x-claude-1p-request-class x-claude-code-prompt-id x-claude-code-request-class x-claude-code-sandy-plover x-claude-code-session-id x-client-request-id x-stainless-arch x-stainless-lang x-stainless-os x-stainless-package-version x-stainless-retry-count x-stainless-runtime x-stainless-runtime-version x-stainless-timeout"
+  },
+  {
+   "at": 1796846415223,
+   "what": "elephant memory: Claude Code's requests are seen (on: true, guarded: false, refused: false)"
+  },
+  {
+   "at": 1796846416609,
+   "what": "request 1 from cc-plugin-telemetry / main: POST api.anthropic.com/api/event_logging/v2/batch, 4146 characters, model -, stream -, 0 messages (last: -), 0 tools, max_tokens -, class -, headers: content-type x-service-name"
+  }
+ ],
+ "_calls": [
+  {
+   "tool": "read-ahead",
+   "input": "fewer web, before the first reply",
+   "error": false,
+   "read": true
+  }
+ ],
+ "_score": "right"
+}

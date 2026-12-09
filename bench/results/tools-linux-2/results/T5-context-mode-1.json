@@ -1,0 +1,127 @@
+{
+ "duration_api_ms": 8224,
+ "stop_reason": "end_turn",
+ "session_id": "c9a35fef-997b-4f3f-a4f7-0b990a7710fb",
+ "total_cost_usd": 0.08004140000000001,
+ "usage": {
+  "input_tokens": 6,
+  "cache_creation_input_tokens": 6290,
+  "cache_read_input_tokens": 53487,
+  "output_tokens": 950,
+  "output_tokens_details": {
+   "thinking_tokens": 16
+  },
+  "server_tool_use": {
+   "web_search_requests": 0,
+   "web_fetch_requests": 0
+  },
+  "service_tier": "standard",
+  "cache_creation": {
+   "ephemeral_1h_input_tokens": 6290,
+   "ephemeral_5m_input_tokens": 0
+  },
+  "inference_geo": "global",
+  "iterations": [
+   {
+    "input_tokens": 2,
+    "output_tokens": 252,
+    "cache_read_input_tokens": 20086,
+    "cache_creation_input_tokens": 525,
+    "cache_creation": {
+     "ephemeral_5m_input_tokens": 0,
+     "ephemeral_1h_input_tokens": 525
+    },
+    "type": "message"
+   }
+  ],
+  "speed": "standard",
+  "fallback_credit": null
+ },
+ "modelUsage": {
+  "claude-opus-5-5": {
+   "inputTokens": 6,
+   "outputTokens": 950,
+   "cacheReadInputTokens": 53487,
+   "cacheCreationInputTokens": 6290,
+   "webSearchRequests": 0,
+   "costUSD": 0.08004140000000001,
+   "contextWindow": 1000000,
+   "maxOutputTokens": 128000,
+   "thinkingTokens": 16,
+   "cacheCreationEphemeral5mInputTokens": 0,
+   "cacheCreationEphemeral1hInputTokens": 6290,
+   "canonicalModel": "claude-opus-5-5",
+   "provider": "firstParty",
+   "costBasis": "list"
+  }
+ },
+ "permission_denials": [],
+ "terminal_reason": "completed",
+ "fast_mode_state": "off",
+ "fast_mode_disabled_reason": "sdk_opt_in_required",
+ "subagent_stats": {
+  "spawned": 0,
+  "requested": {
+   "background": 0,
+   "foreground": 0,
+   "unset": 0
+  },
+  "started_in_background": 0,
+  "max_depth": 0,
+  "spawned_by_subagents": 0,
+  "completed": 0,
+  "failed": 0,
+  "killed": {
+   "parent": 0,
+   "user": 0,
+   "system": 0
+  },
+  "refused": {
+   "depth_limit": 0,
+   "concurrency_limit": 0,
+   "budget": 0
+  },
+  "by_type": {}
+ },
+ "safety_stops": 0,
+ "is_error": false,
+ "num_turns": 3,
+ "subtype": "success",
+ "api_error_status": null,
+ "result": "I added up all 3,000 rows in `data/sales.csv`. Every row read cleanly and the region and product names had no spelling or case differences. The file stores amounts as whole cents in an `amount_cents` column, so I divided by 100 to get dollars.\n\n**Total amount by region:**\n\n| Region | Total |\n|---|---|\n| North | $361,168.15 |\n| West | $341,411.07 |\n| South | $336,029.54 |\n| East | $326,980.99 |\n| **All regions** | **$1,365,589.75** |\n\n**Product that sold the most units:** **anvil**, with 13,385 units. The others were crank (12,796), bolt (11,847), easel (11,838) and dowel (11,517).",
+ "ttft_ms": 2695,
+ "type": "result",
+ "duration_ms": 8659,
+ "uuid": "310cf784-a45d-49af-9704-dc0c7f6f9e4b",
+ "ttft_stream_ms": 809,
+ "time_to_request_ms": 125,
+ "first_content_frame_ms": 809,
+ "queued_turn_count": 0,
+ "result_index": 0,
+ "_seconds": 9.8,
+ "_cpu_seconds": 2.0,
+ "_peak_mb": 358,
+ "_compactions": {
+  "n": 0,
+  "min_gap": null,
+  "thrash": false
+ },
+ "_helpers": [],
+ "_plugin_log": null,
+ "_calls": [
+  {
+   "tool": "mcp__plugin_context-mode_context-mode__ctx_execute",
+   "input": "{\"language\": \"python\", \"code\": \"import csv\\nfrom decimal import Decimal\\nfrom collections import defaultdict\\nrows=list(csv.DictReader(open('data/sales.csv')))\\nprint(len(rows), rows[0].keys())\\nprint(rows[:3])\\nr=defaultdict(Decimal);p=defaultdict(int);bad=[]\\nfor x in rows:\\n    try:\\n        r[x[",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "mcp__plugin_context-mode_context-mode__ctx_execute",
+   "input": "{\"language\": \"python\", \"code\": \"import csv\\nfrom collections import defaultdict, Counter\\nrows=list(csv.DictReader(open('data/sales.csv')))\\nr=defaultdict(int);p=defaultdict(int);bad=[]\\nvals=Counter()\\nfor x in rows:\\n    vals[(x['region'],)]+=0\\n    try:\\n        r[x['region'].strip().lower()]+=in",
+   "error": false,
+   "read": false
+  }
+ ],
+ "_tool": "context-mode 2.2.11",
+ "_score": "right"
+}

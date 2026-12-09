@@ -1,79 +1,79 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="880" height="600" viewBox="0 0 880 600" role="img" aria-labelledby="t d">
 <title id="t">One job, before and after: review 20 files one by one (a long chat)</title>
-<desc id="d">One job, before and after: review 20 files one by one (a long chat). Claude Code alone: 633,204 tokens, $1.90, 39.7 s; With Fewer: 18,807 tokens, $0.062, 6.4 s</desc>
+<desc id="d">One job, before and after: review 20 files one by one (a long chat). Claude Code alone: 1,116,089 tokens, $1.97, 24.1 s; With Fewer: 15,948 tokens, $0.011, 5.0 s</desc>
 <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
 <text x="20" y="32" font-size="20" font-weight="700" fill="#1F2937">One job, before and after: review 20 files one by one (a long chat)</text>
 <text x="20" y="56" font-size="13" fill="#6B7280">One real run of each: the median run by tokens, out of 12 alone and 12 with Fewer.</text>
 <text x="20" y="104" font-size="18" font-weight="700" fill="#1F2937">Claude Code alone</text>
-<text x="20" y="124" font-size="13" fill="#6B7280">633,204 tokens</text>
+<text x="20" y="124" font-size="13" fill="#6B7280">1,116,089 tokens</text>
 <text x="20" y="178" font-size="13" font-weight="400" fill="#1F2937">Input tokens</text>
-<text x="420" y="178" font-size="13" font-weight="400" text-anchor="end" fill="#1F2937">10</text>
+<text x="420" y="178" font-size="13" font-weight="400" text-anchor="end" fill="#1F2937">18</text>
 <line x1="20" y1="186" x2="420" y2="186" stroke="#E5E7EB" stroke-width="1"/>
 <text x="20" y="204" font-size="13" font-weight="400" fill="#1F2937">Cache writes</text>
-<text x="420" y="204" font-size="13" font-weight="400" text-anchor="end" fill="#1F2937">220,271</text>
+<text x="420" y="204" font-size="13" font-weight="400" text-anchor="end" fill="#1F2937">218,291</text>
 <line x1="20" y1="212" x2="420" y2="212" stroke="#E5E7EB" stroke-width="1"/>
 <text x="20" y="230" font-size="13" font-weight="400" fill="#1F2937">Cache reads</text>
-<text x="420" y="230" font-size="13" font-weight="400" text-anchor="end" fill="#1F2937">412,923</text>
+<text x="420" y="230" font-size="13" font-weight="400" text-anchor="end" fill="#1F2937">897,780</text>
 <line x1="20" y1="238" x2="420" y2="238" stroke="#E5E7EB" stroke-width="1"/>
 <text x="20" y="256" font-size="13" font-weight="400" fill="#1F2937">Output tokens</text>
-<text x="420" y="256" font-size="13" font-weight="400" text-anchor="end" fill="#1F2937">2,665</text>
+<text x="420" y="256" font-size="13" font-weight="400" text-anchor="end" fill="#1F2937">2,442</text>
 <line x1="20" y1="264" x2="420" y2="264" stroke="#E5E7EB" stroke-width="1"/>
 <text x="20" y="282" font-size="13" font-weight="700" fill="#1F2937">Tokens (input + cache)</text>
-<text x="420" y="282" font-size="13" font-weight="700" text-anchor="end" fill="#1F2937">633,204</text>
+<text x="420" y="282" font-size="13" font-weight="700" text-anchor="end" fill="#1F2937">1,116,089</text>
 <line x1="20" y1="290" x2="420" y2="290" stroke="#E5E7EB" stroke-width="1"/>
 <text x="20" y="308" font-size="13" font-weight="400" fill="#1F2937">Dollars</text>
-<text x="420" y="308" font-size="13" font-weight="400" text-anchor="end" fill="#1F2937">$1.90</text>
+<text x="420" y="308" font-size="13" font-weight="400" text-anchor="end" fill="#1F2937">$1.97</text>
 <line x1="20" y1="316" x2="420" y2="316" stroke="#E5E7EB" stroke-width="1"/>
 <text x="20" y="334" font-size="13" font-weight="400" fill="#1F2937">Seconds</text>
-<text x="420" y="334" font-size="13" font-weight="400" text-anchor="end" fill="#1F2937">39.7 s</text>
+<text x="420" y="334" font-size="13" font-weight="400" text-anchor="end" fill="#1F2937">24.1 s</text>
 <line x1="20" y1="342" x2="420" y2="342" stroke="#E5E7EB" stroke-width="1"/>
 <text x="20" y="360" font-size="13" font-weight="400" fill="#1F2937">Tool calls</text>
-<text x="420" y="360" font-size="11" font-weight="400" text-anchor="end" fill="#1F2937">40: Read 40</text>
+<text x="420" y="360" font-size="11" font-weight="400" text-anchor="end" fill="#1F2937">39: Read 39</text>
 <line x1="20" y1="368" x2="420" y2="368" stroke="#E5E7EB" stroke-width="1"/>
 <rect x="20" y="148" width="400.0" height="10" rx="3" fill="#D1D5DB"/>
 <text x="20" y="408" font-size="12" font-weight="700" fill="#6B7280">The answer, its first 6 lines</text>
-<text x="20" y="428" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" fill="#1F2937">I read all 20 modules (`calc/n01.py` to `calc/n20.p…</text>
+<text x="20" y="428" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" fill="#1F2937">I read all 20 modules in full, in order, without gr…</text>
 <text x="20" y="445" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" fill="#1F2937">## Functions that divide without checking for zero</text>
-<text x="20" y="462" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" fill="#1F2937">Five functions do `return total / parts` with no `p…</text>
-<text x="20" y="479" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" fill="#1F2937">| Module | Function | Location |</text>
+<text x="20" y="462" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" fill="#1F2937">Five functions return `total / parts` without first…</text>
+<text x="20" y="479" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" fill="#1F2937">| Module | Function | Line |</text>
 <text x="20" y="496" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" fill="#1F2937">|---|---|---|</text>
 <text x="20" y="513" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" fill="#1F2937">| `calc/n02.py` | `share_n02(total, parts)` | `calc…</text>
-<text x="20" y="538" font-size="11" fill="#6B7280">linux-1/T9-claude-2</text>
+<text x="20" y="538" font-size="11" fill="#6B7280">main-linux-1/T9-claude-1</text>
 <text x="460" y="104" font-size="18" font-weight="700" fill="#0D9488">With Fewer</text>
-<text x="460" y="124" font-size="13" fill="#6B7280">18,807 tokens</text>
+<text x="460" y="124" font-size="13" fill="#6B7280">15,948 tokens</text>
 <text x="460" y="178" font-size="13" font-weight="400" fill="#1F2937">Input tokens</text>
 <text x="860" y="178" font-size="13" font-weight="400" text-anchor="end" fill="#1F2937">2</text>
 <line x1="460" y1="186" x2="860" y2="186" stroke="#E5E7EB" stroke-width="1"/>
 <text x="460" y="204" font-size="13" font-weight="400" fill="#1F2937">Cache writes</text>
-<text x="860" y="204" font-size="13" font-weight="400" text-anchor="end" fill="#1F2937">6,371</text>
+<text x="860" y="204" font-size="13" font-weight="400" text-anchor="end" fill="#1F2937">0</text>
 <line x1="460" y1="212" x2="860" y2="212" stroke="#E5E7EB" stroke-width="1"/>
 <text x="460" y="230" font-size="13" font-weight="400" fill="#1F2937">Cache reads</text>
-<text x="860" y="230" font-size="13" font-weight="400" text-anchor="end" fill="#1F2937">12,434</text>
+<text x="860" y="230" font-size="13" font-weight="400" text-anchor="end" fill="#1F2937">15,946</text>
 <line x1="460" y1="238" x2="860" y2="238" stroke="#E5E7EB" stroke-width="1"/>
 <text x="460" y="256" font-size="13" font-weight="400" fill="#1F2937">Output tokens</text>
-<text x="860" y="256" font-size="13" font-weight="400" text-anchor="end" fill="#1F2937">414</text>
+<text x="860" y="256" font-size="13" font-weight="400" text-anchor="end" fill="#1F2937">399</text>
 <line x1="460" y1="264" x2="860" y2="264" stroke="#E5E7EB" stroke-width="1"/>
 <text x="460" y="282" font-size="13" font-weight="700" fill="#1F2937">Tokens (input + cache)</text>
-<text x="860" y="282" font-size="13" font-weight="700" text-anchor="end" fill="#0D9488">18,807</text>
+<text x="860" y="282" font-size="13" font-weight="700" text-anchor="end" fill="#0D9488">15,948</text>
 <line x1="460" y1="290" x2="860" y2="290" stroke="#E5E7EB" stroke-width="1"/>
 <text x="460" y="308" font-size="13" font-weight="400" fill="#1F2937">Dollars</text>
-<text x="860" y="308" font-size="13" font-weight="400" text-anchor="end" fill="#1F2937">$0.062</text>
+<text x="860" y="308" font-size="13" font-weight="400" text-anchor="end" fill="#1F2937">$0.011</text>
 <line x1="460" y1="316" x2="860" y2="316" stroke="#E5E7EB" stroke-width="1"/>
 <text x="460" y="334" font-size="13" font-weight="400" fill="#1F2937">Seconds</text>
-<text x="860" y="334" font-size="13" font-weight="400" text-anchor="end" fill="#1F2937">6.4 s</text>
+<text x="860" y="334" font-size="13" font-weight="400" text-anchor="end" fill="#1F2937">5.0 s</text>
 <line x1="460" y1="342" x2="860" y2="342" stroke="#E5E7EB" stroke-width="1"/>
 <text x="460" y="360" font-size="13" font-weight="400" fill="#1F2937">Tool calls</text>
 <text x="860" y="360" font-size="11" font-weight="400" text-anchor="end" fill="#1F2937">0</text>
 <line x1="460" y1="368" x2="860" y2="368" stroke="#E5E7EB" stroke-width="1"/>
-<rect x="460" y="148" width="11.9" height="10" rx="3" fill="#0D9488"/>
+<rect x="460" y="148" width="5.7" height="10" rx="3" fill="#0D9488"/>
 <text x="460" y="408" font-size="12" font-weight="700" fill="#6B7280">The answer, its first 6 lines</text>
-<text x="460" y="428" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" fill="#1F2937">I read all 20 modules whole, in order.</text>
-<text x="460" y="445" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" fill="#1F2937">**Functions that divide without first checking for …</text>
-<text x="460" y="462" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" fill="#1F2937">- `calc/n02.py`: `share_n02`</text>
-<text x="460" y="479" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" fill="#1F2937">- `calc/n07.py`: `share_n07`</text>
-<text x="460" y="496" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" fill="#1F2937">- `calc/n11.py`: `share_n11`</text>
-<text x="460" y="513" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" fill="#1F2937">- `calc/n15.py`: `share_n15`</text>
-<text x="460" y="538" font-size="11" fill="#6B7280">linux-1/T9-fewer-1</text>
+<text x="460" y="428" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" fill="#1F2937">I read all 20 modules in order. Apart from its firs…</text>
+<text x="460" y="445" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" fill="#1F2937">**Functions that divide without checking for zero**…</text>
+<text x="460" y="462" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" fill="#1F2937">- `share_n02` in `calc/n02.py`</text>
+<text x="460" y="479" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" fill="#1F2937">- `share_n07` in `calc/n07.py`</text>
+<text x="460" y="496" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" fill="#1F2937">- `share_n11` in `calc/n11.py`</text>
+<text x="460" y="513" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" fill="#1F2937">- `share_n15` in `calc/n15.py`</text>
+<text x="460" y="538" font-size="11" fill="#6B7280">main-linux-1/T9-fewer-1</text>
 <text x="440" y="408" font-size="1" fill="#6B7280"></text>
 <text x="20" y="560" font-size="15" font-weight="700" fill="#0D9488">Same answer under both (both right).</text>
 <text x="20" y="584" font-size="12" fill="#6B7280">Claude Opus 5.5, Claude Code 2.1.332, measured on GitHub's machines. Every number is from the runs' own records.</text>

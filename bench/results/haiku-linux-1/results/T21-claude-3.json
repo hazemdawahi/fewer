@@ -1,0 +1,150 @@
+{
+ "duration_api_ms": 22922,
+ "stop_reason": "end_turn",
+ "session_id": "b28c0824-1e94-459b-8836-b823970e5d67",
+ "total_cost_usd": 0.020617270000000007,
+ "usage": {
+  "input_tokens": 12,
+  "cache_creation_input_tokens": 9960,
+  "cache_read_input_tokens": 112497,
+  "output_tokens": 1574,
+  "output_tokens_details": {
+   "thinking_tokens": 366
+  },
+  "server_tool_use": {
+   "web_search_requests": 0,
+   "web_fetch_requests": 0
+  },
+  "service_tier": "standard",
+  "cache_creation": {
+   "ephemeral_1h_input_tokens": 9960,
+   "ephemeral_5m_input_tokens": 0
+  },
+  "inference_geo": "global",
+  "iterations": [
+   {
+    "input_tokens": 2,
+    "output_tokens": 435,
+    "cache_read_input_tokens": 21312,
+    "cache_creation_input_tokens": 485,
+    "cache_creation": {
+     "ephemeral_5m_input_tokens": 0,
+     "ephemeral_1h_input_tokens": 485
+    },
+    "type": "message"
+   }
+  ],
+  "speed": "standard",
+  "fallback_credit": null
+ },
+ "modelUsage": {
+  "claude-haiku-5-5": {
+   "inputTokens": 155808,
+   "outputTokens": 3839,
+   "cacheReadInputTokens": 112497,
+   "cacheCreationInputTokens": 9960,
+   "webSearchRequests": 0,
+   "costUSD": 0.020617270000000007,
+   "contextWindow": 1000000,
+   "maxOutputTokens": 128000,
+   "thinkingTokens": 1707,
+   "cacheCreationEphemeral5mInputTokens": 0,
+   "cacheCreationEphemeral1hInputTokens": 9960,
+   "canonicalModel": "claude-haiku-5-5",
+   "provider": "firstParty",
+   "costBasis": "list"
+  }
+ },
+ "permission_denials": [],
+ "terminal_reason": "completed",
+ "fast_mode_state": "off",
+ "fast_mode_disabled_reason": "sdk_opt_in_required",
+ "subagent_stats": {
+  "spawned": 0,
+  "requested": {
+   "background": 0,
+   "foreground": 0,
+   "unset": 0
+  },
+  "started_in_background": 0,
+  "max_depth": 0,
+  "spawned_by_subagents": 0,
+  "completed": 0,
+  "failed": 0,
+  "killed": {
+   "parent": 0,
+   "user": 0,
+   "system": 0
+  },
+  "refused": {
+   "depth_limit": 0,
+   "concurrency_limit": 0,
+   "budget": 0
+  },
+  "by_type": {}
+ },
+ "safety_stops": 0,
+ "is_error": false,
+ "num_turns": 7,
+ "subtype": "success",
+ "api_error_status": null,
+ "result": "**416 Range Not Satisfiable** means the server can't serve the byte range the client asked for in its `Range` header. The RFC defines it in section 15.5.17.\n\n**421 Misdirected Request** means the server received a request for a target it isn't configured to respond for, typically on a reused connection to the wrong origin. The RFC defines it in section 15.5.20. The fetched text confirms the 421 reference: Section 7.4 points to 15.5.20 and describes it as the origin server rejecting a request \"because it appears to have been misdirected.\"\n\nI could not read the definitions themselves. The WebFetch tool returned the RFC in pieces, and none of them included Section 15.5. The 416 and 421 definitions above are from my own knowledge of the RFC, not quoted from the page. To check them verbatim, open https://www.rfc-editor.org/rfc/rfc9110.html and go to sections 15.5.17 and 15.5.20.",
+ "ttft_ms": 1149,
+ "type": "result",
+ "duration_ms": 19907,
+ "uuid": "c578966d-69dd-46d9-8076-f46499abb16e",
+ "ttft_stream_ms": 675,
+ "time_to_request_ms": 124,
+ "first_content_frame_ms": 675,
+ "queued_turn_count": 0,
+ "result_index": 0,
+ "_seconds": 20.4,
+ "_cpu_seconds": 1.6,
+ "_peak_mb": 270,
+ "_compactions": {
+  "n": 0,
+  "min_gap": null,
+  "thrash": false
+ },
+ "_helpers": [],
+ "_plugin_log": null,
+ "_calls": [
+  {
+   "tool": "ToolSearch",
+   "input": "select:WebFetch",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "WebFetch",
+   "input": "https://www.rfc-editor.org/rfc/rfc9110",
+   "error": false,
+   "read": true
+  },
+  {
+   "tool": "WebFetch",
+   "input": "https://www.rfc-editor.org/rfc/rfc9110",
+   "error": false,
+   "read": true
+  },
+  {
+   "tool": "WebFetch",
+   "input": "https://www.rfc-editor.org/rfc/rfc9110",
+   "error": false,
+   "read": true
+  },
+  {
+   "tool": "WebFetch",
+   "input": "https://www.rfc-editor.org/rfc/rfc9110",
+   "error": false,
+   "read": true
+  },
+  {
+   "tool": "WebFetch",
+   "input": "https://www.rfc-editor.org/rfc/rfc9110",
+   "error": false,
+   "read": true
+  }
+ ],
+ "_score": "right"
+}

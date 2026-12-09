@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="298" viewBox="0 0 880 298" role="img" aria-labelledby="t d">
+<title id="t">Long jobs with helpers</title>
+<desc id="d">One helper reads 40 files, one at a time: 5,487,260 alone, 1,799,902 with Fewer's plugin, 67–68% fewer; An Explore agent reviews 20 files: 651,262 alone, 127,566 with Fewer's plugin, 80–81% fewer; Four helpers at once review 20 files: 437,516 alone, 92,176 with Fewer's plugin, 78.9–79.0% fewer; A workflow of four agents reviews 20 files: 336,274 alone, 248,836 with Fewer's plugin, 11–40% fewer</desc>
+<g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
+<text x="20" y="32" font-size="20" font-weight="700" fill="#E6EDF3">Long jobs with helpers</text>
+<text x="20" y="56" font-size="13" fill="#9CA3AF">Claude Opus 5.5, Fewer 1.3.0: each job run twice (2 rounds), alone and with Fewer's plugin.</text>
+<text x="20" y="74" font-size="13" fill="#9CA3AF">Right answers: 6 of 8 alone, 7 of 8 with Fewer's plugin.</text>
+<rect x="330" y="92" width="14" height="10" rx="2" fill="#484F58"/><text x="350" y="101" font-size="12" fill="#9CA3AF">Claude Code alone</text>
+<rect x="470" y="92" width="14" height="10" rx="2" fill="#2DD4BF"/><text x="490" y="101" font-size="12" font-weight="600" fill="#2DD4BF">with Fewer's plugin</text>
+<text x="20" y="140" font-size="13" font-weight="400" fill="#E6EDF3">One helper reads 40 files, one at a time</text>
+<rect x="330" y="126" width="400.0" height="10" rx="3" fill="#484F58"/>
+<text x="738.0" y="134" font-size="12" fill="#9CA3AF">5.5M</text>
+<rect x="330" y="140" width="131.2" height="10" rx="3" fill="#2DD4BF"/>
+<text x="469.2" y="148" font-size="12" font-weight="600" fill="#2DD4BF">1.8M</text>
+<text x="860" y="145" font-size="16" font-weight="800" text-anchor="end" fill="#2DD4BF">67–68%</text>
+<line x1="20" y1="156" x2="860" y2="156" stroke="#30363D" stroke-width="1"/>
+<text x="20" y="180" font-size="13" font-weight="400" fill="#E6EDF3">An Explore agent reviews 20 files</text>
+<rect x="330" y="166" width="47.5" height="10" rx="3" fill="#484F58"/>
+<text x="385.5" y="174" font-size="12" fill="#9CA3AF">651K</text>
+<rect x="330" y="180" width="9.3" height="10" rx="3" fill="#2DD4BF"/>
+<text x="347.3" y="188" font-size="12" font-weight="600" fill="#2DD4BF">128K</text>
+<text x="860" y="185" font-size="16" font-weight="800" text-anchor="end" fill="#2DD4BF">80–81%</text>
+<line x1="20" y1="196" x2="860" y2="196" stroke="#30363D" stroke-width="1"/>
+<text x="20" y="220" font-size="13" font-weight="400" fill="#E6EDF3">Four helpers at once review 20 files</text>
+<rect x="330" y="206" width="31.9" height="10" rx="3" fill="#484F58"/>
+<text x="369.9" y="214" font-size="12" fill="#9CA3AF">438K</text>
+<rect x="330" y="220" width="6.7" height="10" rx="3" fill="#2DD4BF"/>
+<text x="344.7" y="228" font-size="12" font-weight="600" fill="#2DD4BF">92K</text>
+<text x="860" y="225" font-size="16" font-weight="800" text-anchor="end" fill="#2DD4BF">78.9–79.0%</text>
+<line x1="20" y1="236" x2="860" y2="236" stroke="#30363D" stroke-width="1"/>
+<text x="20" y="260" font-size="13" font-weight="400" fill="#E6EDF3">A workflow of four agents reviews 20 files</text>
+<rect x="330" y="246" width="24.5" height="10" rx="3" fill="#484F58"/>
+<text x="362.5" y="254" font-size="12" fill="#9CA3AF">336K</text>
+<rect x="330" y="260" width="18.1" height="10" rx="3" fill="#2DD4BF"/>
+<text x="356.1" y="268" font-size="12" font-weight="600" fill="#2DD4BF">249K</text>
+<text x="860" y="265" font-size="16" font-weight="800" text-anchor="end" fill="#2DD4BF">11–40%</text>
+</g></svg>

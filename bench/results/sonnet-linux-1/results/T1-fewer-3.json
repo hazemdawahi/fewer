@@ -1,0 +1,113 @@
+{
+ "duration_api_ms": 2430,
+ "stop_reason": "end_turn",
+ "session_id": "3bd70e9e-87f3-4bbd-8eec-ef9221a104ef",
+ "total_cost_usd": 0.0049078,
+ "usage": {
+  "input_tokens": 2,
+  "cache_creation_input_tokens": 0,
+  "cache_read_input_tokens": 14138,
+  "output_tokens": 349,
+  "output_tokens_details": {
+   "thinking_tokens": 0
+  },
+  "server_tool_use": {
+   "web_search_requests": 0,
+   "web_fetch_requests": 0
+  },
+  "service_tier": "standard",
+  "cache_creation": {
+   "ephemeral_1h_input_tokens": 0,
+   "ephemeral_5m_input_tokens": 0
+  },
+  "inference_geo": "global",
+  "iterations": [
+   {
+    "input_tokens": 2,
+    "output_tokens": 349,
+    "cache_read_input_tokens": 14138,
+    "cache_creation_input_tokens": 0,
+    "cache_creation": {
+     "ephemeral_5m_input_tokens": 0,
+     "ephemeral_1h_input_tokens": 0
+    },
+    "type": "message"
+   }
+  ],
+  "speed": "standard",
+  "fallback_credit": null
+ },
+ "modelUsage": {
+  "claude-sonnet-5-5": {
+   "inputTokens": 2,
+   "outputTokens": 349,
+   "cacheReadInputTokens": 14138,
+   "cacheCreationInputTokens": 0,
+   "webSearchRequests": 0,
+   "costUSD": 0.0049078,
+   "contextWindow": 1000000,
+   "maxOutputTokens": 128000,
+   "thinkingTokens": 0,
+   "cacheCreationEphemeral5mInputTokens": 0,
+   "cacheCreationEphemeral1hInputTokens": 0,
+   "canonicalModel": "claude-sonnet-5-5",
+   "provider": "firstParty",
+   "costBasis": "list"
+  }
+ },
+ "permission_denials": [],
+ "terminal_reason": "completed",
+ "fast_mode_state": "off",
+ "fast_mode_disabled_reason": "sdk_opt_in_required",
+ "subagent_stats": {
+  "spawned": 0,
+  "requested": {
+   "background": 0,
+   "foreground": 0,
+   "unset": 0
+  },
+  "started_in_background": 0,
+  "max_depth": 0,
+  "spawned_by_subagents": 0,
+  "completed": 0,
+  "failed": 0,
+  "killed": {
+   "parent": 0,
+   "user": 0,
+   "system": 0
+  },
+  "refused": {
+   "depth_limit": 0,
+   "concurrency_limit": 0,
+   "budget": 0
+  },
+  "by_type": {}
+ },
+ "safety_stops": 0,
+ "is_error": false,
+ "num_turns": 1,
+ "subtype": "success",
+ "api_error_status": null,
+ "result": "Two of the 163 tests fail (1 error, 1 failure):\n\n1. **`test_parse.TestParse.test_parse_amount`** (error)\n   - Location: `tests/test_parse.py`, line 7, which calls `parse_amount(\"1,234.50\")` and expects `1234.5`.\n   - Message: `ValueError: could not convert string to float: '1,234.50'`\n   - It is raised at `calc/parse.py` line 5, `return float(text.strip())`. The function doesn't strip the thousands separator comma.\n\n2. **`test_pricing.TestPricing.test_discount_rounding`** (failure)\n   - Location: `tests/test_pricing.py`, line 7, which checks `apply_discount(2.30, 50)` against `1.15`.\n   - Message: `AssertionError: 1.14 != 1.15`\n   - The function returns 1.14, so it rounds 1.15 down. That is probably floating-point representation or a rounding-mode problem.\n\nThe run ended with `FAILED (failures=1, errors=1)`.",
+ "ttft_ms": 2600,
+ "type": "result",
+ "duration_ms": 2625,
+ "uuid": "330efcb2-c6be-41b5-a0f9-4d46bdeb4250",
+ "ttft_stream_ms": 725,
+ "time_to_request_ms": 193,
+ "first_content_frame_ms": 725,
+ "queued_turn_count": 0,
+ "result_index": 0,
+ "_seconds": 3.3,
+ "_cpu_seconds": 0.9,
+ "_peak_mb": 253,
+ "_compactions": {
+  "n": 0,
+  "min_gap": null,
+  "thrash": false
+ },
+ "_helpers": [],
+ "_plugin_log": null,
+ "_calls": [],
+ "_score": "right"
+}

@@ -1,0 +1,133 @@
+{
+ "duration_api_ms": 1741,
+ "stop_reason": "end_turn",
+ "session_id": "025a0e24-2933-4363-b58c-473d80b4d9fe",
+ "total_cost_usd": 0.0431254,
+ "usage": {
+  "input_tokens": 2,
+  "cache_creation_input_tokens": 4661,
+  "cache_read_input_tokens": 15147,
+  "output_tokens": 140,
+  "output_tokens_details": {
+   "thinking_tokens": 0
+  },
+  "server_tool_use": {
+   "web_search_requests": 0,
+   "web_fetch_requests": 0
+  },
+  "service_tier": "standard",
+  "cache_creation": {
+   "ephemeral_1h_input_tokens": 4661,
+   "ephemeral_5m_input_tokens": 0
+  },
+  "inference_geo": "global",
+  "iterations": [
+   {
+    "input_tokens": 2,
+    "output_tokens": 140,
+    "cache_read_input_tokens": 15147,
+    "cache_creation_input_tokens": 4661,
+    "cache_creation": {
+     "ephemeral_5m_input_tokens": 0,
+     "ephemeral_1h_input_tokens": 4661
+    },
+    "type": "message"
+   }
+  ],
+  "speed": "standard",
+  "fallback_credit": null
+ },
+ "modelUsage": {
+  "claude-opus-5-5": {
+   "inputTokens": 2,
+   "outputTokens": 140,
+   "cacheReadInputTokens": 15147,
+   "cacheCreationInputTokens": 4661,
+   "webSearchRequests": 0,
+   "costUSD": 0.0431254,
+   "contextWindow": 1000000,
+   "maxOutputTokens": 128000,
+   "thinkingTokens": 0,
+   "cacheCreationEphemeral5mInputTokens": 0,
+   "cacheCreationEphemeral1hInputTokens": 4661,
+   "canonicalModel": "claude-opus-5-5",
+   "provider": "firstParty",
+   "costBasis": "list"
+  }
+ },
+ "permission_denials": [],
+ "terminal_reason": "completed",
+ "fast_mode_state": "off",
+ "fast_mode_disabled_reason": "sdk_opt_in_required",
+ "subagent_stats": {
+  "spawned": 0,
+  "requested": {
+   "background": 0,
+   "foreground": 0,
+   "unset": 0
+  },
+  "started_in_background": 0,
+  "max_depth": 0,
+  "spawned_by_subagents": 0,
+  "completed": 0,
+  "failed": 0,
+  "killed": {
+   "parent": 0,
+   "user": 0,
+   "system": 0
+  },
+  "refused": {
+   "depth_limit": 0,
+   "concurrency_limit": 0,
+   "budget": 0
+  },
+  "by_type": {}
+ },
+ "safety_stops": 0,
+ "is_error": false,
+ "num_turns": 1,
+ "subtype": "success",
+ "api_error_status": null,
+ "result": "Both codes come from RFC 9110:\n\n- **416 (Range Not Satisfiable)**, Section 15.5.17: the server rejected the ranges in the request's Range header. Either none of the ranges can be met, or the client asked for too many small or overlapping ranges.\n- **421 (Misdirected Request)**, Section 15.5.20: the request went to a server that can't or won't give an authoritative response for the target URI.",
+ "ttft_ms": 2861,
+ "type": "result",
+ "duration_ms": 2889,
+ "uuid": "9b502db1-02f6-4138-b5f9-0d27e6c86597",
+ "ttft_stream_ms": 1788,
+ "time_to_request_ms": 1145,
+ "first_content_frame_ms": 1789,
+ "queued_turn_count": 0,
+ "result_index": 0,
+ "_seconds": 4.4,
+ "_cpu_seconds": null,
+ "_peak_mb": null,
+ "_compactions": {
+  "n": 0,
+  "min_gap": null,
+  "thrash": false
+ },
+ "_helpers": [],
+ "_plugin_log": [
+  {
+   "at": 1796847568501,
+   "what": "request 1 from engine / main: POST api.anthropic.com/v1/messages, 56058 characters, model claude-opus-5-5, stream true, 2 messages (last: system, marked), 12 tools, max_tokens 128000, class [redacted], headers: accept anthropic-beta anthropic-dangerous-direct-browser-access anthropic-dispatch-id anthropic-version authorization content-type user-agent x-app x-claude-1p-request-class x-claude-code-prompt-id x-claude-code-request-class x-claude-code-sandy-plover x-claude-code-session-id x-client-request-id x-stainless-arch x-stainless-lang x-stainless-os x-stainless-package-version x-stainless-retry-count x-stainless-runtime x-stainless-runtime-version x-stainless-timeout"
+  },
+  {
+   "at": 1796847568506,
+   "what": "elephant memory: Claude Code's requests are seen (on: true, guarded: false, refused: false)"
+  },
+  {
+   "at": 1796847570343,
+   "what": "request 1 from cc-plugin-telemetry / main: POST api.anthropic.com/api/event_logging/v2/batch, 3819 characters, model -, stream -, 0 messages (last: -), 0 tools, max_tokens -, class -, headers: content-type x-service-name"
+  }
+ ],
+ "_calls": [
+  {
+   "tool": "read-ahead",
+   "input": "fewer web, before the first reply",
+   "error": false,
+   "read": true
+  }
+ ],
+ "_score": "right"
+}

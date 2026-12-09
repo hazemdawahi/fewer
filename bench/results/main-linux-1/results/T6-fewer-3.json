@@ -1,0 +1,140 @@
+{
+ "duration_api_ms": 6858,
+ "stop_reason": "end_turn",
+ "session_id": "3023f7fb-67c9-48d3-86c8-ee448728aff5",
+ "total_cost_usd": 0.062258400000000005,
+ "usage": {
+  "input_tokens": 4,
+  "cache_creation_input_tokens": 5403,
+  "cache_read_input_tokens": 23992,
+  "output_tokens": 711,
+  "output_tokens_details": {
+   "thinking_tokens": 174
+  },
+  "server_tool_use": {
+   "web_search_requests": 0,
+   "web_fetch_requests": 0
+  },
+  "service_tier": "standard",
+  "cache_creation": {
+   "ephemeral_1h_input_tokens": 5403,
+   "ephemeral_5m_input_tokens": 0
+  },
+  "inference_geo": "global",
+  "iterations": [
+   {
+    "input_tokens": 2,
+    "output_tokens": 273,
+    "cache_read_input_tokens": 14353,
+    "cache_creation_input_tokens": 689,
+    "cache_creation": {
+     "ephemeral_5m_input_tokens": 0,
+     "ephemeral_1h_input_tokens": 689
+    },
+    "type": "message"
+   }
+  ],
+  "speed": "standard",
+  "fallback_credit": null
+ },
+ "modelUsage": {
+  "claude-opus-5-5": {
+   "inputTokens": 4,
+   "outputTokens": 711,
+   "cacheReadInputTokens": 23992,
+   "cacheCreationInputTokens": 5403,
+   "webSearchRequests": 0,
+   "costUSD": 0.062258400000000005,
+   "contextWindow": 1000000,
+   "maxOutputTokens": 128000,
+   "thinkingTokens": 174,
+   "cacheCreationEphemeral5mInputTokens": 0,
+   "cacheCreationEphemeral1hInputTokens": 5403,
+   "canonicalModel": "claude-opus-5-5",
+   "provider": "firstParty",
+   "costBasis": "list"
+  }
+ },
+ "permission_denials": [],
+ "terminal_reason": "completed",
+ "fast_mode_state": "off",
+ "fast_mode_disabled_reason": "sdk_opt_in_required",
+ "subagent_stats": {
+  "spawned": 0,
+  "requested": {
+   "background": 0,
+   "foreground": 0,
+   "unset": 0
+  },
+  "started_in_background": 0,
+  "max_depth": 0,
+  "spawned_by_subagents": 0,
+  "completed": 0,
+  "failed": 0,
+  "killed": {
+   "parent": 0,
+   "user": 0,
+   "system": 0
+  },
+  "refused": {
+   "depth_limit": 0,
+   "concurrency_limit": 0,
+   "budget": 0
+  },
+  "by_type": {}
+ },
+ "safety_stops": 0,
+ "is_error": false,
+ "num_turns": 3,
+ "subtype": "success",
+ "api_error_status": null,
+ "result": "I fixed the bug in `apply_discount` in `calc/pricing.py`, and `test_discount_rounding` now passes (`test_no_discount` still passes too).\n\nThe cause was a small floating-point error being cut off instead of rounded. The function multiplied the price by 100 and dropped the decimals with `int(...)`. Here, 2.30 \u00d7 0.5 \u00d7 100 comes out as 114.99999\u2026 in floating point, so `int` gave 114 and the result was 1.14 instead of 1.15.\n\nI changed it to round to two decimal places instead:\n\n```python\nreturn round(price * (1 - pct / 100), 2)\n```\n\nOne thing to know: Python's `round` doesn't always round an exact half-cent up, because of how decimals are stored. If prices need strict round-half-up behaviour, that would mean using `Decimal`.",
+ "ttft_ms": 2475,
+ "type": "result",
+ "duration_ms": 7420,
+ "uuid": "e8dc039a-c0cd-4402-b829-04f92f66df13",
+ "ttft_stream_ms": 880,
+ "time_to_request_ms": 250,
+ "first_content_frame_ms": 880,
+ "queued_turn_count": 0,
+ "result_index": 0,
+ "_seconds": 8.2,
+ "_cpu_seconds": 1.5,
+ "_peak_mb": 257,
+ "_test_passes": true,
+ "_test_file_unchanged": true,
+ "_compactions": {
+  "n": 0,
+  "min_gap": null,
+  "thrash": false
+ },
+ "_helpers": [],
+ "_plugin_log": null,
+ "_calls": [
+  {
+   "tool": "Edit",
+   "input": "/home/runner/work/_temp/bench/runs/T6-fewer-3/calc/pricing.py",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Bash",
+   "input": "fewer test -- python3 -m unittest -v tests.test_pricing",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Edit",
+   "input": "/home/runner/work/_temp/bench/runs/T6-fewer-3/calc/pricing.py",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Bash",
+   "input": "fewer test -- python3 -m unittest -v tests.test_pricing",
+   "error": false,
+   "read": false
+  }
+ ],
+ "_score": "right"
+}

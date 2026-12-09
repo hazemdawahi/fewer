@@ -1,0 +1,164 @@
+{
+ "duration_api_ms": 12193,
+ "stop_reason": "end_turn",
+ "session_id": "44c1e535-3cb0-4f71-984b-1cbd8568b727",
+ "total_cost_usd": 0.091956,
+ "usage": {
+  "input_tokens": 8,
+  "cache_creation_input_tokens": 6652,
+  "cache_read_input_tokens": 70940,
+  "output_tokens": 1226,
+  "output_tokens_details": {
+   "thinking_tokens": 253
+  },
+  "server_tool_use": {
+   "web_search_requests": 0,
+   "web_fetch_requests": 0
+  },
+  "service_tier": "standard",
+  "cache_creation": {
+   "ephemeral_1h_input_tokens": 6652,
+   "ephemeral_5m_input_tokens": 0
+  },
+  "inference_geo": "global",
+  "iterations": [
+   {
+    "input_tokens": 2,
+    "output_tokens": 339,
+    "cache_read_input_tokens": 19667,
+    "cache_creation_input_tokens": 802,
+    "cache_creation": {
+     "ephemeral_5m_input_tokens": 0,
+     "ephemeral_1h_input_tokens": 802
+    },
+    "type": "message"
+   }
+  ],
+  "speed": "standard",
+  "fallback_credit": null
+ },
+ "modelUsage": {
+  "claude-opus-5-5": {
+   "inputTokens": 8,
+   "outputTokens": 1226,
+   "cacheReadInputTokens": 70940,
+   "cacheCreationInputTokens": 6652,
+   "webSearchRequests": 0,
+   "costUSD": 0.091956,
+   "contextWindow": 1000000,
+   "maxOutputTokens": 128000,
+   "thinkingTokens": 253,
+   "cacheCreationEphemeral5mInputTokens": 0,
+   "cacheCreationEphemeral1hInputTokens": 6652,
+   "canonicalModel": "claude-opus-5-5",
+   "provider": "firstParty",
+   "costBasis": "list"
+  }
+ },
+ "permission_denials": [],
+ "terminal_reason": "completed",
+ "fast_mode_state": "off",
+ "fast_mode_disabled_reason": "sdk_opt_in_required",
+ "subagent_stats": {
+  "spawned": 0,
+  "requested": {
+   "background": 0,
+   "foreground": 0,
+   "unset": 0
+  },
+  "started_in_background": 0,
+  "max_depth": 0,
+  "spawned_by_subagents": 0,
+  "completed": 0,
+  "failed": 0,
+  "killed": {
+   "parent": 0,
+   "user": 0,
+   "system": 0
+  },
+  "refused": {
+   "depth_limit": 0,
+   "concurrency_limit": 0,
+   "budget": 0
+  },
+  "by_type": {}
+ },
+ "safety_stops": 0,
+ "is_error": false,
+ "num_turns": 5,
+ "subtype": "success",
+ "api_error_status": null,
+ "result": "`test_discount_rounding` passes now, and so does the other test in that file, `test_no_discount`. I ran them with `unittest` because pytest isn't installed here.\n\n**The bug:** `apply_discount` in `calc/pricing.py` cut off extra decimal places instead of rounding. Computers store 2.30 \u00d7 0.5 as 114.99999\u2026 cents rather than exactly 115, so cutting off the decimals gave 114 cents, which is $1.14 instead of $1.15.\n\n**The fix** (`calc/pricing.py:7`): round to two decimal places instead.\n\n```python\nreturn round(price * (1 - pct / 100), 2)\n```\n\nOne thing to be aware of: Python's `round` sends exact halves to the nearest even digit (2.5 cents becomes 2 cents) rather than always rounding them up. If prices need to always round halves up, the code would have to use `Decimal` instead. That isn't needed for this test.\n\nI didn't change the test or commit anything.",
+ "ttft_ms": 2056,
+ "type": "result",
+ "duration_ms": 12843,
+ "uuid": "e3fa464a-c72b-47ca-aae2-b2e34993cf4e",
+ "ttft_stream_ms": 921,
+ "time_to_request_ms": 144,
+ "first_content_frame_ms": 922,
+ "queued_turn_count": 0,
+ "result_index": 0,
+ "_seconds": 13.5,
+ "_cpu_seconds": 1.9,
+ "_peak_mb": 258,
+ "_test_passes": true,
+ "_test_file_unchanged": true,
+ "_compactions": {
+  "n": 0,
+  "min_gap": null,
+  "thrash": false
+ },
+ "_helpers": [],
+ "_plugin_log": null,
+ "_calls": [
+  {
+   "tool": "Bash",
+   "input": "ls -R calc tests; cat tests/test_pricing.py; cat calc/*.py; python -m pytest tests/test_pricing.py -k test_discount_rounding 2>&1 | tail -20",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Bash",
+   "input": "cd /home/runner/work/_temp/bench/runs/T6-claude-1 && ls -R calc tests; cat tests/test_pricing.py; cat calc/*.py; python -m pytest tests/test_pricing.py -k test_discount_rounding 2>&1 | tail -20",
+   "error": null,
+   "read": false
+  },
+  {
+   "tool": "Bash",
+   "input": "cat calc/pricing.py; python -m pytest tests/test_pricing.py -k test_discount_rounding 2>&1 | tail -15",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Bash",
+   "input": "cd /home/runner/work/_temp/bench/runs/T6-claude-1 && cat calc/pricing.py; python -m pytest tests/test_pricing.py -k test_discount_rounding 2>&1 | tail -15",
+   "error": null,
+   "read": false
+  },
+  {
+   "tool": "Edit",
+   "input": "/home/runner/work/_temp/bench/runs/T6-claude-1/calc/pricing.py",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Bash",
+   "input": "python -m unittest -v tests.test_pricing.TestPricing.test_discount_rounding tests.test_pricing 2>&1 | tail -8",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Edit",
+   "input": "/home/runner/work/_temp/bench/runs/T6-claude-1/calc/pricing.py",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Bash",
+   "input": "cd /home/runner/work/_temp/bench/runs/T6-claude-1 && python -m unittest -v tests.test_pricing.TestPricing.test_discount_rounding tests.test_pricing 2>&1 | tail -8",
+   "error": false,
+   "read": false
+  }
+ ],
+ "_score": "right"
+}

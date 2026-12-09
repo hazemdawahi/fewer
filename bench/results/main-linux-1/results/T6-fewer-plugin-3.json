@@ -1,0 +1,157 @@
+{
+ "duration_api_ms": 5134,
+ "stop_reason": "end_turn",
+ "session_id": "f4141b54-10ed-4f58-b037-3c13d643a968",
+ "total_cost_usd": 0.05876,
+ "usage": {
+  "input_tokens": 4,
+  "cache_creation_input_tokens": 5323,
+  "cache_read_input_tokens": 24000,
+  "output_tokens": 568,
+  "output_tokens_details": {
+   "thinking_tokens": 81
+  },
+  "server_tool_use": {
+   "web_search_requests": 0,
+   "web_fetch_requests": 0
+  },
+  "service_tier": "standard",
+  "cache_creation": {
+   "ephemeral_1h_input_tokens": 5323,
+   "ephemeral_5m_input_tokens": 0
+  },
+  "inference_geo": "global",
+  "iterations": [
+   {
+    "input_tokens": 2,
+    "output_tokens": 202,
+    "cache_read_input_tokens": 14361,
+    "cache_creation_input_tokens": 601,
+    "cache_creation": {
+     "ephemeral_5m_input_tokens": 0,
+     "ephemeral_1h_input_tokens": 601
+    },
+    "type": "message"
+   }
+  ],
+  "speed": "standard",
+  "fallback_credit": null
+ },
+ "modelUsage": {
+  "claude-opus-5-5": {
+   "inputTokens": 4,
+   "outputTokens": 568,
+   "cacheReadInputTokens": 24000,
+   "cacheCreationInputTokens": 5323,
+   "webSearchRequests": 0,
+   "costUSD": 0.05876,
+   "contextWindow": 1000000,
+   "maxOutputTokens": 128000,
+   "thinkingTokens": 81,
+   "cacheCreationEphemeral5mInputTokens": 0,
+   "cacheCreationEphemeral1hInputTokens": 5323,
+   "canonicalModel": "claude-opus-5-5",
+   "provider": "firstParty",
+   "costBasis": "list"
+  }
+ },
+ "permission_denials": [],
+ "terminal_reason": "completed",
+ "fast_mode_state": "off",
+ "fast_mode_disabled_reason": "sdk_opt_in_required",
+ "subagent_stats": {
+  "spawned": 0,
+  "requested": {
+   "background": 0,
+   "foreground": 0,
+   "unset": 0
+  },
+  "started_in_background": 0,
+  "max_depth": 0,
+  "spawned_by_subagents": 0,
+  "completed": 0,
+  "failed": 0,
+  "killed": {
+   "parent": 0,
+   "user": 0,
+   "system": 0
+  },
+  "refused": {
+   "depth_limit": 0,
+   "concurrency_limit": 0,
+   "budget": 0
+  },
+  "by_type": {}
+ },
+ "safety_stops": 0,
+ "is_error": false,
+ "num_turns": 3,
+ "subtype": "success",
+ "api_error_status": null,
+ "result": "I fixed `apply_discount` in `calc/pricing.py`, and `test_discount_rounding` now passes.\n\n**Cause:** The function cut off the extra digits instead of rounding them: `int(price * (1 - pct / 100) * 100) / 100`. Because computers store decimals approximately, 2.30 \u00d7 0.5 comes out a hair below 1.15. Cutting off the extra digits turned that into 1.14.\n\n**Fix:** It now rounds to two decimal places instead: `round(price * (1 - pct / 100), 2)`, which gives 1.15.\n\nI didn't change the test file.",
+ "ttft_ms": 1652,
+ "type": "result",
+ "duration_ms": 5650,
+ "uuid": "eff3c32c-bfcc-4850-9274-0ec0627a3cd6",
+ "ttft_stream_ms": 906,
+ "time_to_request_ms": 226,
+ "first_content_frame_ms": 908,
+ "queued_turn_count": 0,
+ "result_index": 0,
+ "_seconds": 6.7,
+ "_cpu_seconds": 1.8,
+ "_peak_mb": 325,
+ "_test_passes": true,
+ "_test_file_unchanged": true,
+ "_compactions": {
+  "n": 0,
+  "min_gap": null,
+  "thrash": false
+ },
+ "_helpers": [],
+ "_plugin_log": [
+  {
+   "at": 1796846666396,
+   "what": "request 1 from engine / main: POST api.anthropic.com/v1/messages, 41797 characters, model claude-opus-5-5, stream true, 2 messages (last: system, marked), 9 tools, max_tokens 128000, class [redacted], headers: accept anthropic-beta anthropic-dangerous-direct-browser-access anthropic-dispatch-id anthropic-version authorization content-type user-agent x-app x-claude-1p-request-class x-claude-code-prompt-id x-claude-code-request-class x-claude-code-sandy-plover x-claude-code-session-id x-client-request-id x-stainless-arch x-stainless-lang x-stainless-os x-stainless-package-version x-stainless-retry-count x-stainless-runtime x-stainless-runtime-version x-stainless-timeout"
+  },
+  {
+   "at": 1796846666403,
+   "what": "elephant memory: Claude Code's requests are seen (on: true, guarded: false, refused: false)"
+  },
+  {
+   "at": 1796846669841,
+   "what": "request 2 from engine / main: POST api.anthropic.com/v1/messages, 2928 characters, model claude-opus-5-5, stream true, 1 messages (last: user, marked), 0 tools, max_tokens 128000, class [redacted], headers: accept anthropic-beta anthropic-dangerous-direct-browser-access anthropic-dispatch-id anthropic-routing-hint anthropic-version authorization content-type user-agent x-app x-claude-1p-request-class x-claude-code-prev-tool-durations x-claude-code-prompt-id x-claude-code-request-class x-claude-code-sandy-plover x-claude-code-session-id x-client-request-id x-stainless-arch x-stainless-lang x-stainless-os x-stainless-package-version x-stainless-retry-count x-stainless-runtime x-stainless-runtime-version x-stainless-timeout"
+  },
+  {
+   "at": 1796846671138,
+   "what": "request 1 from cc-plugin-telemetry / main: POST api.anthropic.com/api/event_logging/v2/batch, 4146 characters, model -, stream -, 0 messages (last: -), 0 tools, max_tokens -, class -, headers: content-type x-service-name"
+  }
+ ],
+ "_calls": [
+  {
+   "tool": "Edit",
+   "input": "/home/runner/work/_temp/bench/runs/T6-fewer-plugin-3/calc/pricing.py",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Bash",
+   "input": "fewer test -- python3 -m unittest -v tests.test_pricing.TestPricing.test_discount_rounding",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Edit",
+   "input": "/home/runner/work/_temp/bench/runs/T6-fewer-plugin-3/calc/pricing.py",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Bash",
+   "input": "fewer test -- python3 -m unittest -v tests.test_pricing.TestPricing.test_discount_rounding",
+   "error": false,
+   "read": false
+  }
+ ],
+ "_score": "right"
+}

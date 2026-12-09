@@ -17,17 +17,17 @@
    "jobs": 1,
    "label": "Long reviews",
    "measured": true,
-   "ratio": 0.03200347804850543,
+   "ratio": 0.03018124158570005,
    "rounds": [
-    "linux-1",
-    "linux-2",
-    "windows-1",
-    "windows-2"
+    "main-linux-1",
+    "main-linux-2",
+    "main-windows-1",
+    "main-windows-2"
    ],
    "runs": 24,
    "runs_each": 12,
-   "tokens_less": 97,
-   "usd_alone": 1.89,
+   "tokens_less": 98,
+   "usd_alone": 1.98,
    "usd_fewer": 0.06,
    "usd_less": 97
   },
@@ -37,25 +37,37 @@
    "jobs": 9,
    "label": "Everyday jobs",
    "measured": true,
-   "ratio": 0.16339010432276035,
+   "ratio": 0.16467404649937087,
    "rounds": [
-    "linux-1",
-    "linux-2",
-    "windows-1",
-    "windows-2"
+    "main-linux-1",
+    "main-linux-2",
+    "main-windows-1",
+    "main-windows-2"
    ],
    "runs": 216,
    "runs_each": 12,
-   "tokens_less": 86,
-   "usd_alone": 2.78,
-   "usd_fewer": 0.453,
+   "tokens_less": 91,
+   "usd_alone": 2.75,
+   "usd_fewer": 0.454,
    "usd_less": 84
   },
   {
    "about": "jobs done by helpers: one helper for a whole job, four at once, a workflow of four, an Explore helper; with Fewer's plugin",
    "id": "helpers",
+   "jobs": 4,
    "label": "Helper jobs",
-   "measured": false
+   "measured": true,
+   "ratio": 0.4911561517210005,
+   "rounds": [
+    "helpers-linux-1",
+    "helpers-linux-2"
+   ],
+   "runs": 16,
+   "runs_each": 2,
+   "tokens_less": 67,
+   "usd_alone": 6.36,
+   "usd_fewer": 3.12,
+   "usd_less": 51
   },
   {
    "about": "the two short coding jobs: fix a bug and run its test, find why the tests fail",
@@ -63,80 +75,104 @@
    "jobs": 2,
    "label": "Short coding jobs",
    "measured": true,
-   "ratio": 0.5078002805038547,
+   "ratio": 0.5310396413456819,
    "rounds": [
-    "linux-1",
-    "linux-2",
-    "windows-1",
-    "windows-2"
+    "main-linux-1",
+    "main-linux-2",
+    "main-windows-1",
+    "main-windows-2"
    ],
    "runs": 48,
    "runs_each": 12,
-   "tokens_less": 60,
-   "usd_alone": 0.213,
-   "usd_fewer": 0.108,
-   "usd_less": 49
+   "tokens_less": 65,
+   "usd_alone": 0.209,
+   "usd_fewer": 0.111,
+   "usd_less": 47
   }
  ],
  "pictures": {
-  "before-after": "One job, before and after: review 20 files one by one (a long chat). Claude Code alone: 633,204 tokens, $1.90, 39.7 s, 40 tool calls; With Fewer: 18,807 tokens, $0.062, 6.4 s, 0 tool calls. Same answer under both.",
-  "headline": "Fewer in numbers: up to 97% fewer tokens on a long review; on the 9 everyday jobs together 86% fewer tokens, 84% less in dollars, 70% less time; 216 of 216 answers right. Claude Opus 5.5, Claude Code 2.1.332, measured on GitHub's machines: 216 real runs."
+  "before-after": "One job, before and after: review 20 files one by one (a long chat). Claude Code alone: 1,116,089 tokens, $1.97, 24.1 s, 39 tool calls; With Fewer: 15,948 tokens, $0.011, 5.0 s, 0 tool calls. Same answer under both.",
+  "headline": "Fewer in numbers: up to 97% fewer tokens on a long review; on the 9 everyday jobs together, each round, 89\u201394% fewer tokens, 83\u201391% less in dollars, 64\u201369% less time; 216 of 216 answers right. Claude Opus 5.5, Claude Code 2.1.332, measured on GitHub's machines: 216 real runs."
  },
  "plans": [],
  "rows": [
   {
    "name": "Review 20 files one by one (a long chat)",
    "plugin": false,
-   "tokens_less": 97,
+   "tokens_less": 98,
    "usd_less": 97
   },
   {
    "name": "Find two status codes in a web page",
    "plugin": false,
    "tokens_less": 94,
-   "usd_less": 70
+   "usd_less": 69
   },
   {
-   "name": "Add up the totals in a CSV file",
-   "plugin": false,
+   "name": "One Explore agent reviews 20 files one by one",
+   "plugin": true,
+   "tokens_less": 80,
+   "usd_less": 79
+  },
+  {
+   "name": "Four helpers at once review 20 files, five each",
+   "plugin": true,
    "tokens_less": 79,
-   "usd_less": 77
-  },
-  {
-   "name": "Count the errors in a log",
-   "plugin": false,
-   "tokens_less": 75,
-   "usd_less": 44
+   "usd_less": 84
   },
   {
    "name": "A web search: when Rust 1.0 came out",
    "plugin": false,
-   "tokens_less": 72,
-   "usd_less": 51
+   "tokens_less": 78,
+   "usd_less": 48
+  },
+  {
+   "name": "Count the errors in a log",
+   "plugin": false,
+   "tokens_less": 77,
+   "usd_less": 45
   },
   {
    "name": "Read 13 files and answer 5 questions",
    "plugin": false,
-   "tokens_less": 72,
-   "usd_less": 35
+   "tokens_less": 75,
+   "usd_less": 41
   },
   {
    "name": "Explain the last commit",
    "plugin": false,
-   "tokens_less": 70,
-   "usd_less": 46
+   "tokens_less": 74,
+   "usd_less": 44
+  },
+  {
+   "name": "Add up the totals in a CSV file",
+   "plugin": false,
+   "tokens_less": 73,
+   "usd_less": 48
+  },
+  {
+   "name": "One helper reads 40 files whole, one a step, then answers about early ones (an agent that grows)",
+   "plugin": true,
+   "tokens_less": 67,
+   "usd_less": 19
   },
   {
    "name": "Fix a bug, then run its test",
    "plugin": false,
-   "tokens_less": 60,
-   "usd_less": 44
+   "tokens_less": 65,
+   "usd_less": 41
   },
   {
    "name": "Find why the tests fail",
    "plugin": false,
-   "tokens_less": 59,
-   "usd_less": 55
+   "tokens_less": 64,
+   "usd_less": 53
+  },
+  {
+   "name": "A workflow of four agents reviews 20 files, five each",
+   "plugin": true,
+   "tokens_less": 26,
+   "usd_less": 46
   }
  ],
  "source": {
@@ -145,12 +181,16 @@
   "model": "Opus 5.5",
   "results_url": "https://github.com/hazemdawahi/fewer/tree/main/bench/results",
   "rounds": [
-   "linux-1",
-   "linux-2",
-   "windows-1",
-   "windows-2"
+   "handoff-linux-1",
+   "handoff-linux-2",
+   "helpers-linux-1",
+   "helpers-linux-2",
+   "main-linux-1",
+   "main-linux-2",
+   "main-windows-1",
+   "main-windows-2"
   ],
-  "runs": 216,
+  "runs": 344,
   "systems": [
    "Linux",
    "Windows"

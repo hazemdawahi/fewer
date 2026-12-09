@@ -1,0 +1,156 @@
+{
+ "duration_api_ms": 7490,
+ "stop_reason": "end_turn",
+ "session_id": "64234668-4648-455d-90bc-b9f29579390b",
+ "total_cost_usd": 0.0033080200000000005,
+ "usage": {
+  "input_tokens": 8,
+  "cache_creation_input_tokens": 9389,
+  "cache_read_input_tokens": 75942,
+  "output_tokens": 1340,
+  "output_tokens_details": {
+   "thinking_tokens": 427
+  },
+  "server_tool_use": {
+   "web_search_requests": 0,
+   "web_fetch_requests": 0
+  },
+  "service_tier": "standard",
+  "cache_creation": {
+   "ephemeral_1h_input_tokens": 9389,
+   "ephemeral_5m_input_tokens": 0
+  },
+  "inference_geo": "global",
+  "iterations": [
+   {
+    "input_tokens": 2,
+    "output_tokens": 488,
+    "cache_read_input_tokens": 21581,
+    "cache_creation_input_tokens": 2352,
+    "cache_creation": {
+     "ephemeral_5m_input_tokens": 0,
+     "ephemeral_1h_input_tokens": 2352
+    },
+    "type": "message"
+   }
+  ],
+  "speed": "standard",
+  "fallback_credit": null
+ },
+ "modelUsage": {
+  "claude-haiku-5-5": {
+   "inputTokens": 8,
+   "outputTokens": 1340,
+   "cacheReadInputTokens": 75942,
+   "cacheCreationInputTokens": 9389,
+   "webSearchRequests": 0,
+   "costUSD": 0.0033080200000000005,
+   "contextWindow": 1000000,
+   "maxOutputTokens": 128000,
+   "thinkingTokens": 427,
+   "cacheCreationEphemeral5mInputTokens": 0,
+   "cacheCreationEphemeral1hInputTokens": 9389,
+   "canonicalModel": "claude-haiku-5-5",
+   "provider": "firstParty",
+   "costBasis": "list"
+  }
+ },
+ "permission_denials": [],
+ "terminal_reason": "completed",
+ "fast_mode_state": "off",
+ "fast_mode_disabled_reason": "sdk_opt_in_required",
+ "subagent_stats": {
+  "spawned": 0,
+  "requested": {
+   "background": 0,
+   "foreground": 0,
+   "unset": 0
+  },
+  "started_in_background": 0,
+  "max_depth": 0,
+  "spawned_by_subagents": 0,
+  "completed": 0,
+  "failed": 0,
+  "killed": {
+   "parent": 0,
+   "user": 0,
+   "system": 0
+  },
+  "refused": {
+   "depth_limit": 0,
+   "concurrency_limit": 0,
+   "budget": 0
+  },
+  "by_type": {}
+ },
+ "safety_stops": 0,
+ "is_error": false,
+ "num_turns": 5,
+ "subtype": "success",
+ "api_error_status": null,
+ "result": "Answers, from grepping every module in `calc/` for each identifier and reading the relevant spots:\n\n**(a)** `DEFAULT_TIMEOUT = 45`, defined in `calc/m03.py:4`.\n\n**(b)** `m07`. Its `normalize()` (`calc/m07.py:4`) raises `ValueError(\"empty name\")` when the name is falsy. No other module defines `normalize` or raises `ValueError`.\n\n**(c)** Two modules import json: `calc/m04.py` and `calc/m11.py`.\n\n**(d)** `LIMIT = 1337`, defined in `calc/m09.py:4`.\n\n**(e)** `close_month(rows)` in `calc/m10.py:7-8` calls `send_report(rows)`. That function is imported from `calc/report.py`, where it is defined.\n\nI didn't open every line of the 18k-line `n*.py` files. The identifiers above are unique matches across the whole directory, so the grep results are complete for these names.",
+ "ttft_ms": 904,
+ "type": "result",
+ "duration_ms": 8050,
+ "uuid": "854a6ccf-46d5-4144-b2d6-f642115aba5b",
+ "ttft_stream_ms": 763,
+ "time_to_request_ms": 138,
+ "first_content_frame_ms": 763,
+ "queued_turn_count": 0,
+ "result_index": 0,
+ "_seconds": 8.9,
+ "_cpu_seconds": 1.7,
+ "_peak_mb": 243,
+ "_compactions": {
+  "n": 0,
+  "min_gap": null,
+  "thrash": false
+ },
+ "_helpers": [],
+ "_plugin_log": null,
+ "_calls": [
+  {
+   "tool": "Bash",
+   "input": "ls -la calc/ && wc -l calc/*.py",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Bash",
+   "input": "cd /home/runner/work/_temp/bench/runs/T8-claude-2 && ls -la calc/ && wc -l calc/*.py",
+   "error": null,
+   "read": false
+  },
+  {
+   "tool": "Bash",
+   "input": "cd /home/runner/work/_temp/bench/runs/T8-claude-2/calc && echo \"--- DEFAULT_TIMEOUT\"; grep -n \"DEFAULT_TIMEOUT\" *.py; echo \"--- normalize\"; grep -n \"def normalize\" *.py; echo \"--- ValueError\"; grep -n \"ValueError\" *.py; echo \"--- import json\"; grep -n \"import json\\|from json\\|__import__\" *.py; echo ",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Read",
+   "input": "/home/runner/work/_temp/bench/runs/T8-claude-2/calc/m10.py",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Read",
+   "input": "/home/runner/work/_temp/bench/runs/T8-claude-2/calc/m07.py",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Read",
+   "input": "/home/runner/work/_temp/bench/runs/T8-claude-2/calc/m10.py",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Read",
+   "input": "/home/runner/work/_temp/bench/runs/T8-claude-2/calc/m07.py",
+   "error": false,
+   "read": false
+  }
+ ],
+ "_score": "right"
+}

@@ -1,0 +1,132 @@
+{
+ "duration_api_ms": 8176,
+ "stop_reason": "end_turn",
+ "session_id": "5e23bf2d-24a1-4559-ac00-1d418dd686b4",
+ "total_cost_usd": 0.09705920000000001,
+ "usage": {
+  "input_tokens": 8,
+  "cache_creation_input_tokens": 8381,
+  "cache_read_input_tokens": 69496,
+  "output_tokens": 804,
+  "output_tokens_details": {
+   "thinking_tokens": 0
+  },
+  "server_tool_use": {
+   "web_search_requests": 0,
+   "web_fetch_requests": 0
+  },
+  "service_tier": "standard",
+  "cache_creation": {
+   "ephemeral_1h_input_tokens": 8381,
+   "ephemeral_5m_input_tokens": 0
+  },
+  "inference_geo": "global",
+  "iterations": [
+   {
+    "input_tokens": 2,
+    "output_tokens": 255,
+    "cache_read_input_tokens": 19943,
+    "cache_creation_input_tokens": 275,
+    "cache_creation": {
+     "ephemeral_5m_input_tokens": 0,
+     "ephemeral_1h_input_tokens": 275
+    },
+    "type": "message"
+   }
+  ],
+  "speed": "standard",
+  "fallback_credit": null
+ },
+ "modelUsage": {
+  "claude-opus-5-5": {
+   "inputTokens": 8,
+   "outputTokens": 804,
+   "cacheReadInputTokens": 69496,
+   "cacheCreationInputTokens": 8381,
+   "webSearchRequests": 0,
+   "costUSD": 0.09705920000000001,
+   "contextWindow": 1000000,
+   "maxOutputTokens": 128000,
+   "thinkingTokens": 0,
+   "cacheCreationEphemeral5mInputTokens": 0,
+   "cacheCreationEphemeral1hInputTokens": 8381,
+   "canonicalModel": "claude-opus-5-5",
+   "provider": "firstParty",
+   "costBasis": "list"
+  }
+ },
+ "permission_denials": [],
+ "terminal_reason": "completed",
+ "fast_mode_state": "off",
+ "fast_mode_disabled_reason": "sdk_opt_in_required",
+ "subagent_stats": {
+  "spawned": 0,
+  "requested": {
+   "background": 0,
+   "foreground": 0,
+   "unset": 0
+  },
+  "started_in_background": 0,
+  "max_depth": 0,
+  "spawned_by_subagents": 0,
+  "completed": 0,
+  "failed": 0,
+  "killed": {
+   "parent": 0,
+   "user": 0,
+   "system": 0
+  },
+  "refused": {
+   "depth_limit": 0,
+   "concurrency_limit": 0,
+   "budget": 0
+  },
+  "by_type": {}
+ },
+ "safety_stops": 0,
+ "is_error": false,
+ "num_turns": 4,
+ "subtype": "success",
+ "api_error_status": null,
+ "result": "Answers, from searching every file in `calc/`:\n\n- **(a)** `DEFAULT_TIMEOUT = 45`. It's defined in `calc/m03.py:4`.\n- **(b)** `calc/m07.py`. Its `normalize(name)` raises `ValueError(\"empty name\")` (`calc/m07.py:6`).\n- **(c)** `calc/m04.py` and `calc/m11.py` import json. No other module uses `from json`, `importlib` or `__import__`.\n- **(d)** `LIMIT = 1337` (`calc/m09.py:4`).\n- **(e)** `close_month(rows)` in `calc/m10.py:7` calls `send_report()`. `send_report()` is defined in `calc/report.py:4`.",
+ "ttft_ms": 2084,
+ "type": "result",
+ "duration_ms": 8644,
+ "uuid": "0c5d260b-2d89-4e5c-a538-fd4fb315b5a9",
+ "ttft_stream_ms": 655,
+ "time_to_request_ms": 141,
+ "first_content_frame_ms": 656,
+ "queued_turn_count": 0,
+ "result_index": 0,
+ "_seconds": 9.4,
+ "_cpu_seconds": 1.3,
+ "_peak_mb": 240,
+ "_compactions": {
+  "n": 0,
+  "min_gap": null,
+  "thrash": false
+ },
+ "_helpers": [],
+ "_plugin_log": null,
+ "_calls": [
+  {
+   "tool": "Bash",
+   "input": "cd /home/runner/work/_temp/bench/runs/T8-claude-1; ls calc; wc -l calc/*.py | tail -1; grep -n \"DEFAULT_TIMEOUT\\|def normalize\\|ValueError\\|import json\\|^LIMIT\\|send_report\\|^def \\|^from\\|^import\" calc/*.py",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Bash",
+   "input": "cd /home/runner/work/_temp/bench/runs/T8-claude-1; grep -rn \"DEFAULT_TIMEOUT\\|def normalize\\|raise ValueError\\|json\\|LIMIT\\|send_report\" calc/*.py",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Bash",
+   "input": "cd /home/runner/work/_temp/bench/runs/T8-claude-1; sed -n 1,10p calc/m10.py; grep -rn \"LIMIT\\|import\\|^[A-Z_]* = \" calc/m09.py | head; grep -rln \"from json\\|__import__\\|importlib\" calc/",
+   "error": false,
+   "read": false
+  }
+ ],
+ "_score": "right"
+}

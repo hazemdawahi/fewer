@@ -1,0 +1,138 @@
+{
+ "duration_api_ms": 6031,
+ "stop_reason": "end_turn",
+ "session_id": "53570a05-2b27-4fe3-a392-f6b45fa11767",
+ "total_cost_usd": 0.00236191,
+ "usage": {
+  "input_tokens": 6,
+  "cache_creation_input_tokens": 6588,
+  "cache_read_input_tokens": 53621,
+  "output_tokens": 1015,
+  "output_tokens_details": {
+   "thinking_tokens": 214
+  },
+  "server_tool_use": {
+   "web_search_requests": 0,
+   "web_fetch_requests": 0
+  },
+  "service_tier": "standard",
+  "cache_creation": {
+   "ephemeral_1h_input_tokens": 6588,
+   "ephemeral_5m_input_tokens": 0
+  },
+  "inference_geo": "global",
+  "iterations": [
+   {
+    "input_tokens": 2,
+    "output_tokens": 187,
+    "cache_read_input_tokens": 20223,
+    "cache_creation_input_tokens": 909,
+    "cache_creation": {
+     "ephemeral_5m_input_tokens": 0,
+     "ephemeral_1h_input_tokens": 909
+    },
+    "type": "message"
+   }
+  ],
+  "speed": "standard",
+  "fallback_credit": null
+ },
+ "modelUsage": {
+  "claude-haiku-5-5": {
+   "inputTokens": 6,
+   "outputTokens": 1015,
+   "cacheReadInputTokens": 53621,
+   "cacheCreationInputTokens": 6588,
+   "webSearchRequests": 0,
+   "costUSD": 0.00236191,
+   "contextWindow": 1000000,
+   "maxOutputTokens": 128000,
+   "thinkingTokens": 214,
+   "cacheCreationEphemeral5mInputTokens": 0,
+   "cacheCreationEphemeral1hInputTokens": 6588,
+   "canonicalModel": "claude-haiku-5-5",
+   "provider": "firstParty",
+   "costBasis": "list"
+  }
+ },
+ "permission_denials": [],
+ "terminal_reason": "completed",
+ "fast_mode_state": "off",
+ "fast_mode_disabled_reason": "sdk_opt_in_required",
+ "subagent_stats": {
+  "spawned": 0,
+  "requested": {
+   "background": 0,
+   "foreground": 0,
+   "unset": 0
+  },
+  "started_in_background": 0,
+  "max_depth": 0,
+  "spawned_by_subagents": 0,
+  "completed": 0,
+  "failed": 0,
+  "killed": {
+   "parent": 0,
+   "user": 0,
+   "system": 0
+  },
+  "refused": {
+   "depth_limit": 0,
+   "concurrency_limit": 0,
+   "budget": 0
+  },
+  "by_type": {}
+ },
+ "safety_stops": 0,
+ "is_error": false,
+ "num_turns": 3,
+ "subtype": "success",
+ "api_error_status": null,
+ "result": "Totals by region, from the `amount_cents` column (3,000 rows, no malformed lines):\n\n| Region | Total |\n|---|---|\n| east | $326,980.99 |\n| north | $361,168.15 |\n| south | $336,029.54 |\n| west | $341,411.07 |\n\nGrand total: $1,365,589.75.\n\nThe product that sold the most units overall is **anvil**, with 13,385 units. Crank is second with 12,796.",
+ "ttft_ms": 1179,
+ "type": "result",
+ "duration_ms": 6453,
+ "uuid": "88d7963b-f30e-4809-a4fc-81320ff93902",
+ "ttft_stream_ms": 853,
+ "time_to_request_ms": 102,
+ "first_content_frame_ms": 853,
+ "queued_turn_count": 0,
+ "result_index": 0,
+ "_seconds": 7.1,
+ "_cpu_seconds": 1.2,
+ "_peak_mb": 240,
+ "_compactions": {
+  "n": 0,
+  "min_gap": null,
+  "thrash": false
+ },
+ "_helpers": [],
+ "_plugin_log": null,
+ "_calls": [
+  {
+   "tool": "Bash",
+   "input": "ls -la data && cat data/sales.csv",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Bash",
+   "input": "cd /home/runner/work/_temp/bench/runs/T5-claude-1 && ls -la data && cat data/sales.csv",
+   "error": null,
+   "read": false
+  },
+  {
+   "tool": "Bash",
+   "input": "python3 -I -c '\nimport csv, sys\nfrom collections import defaultdict\nfrom decimal import Decimal\npath = \"data/sales.csv\"\nrows = list(csv.reader(open(path, newline=\"\")))\nhdr, body = rows[0], rows[1:]\nprint(\"header:\", hdr, \"rows:\", len(body))\nbad = [r for r in body if len(r) != 4]\nprint(\"malformed rows",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Bash",
+   "input": "cd /home/runner/work/_temp/bench/runs/T5-claude-1 && python3 -I -c '\nimport csv, sys\nfrom collections import defaultdict\nfrom decimal import Decimal\npath = \"data/sales.csv\"\nrows = list(csv.reader(open(path, newline=\"\")))\nhdr, body = rows[0], rows[1:]\nprint(\"header:\", hdr, \"rows:\", len(body))\nbad = [",
+   "error": null,
+   "read": false
+  }
+ ],
+ "_score": "right"
+}

@@ -1,0 +1,133 @@
+{
+ "duration_api_ms": 8285,
+ "stop_reason": "end_turn",
+ "session_id": "7e4d1228-2f2e-42b8-b6fc-761608c80ea4",
+ "total_cost_usd": 0.10348380000000001,
+ "usage": {
+  "input_tokens": 8,
+  "cache_creation_input_tokens": 9097,
+  "cache_read_input_tokens": 72879,
+  "output_tokens": 805,
+  "output_tokens_details": {
+   "thinking_tokens": 44
+  },
+  "server_tool_use": {
+   "web_search_requests": 0,
+   "web_fetch_requests": 0
+  },
+  "service_tier": "standard",
+  "cache_creation": {
+   "ephemeral_1h_input_tokens": 9097,
+   "ephemeral_5m_input_tokens": 0
+  },
+  "inference_geo": "global",
+  "iterations": [
+   {
+    "input_tokens": 2,
+    "output_tokens": 254,
+    "cache_read_input_tokens": 20675,
+    "cache_creation_input_tokens": 259,
+    "cache_creation": {
+     "ephemeral_5m_input_tokens": 0,
+     "ephemeral_1h_input_tokens": 259
+    },
+    "type": "message"
+   }
+  ],
+  "speed": "standard",
+  "fallback_credit": null
+ },
+ "modelUsage": {
+  "claude-opus-5-5": {
+   "inputTokens": 8,
+   "outputTokens": 805,
+   "cacheReadInputTokens": 72879,
+   "cacheCreationInputTokens": 9097,
+   "webSearchRequests": 0,
+   "costUSD": 0.10348380000000001,
+   "contextWindow": 1000000,
+   "maxOutputTokens": 128000,
+   "thinkingTokens": 44,
+   "cacheCreationEphemeral5mInputTokens": 0,
+   "cacheCreationEphemeral1hInputTokens": 9097,
+   "canonicalModel": "claude-opus-5-5",
+   "provider": "firstParty",
+   "costBasis": "list"
+  }
+ },
+ "permission_denials": [],
+ "terminal_reason": "completed",
+ "fast_mode_state": "off",
+ "fast_mode_disabled_reason": "sdk_opt_in_required",
+ "subagent_stats": {
+  "spawned": 0,
+  "requested": {
+   "background": 0,
+   "foreground": 0,
+   "unset": 0
+  },
+  "started_in_background": 0,
+  "max_depth": 0,
+  "spawned_by_subagents": 0,
+  "completed": 0,
+  "failed": 0,
+  "killed": {
+   "parent": 0,
+   "user": 0,
+   "system": 0
+  },
+  "refused": {
+   "depth_limit": 0,
+   "concurrency_limit": 0,
+   "budget": 0
+  },
+  "by_type": {}
+ },
+ "safety_stops": 0,
+ "is_error": false,
+ "num_turns": 4,
+ "subtype": "success",
+ "api_error_status": null,
+ "result": "`logs/app.log` has 1,592 requests that returned a 5xx status:\n\n| Endpoint | 5xx count |\n|---|---|\n| /api/pay | 416 |\n| /api/login | 402 |\n| /api/search | 387 |\n| /api/cart | 387 |\n| **Total** | **1,592** |\n\nBy status code, that's 623 \u00d7 500, 598 \u00d7 502 and 371 \u00d7 503.\n\nAll 20,000 lines follow the same format and no request ID appears twice, so none were skipped or counted twice. These are the only four endpoints in the log, and none of them has a query string. The counts are by path only and include every HTTP method.",
+ "ttft_ms": 1457,
+ "type": "result",
+ "duration_ms": 8829,
+ "uuid": "fb07949f-7303-4558-a710-751738fc90ee",
+ "ttft_stream_ms": 918,
+ "time_to_request_ms": 165,
+ "first_content_frame_ms": 918,
+ "queued_turn_count": 0,
+ "result_index": 0,
+ "_seconds": 9.7,
+ "_cpu_seconds": 1.5,
+ "_peak_mb": 257,
+ "_compactions": {
+  "n": 0,
+  "min_gap": null,
+  "thrash": false
+ },
+ "_helpers": [],
+ "_plugin_log": null,
+ "_calls": [
+  {
+   "tool": "Bash",
+   "input": "cd /home/runner/work/_temp/bench/runs/T3-caveman-1; wc -l logs/app.log; head -5 logs/app.log",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Bash",
+   "input": "cd /home/runner/work/_temp/bench/runs/T3-caveman-1; grep -vcE '^\\S+ \\S+ req=\\S+ [A-Z]+ \\S+ status=[0-9]{3} dur_ms=[0-9]+$' logs/app.log; grep -vE '^\\S+ \\S+ req=\\S+ [A-Z]+ \\S+ status=[0-9]{3} dur_ms=[0-9]+$' logs/app.log | head; awk '{print $3}' logs/app.log | sort | uniq -d | wc -l; grep -oE 'status",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Bash",
+   "input": "cd /home/runner/work/_temp/bench/runs/T3-caveman-1; awk '$6 ~ /^status=5/ {split($5,p,\"?\"); c[p[1]]++; t++} END{for(k in c) print c[k], k; print t, \"TOTAL\"}' logs/app.log | sort -rn; awk '{print $5}' logs/app.log | sort | uniq -c",
+   "error": false,
+   "read": false
+  }
+ ],
+ "_tool": "Caveman 5.1.0",
+ "_score": "right"
+}

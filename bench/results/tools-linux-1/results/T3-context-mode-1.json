@@ -1,0 +1,127 @@
+{
+ "duration_api_ms": 8242,
+ "stop_reason": "end_turn",
+ "session_id": "b8673ba0-365d-4567-b1a8-15ae34a83938",
+ "total_cost_usd": 0.092239,
+ "usage": {
+  "input_tokens": 6,
+  "cache_creation_input_tokens": 8118,
+  "cache_read_input_tokens": 50955,
+  "output_tokens": 854,
+  "output_tokens_details": {
+   "thinking_tokens": 21
+  },
+  "server_tool_use": {
+   "web_search_requests": 0,
+   "web_fetch_requests": 0
+  },
+  "service_tier": "standard",
+  "cache_creation": {
+   "ephemeral_1h_input_tokens": 8118,
+   "ephemeral_5m_input_tokens": 0
+  },
+  "inference_geo": "global",
+  "iterations": [
+   {
+    "input_tokens": 2,
+    "output_tokens": 223,
+    "cache_read_input_tokens": 19534,
+    "cache_creation_input_tokens": 923,
+    "cache_creation": {
+     "ephemeral_5m_input_tokens": 0,
+     "ephemeral_1h_input_tokens": 923
+    },
+    "type": "message"
+   }
+  ],
+  "speed": "standard",
+  "fallback_credit": null
+ },
+ "modelUsage": {
+  "claude-opus-5-5": {
+   "inputTokens": 6,
+   "outputTokens": 854,
+   "cacheReadInputTokens": 50955,
+   "cacheCreationInputTokens": 8118,
+   "webSearchRequests": 0,
+   "costUSD": 0.092239,
+   "contextWindow": 1000000,
+   "maxOutputTokens": 128000,
+   "thinkingTokens": 21,
+   "cacheCreationEphemeral5mInputTokens": 0,
+   "cacheCreationEphemeral1hInputTokens": 8118,
+   "canonicalModel": "claude-opus-5-5",
+   "provider": "firstParty",
+   "costBasis": "list"
+  }
+ },
+ "permission_denials": [],
+ "terminal_reason": "completed",
+ "fast_mode_state": "off",
+ "fast_mode_disabled_reason": "sdk_opt_in_required",
+ "subagent_stats": {
+  "spawned": 0,
+  "requested": {
+   "background": 0,
+   "foreground": 0,
+   "unset": 0
+  },
+  "started_in_background": 0,
+  "max_depth": 0,
+  "spawned_by_subagents": 0,
+  "completed": 0,
+  "failed": 0,
+  "killed": {
+   "parent": 0,
+   "user": 0,
+   "system": 0
+  },
+  "refused": {
+   "depth_limit": 0,
+   "concurrency_limit": 0,
+   "budget": 0
+  },
+  "by_type": {}
+ },
+ "safety_stops": 0,
+ "is_error": false,
+ "num_turns": 3,
+ "subtype": "success",
+ "api_error_status": null,
+ "result": "`logs/app.log` has 1,592 requests that returned a 5xx status, out of 20,000 total.\n\n| Endpoint | 5xx count |\n|---|---|\n| `/api/pay` | 416 |\n| `/api/login` | 402 |\n| `/api/search` | 387 |\n| `/api/cart` | 387 |\n\nThe four counts add up to 1,592. Every line in the file follows the same format, with no request IDs repeated, so these numbers are exact. The only 5xx codes in the log are 500, 502 and 503. Each endpoint gets both GET and POST requests, and the counts above include both.",
+ "ttft_ms": 1538,
+ "type": "result",
+ "duration_ms": 8796,
+ "uuid": "83bbdcba-2d8a-4832-8898-9c8df10ec84a",
+ "ttft_stream_ms": 998,
+ "time_to_request_ms": 96,
+ "first_content_frame_ms": 999,
+ "queued_turn_count": 0,
+ "result_index": 0,
+ "_seconds": 9.8,
+ "_cpu_seconds": 1.8,
+ "_peak_mb": 372,
+ "_compactions": {
+  "n": 0,
+  "min_gap": null,
+  "thrash": false
+ },
+ "_helpers": [],
+ "_plugin_log": null,
+ "_calls": [
+  {
+   "tool": "mcp__plugin_context-mode_context-mode__ctx_execute",
+   "input": "{\"language\": \"shell\", \"code\": \"wc -l logs/app.log; head -5 logs/app.log; tail -3 logs/app.log\"}",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "mcp__plugin_context-mode_context-mode__ctx_execute",
+   "input": "{\"language\": \"shell\", \"code\": \"cd logs\\necho \\\"nonconforming:\\\"; grep -vcE '^\\\\S+ \\\\S+ req=[0-9]+ (GET|POST|PUT|DELETE|PATCH) \\\\S+ status=[0-9]{3} dur_ms=[0-9]+$' app.log\\ngrep -vE '^\\\\S+ \\\\S+ req=[0-9]+ (GET|POST|PUT|DELETE|PATCH) \\\\S+ status=[0-9]{3} dur_ms=[0-9]+$' app.log | head\\necho \\\"status a",
+   "error": false,
+   "read": false
+  }
+ ],
+ "_tool": "context-mode 2.2.11",
+ "_score": "right"
+}

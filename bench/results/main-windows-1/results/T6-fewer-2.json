@@ -1,0 +1,140 @@
+{
+ "duration_api_ms": 7268,
+ "stop_reason": "end_turn",
+ "session_id": "27027a07-69f9-4423-a744-3688c1b05638",
+ "total_cost_usd": 0.065258,
+ "usage": {
+  "input_tokens": 4,
+  "cache_creation_input_tokens": 5468,
+  "cache_read_input_tokens": 34990,
+  "output_tokens": 725,
+  "output_tokens_details": {
+   "thinking_tokens": 221
+  },
+  "server_tool_use": {
+   "web_search_requests": 0,
+   "web_fetch_requests": 0
+  },
+  "service_tier": "standard",
+  "cache_creation": {
+   "ephemeral_1h_input_tokens": 5468,
+   "ephemeral_5m_input_tokens": 0
+  },
+  "inference_geo": "global",
+  "iterations": [
+   {
+    "input_tokens": 2,
+    "output_tokens": 245,
+    "cache_read_input_tokens": 19866,
+    "cache_creation_input_tokens": 726,
+    "cache_creation": {
+     "ephemeral_5m_input_tokens": 0,
+     "ephemeral_1h_input_tokens": 726
+    },
+    "type": "message"
+   }
+  ],
+  "speed": "standard",
+  "fallback_credit": null
+ },
+ "modelUsage": {
+  "claude-opus-5-5": {
+   "inputTokens": 4,
+   "outputTokens": 725,
+   "cacheReadInputTokens": 34990,
+   "cacheCreationInputTokens": 5468,
+   "webSearchRequests": 0,
+   "costUSD": 0.065258,
+   "contextWindow": 1000000,
+   "maxOutputTokens": 128000,
+   "thinkingTokens": 221,
+   "cacheCreationEphemeral5mInputTokens": 0,
+   "cacheCreationEphemeral1hInputTokens": 5468,
+   "canonicalModel": "claude-opus-5-5",
+   "provider": "firstParty",
+   "costBasis": "list"
+  }
+ },
+ "permission_denials": [],
+ "terminal_reason": "completed",
+ "fast_mode_state": "off",
+ "fast_mode_disabled_reason": "sdk_opt_in_required",
+ "subagent_stats": {
+  "spawned": 0,
+  "requested": {
+   "background": 0,
+   "foreground": 0,
+   "unset": 0
+  },
+  "started_in_background": 0,
+  "max_depth": 0,
+  "spawned_by_subagents": 0,
+  "completed": 0,
+  "failed": 0,
+  "killed": {
+   "parent": 0,
+   "user": 0,
+   "system": 0
+  },
+  "refused": {
+   "depth_limit": 0,
+   "concurrency_limit": 0,
+   "budget": 0
+  },
+  "by_type": {}
+ },
+ "safety_stops": 0,
+ "is_error": false,
+ "num_turns": 3,
+ "subtype": "success",
+ "api_error_status": null,
+ "result": "I fixed `apply_discount` in `calc/pricing.py`, and `test_discount_rounding` now passes, along with `test_no_discount`.\n\n**Cause:** the function cut off the extra decimals with `int(... * 100) / 100` instead of rounding. Computers store 2.30 as a number slightly below 2.3, so half of it came out as just under 1.15 and was cut down to 1.14.\n\n**Fix:** the function now rounds to two places: `return round(price * (1 - pct / 100), 2)`. The test file is unchanged.\n\nPython's `round` can still land on the lower cent for some prices that end in exactly half a cent, because of that same storage issue. If those cases need to always round up, switching to `Decimal` would do it.",
+ "ttft_ms": 3349,
+ "type": "result",
+ "duration_ms": 8141,
+ "uuid": "6d07836c-9a70-4fa0-8903-2844f656f9b4",
+ "ttft_stream_ms": 1212,
+ "time_to_request_ms": 549,
+ "first_content_frame_ms": 1212,
+ "queued_turn_count": 0,
+ "result_index": 0,
+ "_seconds": 9.3,
+ "_cpu_seconds": null,
+ "_peak_mb": null,
+ "_test_passes": true,
+ "_test_file_unchanged": true,
+ "_compactions": {
+  "n": 0,
+  "min_gap": null,
+  "thrash": false
+ },
+ "_helpers": [],
+ "_plugin_log": null,
+ "_calls": [
+  {
+   "tool": "Edit",
+   "input": "D:\\a\\_temp\\bench\\runs\\T6-fewer-2\\calc\\pricing.py",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Bash",
+   "input": "fewer test -- python -m unittest -v tests.test_pricing",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Edit",
+   "input": "D:\\a\\_temp\\bench\\runs\\T6-fewer-2\\calc\\pricing.py",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Bash",
+   "input": "fewer test -- python -m unittest -v tests.test_pricing",
+   "error": false,
+   "read": false
+  }
+ ],
+ "_score": "right"
+}

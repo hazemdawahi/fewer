@@ -1,0 +1,150 @@
+{
+ "duration_api_ms": 30905,
+ "stop_reason": "end_turn",
+ "session_id": "e81fff40-1086-425e-b480-b7460e48cdc1",
+ "total_cost_usd": 0.021893100000000006,
+ "usage": {
+  "input_tokens": 14,
+  "cache_creation_input_tokens": 10238,
+  "cache_read_input_tokens": 133290,
+  "output_tokens": 1816,
+  "output_tokens_details": {
+   "thinking_tokens": 640
+  },
+  "server_tool_use": {
+   "web_search_requests": 0,
+   "web_fetch_requests": 0
+  },
+  "service_tier": "standard",
+  "cache_creation": {
+   "ephemeral_1h_input_tokens": 10238,
+   "ephemeral_5m_input_tokens": 0
+  },
+  "inference_geo": "global",
+  "iterations": [
+   {
+    "input_tokens": 2,
+    "output_tokens": 484,
+    "cache_read_input_tokens": 21415,
+    "cache_creation_input_tokens": 660,
+    "cache_creation": {
+     "ephemeral_5m_input_tokens": 0,
+     "ephemeral_1h_input_tokens": 660
+    },
+    "type": "message"
+   }
+  ],
+  "speed": "standard",
+  "fallback_credit": null
+ },
+ "modelUsage": {
+  "claude-haiku-5-5": {
+   "inputTokens": 159346,
+   "outputTokens": 5156,
+   "cacheReadInputTokens": 133290,
+   "cacheCreationInputTokens": 10238,
+   "webSearchRequests": 0,
+   "costUSD": 0.021893100000000006,
+   "contextWindow": 1000000,
+   "maxOutputTokens": 128000,
+   "thinkingTokens": 2948,
+   "cacheCreationEphemeral5mInputTokens": 0,
+   "cacheCreationEphemeral1hInputTokens": 10238,
+   "canonicalModel": "claude-haiku-5-5",
+   "provider": "firstParty",
+   "costBasis": "list"
+  }
+ },
+ "permission_denials": [],
+ "terminal_reason": "completed",
+ "fast_mode_state": "off",
+ "fast_mode_disabled_reason": "sdk_opt_in_required",
+ "subagent_stats": {
+  "spawned": 0,
+  "requested": {
+   "background": 0,
+   "foreground": 0,
+   "unset": 0
+  },
+  "started_in_background": 0,
+  "max_depth": 0,
+  "spawned_by_subagents": 0,
+  "completed": 0,
+  "failed": 0,
+  "killed": {
+   "parent": 0,
+   "user": 0,
+   "system": 0
+  },
+  "refused": {
+   "depth_limit": 0,
+   "concurrency_limit": 0,
+   "budget": 0
+  },
+  "by_type": {}
+ },
+ "safety_stops": 0,
+ "is_error": false,
+ "num_turns": 7,
+ "subtype": "success",
+ "api_error_status": null,
+ "result": "**421 Misdirected Request** and **416 Range Not Satisfiable**.\n\nThe fetch confirmed 421 directly: the RFC's Section 15.5.20 describes it as the origin server rejecting a request \"because it appears to have been misdirected.\" I could not retrieve the 416 definition itself. The fetched text kept ending at the Section 15.5 (Client Error 4xx) introduction, before 15.5.17. What I did confirm is that 416 is referenced in Section 9.3.3 (the exceptions to POST's response codes) and in Sections 14.2 and 14.4, which cover range requests. The 15.5.17 section number for 416 comes from my own knowledge of RFC 9110, not from the fetched page.",
+ "ttft_ms": 2202,
+ "type": "result",
+ "duration_ms": 31418,
+ "uuid": "aa53e5d0-a544-481d-b0cb-322b1c9521d0",
+ "ttft_stream_ms": 1514,
+ "time_to_request_ms": 128,
+ "first_content_frame_ms": 1515,
+ "queued_turn_count": 0,
+ "result_index": 0,
+ "_seconds": 32.0,
+ "_cpu_seconds": 2.0,
+ "_peak_mb": 272,
+ "_compactions": {
+  "n": 0,
+  "min_gap": null,
+  "thrash": false
+ },
+ "_helpers": [],
+ "_plugin_log": null,
+ "_calls": [
+  {
+   "tool": "ToolSearch",
+   "input": "select:WebFetch",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "WebFetch",
+   "input": "https://www.rfc-editor.org/rfc/rfc9110",
+   "error": false,
+   "read": true
+  },
+  {
+   "tool": "WebFetch",
+   "input": "https://www.rfc-editor.org/rfc/rfc9110",
+   "error": false,
+   "read": true
+  },
+  {
+   "tool": "WebFetch",
+   "input": "https://www.rfc-editor.org/rfc/rfc9110",
+   "error": false,
+   "read": true
+  },
+  {
+   "tool": "WebFetch",
+   "input": "https://www.rfc-editor.org/rfc/rfc9110",
+   "error": false,
+   "read": true
+  },
+  {
+   "tool": "WebFetch",
+   "input": "https://www.rfc-editor.org/rfc/rfc9110",
+   "error": false,
+   "read": true
+  }
+ ],
+ "_score": "right"
+}

@@ -1,0 +1,126 @@
+{
+ "duration_api_ms": 6392,
+ "stop_reason": "end_turn",
+ "session_id": "173432e7-e6cc-4ad3-8a38-efcf0a127644",
+ "total_cost_usd": 0.0788756,
+ "usage": {
+  "input_tokens": 6,
+  "cache_creation_input_tokens": 7017,
+  "cache_read_input_tokens": 48378,
+  "output_tokens": 652,
+  "output_tokens_details": {
+   "thinking_tokens": 85
+  },
+  "server_tool_use": {
+   "web_search_requests": 0,
+   "web_fetch_requests": 0
+  },
+  "service_tier": "standard",
+  "cache_creation": {
+   "ephemeral_1h_input_tokens": 7017,
+   "ephemeral_5m_input_tokens": 0
+  },
+  "inference_geo": "global",
+  "iterations": [
+   {
+    "input_tokens": 2,
+    "output_tokens": 265,
+    "cache_read_input_tokens": 18439,
+    "cache_creation_input_tokens": 415,
+    "cache_creation": {
+     "ephemeral_5m_input_tokens": 0,
+     "ephemeral_1h_input_tokens": 415
+    },
+    "type": "message"
+   }
+  ],
+  "speed": "standard",
+  "fallback_credit": null
+ },
+ "modelUsage": {
+  "claude-opus-5-5": {
+   "inputTokens": 6,
+   "outputTokens": 652,
+   "cacheReadInputTokens": 48378,
+   "cacheCreationInputTokens": 7017,
+   "webSearchRequests": 0,
+   "costUSD": 0.0788756,
+   "contextWindow": 1000000,
+   "maxOutputTokens": 128000,
+   "thinkingTokens": 85,
+   "cacheCreationEphemeral5mInputTokens": 0,
+   "cacheCreationEphemeral1hInputTokens": 7017,
+   "canonicalModel": "claude-opus-5-5",
+   "provider": "firstParty",
+   "costBasis": "list"
+  }
+ },
+ "permission_denials": [],
+ "terminal_reason": "completed",
+ "fast_mode_state": "off",
+ "fast_mode_disabled_reason": "sdk_opt_in_required",
+ "subagent_stats": {
+  "spawned": 0,
+  "requested": {
+   "background": 0,
+   "foreground": 0,
+   "unset": 0
+  },
+  "started_in_background": 0,
+  "max_depth": 0,
+  "spawned_by_subagents": 0,
+  "completed": 0,
+  "failed": 0,
+  "killed": {
+   "parent": 0,
+   "user": 0,
+   "system": 0
+  },
+  "refused": {
+   "depth_limit": 0,
+   "concurrency_limit": 0,
+   "budget": 0
+  },
+  "by_type": {}
+ },
+ "safety_stops": 0,
+ "is_error": false,
+ "num_turns": 3,
+ "subtype": "success",
+ "api_error_status": null,
+ "result": "5xx responses per endpoint in `logs/app.log`:\n\n| Endpoint | 5xx count |\n|---|---|\n| /api/pay | 416 |\n| /api/login | 402 |\n| /api/cart | 387 |\n| /api/search | 387 |\n| **Total** | **1,592** |\n\nThat total includes 623 `500`s, 598 `502`s and 371 `503`s. The log's 1,592 `ERROR` lines give the same total.\n\nEvery one of the 20,000 lines has the same format and no request ID appears twice, so nothing was skipped or counted twice. The only endpoints in the log are these four, with no query-string or trailing-slash variants.",
+ "ttft_ms": 1408,
+ "type": "result",
+ "duration_ms": 6887,
+ "uuid": "b126b978-9caa-47b8-ad7a-1dd48d736c38",
+ "ttft_stream_ms": 717,
+ "time_to_request_ms": 176,
+ "first_content_frame_ms": 718,
+ "queued_turn_count": 0,
+ "result_index": 0,
+ "_seconds": 7.6,
+ "_cpu_seconds": 1.3,
+ "_peak_mb": 240,
+ "_compactions": {
+  "n": 0,
+  "min_gap": null,
+  "thrash": false
+ },
+ "_helpers": [],
+ "_plugin_log": null,
+ "_calls": [
+  {
+   "tool": "Bash",
+   "input": "cd /home/runner/work/_temp/bench/runs/T3-claude-1; wc -l logs/app.log; head -5 logs/app.log; awk '{print NF}' logs/app.log | sort | uniq -c",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "Bash",
+   "input": "cd /home/runner/work/_temp/bench/runs/T3-claude-1; awk '{print $3}' logs/app.log | sort | uniq -d | wc -l; awk '{print $5}' logs/app.log | sort | uniq -c; awk '{print $6}' logs/app.log | sort | uniq -c; awk '{print $2}' logs/app.log | sort | uniq -c; awk '$6 ~ /^status=5[0-9][0-9]$/ {print $5}' logs",
+   "error": false,
+   "read": false
+  }
+ ],
+ "_score": "right"
+}
