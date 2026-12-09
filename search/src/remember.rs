@@ -255,7 +255,7 @@ fn note_lines(reply: &str) -> Vec<(usize, String, String)> {
     found
 }
 
-fn canonical(p: &Path) -> PathBuf {
+pub(crate) fn canonical(p: &Path) -> PathBuf {
     fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf())
 }
 
@@ -457,27 +457,34 @@ pub fn asked(transcript: &Path) -> Option<String> {
         if !crate::tokens::sent(&o) {
             continue;
         }
-        let mut words: Vec<String> = Vec::new();
-        match o.get("message").and_then(|m| m.get("content")) {
-            Some(Json::Str(t)) => words.push(crate::ahead::own_words(t)),
-            Some(Json::Arr(parts)) => {
-                for p in parts {
-                    match p.get("type").and_then(Json::str) {
-                        Some("text") => words.push(crate::ahead::own_words(p.get("text").and_then(Json::str).unwrap_or(""))),
-                        _ => return None,
-                    }
-                }
-            }
-            _ => return None,
-        }
-        let said = words.join("\n");
-        return (!said.trim().is_empty()).then_some(said);
+        return said_in(&o);
     }
     None
 }
 
+/// The words of a message the person sent (`o`: its transcript line), their own (Claude Code's
+/// notices and reminders taken out, ahead.rs own_words). None where they cannot be told: a
+/// picture or a document in it (its words are not all of it), or no words of theirs.
+pub(crate) fn said_in(o: &Json) -> Option<String> {
+    let mut words: Vec<String> = Vec::new();
+    match o.get("message").and_then(|m| m.get("content")) {
+        Some(Json::Str(t)) => words.push(crate::ahead::own_words(t)),
+        Some(Json::Arr(parts)) => {
+            for p in parts {
+                match p.get("type").and_then(Json::str) {
+                    Some("text") => words.push(crate::ahead::own_words(p.get("text").and_then(Json::str).unwrap_or(""))),
+                    _ => return None,
+                }
+            }
+        }
+        _ => return None,
+    }
+    let said = words.join("\n");
+    (!said.trim().is_empty()).then_some(said)
+}
+
 /// The folder of a hook's input (its `cwd`; the hook's own where it has none).
-fn folder(input: &Json) -> Option<PathBuf> {
+pub(crate) fn folder(input: &Json) -> Option<PathBuf> {
     match input.get("cwd").and_then(Json::str) {
         Some(c) if !c.is_empty() => Some(PathBuf::from(c)),
         _ => std::env::current_dir().ok(),
