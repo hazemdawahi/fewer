@@ -67,6 +67,12 @@ pub enum Step {
     /// a compaction: Claude Code's own by its size (`auto`), else one typed or run (manual);
     /// the size its record says it came at (0: not said); when (seconds)
     Compact { auto: bool, pre: u64, at: i64 },
+    /// the end of a turn of a chat's main thread, before a user line that is no tool's result
+    /// (`would` only): whether that line is a message the person typed that Fewer's fresh chat
+    /// would move (fewer.mjs clearsFirst), and whether work the chat started in the background
+    /// still ran, as its records show the work's end (one whose end no record shows runs on until
+    /// Claude Code starts again: the choice that claims less)
+    Turn { typed: bool, busy: bool },
 }
 
 /// One thread as the chat's records hold it.
@@ -353,6 +359,7 @@ pub fn count(threads: &[Thread], marks: &[Mark]) -> Count {
                         by[usize::from(*kind).min(7)] += *tokens as f64;
                         tc.short += 1;
                     }
+                    Step::Turn { .. } => {}
                     Step::Compact { at, .. } => match fewers(&threads[i].chat, *at) {
                         Some(true) => {
                             pending = Pending::Add;
@@ -436,6 +443,211 @@ pub fn count(threads: &[Thread], marks: &[Mark]) -> Count {
         out.threads.push(tc);
     }
     out
+}
+
+/// The ways of making a chat small that `would` replays FORWARD on the person's own records: what
+/// each would have saved where it was not in their chats.
+/// - Fresh: Fewer's own fresh chat (on by default in 1.3; fewer.mjs AUTO_AT, clearsFirst,
+///   working()): at a message the person typed that it would move, once the main thread's last
+///   reply read FRESH_AT tokens and no work started in the background runs (every end heard).
+/// - Compact: Claude Code's own compaction run by Fewer while work runs (`busy = compact`, off
+///   unless set; BUSY_AT): at the end of a turn of the main thread while work runs, once its last
+///   reply read COMPACT_AT tokens and it was under that since the last one.
+/// - Agents: a fresh helper or workflow agent going on from a note (not built for all agents:
+///   `fresh_helpers = on` is the Agent tool's helpers at 200K, `helper_window` a compaction of
+///   fewer-worker's), once its own chat's step read AGENT_AT tokens and it holds AGENT_OWN of
+///   its own work past where a fresh one starts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Way {
+    Fresh,
+    Compact,
+    Agents,
+}
+
+/// The three, in the map's order.
+pub const WAYS: [Way; 3] = [Way::Fresh, Way::Compact, Way::Agents];
+
+impl Way {
+    /// Its id in the map's data and the store's saved.json.
+    pub fn id(self) -> &'static str {
+        match self {
+            Way::Fresh => "fresh-chat",
+            Way::Compact => "busy-compact",
+            Way::Agents => "fresh-agents",
+        }
+    }
+
+    pub fn of_id(id: &str) -> Option<Way> {
+        WAYS.into_iter().find(|w| w.id() == id)
+    }
+
+    /// The threads it makes small: the main threads, or the helpers' and workflow agents'.
+    fn touches(self, t: &Thread) -> bool {
+        (self == Way::Agents) != t.agent.is_empty()
+    }
+}
+
+/// Where each way makes a chat small (tokens a reply): fewer.mjs AUTO_AT, BUSY_AT; the size the
+/// simulation of part E found 60 to 80% at for agents (A3).
+pub const FRESH_AT: u64 = 80_000;
+pub const COMPACT_AT: u64 = 150_000;
+pub const AGENT_AT: u64 = 100_000;
+/// A fresh agent only once the agent holds this much of its own work past a fresh one's start.
+const AGENT_OWN: u64 = 30_000;
+/// A fresh agent's note and Fewer's record of the agent before it, in tokens: no record holds
+/// their size, so a stated default (above the 1,100 the simulation took: it claims less).
+pub const NOTE: u64 = 2_000;
+/// The size a compaction leaves where the person has no compaction of Claude Code's own to take it
+/// from (their own middle one is taken where they have).
+pub const AFTER: u64 = 80_000;
+
+/// One way replayed forward over a set of threads, in the span.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Would {
+    /// the tokens every thread's replies in the span re-read (the card's tokens used)
+    pub all: u64,
+    /// those of the threads the way touches, and what they would have re-read with it (its own
+    /// calls in: a compaction's, a note's)
+    pub touched: u64,
+    pub with: u64,
+    /// how many times it would have made a chat small in the span, and the replies in the span
+    pub times: u64,
+    pub replies: u64,
+}
+
+impl Would {
+    /// What it would have saved (below zero: cost).
+    pub fn saved(&self) -> i64 {
+        self.touched as i64 - self.with as i64
+    }
+}
+
+/// `way` replayed FORWARD on `threads` (None: no way, which gives back the real tokens exactly):
+/// each thread's replies re-read `s`; with the way, `f = s - r`, where `r` (how many tokens smaller
+/// the thread would be) changes only where a chat is made small:
+/// - by the way, after a reply of size `f`: the next reply re-reads the size it leaves plus the
+///   real growth to that reply (`after + (s - s_before)`; that size holds a first message
+///   already: it claims less). The size it leaves: a fresh chat, the larger of this person's
+///   middle first reply of a main thread and this chat's own; a compaction, the person's middle
+///   size after their real compactions (`compacted`, else AFTER); a fresh agent, its own first
+///   reply and NOTE. Its cost: a compaction's call reads the chat once (`f`), a fresh agent's
+///   note is one more reply of `f` (only where the agent went on after that step: a step that
+///   was its last reply leaves no note); a fresh chat makes no call.
+/// - by a real compaction: the thread with the way is compacted too (`r` 0), unless it was the
+///   smaller (`r` above 0) and Claude Code compacted the real one by its size: then it goes on,
+///   from where it was plus the thread's middle growth a reply, or is at the real size where that
+///   is larger (the larger: it claims less).
+/// - the thread with the way larger than the real one (after such a compaction) cannot pass where
+///   Claude Code compacts a chat (the real thread's largest size, the window less MARGIN): there
+///   it is taken at the real size.
+pub fn would(threads: &[Thread], way: Option<Way>, compacted: Option<u64>) -> Would {
+    let threads: Vec<&Thread> = threads.iter().filter(|t| !t.program).collect();
+    let sizes = |t: &Thread| t.steps.iter().filter_map(|s| if let Step::Reply { s, .. } = s { Some(*s) } else { None }).collect::<Vec<u64>>();
+    let firsts: Vec<u64> = threads.iter().filter(|t| t.agent.is_empty()).filter_map(|t| sizes(t).first().copied()).collect();
+    let first_mid = middle(firsts).unwrap_or(0);
+    let mut w = Would::default();
+    for t in threads {
+        let touch = way.is_none_or(|w| w.touches(t));
+        let all = sizes(t);
+        let start = all.first().copied().unwrap_or(0);
+        let most = all.iter().copied().max().unwrap_or(0);
+        let hi = (most + 1).max((if most > WINDOW { WINDOW_1M } else { WINDOW }) - MARGIN);
+        // (the thread's middle growth from one reply to the next with no compaction between)
+        let mut grow = Vec::new();
+        let mut prev = None::<u64>;
+        for st in &t.steps {
+            match st {
+                Step::Reply { s, .. } => {
+                    if let Some(p) = prev.filter(|p| s > p) {
+                        grow.push(s - p);
+                    }
+                    prev = Some(*s);
+                }
+                Step::Compact { .. } => prev = None,
+                _ => {}
+            }
+        }
+        let grow = middle(grow).unwrap_or(0);
+        let after = match way {
+            Some(Way::Fresh) => first_mid.max(start),
+            Some(Way::Compact) => compacted.unwrap_or(AFTER),
+            Some(Way::Agents) => start + NOTE,
+            None => 0,
+        };
+        // (the last reply: its real size, its size with the way, whether in the span; a chat made
+        // small by the way before the next reply; a real compaction before it (Claude Code's own
+        // by its size: true); whether a compaction may come again: it was under COMPACT_AT since)
+        let (mut r, mut last, mut made, mut real, mut armed) = (0i64, None::<(u64, u64, bool)>, false, None::<bool>, true);
+        // (a fresh agent due: the step past AGENT_AT, its size and whether in the span)
+        let mut due = None::<(u64, bool)>;
+        for st in &t.steps {
+            match st {
+                Step::Short { .. } => {}
+                Step::Compact { auto, .. } => real = Some(real.unwrap_or(true) && *auto),
+                Step::Turn { typed, busy } => {
+                    let Some((_, f, inside)) = last else { continue };
+                    let due = match way {
+                        Some(Way::Fresh) => *typed && !*busy && f >= FRESH_AT,
+                        Some(Way::Compact) => *busy && armed && f >= COMPACT_AT,
+                        _ => false,
+                    };
+                    if touch && due && !made && real.is_none() {
+                        made = true;
+                        if way == Some(Way::Compact) {
+                            armed = false;
+                            if inside {
+                                w.with += f;
+                            }
+                        }
+                        w.times += u64::from(inside);
+                    }
+                }
+                Step::Reply { s, inside } => {
+                    let s = *s;
+                    // (the agent went on after its step past AGENT_AT: its next tool calls are
+                    // refused, it writes its note (one more reply of that size), and a fresh agent
+                    // goes on from it; a step that was its last reply leaves no note)
+                    if let Some((pf, was)) = due.take() {
+                        made = true;
+                        if was {
+                            w.with += pf;
+                            w.times += 1;
+                        }
+                    }
+                    let f = match (last, real.take()) {
+                        (None, _) => s,
+                        (Some((_, pf, _)), Some(auto)) => {
+                            let from = if made { after } else { pf };
+                            if auto && r > 0 { (from + grow).max(s) } else { s }
+                        }
+                        (Some((ps, _, _)), None) if made => after + s.saturating_sub(ps),
+                        // (a real chat that shrank with no compaction (a cut, a rewind): never
+                        // under what the way leaves, nor than the reply)
+                        (Some(_), None) => (s as i64 - r).max(s.min(after) as i64) as u64,
+                    };
+                    made = false;
+                    let f = if f > s && f >= hi { s } else { f };
+                    r = s as i64 - f as i64;
+                    if *inside {
+                        w.all += s;
+                        w.replies += 1;
+                        if touch {
+                            w.touched += s;
+                            w.with += f;
+                        }
+                    }
+                    if f < COMPACT_AT {
+                        armed = true;
+                    }
+                    if touch && way == Some(Way::Agents) && f >= AGENT_AT && f >= after + AGENT_OWN {
+                        due = Some((f, *inside));
+                    }
+                    last = Some((s, f, *inside));
+                }
+            }
+        }
+    }
+    w
 }
 
 /// `total` shared among `parts` by their size (the positive ones; largest remainders), so the
@@ -711,6 +923,100 @@ mod tests {
         assert_eq!(t.steps, vec![r(1_000), Step::Compact { auto: true, pre: 160_001, at: 40 }, r(2_000)]);
         t.summary(Some(50));
         assert_eq!(t.steps.last(), Some(&Step::Compact { auto: false, pre: 0, at: 50 }));
+    }
+
+    fn turn(typed: bool, busy: bool) -> Step {
+        Step::Turn { typed, busy }
+    }
+
+    #[test]
+    fn no_way_gives_back_the_real_tokens() {
+        // every fixture of this module's at once (fresh chats, compactions, shorts, a fresh helper,
+        // turns): with no way the forward replay re-reads what the replies did, to the token
+        let (a, b) = fresh("a", "b", &[50_000, 100_000], &[20_000, 25_000], 1_000);
+        let mut c = main("c", replies(&[100_000]));
+        c.steps.extend([Step::Short { tokens: 60_000, kind: 0 }, turn(true, false), r(120_000), Step::Compact { auto: true, pre: 200_000, at: 5 }, r(50_000), turn(false, true), r(60_000)]);
+        let mut x = main("c", replies(&[20_000, 160_000]));
+        x.agent = "x".into();
+        let mut p = main("p", replies(&[9_000]));
+        p.program = true;
+        let set = [a, b, c, x, p];
+        let w = would(&set, None, Some(50_000));
+        // (150,000 + 45,000 + 330,000 + 180,000, in 10 replies; the program's left out)
+        assert_eq!((w.all, w.touched, w.with, w.times, w.replies), (705_000, 705_000, 705_000, 0, 10));
+        assert_eq!(w.all, count(&set, &[]).used);
+        for way in WAYS {
+            assert_eq!(would(&set, Some(way), None).all, 705_000);
+        }
+    }
+
+    #[test]
+    fn a_fresh_chat_where_no_work_runs() {
+        // replies 50,000 and 90,000; a message typed with no work running: 90,000 is past 80,000,
+        // so it goes to a fresh chat; its first reply's size is the larger of the person's middle
+        // first reply (50,000: this chat's own, the only one) and this chat's: 50,000, plus the
+        // real growth 10,000 = 60,000 for 100,000; then 70,000 for 110,000. Re-read 350,000; with
+        // the fresh chat 270,000: 80,000 saved, 1 fresh chat
+        let t = main("a", vec![r(50_000), r(90_000), turn(true, false), r(100_000), r(110_000)]);
+        let w = would(std::slice::from_ref(&t), Some(Way::Fresh), None);
+        assert_eq!((w.touched, w.with, w.saved(), w.times), (350_000, 270_000, 80_000, 1));
+        // (work still running, a notice and not a message, or under 80,000: none)
+        for st in [turn(true, true), turn(false, false)] {
+            let mut busy = t.clone();
+            busy.steps[2] = st;
+            assert_eq!(would(&[busy], Some(Way::Fresh), None).saved(), 0);
+        }
+        let small = main("a", vec![r(50_000), r(70_000), turn(true, false), r(100_000)]);
+        assert_eq!(would(&[small], Some(Way::Fresh), None).saved(), 0);
+        // (a helper's chat is no main chat: untouched, but in all)
+        let mut h = t.clone();
+        h.agent = "x".into();
+        let w = would(&[h], Some(Way::Fresh), None);
+        assert_eq!((w.touched, w.all, w.saved()), (0, 350_000, 0));
+    }
+
+    #[test]
+    fn a_compaction_while_work_runs() {
+        // replies 100,000 and 160,000; the turn ends with work running: 160,000 is past 150,000, so
+        // Claude Code's compaction is run: its call reads the chat once (160,000), and it leaves the
+        // person's own size after a compaction, 60,000: the next replies 60,000 + 10,000 = 70,000
+        // for 170,000, then 80,000, 90,000, 100,000 for 180,000 to 200,000. Re-read 1,000,000; with
+        // it 100,000 + 160,000 + 160,000 + 70,000 + 80,000 + 90,000 + 100,000 = 760,000: 240,000
+        let t = main("a", vec![r(100_000), r(160_000), turn(false, true), r(170_000), r(180_000), r(190_000), r(200_000)]);
+        let w = would(std::slice::from_ref(&t), Some(Way::Compact), Some(60_000));
+        assert_eq!((w.touched, w.with, w.saved(), w.times), (1_000_000, 760_000, 240_000, 1));
+        // (no work running: none, as busy = compact has it; with none of the person's own, AFTER)
+        let mut idle = t.clone();
+        idle.steps[2] = turn(true, false);
+        assert_eq!(would(&[idle], Some(Way::Compact), Some(60_000)).saved(), 0);
+        assert_eq!(would(std::slice::from_ref(&t), Some(Way::Compact), None).saved(), 1_000_000 - (100_000 + 160_000 * 2 + 90_000 + 100_000 + 110_000 + 120_000));
+        // (a reply of 210,000 (110,000 with the way), then Claude Code's own compaction of the real
+        // chat, then 50,000: the chat with the way was under where Claude Code compacts it, so it
+        // goes on: 110,000 + the middle growth (10,000) = 120,000, the larger than the real 50,000,
+        // 70,000 more than the real chat at that reply)
+        let mut cc = t.clone();
+        cc.steps.extend([r(210_000), Step::Compact { auto: true, pre: 215_000, at: 9 }, r(50_000)]);
+        let w = would(&[cc], Some(Way::Compact), Some(60_000));
+        assert_eq!((w.touched - w.with) as i64, 240_000 + (210_000 - 110_000) + (50_000 - 120_000));
+    }
+
+    #[test]
+    fn a_fresh_agent_from_its_note() {
+        // a helper at 20,000, 60,000, 110,000: past 100,000 and 30,000 past where a fresh one starts
+        // (its own first reply and the note: 22,000), so it writes its note (one more reply,
+        // 110,000) and a fresh one goes on: 22,000 + 10,000 = 32,000 for 120,000, 42,000 for
+        // 130,000. Re-read 440,000; with it 20,000 + 60,000 + 110,000 * 2 + 32,000 + 42,000 =
+        // 374,000: 66,000, 1 fresh agent. The main thread is not touched
+        let mut x = main("a", replies(&[20_000, 60_000, 110_000, 120_000, 130_000]));
+        x.agent = "x".into();
+        let m = main("a", replies(&[200_000, 300_000]));
+        let w = would(&[x, m.clone()], Some(Way::Agents), None);
+        assert_eq!((w.touched, w.with, w.saved(), w.times, w.all), (440_000, 374_000, 66_000, 1, 940_000));
+        assert_eq!(would(&[m], Some(Way::Agents), None).saved(), 0);
+        // (a helper whose step past 100,000 was its last reply: no note, nothing)
+        let mut last = main("a", replies(&[20_000, 60_000, 110_000]));
+        last.agent = "z".into();
+        assert_eq!(would(&[last], Some(Way::Agents), None).times, 0);
     }
 
     #[test]

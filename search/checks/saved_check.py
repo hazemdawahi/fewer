@@ -17,6 +17,15 @@ Saved: d summed over the replies in the span; a program's session (entrypoint sd
 The card's first lines (always the saving, a number, and what it is counted from), the line above
 the prompt, the map's two switches on (their effects add up to the count), and the same chats
 with a store from before 1.3 (no marks: the compaction is Claude Code's, nothing saved by it).
+What each way of making chats small WOULD have saved (saved.rs `would`), the same threads replayed
+forward: a fresh chat at a message of 4 words or more once the main thread's last reply read 80,000
+and no work runs in the background (a command's backgroundTaskId, ended by its notification); a
+compaction at a turn's end while work runs once it read 150,000 (its call reads the chat once); a
+fresh agent once its step read 100,000 and 30,000 past its own first reply and a note of 2,000, when
+it went on (its note one more reply); the size left: the person's middle first reply of a main
+thread (or the chat's own, the larger), their middle size after Claude Code's own compactions, the
+agent's start and the note; then the real growth. The map's and the card's numbers, and the card's
+lines for what is not in the chats already.
 Every process gets a made-up HOME and agents' folders (safe_env.py); WORK is a new scratch folder.
 """
 import calendar, importlib.util, json, os, subprocess, sys, time
@@ -83,8 +92,15 @@ class Chat:
         self.n += 1
         mid = "msg_%s_%d" % (self.sid[:6], self.n)
         u = {"input_tokens": 100, "cache_creation_input_tokens": 900, "cache_read_input_tokens": s - 1000, "output_tokens": OUT}
-        content = [{"type": "text", "text": "done"}] + [{"type": "tool_use", "id": t, "name": "Bash", "input": {"command": c}} for t, c in tools]
+        # (a tool: (id, command), or (id, command, True) for one run in the background)
+        content = [{"type": "text", "text": "done"}] + [{"type": "tool_use", "id": t[0], "name": "Bash", "input": dict({"command": t[1]}, **({"run_in_background": True} if t[2:] == (True,) else {}))} for t in tools]
         self.put(dict(self.base(sec, agent), type="assistant", message={"id": mid, "model": "claude-opus-5-5", "role": "assistant", "content": content, "usage": u}), agent)
+
+    def ran(self, sec, tool, res):
+        self.lines.append(dict(self.base(sec), type="user", toolUseResult=res, message={"role": "user", "content": [{"type": "tool_result", "tool_use_id": tool, "content": "started"}]}))
+
+    def queued(self, sec, task, how):
+        self.lines.append(dict(self.base(sec), type="queue-operation", operation="enqueue", content="<task-notification>\n<task-id>%s</task-id>\n<status>%s</status>\n</task-notification>" % (task, how)))
 
     def said(self, sec, text, agent=None):
         self.put(dict(self.base(sec, agent), type="user", message={"role": "user", "content": text}), agent)
@@ -159,7 +175,27 @@ p1.reply(4_001, 100_000)
 p1.system(4_002, "informational", {"content": DROP, "level": "info"})
 p2.said(4_003, CLEAR)
 p2.reply(4_004, 20_000)
-for ch in (a, b, c, dch, e, p1, p2):
+# (f) what each way would have saved: a main chat with a command in the background (a typed
+# message at 160,000 while it runs: a compaction; at 180,000 once it ended: a fresh chat; a short
+# answer: neither), and a helper z of its whose step passes 100,000 and goes on
+f = Chat(SID(8))
+f.said(5_000, "build it and run the checks")
+f.reply(5_001, 30_000, tools=[("b1", "cargo build", True)])
+f.ran(5_002, "b1", {"backgroundTaskId": "bt1"})
+f.reply(5_003, 160_000)
+f.said(5_010, "now look at the lexer too")
+f.reply(5_011, 170_000)
+f.reply(5_012, 180_000)
+f.queued(5_020, "bt1", "completed")
+f.said(5_030, "and then the parser please")
+f.reply(5_031, 190_000)
+f.reply(5_032, 200_000)
+f.said(5_040, "yes")
+f.reply(5_041, 210_000)
+f.said(5_050, "the job", agent="z")
+for k, s in enumerate((20_000, 60_000, 110_000, 120_000, 130_000)):
+    f.reply(5_060 + k, s, agent="z")
+for ch in (a, b, c, dch, e, p1, p2, f):
     ch.write()
     chats.append(ch)
 os.makedirs(HOME + "/projects/proj-1a2b")
@@ -178,18 +214,37 @@ def write_marks(marks):
 
 
 def threads_of():
-    """Each thread's steps, from the lines written: ('r', s), ('k', tokens), ('c', auto, pre, at)."""
+    """Each thread's steps, from the lines written: ('r', s), ('k', tokens), ('c', auto, pre, at),
+    and a main thread's turn ends ('t', typed, busy): before a message or a notice once it replied,
+    whether Fewer's fresh chat would move it (4 words, no /, ! or #, no @file) and whether a task
+    started in the background (its backgroundTaskId) still ran (its notification: ended)."""
     out = []
     for ch in chats:
         for agent, ls in [("", ch.lines)] + sorted(ch.helpers.items()):
             t = {"chat": ch.sid, "agent": agent, "program": ch.entry == "sdk-cli", "drop": None, "clear": None, "from": None, "steps": []}
+            calls, tasks = set(), set()
             for o in ls:
                 sec = calendar.timegm(time.strptime(o["timestamp"][:19], "%Y-%m-%dT%H:%M:%S"))
                 replied = any(st[0] == "r" for st in t["steps"])
+                if o["type"] == "queue-operation":
+                    task, how = o["content"].split("<task-id>")[1].split("<")[0], o["content"].split("<status>")[1].split("<")[0]
+                    if how in ("completed", "failed", "killed", "stopped"):
+                        tasks.discard(task)
+                    continue
+                if o["type"] == "user" and "toolUseResult" in o:
+                    if o["message"]["content"][0]["tool_use_id"] in calls and o["toolUseResult"].get("backgroundTaskId"):
+                        tasks.add(o["toolUseResult"]["backgroundTaskId"])
+                    continue
+                if o["type"] == "user" and not agent and replied and isinstance(o["message"]["content"], str) and not o.get("isCompactSummary"):
+                    text = o["message"]["content"]
+                    words = text.split()
+                    typed = not text.startswith("<task-notification>") and len(words) >= 4 and text[:1] not in "/!#" and not any(w.startswith("@") and len(w) > 1 for w in words)
+                    t["steps"].append(("t", typed, bool(tasks)))
                 if o["type"] == "assistant":
                     u = o["message"]["usage"]
                     t["steps"].append(("r", u["input_tokens"] + u["cache_creation_input_tokens"] + u["cache_read_input_tokens"]))
                     t["drop"] = None
+                    calls |= set(p["id"] for p in o["message"]["content"] if p["type"] == "tool_use" and p["input"].get("run_in_background"))
                 elif o["type"] == "system" and o["subtype"] == "compact_boundary":
                     t["steps"].append(("c", o["compactMetadata"]["trigger"] == "auto", o["compactMetadata"]["preTokens"], sec))
                 elif o["type"] == "system" and o.get("content", "").startswith("Prompt dropped by a hook: Fewer: this chat re-reads"):
@@ -278,7 +333,7 @@ def count(threads, marks):
                     f = fewers(threads[k]["chat"], st[3])
                     pend, did = ("add", "compact") if f is True else ("after", "compact") if f is False else ("reset", None)
                     stretch += f is None
-                else:
+                elif st[0] == "r":
                     s = st[1]
                     if pend == "add" and last is not None:
                         d += last - s
@@ -295,7 +350,76 @@ def count(threads, marks):
                     total["used"] += s
                     total["saved"] += max(d, min(s, sizes[0], after) - s)
                     last = s
+    total["after"] = mid(afters) or 0
     return total
+
+
+def would(threads, way, compacted):
+    """`way` ("fresh", "compact", "agents") replayed forward, by the rules in the docstring: the
+    tokens of the threads it touches, what they would re-read with it, the times it came, and
+    every thread's tokens."""
+    threads = [t for t in threads if not t["program"]]
+    mid = lambda v: sorted(v)[len(v) // 2] if v else None
+    sizes = lambda t: [st[1] for st in t["steps"] if st[0] == "r"]
+    first_mid = mid([sizes(t)[0] for t in threads if not t["agent"] and sizes(t)]) or 0
+    w = {"all": 0, "tokens": 0, "with": 0, "times": 0}
+    for t in threads:
+        touch = (way == "agents") == bool(t["agent"])
+        al = sizes(t)
+        start, most = (al[0], max(al)) if al else (0, 0)
+        hi = max(most + 1, (1_000_000 if most > 200_000 else 200_000) - 33_000)
+        grow, prev = [], None
+        for st in t["steps"]:
+            if st[0] == "r":
+                if prev is not None and st[1] > prev:
+                    grow.append(st[1] - prev)
+                prev = st[1]
+            elif st[0] == "c":
+                prev = None
+        grow = mid(grow) or 0
+        after = {"fresh": max(first_mid, start), "compact": 80_000 if compacted is None else compacted, "agents": start + 2_000}[way]
+        r, last, made, real, armed, due = 0, None, False, None, True, None
+        for st in t["steps"]:
+            if st[0] == "c":
+                real = (True if real is None else real) and st[1]
+            elif st[0] == "t" and last is not None:
+                f = last[1]
+                ok = (way == "fresh" and st[1] and not st[2] and f >= 80_000) or (way == "compact" and st[2] and armed and f >= 150_000)
+                if touch and ok and not made and real is None:
+                    made = True
+                    if way == "compact":
+                        armed = False
+                        w["with"] += f
+                    w["times"] += 1
+            elif st[0] == "r":
+                s = st[1]
+                if due is not None:
+                    made, due = True, None
+                    w["with"] += last[1]
+                    w["times"] += 1
+                if last is None:
+                    fs = s
+                elif real is not None:
+                    fs = max((after if made else last[1]) + grow, s) if real and r > 0 else s
+                elif made:
+                    fs = after + max(s - last[0], 0)
+                else:
+                    fs = max(s - r, min(s, after))
+                real, made = None, False
+                if fs > s and fs >= hi:
+                    fs = s
+                r = s - fs
+                w["all"] += s
+                if touch:
+                    w["tokens"] += s
+                    w["with"] += fs
+                if fs < 150_000:
+                    armed = True
+                if touch and way == "agents" and fs >= 100_000 and fs >= after + 30_000:
+                    due = True
+                last = (s, fs)
+    w["saved"] = w["tokens"] - w["with"]
+    return w
 
 
 def run(*args):
@@ -346,7 +470,32 @@ for label, marks in (("with the plugin's mark", MARKS), ("a store from before 1.
     ok(len(lines) > 2 and lines[2] == second, "%s: what it is counted from, in words: %r" % (label, lines[2] if len(lines) > 2 else out))
     line = json.load(open(HOME + "/line.json")).get("text", "") if os.path.exists(HOME + "/line.json") else ""
     ok(line == "Fewer: saved %s tokens in 7 days, %s" % (human(max(0, want["saved"])), s.get("part")), "%s: the line above the prompt: %r" % (label, line))
-    print("  %s: this program counts %s" % (label, want))
+    # (what each way would have saved, replayed forward: the map's data, the card's --json, and the
+    # card's lines for what is not in the chats already, the largest first)
+    ids = (("fresh", "fresh-chat"), ("compact", "busy-compact"), ("agents", "fresh-agents"))
+    ways = [(way, wid, would(THREADS, way, want["after"] or None)) for way, wid in ids]
+    keys = ("tokens", "saved", "all", "times")
+    mine = [dict([("id", wid)] + [(k, w[k]) for k in keys]) for way, wid, w in ways]
+    ok(m.get("would") == mine, "%s: the map's would: %s, this program: %s" % (label, m.get("would"), mine))
+    ok(s.get("would") == mine and s.get("would_days") == 7, "%s: fewer tokens --json would: %s in %s days" % (label, s.get("would"), s.get("would_days")))
+    ok(all(w["times"] == 1 and w["saved"] > 0 for _, _, w in ways), "%s: each way comes once and saves: %s" % (label, mine))
+    kept = max(0, want["saved"])
+    expect = []
+    for way, wid, w in ways:
+        on = dict(fresh=want["fresh"], compact=want["compact"], agents=want["handoff"])[way] > 0
+        if kept * 100 >= 50 * (MAP_TOKENS + kept) or on or w["saved"] <= 0 or w["saved"] * 100 < w["all"]:
+            continue
+        pct = lambda of: (w["saved"] * 100 + of // 2) // of
+        what, whose, todo = dict(
+            fresh=("a fresh chat at your next message once a chat re-reads 80K and no work runs in the background", "your main chats'", "it comes with this version"),
+            compact=("Claude Code's own compaction once a chat re-reads 150K, also while work runs,", "your main chats'", "add the line busy = compact to "),
+            agents=("a fresh helper or workflow agent once its own chat re-reads 100K", "your helpers' and workflow agents'", "not built yet"),
+        )[way]
+        expect.append((w["saved"], "  %s would have saved about %d%% of %s tokens (%d%% of all your tokens) on your own last 7 days: %s" % (what, pct(w["tokens"]), whose, pct(w["all"]), todo)))
+    expect = [x for _, x in sorted(expect, key=lambda e: -e[0])]
+    said = [x for x in lines if " would have saved about " in x]
+    ok(len(said) == len(expect) and all(x == e or (e.endswith(" to ") and x.startswith(e) and x.endswith("/config")) for x, e in zip(said, expect)), "%s: the card's lines of what would save more: %r, this program: %r" % (label, said, expect))
+    print("  %s: this program counts %s; would %s" % (label, want, mine))
 
 print("\n%d checks, %d failed" % (checks, len(fails)))
 if fails:

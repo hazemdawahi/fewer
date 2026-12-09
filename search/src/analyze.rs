@@ -633,6 +633,39 @@ struct FileRead {
     /// line); and whether its record shows tools deferred (a deferred_tools_delta attachment)
     shape: Option<(u64, u64)>,
     deferred: bool,
+    /// a chat's own file, its main thread's work in the background as its records show it, for
+    /// the ends of its turns (saved.rs Step::Turn): the calls whose result may name some (id: the
+    /// tool, whether asked to run in the background, the task a TaskStop names), each task
+    /// running (id: whether a helper's, when a monitor's time limit ends it), whether work started
+    /// with no task named (it runs until Claude Code starts again), and Claude Code's version (a
+    /// new one: it started again, and the work it ran ended with it)
+    bg_calls: HashMap<String, (String, bool, String)>,
+    tasks: HashMap<String, (bool, Option<i64>)>,
+    unnamed: bool,
+    version: String,
+}
+
+/// How a task's notification says it ended (fewer.mjs ENDED): any other word, or none, and it
+/// still runs (a monitor's line).
+const ENDED: [&str; 4] = ["completed", "failed", "killed", "stopped"];
+
+/// Whether a message the person sent is one Fewer's fresh chat would move (fewer.mjs clearsFirst,
+/// AUTO_WORDS): no picture, document or @file, no slash, ! or # line, 4 words or more of their
+/// own.
+fn moves(o: &Json) -> bool {
+    let texts: Vec<&str> = match o.get("message").and_then(|m| m.get("content")) {
+        Some(Json::Str(t)) => vec![t.as_str()],
+        Some(Json::Arr(parts)) => {
+            if parts.iter().any(|p| matches!(p.get("type").and_then(Json::str), Some("image" | "document"))) {
+                return false;
+            }
+            parts.iter().filter(|p| p.get("type").and_then(Json::str) == Some("text")).filter_map(|p| p.get("text").and_then(Json::str)).collect()
+        }
+        _ => return false,
+    };
+    let own = texts.iter().map(|t| crate::ahead::own_words(t)).collect::<Vec<_>>().join(" ");
+    let own = own.trim();
+    !own.starts_with(['/', '!', '#']) && !own.split_whitespace().any(|w| w.len() > 1 && w.starts_with('@')) && own.split_whitespace().count() >= 4
 }
 
 impl FileRead {
@@ -656,6 +689,85 @@ impl FileRead {
             fresh: false,
             shape: None,
             deferred: false,
+            bg_calls: HashMap::new(),
+            tasks: HashMap::new(),
+            unnamed: false,
+            version: String::new(),
+        }
+    }
+
+    /// Whether work the main thread started in the background still runs at `at` (seconds): a
+    /// monitor past its time limit has ended.
+    fn working(&mut self, at: Option<i64>) -> bool {
+        if let Some(at) = at {
+            self.tasks.retain(|_, (_, limit)| limit.is_none_or(|l| l > at));
+        }
+        self.unnamed || !self.tasks.is_empty()
+    }
+
+    /// A main-thread line's part in its work in the background (fewer.mjs backgroundCall,
+    /// backgroundEnded): a call's result that names a task started (a command's backgroundTaskId,
+    /// a monitor's or a workflow's taskId, with a monitor's time limit, a helper started in the
+    /// background) or stopped (TaskStop's); work asked to run in the background with no task
+    /// named; a task's notification (a user line's text, a queued one's content) that says it
+    /// ended (ENDED; a helper's, any word).
+    fn background(&mut self, o: &Json, at: Option<i64>) {
+        let res = o.get("toolUseResult");
+        let field = |k: &str| res.and_then(|r| r.get(k)).and_then(Json::str).filter(|v| !v.is_empty()).map(str::to_string);
+        let content = o.get("message").and_then(|m| m.get("content"));
+        if let Some(Json::Arr(parts)) = content {
+            for p in parts.iter().filter(|p| p.get("type").and_then(Json::str) == Some("tool_result")) {
+                let Some(id) = p.get("tool_use_id").and_then(Json::str) else { continue };
+                let (name, asked, named) = match self.bg_calls.remove(id) {
+                    Some(c) => c,
+                    None if field("backgroundTaskId").is_some() => ("Bash".to_string(), false, String::new()),
+                    None => continue,
+                };
+                if p.get("is_error").and_then(Json::bool) == Some(true) {
+                    continue;
+                }
+                match name.as_str() {
+                    "TaskStop" => {
+                        if let Some(task) = field("task_id").or((!named.is_empty()).then_some(named)) {
+                            self.tasks.remove(&task);
+                        }
+                    }
+                    "Bash" => match field("backgroundTaskId") {
+                        Some(task) => {
+                            self.tasks.insert(task, (false, None));
+                        }
+                        None => self.unnamed |= asked,
+                    },
+                    "Monitor" | "Workflow" => match field("taskId") {
+                        Some(task) => {
+                            let ms = res.and_then(|r| r.get("timeoutMs")).and_then(Json::int).filter(|_| name == "Monitor");
+                            self.tasks.insert(task, (false, ms.zip(at).map(|(ms, at)| at + ms.div_euclid(1000))));
+                        }
+                        None => self.unnamed |= res.and_then(|r| r.get("error")).is_none(),
+                    },
+                    _ => {
+                        if res.and_then(|r| r.get("status")).and_then(Json::str) == Some("async_launched")
+                            && let Some(agent) = field("agentId")
+                        {
+                            self.tasks.insert(agent, (true, None));
+                        }
+                    }
+                }
+            }
+            if parts.iter().any(|p| p.get("type").and_then(Json::str) == Some("tool_result")) {
+                return;
+            }
+        }
+        let text = if o.get("type").and_then(Json::str) == Some("queue-operation") { o.get("content").and_then(Json::str).unwrap_or("").to_string() } else { result_text(content) };
+        for part in text.split("<task-notification>").skip(1) {
+            let tag = |k: &str| part.split_once(&format!("<{k}>")).and_then(|(_, r)| r.split_once(&format!("</{k}>"))).map(|(v, _)| v.trim().to_string());
+            let Some(task) = tag("task-id") else { continue };
+            let how = tag("status").unwrap_or_default().to_ascii_lowercase();
+            if let Some(&(agent, _)) = self.tasks.get(&task)
+                && (ENDED.contains(&how.as_str()) || (agent && !how.is_empty()))
+            {
+                self.tasks.remove(&task);
+            }
         }
     }
 
@@ -675,7 +787,10 @@ impl FileRead {
         let deferral = !self.helper && !self.deferred && s.contains("\"deferred_tools_delta\"");
         // (a compaction's boundary, and Fewer's held message for its fresh chat: saved.rs)
         let system = s.contains("\"compact_boundary\"") || s.contains(crate::saved::DROP);
-        if !(reply || result || started || user || folder || shape || deferral || system) {
+        // (the main thread's work in the background: a call's result that may name its task, a
+        // task's notification)
+        let work = !self.helper && ((s.contains("\"tool_result\"") && (s.contains("\"backgroundTaskId\"") || self.bg_calls.keys().any(|k| s.contains(k.as_str())))) || s.contains("<task-notification>"));
+        if !(reply || result || started || user || folder || shape || deferral || system || work) {
             return;
         }
         let Ok(o) = json::parse(l.trim_ascii()) else { return };
@@ -693,6 +808,16 @@ impl FileRead {
                 Some("sdk-cli") => self.sdk = true,
                 Some(_) => self.other = true,
                 None => {}
+            }
+            // (Claude Code started again: the work it ran in the background ended with it)
+            if let Some(v) = o.get("version").and_then(Json::str)
+                && v != self.version
+            {
+                if !self.version.is_empty() {
+                    self.tasks.clear();
+                    self.unnamed = false;
+                }
+                self.version = v.to_string();
             }
         }
         match o.get("type").and_then(Json::str) {
@@ -714,6 +839,11 @@ impl FileRead {
                     let model = m.get("model").and_then(Json::str).and_then(priced);
                     let hour = u.and_then(|u| u.get("cache_creation")).and_then(|c| c.get("ephemeral_1h_input_tokens")).and_then(Json::int).unwrap_or(0).max(0) as u64;
                     let fresh = side == self.helper && std::mem::take(&mut self.fresh);
+                    // (a call's result comes before the main thread's next reply: one that never
+                    // came, an interrupted call's, is looked for no more)
+                    if !side {
+                        self.bg_calls.clear();
+                    }
                     self.replies.insert(id.to_string(), Reply { side, ts: ts.to_string(), tok, kinds: Vec::new(), turn, agent, model, hour, fresh });
                     self.order.push(id.to_string());
                     // (a reply: a step of its own thread's record)
@@ -743,6 +873,13 @@ impl FileRead {
                             self.calls.insert(t.to_string(), ty.to_string());
                         }
                         self.workflow |= !side && name == "Workflow";
+                        // (a call that may start work in the background, or stop it)
+                        let input = p.get("input");
+                        let asked = input.and_then(|i| i.get("run_in_background")).and_then(Json::bool) == Some(true);
+                        if !side && (matches!(name, "Monitor" | "Workflow" | "TaskStop") || (asked && matches!(name, "Bash" | "Agent" | "Task"))) {
+                            let named = input.and_then(|i| i.get("task_id").or_else(|| i.get("shell_id"))).and_then(Json::str).unwrap_or("");
+                            self.bg_calls.insert(t.to_string(), (name.to_string(), asked, named.to_string()));
+                        }
                     }
                 }
             }
@@ -752,6 +889,20 @@ impl FileRead {
                     self.fresh |= self.thread(&o).is_empty();
                     self.thread_of(&o).summary(seconds(ts));
                     return;
+                }
+                if !self.helper && self.thread(&o).is_empty() {
+                    // (the end of a turn of the main thread: before the person's message or one of
+                    // Claude Code's notices; whether Fewer's fresh chat would move the message,
+                    // and whether work still ran: saved.rs Step::Turn)
+                    let said = crate::tokens::said(&o);
+                    if said != crate::tokens::Said::Other && self.thread_of(&o).replied() {
+                        let busy = self.working(seconds(ts));
+                        let typed = said == crate::tokens::Said::Sent && moves(&o);
+                        self.thread_of(&o).steps.push(crate::saved::Step::Turn { typed, busy });
+                    }
+                    if work {
+                        self.background(&o, seconds(ts));
+                    }
                 }
                 // (an Agent or Task call's result names the helper it started: its agentId)
                 if started
@@ -808,6 +959,7 @@ impl FileRead {
                     self.shape = Some((mcp.len() as u64, mcp.iter().map(|t| t.to_string().len() as u64).sum()));
                 }
             }
+            Some("queue-operation") if work => self.background(&o, seconds(ts)),
             Some("attachment") if deferral => {
                 self.deferred |= o.get("attachment").and_then(|a| a.get("type")).and_then(Json::str) == Some("deferred_tools_delta");
             }
@@ -3137,6 +3289,9 @@ pub struct Map {
     pub set_force_from: &'static str,
     /// what Fewer saved, counted (saved.rs): the card's number, the switches on take theirs from it
     pub counted: crate::saved::Count,
+    /// what each way of making chats small (saved.rs WAYS) would have saved, replayed forward on
+    /// the same threads
+    pub would: [crate::saved::Would; 3],
 }
 
 /// Tokens by activity, rounded.
@@ -3172,6 +3327,9 @@ impl Map {
             handoff: c.handoff,
             short: c.short,
             chats: self.t.chats,
+            would: crate::saved::WAYS.into_iter().zip(self.would).collect(),
+            would_days: self.days,
+            ..Default::default()
         })
     }
 
@@ -3265,6 +3423,15 @@ impl Map {
                     ("points", Json::o(vec![("chat", from("chat")), ("person", from("person")), ("window", from("window"))])),
                 ]),
             ));
+            // (what each way of making chats small would have saved on the same records, replayed
+            // forward: the tokens of the threads it touches, what it would have saved of them
+            // (below zero: cost), every thread's tokens, how many times it would have come)
+            let ways = crate::saved::WAYS
+                .iter()
+                .zip(&self.would)
+                .map(|(w, x)| Json::o(vec![("id", w.id().into()), ("tokens", Json::from(x.touched)), ("saved", Json::from(x.saved())), ("all", Json::from(x.all)), ("times", Json::from(x.times))]))
+                .collect();
+            fields.push(("would", Json::Arr(ways)));
         }
         Json::o(fields)
     }
@@ -3455,7 +3622,13 @@ pub fn analyze(home: &Path, places: &Places, days: u64, now_secs: i64) -> Map {
     // the replies' own. Two switches on now; while Fewer is off, what it saved before is no
     // switch's: an off switch's tokens are what it would save, taken off the tokens in the map's
     // preview, and these were kept out already. The summary says them)
-    let counted = crate::saved::count(&std::mem::take(&mut t.threads), &crate::saved::read_marks(home));
+    let threads = std::mem::take(&mut t.threads);
+    let counted = crate::saved::count(&threads, &crate::saved::read_marks(home));
+    // (what each way of making chats small would have saved, the same threads replayed forward;
+    // a compaction leaves the person's own middle size after one, where they have one)
+    let compacted = (counted.after_from == "person").then_some(counted.after);
+    let would = crate::saved::WAYS.map(|w| crate::saved::would(&threads, Some(w), compacted));
+    drop(threads);
     let total = counted.saved.max(0) as u64;
     let parts = crate::saved::shares(&counted.by, total);
     let mut short = [0u64; 8];
@@ -3498,7 +3671,7 @@ pub fn analyze(home: &Path, places: &Places, days: u64, now_secs: i64) -> Map {
     let off_saved = (!on && !periods.is_empty()).then_some(total);
     let claude_dir = claude_dir(&places.claude, crate::defaults::home_var().map(PathBuf::from).filter(|h| h.is_absolute()));
     let (set_model, set_force, set_model_from, set_force_from) = subagent_set(places.claude.as_ref().ok().map(PathBuf::as_path), &|k| std::env::var(k).ok());
-    Map { made: format!("{}Z", utc(now_secs)), days, t, fewer_since: periods.first().map(|(s, _)| with_z(s)), switches, estimated, not_read: !reading, off_saved, os: std::env::consts::OS, claude_dir, set_model, set_force, set_model_from, set_force_from, counted }
+    Map { made: format!("{}Z", utc(now_secs)), days, t, fewer_since: periods.first().map(|(s, _)| with_z(s)), switches, estimated, not_read: !reading, off_saved, os: std::env::consts::OS, claude_dir, set_model, set_force, set_model_from, set_force_from, counted, would }
 }
 
 // ---------------------------------------------------------------------------- the page
@@ -3905,6 +4078,56 @@ mod tests {
     }
 
     #[test]
+    fn the_ends_of_turns_and_the_work_in_the_background() {
+        use crate::saved::Step;
+        let since = "2026-11-01T00:00:00";
+        // (a call's result as Claude Code writes it, with its toolUseResult)
+        let ran = |ts: &str, tool: &str, res: Json| {
+            let part = Json::o(vec![("type", "tool_result".into()), ("tool_use_id", tool.into()), ("content", "started".into())]);
+            line(Json::o(vec![("type", "user".into()), ("timestamp", ts.into()), ("toolUseResult", res), ("message", Json::o(vec![("role", "user".into()), ("content", Json::Arr(vec![part]))]))]))
+        };
+        let note = |task: &str, how: &str| format!("<task-notification>\n<task-id>{task}</task-id>\n<status>{how}</status>\n<summary>done</summary>\n</task-notification>");
+        let queued = |ts: &str, text: &str| line(Json::o(vec![("type", "queue-operation".into()), ("operation", "enqueue".into()), ("timestamp", ts.into()), ("content", text.into())]));
+        let version = |l: String, v: &str| l.replacen("{\"type\"", &format!("{{\"version\":\"{v}\",\"type\""), 1);
+        let bg = Json::o(vec![("command", "cargo build".into()), ("run_in_background", Json::Bool(true))]);
+        let main = [
+            version(said("2026-11-25T10:00:00Z", "fix the parser and build it"), "2.1.0"),
+            reply("m1", "2026-11-25T10:00:05Z", false, [1, 10, 0, 1], vec![call("b1", "Bash", bg.clone()), call("w1", "Monitor", Json::o(vec![])), bash("f1", "ls")]),
+            ran("2026-11-25T10:00:06Z", "b1", Json::o(vec![("backgroundTaskId", "bt1".into())])),
+            ran("2026-11-25T10:00:10Z", "w1", Json::o(vec![("taskId", "mt1".into()), ("timeoutMs", Json::from(60_000u64))])),
+            result("2026-11-25T10:00:11Z", "f1", "src"),
+            reply("m2", "2026-11-25T10:00:15Z", false, [1, 10, 0, 1], vec![]),
+            // (1: typed, both running)
+            said("2026-11-25T10:00:20Z", "go on with the next part now"),
+            reply("m3", "2026-11-25T10:00:25Z", false, [1, 10, 0, 1], vec![]),
+            queued("2026-11-25T10:00:50Z", &note("bt1", "completed")),
+            // (2: the command ended, the monitor at its time limit (10:01:10); a short answer)
+            said("2026-11-25T10:01:40Z", "yes go"),
+            reply("m4", "2026-11-25T10:01:45Z", false, [1, 10, 0, 1], vec![call("w2", "Workflow", Json::o(vec![])), call("h1", "Agent", bg.clone())]),
+            ran("2026-11-25T10:01:46Z", "w2", Json::o(vec![("status", "started".into())])),
+            ran("2026-11-25T10:01:47Z", "h1", Json::o(vec![("status", "async_launched".into()), ("agentId", "ag1".into())])),
+            reply("m5", "2026-11-25T10:01:50Z", false, [1, 10, 0, 1], vec![]),
+            // (3: a notice, the helper's (any word ends it); a workflow with no task named runs on)
+            said("2026-11-25T10:02:00Z", &note("ag1", "done")),
+            reply("m6", "2026-11-25T10:02:05Z", false, [1, 10, 0, 1], vec![]),
+            // (4: a picture's message is not moved; still the workflow)
+            line(Json::o(vec![("type", "user".into()), ("timestamp", "2026-11-25T10:03:00Z".into()), ("message", Json::o(vec![("role", "user".into()), ("content", Json::Arr(vec![Json::o(vec![("type", "image".into())]), Json::o(vec![("type", "text".into()), ("text", "what is in this picture".into())])]))]))])),
+            version(reply("m7", "2026-11-25T10:03:05Z", false, [1, 10, 0, 1], vec![]), "2.1.1"),
+            // (5: Claude Code started again: its work ended with it)
+            said("2026-11-25T10:04:00Z", "now the tests as well please"),
+            reply("m8", "2026-11-25T10:04:05Z", false, [1, 10, 0, 1], vec![]),
+        ]
+        .concat();
+        let t = count("turns", &[main], since, &Runs::default());
+        let turns: Vec<(bool, bool)> = t.threads.iter().filter(|t| t.agent.is_empty()).flat_map(|t| t.steps.iter()).filter_map(|s| if let Step::Turn { typed, busy } = s { Some((*typed, *busy)) } else { None }).collect();
+        assert_eq!(turns, [(true, true), (false, false), (false, true), (false, true), (true, false)]);
+        // (what Fewer's fresh chat moves: four words of the person's own, no slash, ! or # line,
+        // no @file)
+        let user = |text: &str| json::parse(said("2026-11-25T10:00:00Z", text).trim().as_bytes()).unwrap();
+        assert_eq!(["fix the parser please", "fix it", "/review the parser now", "look at @src/main.rs and fix it", "# a note for the memory"].map(|x| moves(&user(x))), [true, false, false, false, false]);
+    }
+
+    #[test]
     fn outputs_fewer_shortened_and_what_they_kept_out() {
         let since = "2026-11-01T00:00:00";
         let mut m = HashMap::new();
@@ -4039,7 +4262,7 @@ mod tests {
             Switch { id: "short-output", on: true, by: "fewer", effect: [18_900_000, 0, 0, 0, 0, 5_200_000, 0, 0], detail: "41 outputs".into() },
             Switch { id: "clear-reminder", on: false, by: "fewer", effect: [9_600_000, 8_100_000, 0, 0, 0, 0, 0, 0], detail: "3 chats re-read over 150K tokens a reply".into() },
         ];
-        Map { made: "2026-12-01T19:50:00Z".into(), days: 30, t, fewer_since: Some("2026-11-28T15:09:00Z".into()), switches, estimated: Vec::new(), not_read: false, off_saved: None, os: "macos", claude_dir: "usual", set_model: "", set_force: false, set_model_from: "", set_force_from: "", counted: Default::default() }
+        Map { made: "2026-12-01T19:50:00Z".into(), days: 30, t, fewer_since: Some("2026-11-28T15:09:00Z".into()), switches, estimated: Vec::new(), not_read: false, off_saved: None, os: "macos", claude_dir: "usual", set_model: "", set_force: false, set_model_from: "", set_force_from: "", counted: Default::default(), would: Default::default() }
     }
 
     #[test]

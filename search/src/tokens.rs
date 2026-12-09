@@ -1352,6 +1352,16 @@ pub struct Saved {
     pub handoff: u64,
     pub short: u64,
     pub chats: u64,
+    /// (1.3) what each way of making chats small would have saved on the person's own records
+    /// (saved.rs `would`, WAYS' order), in `would_days` days (the card's, WOULD_DAYS where those
+    /// hold under WOULD_MIN replies); and, from the store's config at the card's time (not kept in
+    /// saved.json), what the person has set: `autoclear = off`, `busy` on, and the config's path
+    /// as fewer prints it
+    pub would: Vec<(crate::saved::Way, crate::saved::Would)>,
+    pub would_days: u64,
+    pub autoclear_off: bool,
+    pub busy_on: bool,
+    pub config: String,
 }
 
 /// How many agents run for the price of one: what the tokens would have been without Fewer for
@@ -1448,12 +1458,57 @@ fn saved_lines(m: &Saved, after: &Totals) -> String {
         let agents = if m.agents_used > 0 { format!("; your helpers and workflows alone: {}", per_price(m.agents_used, m.agents_saved)) } else { String::new() };
         out.push_str(&format!("  so you run {x} agents for the price of 1{agents}\n"));
     }
+    // (what would change it, on their own records)
+    for line in would_lines(m) {
+        out.push_str(&line);
+    }
     let more = m.more_total();
     if more > 0 {
         let names: Vec<String> = m.more.iter().map(|(n, _)| n.clone()).collect();
         out.push_str(&format!("  about {} more by the map's estimate with {} (fewer analyze)\n", human(more), and_words(&names)));
     }
     out
+}
+
+/// From this part of what the chats would have re-read without Fewer (percent), its saving is
+/// large already: the card says no more of what would save more.
+const LARGE: u64 = 50;
+
+/// What would change the card's saving: each way of making chats small (saved.rs WAYS) that is
+/// not in the person's chats in those days (a fresh chat of Fewer's; a compaction of Fewer's, or
+/// `busy` set; a fresh helper), with what it would have saved on their own records when that is
+/// 1% of all their tokens or more, as a part of the tokens it touches and of all, and the one
+/// thing to do; the largest first. None where the saving is LARGE already. Never a promise: what
+/// it would have saved in those days, about.
+fn would_lines(m: &Saved) -> Vec<String> {
+    use crate::saved::{AGENT_AT, COMPACT_AT, FRESH_AT, Way};
+    if m.saved.saturating_mul(100) >= LARGE * (m.used + m.saved) {
+        return Vec::new();
+    }
+    let config = if m.config.is_empty() { "Fewer's config" } else { m.config.as_str() };
+    let mut lines: Vec<(i64, String)> = Vec::new();
+    for (way, w) in &m.would {
+        let saved = w.saved();
+        if saved <= 0 || (saved as u64).saturating_mul(100) < w.all {
+            continue;
+        }
+        let (what, whose, todo) = match way {
+            Way::Fresh if m.fresh > 0 => continue,
+            Way::Compact if m.busy_on || m.compact > 0 => continue,
+            Way::Agents if m.handoff > 0 => continue,
+            Way::Fresh => (
+                format!("a fresh chat at your next message once a chat re-reads {} and no work runs in the background", human(FRESH_AT)),
+                "your main chats'",
+                if m.autoclear_off { "turn it on: fewer autoclear on".to_string() } else { "it comes with this version".to_string() },
+            ),
+            Way::Compact => (format!("Claude Code's own compaction once a chat re-reads {}, also while work runs,", human(COMPACT_AT)), "your main chats'", format!("add the line busy = compact to {config}")),
+            Way::Agents => (format!("a fresh helper or workflow agent once its own chat re-reads {}", human(AGENT_AT)), "your helpers' and workflow agents'", "not built yet".to_string()),
+        };
+        let pct = |of: u64| (saved as u64 * 100 + of / 2) / of.max(1);
+        lines.push((saved, format!("  {what} would have saved about {}% of {whose} tokens ({}% of all your tokens) on your own last {} days: {todo}\n", pct(w.touched), pct(w.all), m.would_days)));
+    }
+    lines.sort_by(|a, b| b.0.cmp(&a.0));
+    lines.into_iter().take(3).map(|(_, l)| l).collect()
 }
 
 /// "1 fresh chat", "2 fresh chats", "3 chats made small", "4 outputs given short".
@@ -2375,6 +2430,18 @@ fn card_json(scope: &str, before: &Totals, after: &Totals, saved: Option<&Saved>
                 ("agents_used", Json::from(m.agents_used)),
                 ("agents_saved", Json::from(m.agents_saved)),
                 ("more", Json::Arr(more)),
+                // (what each way of making chats small would have saved on their own records, in
+                // would_days days, and whether the card says it)
+                (
+                    "would",
+                    Json::Arr(
+                        m.would
+                            .iter()
+                            .map(|(w, x)| Json::o(vec![("id", w.id().into()), ("tokens", Json::from(x.touched)), ("saved", Json::from(x.saved())), ("all", Json::from(x.all)), ("times", Json::from(x.times))]))
+                            .collect(),
+                    ),
+                ),
+                ("would_days", Json::from(m.would_days)),
             ])
         }
     };
@@ -2396,9 +2463,13 @@ fn card_json(scope: &str, before: &Totals, after: &Totals, saved: Option<&Saved>
 const SAVED_DAYS: u64 = 7;
 /// What the map said, kept in the store for the line counted in the background (SAVED_EVERY).
 const SAVED_FILE: &str = "saved.json";
-const SAVED_V: i64 = 3;
+const SAVED_V: i64 = 4;
 /// The line counted in the background uses what the map said this many seconds ago at most.
 const SAVED_EVERY: i64 = 3600;
+/// What each way would have saved (Saved::would) is replayed on WOULD_DAYS days where the card's
+/// days hold under WOULD_MIN replies (main threads, helpers and workflow agents together).
+const WOULD_DAYS: u64 = 14;
+const WOULD_MIN: u64 = 1_000;
 
 /// What the map of the last SAVED_DAYS days says Fewer saved (analyze::Map::card_saved), kept in
 /// the store; for the line counted in the background (`kept_ok`) as it was kept when that is
@@ -2409,11 +2480,32 @@ fn saved_now(home: &Path, kept_ok: bool) -> Option<Saved> {
         && let Some((at, s)) = std::fs::read(home.join(SAVED_FILE)).ok().and_then(|b| json::parse(&b).ok()).and_then(|j| saved_of(&j))
         && (0..SAVED_EVERY).contains(&(now - at))
     {
-        return s;
+        return s.map(|s| as_set(home, s));
     }
-    let s = crate::analyze::analyze(home, &crate::sessions::Places::from_env(), SAVED_DAYS, now).card_saved();
+    let places = crate::sessions::Places::from_env();
+    let map = crate::analyze::analyze(home, &places, SAVED_DAYS, now);
+    let mut s = map.card_saved();
+    // (what each way would have saved: on WOULD_DAYS days where the card's hold too few replies)
+    if let Some(s) = s.as_mut()
+        && map.would[0].replies < WOULD_MIN
+    {
+        let wide = crate::analyze::analyze(home, &places, WOULD_DAYS, now);
+        if wide.would[0].replies > map.would[0].replies {
+            s.would = crate::saved::WAYS.into_iter().zip(wide.would).collect();
+            s.would_days = WOULD_DAYS;
+        }
+    }
     let _ = store::write_atomic(&home.join(SAVED_FILE), format!("{}\n", saved_json(now, s.as_ref())).as_bytes());
-    s
+    s.map(|s| as_set(home, s))
+}
+
+/// What the person has set in the store's config now, for the card's lines of what would save
+/// more (Saved::would): `autoclear = off`, `busy = compact` or `busy = fresh`, and the config's
+/// path as fewer prints it.
+fn as_set(home: &Path, s: Saved) -> Saved {
+    let cfg = config::read(home);
+    let word = |k: &str| config::get(&cfg, k).map(|v| v.split('#').next().unwrap_or_default().trim().to_ascii_lowercase()).unwrap_or_default();
+    Saved { autoclear_off: word("autoclear") == "off", busy_on: matches!(word("busy").as_str(), "compact" | "fresh"), config: crate::perms::tilde(&config::path(home)), ..s }
 }
 
 /// saved.json: `{"v":2,"at":SECS,"saved":null}` or with `{"days","used","saved","more":[[name,tokens]],
@@ -2436,6 +2528,8 @@ fn saved_json(at: i64, s: Option<&Saved>) -> Json {
                 ("handoff", Json::from(s.handoff)),
                 ("short", Json::from(s.short)),
                 ("chats", Json::from(s.chats)),
+                ("would", Json::Arr(s.would.iter().map(|(w, x)| Json::Arr(vec![w.id().into(), Json::from(x.all), Json::from(x.touched), Json::from(x.with), Json::from(x.times), Json::from(x.replies)])).collect())),
+                ("would_days", Json::from(s.would_days)),
             ])
         }
     };
@@ -2458,6 +2552,13 @@ fn saved_of(j: &Json) -> Option<(i64, Option<Saved>)> {
         let [name, t] = m.arr()? else { return None };
         more.push((name.str()?.to_string(), t.int().filter(|&i| i >= 0)? as u64));
     }
+    let mut would = Vec::new();
+    for w in s.get("would")?.arr()? {
+        let [id, rest @ ..] = w.arr()? else { return None };
+        let n: Vec<u64> = rest.iter().map(|x| x.int().filter(|&i| i >= 0).map(|i| i as u64)).collect::<Option<_>>()?;
+        let &[all, touched, with, times, replies] = n.as_slice() else { return None };
+        would.push((crate::saved::Way::of_id(id.str()?)?, crate::saved::Would { all, touched, with, times, replies }));
+    }
     Some((
         at,
         Some(Saved {
@@ -2473,6 +2574,9 @@ fn saved_of(j: &Json) -> Option<(i64, Option<Saved>)> {
             handoff: n("handoff")?,
             short: n("short")?,
             chats: n("chats")?,
+            would,
+            would_days: n("would_days")?,
+            ..Saved::default()
         }),
     ))
 }
@@ -3073,6 +3177,57 @@ mod tests {
     }
 
     #[test]
+    fn the_card_says_what_would_save_more() {
+        use crate::saved::{Way, Would};
+        let on = vec![("2026-11-23".to_string(), None)];
+        let (before, after) = (chats(10, 20, 20_000, 500, 2), chats(10, 20, 40_000, 1_000, 2));
+        // (almost nothing saved; on the person's own records of 2,000,000 tokens, fresh chats would
+        // have saved 300,000 of the main chats' 1,000,000 (30%, 15% of all: 30,000,000 + 1,000,000
+        // halves to 15), a compaction while work runs 750,000 (75%, 38%), fresh agents 760,000 of
+        // the agents' 1,000,000 (76%, 38%): the largest first)
+        let w = |touched, with| Would { all: 2_000_000, touched, with, times: 3, replies: 5_000 };
+        let m = Saved {
+            days: 7,
+            used: 2_000_000,
+            saved: 1_000,
+            chats: 4,
+            short: 2,
+            would: vec![(Way::Fresh, w(1_000_000, 700_000)), (Way::Compact, w(1_000_000, 250_000)), (Way::Agents, w(1_000_000, 240_000))],
+            would_days: 7,
+            config: "~/.fewer/config".into(),
+            ..Saved::default()
+        };
+        let c = card_with("all projects", &on, &before, &after, true, Some(&m));
+        let want = [
+            "  a fresh helper or workflow agent once its own chat re-reads 100K would have saved about 76% of your helpers' and workflow agents' tokens (38% of all your tokens) on your own last 7 days: not built yet",
+            "  Claude Code's own compaction once a chat re-reads 150K, also while work runs, would have saved about 75% of your main chats' tokens (38% of all your tokens) on your own last 7 days: add the line busy = compact to ~/.fewer/config",
+            "  a fresh chat at your next message once a chat re-reads 80K and no work runs in the background would have saved about 30% of your main chats' tokens (15% of all your tokens) on your own last 7 days: it comes with this version",
+        ];
+        let lines: Vec<&str> = c.lines().collect();
+        let at = lines.iter().position(|l| *l == want[0]).unwrap_or_else(|| panic!("{c}"));
+        assert_eq!(&lines[at..at + 3], want, "{c}");
+        assert!(lines[1].starts_with("  fewer saved you 1,000 tokens") && at > 2, "{c}");
+        // (what is in their chats already is not said: a fresh chat of Fewer's, busy set, a
+        // compaction of Fewer's, a fresh helper; fresh chats turned off: how to turn them on)
+        let has = |s: &Saved| card_with("all projects", &on, &before, &after, true, Some(s));
+        let c = has(&Saved { fresh: 1, busy_on: true, handoff: 1, ..m.clone() });
+        assert!(!c.contains(" would have saved "), "{c}");
+        assert!(!has(&Saved { compact: 1, ..m.clone() }).contains("busy = compact"));
+        assert!(has(&Saved { autoclear_off: true, ..m.clone() }).contains("(15% of all your tokens) on your own last 7 days: turn it on: fewer autoclear on\n"));
+        // (on 14 days where 7 held too few replies; under 1% of all their tokens, or a cost: no line)
+        assert!(has(&Saved { would_days: 14, ..m.clone() }).contains(" on your own last 14 days: not built yet\n"));
+        let small = Saved { would: vec![(Way::Fresh, w(1_000_000, 980_001)), (Way::Compact, w(1_000_000, 1_100_000))], ..m.clone() };
+        assert!(!has(&small).contains(" would have saved "));
+        // (a saving that is large already: none)
+        assert!(!has(&Saved { saved: 2_000_000, ..m.clone() }).contains(" would have saved "));
+        // (kept in saved.json and read back; in --json)
+        let j = json::parse(saved_json(1_796_000_000, Some(&m)).to_string().as_bytes()).unwrap();
+        assert_eq!(saved_of(&j).and_then(|(_, s)| s).map(|s| (s.would, s.would_days)), Some((m.would.clone(), 7)));
+        let j = card_json("all projects", &before, &after, Some(&m)).to_string();
+        assert!(j.contains(r#""would":[{"id":"fresh-chat","tokens":1000000,"saved":300000,"all":2000000,"times":3},"#) && j.contains(r#""would_days":7"#), "{j}");
+    }
+
+    #[test]
     fn the_card_leads_with_what_fewer_saved() {
         let on = vec![("2026-11-23".to_string(), None)];
         // (a comparison that reads worse: a chat's length moves it, so it is not said)
@@ -3092,6 +3247,7 @@ mod tests {
             handoff: 5,
             short: 400,
             chats: 30,
+            ..Saved::default()
         };
         let c = card_with("all projects", &on, &before, &after, true, Some(&m));
         assert_eq!(
@@ -3144,8 +3300,9 @@ mod tests {
             let j = json::parse(saved_json(1_796_000_000, s.as_ref()).to_string().as_bytes()).unwrap();
             assert_eq!(saved_of(&j), Some((1_796_000_000, s)));
         }
-        // (versions 1 and 2, before the count of 1.3: counted again)
+        // (versions 1 to 3, before the count of 1.3 and what would save more: counted again)
         assert_eq!(saved_of(&json::parse(br#"{"v":1,"at":1,"saved":null}"#).unwrap()), None);
+        assert_eq!(saved_of(&json::parse(br#"{"v":3,"at":1,"saved":{"days":7,"used":1,"saved":0,"more":[],"agents_used":0,"agents_saved":0,"lost":0,"fresh":0,"compact":0,"handoff":0,"short":0,"chats":1}}"#).unwrap()), None);
         assert_eq!(saved_of(&json::parse(br#"{"v":2,"at":1,"saved":{"days":7,"used":1,"saved":0,"more":[],"agents_used":0,"agents_saved":0}}"#).unwrap()), None);
         // (--json: every number of the card)
         let j = card_json("all projects", &before, &after, Some(&m)).to_string();
