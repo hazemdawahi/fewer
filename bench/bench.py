@@ -522,6 +522,16 @@ PLUGIN_SETUPS, ALL_SETUPS = PLUGIN_SETUPS + NOSPLIT_SETUPS, ALL_SETUPS + NOSPLIT
 # replies), against fewer-plugin in the same hour. A plugin setup as the others above are.
 REPORT_SETUPS = ("fewer-report",)
 PLUGIN_SETUPS, ALL_SETUPS = PLUGIN_SETUPS + REPORT_SETUPS, ALL_SETUPS + REPORT_SETUPS
+# "fewer-learn": the plugin's defaults with learn once (`learn = on`; off unless set): the python3
+# program a helper ran with success (a heredoc alone in its command) is kept in Fewer's store under
+# the person's own message, and the next helper started by that same message, in a fresh chat of
+# the same store too, is offered it in one line (where it is, how it ran), never run for it. One
+# pass of a task offers a program only to a later helper of the same chat (after a handoff), so
+# on A1 against fewer-plugin in the same hour it shows what the switch costs; what an offered
+# program saves is A1L's mock until a task asks A1 twice in one store. A plugin setup as the
+# others above are.
+LEARN_SETUPS = ("fewer-learn",)
+PLUGIN_SETUPS, ALL_SETUPS = PLUGIN_SETUPS + LEARN_SETUPS, ALL_SETUPS + LEARN_SETUPS
 PROJECT_RULES = """# Working in this repository
 
 Small Python services for pricing, ledgers and reports. Python 3.11, standard library only: do not
@@ -2472,6 +2482,9 @@ def run_all(work, tasks, runs, setups, model, claude, fewer, project, facts):
                         if s in REPORT_SETUPS:
                             with open(os.path.join(store, "config"), "a") as f:
                                 f.write("short_report = on\n")
+                        if s in LEARN_SETUPS:
+                            with open(os.path.join(store, "config"), "a") as f:
+                                f.write("learn = on\n")
                         if s in NOSPLIT_SETUPS:
                             # (the installed rules without the split rule's sentence: the control)
                             no_split_rule(dest)

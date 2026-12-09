@@ -98,6 +98,14 @@ a new folder. `fewer-remember` is Fewer's plugin with `remember = on` (a helper'
 it read are kept, and the next helper with the same job gets them in place of the unchanged files):
 `--setups claude,fewer-plugin,fewer-remember`.
 
+`fewer-learn` is Fewer's plugin with `learn = on` (the python3 program a helper ran with success is
+kept in Fewer's store, and the next helper started by the same message, in a fresh chat of the same
+store too, is offered it in one line: where it is and how it ran; it is never run for the helper).
+One pass of a task offers a program only to a later helper of the same chat, so
+`--tasks A1 --setups claude,fewer-plugin,fewer-learn` shows what the switch costs; what an offered
+program saves is the mock `A1L` (the program given with the job) until a task asks A1 twice in one
+store.
+
 To see what rules in every agent cost, give the project a CLAUDE.md (`--claude-md`, about 3 KB,
 every setup alike) and add `fewer-rules` (Fewer with `subagents_claude_md = on`: its agents load the
 CLAUDE.md too, as Claude Code's own agents always do):
