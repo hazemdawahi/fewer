@@ -733,7 +733,7 @@ test('autoclear keeps in the chat: a short reply, commands, pictures, @files, mi
   const held: string[] = []
   for (const e of stays) if ((await $.prompt.submit(e as any)).drop !== undefined) held.push(e.text)
   expect(held).toEqual([])
-  // work in the background: the chat is not cleared (a /clear would stop it)
+  // work in the background whose result names no task: the chat is not cleared (as before 1.3)
   await $.tool.call({ tool: 'Bash', command: 'sleep 100', run_in_background: true } as any)
   expect((await $.prompt.submit({ text: LONG_ASK, ...TYPED })).drop).toBeUndefined()
   // a /clear typed by the person: a new chat, which may be cleared again
@@ -1085,6 +1085,103 @@ test('fresh chats wait while a helper runs in the background', async ($, on) => 
   expect((await $.prompt.submit({ text: LONG_ASK, ...TYPED })).drop).toContain('Fewer:')
   for (let i = 0; i < 4 && commands.length < 1; i++) await clock.advance(250)
   expect(commands).toEqual(['clear'])
+})
+
+// Background work that has ended (1.3). Claude Code beneath the plugin for the tools that start
+// work in the background, each answering the task it started as Claude Code does: a command whose
+// text ends with "# <id>" runs in the background as task <id>, "refused" is refused and "failed"
+// fails; a monitor's task is its description, a workflow's its name. And a task's notification
+// as Claude Code writes it into the chat (no `how`: a monitor's line, the task still runs)
+function work(on: any) {
+  on('tool.call', ($: unknown, e: any) => {
+    if (e.tool === 'TaskStop') return { result: { message: 'stopped', task_id: e.task_id, task_type: 'local_bash' } }
+    if (e.tool === 'Monitor') return { result: { taskId: e.description, timeoutMs: e.timeout_ms } }
+    if (e.tool === 'Workflow') return { result: { status: 'async_launched', taskId: e.name } }
+    if (e.command === 'refused') return { deny: 'not allowed here' }
+    const id = /# (\S+)$/.exec(e.command)?.[1]
+    return { result: { stdout: '', stderr: '', interrupted: false, ...(id ? { backgroundTaskId: id } : {}) }, ...(e.command === 'failed' ? { isError: true } : {}) }
+  })
+}
+const NOTICE = (id: string, how?: string) =>
+  `<task-notification>\n<task-id>${id}</task-id>\n<tool-use-id>toolu_${id}</tool-use-id>\n<output-file>/tmp/tasks/${id}.output</output-file>\n` +
+  `${how ? `<status>${how}</status>\n` : ''}<summary>Background task "${id}" ${how ?? 'wrote a line'}</summary>\n</task-notification>`
+const NOTIFIED = { wait: false, origin: { kind: 'task-notification' } } as const
+
+test('autoclear: while a command, a monitor or a workflow runs in the background the chat stays; once the last has ended, the next message goes to a fresh chat', async ($, on) => {
+  const clock = mock.clock(on)
+  machine(on, { '/home/u/.fewer': '', '/home/u/.fewer/config': 'savers.on = 2026-12-04\n' }, { HOME: '/home/u' })
+  chat(on)
+  const { commands } = engine(on)
+  work(on)
+  await start($)
+  await $.tool.call({ tool: 'Bash', command: 'make all # b1', run_in_background: true } as any)
+  await $.tool.call({ tool: 'Monitor', description: 'm1', timeout_ms: 300000, command: 'tail -f build.log' } as any)
+  await $.tool.call({ tool: 'Workflow', name: 'w1' } as any)
+  await longChat($, 200000)
+  const stays = async () => (await $.prompt.submit({ text: LONG_ASK, ...TYPED })).drop === undefined
+  expect(await stays()).toBe(true)
+  // the command ended: the monitor and the workflow still run
+  await $.prompt.submit({ text: NOTICE('b1', 'completed'), ...NOTIFIED } as any)
+  expect(await stays()).toBe(true)
+  // a line of the monitor is not its end, nor is a word that does not say it ended; the workflow
+  // failed: the monitor still runs
+  await $.prompt.submit({ text: NOTICE('m1'), ...NOTIFIED } as any)
+  await $.prompt.submit({ text: NOTICE('m1', 'running'), ...NOTIFIED } as any)
+  await $.prompt.submit({ text: NOTICE('w1', 'failed'), ...NOTIFIED } as any)
+  expect(await stays()).toBe(true)
+  // the same words typed by the person end nothing
+  await $.prompt.submit({ text: NOTICE('m1', 'completed'), ...TYPED, turnId: 't-running' } as any)
+  expect(await stays()).toBe(true)
+  // Claude stopped the monitor: nothing runs, and the next message goes to a fresh chat
+  await $.tool.call({ tool: 'TaskStop', task_id: 'm1' } as any)
+  expect((await $.prompt.submit({ text: LONG_ASK, ...TYPED })).drop).toContain('Fewer:')
+  for (let i = 0; i < 4 && commands.length < 1; i++) await clock.advance(250)
+  expect(commands).toEqual(['clear'])
+})
+
+test('autoclear: a command the person moved to the background counts until it ends; a refused or failed call, and a helper\'s own command, do not', async ($, on) => {
+  const clock = mock.clock(on)
+  machine(on, { '/home/u/.fewer': '', '/home/u/.fewer/config': 'savers.on = 2026-12-04\n' }, { HOME: '/home/u' })
+  chat(on)
+  const { commands } = engine(on)
+  work(on)
+  await start($)
+  // nothing started: refused, failed, and a helper's own (it ends with the helper)
+  await $.tool.call({ tool: 'Bash', command: 'refused', run_in_background: true } as any)
+  await $.tool.call({ tool: 'Bash', command: 'failed', run_in_background: true } as any)
+  await $.tool.call({ tool: 'Bash', command: 'make all # h1', run_in_background: true, agentId: 'a1' } as any)
+  await longChat($, 200000)
+  expect((await $.prompt.submit({ text: LONG_ASK, ...TYPED })).drop).toContain('Fewer:')
+  for (let i = 0; i < 4 && commands.length < 1; i++) await clock.advance(250)
+  expect(commands).toEqual(['clear'])
+  // a command not asked to run in the background, whose result names a task (the person moved it
+  // there, or it ran past its time): the chat stays until its notification says how it ended
+  await $.tool.call({ tool: 'Bash', command: 'npm test # b2' } as any)
+  await longChat($, 200000)
+  expect((await $.prompt.submit({ text: LONG_ASK, ...TYPED })).drop).toBeUndefined()
+  await $.prompt.submit({ text: `two tasks ended\n${NOTICE('zz', 'completed')}\n${NOTICE('b2', 'killed')}`, ...NOTIFIED } as any)
+  expect((await $.prompt.submit({ text: LONG_ASK, ...TYPED })).drop).toContain('Fewer:')
+  for (let i = 0; i < 4 && commands.length < 2; i++) await clock.advance(250)
+  expect(commands).toEqual(['clear', 'clear'])
+})
+
+test('the history librarian waits for background work too, and cuts once it has ended', async ($, on) => {
+  const clock = mock.clock(on)
+  machine(on, { '/home/u/.fewer': '', '/home/u/.fewer/config': 'trim = on\n' }, { HOME: '/home/u' })
+  chat(on)
+  const { commands } = engine(on)
+  work(on)
+  // (a chat with enough to cut: without the wait, the first reply's end would run /compact)
+  on('session.messages', () => ({ value: history(8) }))
+  await start($)
+  await $.tool.call({ tool: 'Bash', command: 'make all # b1', run_in_background: true } as any)
+  await longChat($, 90000)
+  await clock.advance(250)
+  expect(commands).toEqual([])
+  await $.prompt.submit({ text: NOTICE('b1', 'completed'), ...NOTIFIED } as any)
+  await longChat($, 90000)
+  for (let i = 0; i < 4 && commands.length < 1; i++) await clock.advance(250)
+  expect(commands).toEqual(['compact'])
 })
 
 // The answer to /fewer-install's question (null: dismissed), the Fewer programs on the machine

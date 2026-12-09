@@ -82,6 +82,23 @@ def inside(path, folder):
     return p == folder or p.startswith(folder.rstrip("/") + "/")
 
 
+def instructions_above(work):
+    """The first file or folder above `work` that a real Claude Code started inside it would read
+    as a project's instructions (a folder's CLAUDE.md, CLAUDE.local.md, .claude/CLAUDE.md or
+    .claude/rules), or None. Claude Code reads those of every folder above its own, whatever HOME
+    and CLAUDE_CONFIG_DIR say: under the real home that is the person's own ~/.claude/CLAUDE.md.
+    A check that runs a real Claude Code refuses such a WORK (seen 2026-12-09: the made-up
+    sessions of plugin_check.py, run in a folder under the home, held that file)."""
+    d = os.path.realpath(work)
+    while True:
+        d, below = os.path.dirname(d), d
+        if d == below:
+            return None
+        for name in ("CLAUDE.md", "CLAUDE.local.md", os.path.join(".claude", "CLAUDE.md"), os.path.join(".claude", "rules")):
+            if os.path.exists(os.path.join(d, name)):
+                return os.path.join(d, name)
+
+
 class Safe:
     def __init__(self, work, caller):
         self.work = work

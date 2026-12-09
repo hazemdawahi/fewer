@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- Fresh chats for chats that ran work in the background. Until now a chat that had once started
+  a command, a monitor, a workflow or a helper in the background was never moved to a fresh
+  chat, so a long one re-read itself whole at every reply for good. Now Fewer's plugin notes
+  each task by the id Claude Code gives it and its end by Claude Code's notification: while any
+  of it still runs the chat stays (a `/clear` would stop it), and once the last has ended, with
+  its result in the chat, your next message goes to a fresh chat as any other. A command you
+  moved to the background yourself counts too; work whose end cannot be told keeps the chat
+  where it is, as before.
+
 ## 1.2.20 (2026-12-04)
 
 - Elephant memory for agents, on by default: an elephant remembers where the water is; it does

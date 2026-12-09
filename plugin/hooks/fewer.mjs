@@ -28,8 +28,11 @@
 // sends the message again, as the person's own words, into the fresh chat. Left in the chat: a
 // reply of fewer than AUTO_WORDS words ("yes", "go on": an answer to the last reply), a slash, !
 // or # line, a message with a picture or an @file (a mod's message carries neither), one typed
-// while Claude works, and every message of a chat that started work in the background (a /clear
-// would stop it, a helper still running included). Fewer off: nothing.
+// while Claude works, and every message while work the chat started in the background still runs
+// (a /clear would stop it): a command, a monitor, a workflow or a helper. Once the last of it has
+// ended and its result is in the chat, the next message goes to a fresh chat as any other (1.3:
+// before, a chat that had once started work in the background was never cleared, and a long one
+// re-read itself whole at every reply for good). Fewer off: nothing.
 //
 // Fresh helpers (1.2.18; off unless Fewer's config says `fresh_helpers = on`: on the long helper
 // job of bench.py, A1, they cost more, 770K tokens a run against 167K, as today's helpers finish
@@ -158,11 +161,19 @@ const NOTE_INTRO = '\n\nA helper before you did part of this job and stopped, as
 
 // Fewer's own /clear: on (autoOn); the message held back until
 // the watcher sends it again; the watcher; whether this chat started work in the background
+// whose end cannot be told (its tool call's result named no task: never cleared, as before 1.3)
 let auto = false
 let freshOn = false
 let held = null
 let watcher = null
 let background = false
+// Background work whose end can be told (1.3): the tools whose call may start it, and the one
+// that stops it; each task still running, by the id its tool call's result gave (a command's, a
+// monitor's, a workflow's; a helper: `running`, below); how a task's notification says it ended
+// (any other word, or none: a monitor's line, it still runs)
+const BACKGROUND_TOOLS = ['Bash', 'Monitor', 'Workflow', 'TaskStop']
+const tasks = new Set()
+const ENDED = ['completed', 'failed', 'killed']
 // The history librarian: on (`trim = on`); a trim due once the reply has ended; Fewer's own
 // /compact running, and whether its hook cut the chat; the chat's size after the last trim (null
 // until the next reply's measure says it)
@@ -272,7 +283,7 @@ export function register(on) {
         lastStep = 0
         if (trimFloor === null && size > 0) trimFloor = size
         // (the history librarian: a long chat's old outputs cut once this reply has ended)
-        trimDue = trimOn && size >= Math.max(TRIM_AT, (trimFloor ?? size) + TRIM_GROW) && !background && running.size === 0
+        trimDue = trimOn && size >= Math.max(TRIM_AT, (trimFloor ?? size) + TRIM_GROW) && !working()
         watch($)
       }
     }
@@ -281,17 +292,20 @@ export function register(on) {
 
   // Fewer's own /clear: the person's message held back for a fresh chat (the watcher sends it)
   on('prompt.submit', async ($, e, next) => {
+    // (a background task's notification: that task has ended, its result is in the chat)
+    backgroundEnded(e)
     if (!clearsFirst(e)) return next(e)
     held = e.text
     return { drop: `Fewer: this chat re-reads ${short(size)} tokens a reply, so your message goes to a fresh chat; where you were is carried over` }
   })
 
-  // Work started in the background: a /clear would stop it, so this chat is not cleared (a
-  // helper: while it runs, from agent.spawn to its report)
-  on('tool.call', { tool: ['Bash', 'Monitor'] }, ($, e, next) => {
-    // (the tool's arguments sit beside `tool`: e.run_in_background for Bash)
-    if (!e.agentId && (e.tool === 'Monitor' || e.run_in_background === true)) background = true
-    return next(e)
+  // Work started in the background: a /clear would stop it, so this chat is not cleared while
+  // any of it runs (backgroundCall; a helper: while it runs, from agent.spawn to its report)
+  on('tool.call', { tool: BACKGROUND_TOOLS }, async ($, e, next) => {
+    const answer = await next(e)
+    // (a helper's own background work ends with the helper)
+    if (!e.agentId) backgroundCall(e, answer)
+    return answer
   })
 
   // Fresh helpers: each helper the main chat starts, its job noted (a fresh one's: its first
@@ -433,6 +447,7 @@ export function register(on) {
       trimFloor = 0
       lastStep = 0
       background = false
+      tasks.clear()
       running.clear()
       draw($)
     }
@@ -495,11 +510,52 @@ async function freshHelpersOn($) {
 
 // Whether this message goes to a fresh chat (the header's rules)
 function clearsFirst(e) {
-  if (!auto || !watcher || held !== null || background || running.size > 0 || size < AUTO_AT) return false
+  if (!auto || !watcher || held !== null || working() || size < AUTO_AT) return false
   if (!AUTO_KINDS.includes(e.origin?.kind) || e.command || e.isMeta || e.turnId || e.attachments?.length) return false
   const text = typeof e.text === 'string' ? e.text.trim() : ''
   if (/^[/!#]/.test(text) || /(^|\s)@\S/.test(text)) return false
   return text.split(/\s+/).length >= AUTO_WORDS
+}
+
+// Whether work this chat started in the background still runs, or may (its end cannot be told)
+function working() {
+  return background || tasks.size > 0 || running.size > 0
+}
+
+// A tool call of the main chat that may have started work in the background, as it was answered.
+// Its task is noted by the id the result gives: a command's backgroundTaskId (also when the
+// person moved it to the background, or it ran past its time), a monitor's and a workflow's
+// taskId; it stays noted until backgroundEnded. A TaskStop that worked: that task is over.
+// Started in the background with no task named: this chat is never cleared, as before 1.3
+function backgroundCall(e, answer) {
+  // (refused, or failed: nothing started, nothing stopped)
+  if (!answer || answer.deny !== undefined || answer.isError === true) return
+  const result = answer.result
+  if (e.tool === 'TaskStop') {
+    // (the task as the result names it, else as the call did; a helper's report follows by itself)
+    const id = result?.task_id ?? e.task_id ?? e.shell_id
+    if (typeof id === 'string') tasks.delete(id)
+    return
+  }
+  const id = e.tool === 'Bash' ? result?.backgroundTaskId : result?.taskId
+  if (typeof id === 'string' && id !== '') tasks.add(id)
+  // (no task named: a command asked to run in the background; a monitor, or a workflow, whose
+  // result does not say it failed to start)
+  else if (e.tool === 'Bash' ? e.run_in_background === true : result?.error === undefined) background = true
+}
+
+// A background task's notification, as Claude Code writes it into the chat (<task-id>, and
+// <status> once the task has ended): the task it names is over when it says how (ENDED), and
+// its result is in the chat with it. A notification with no such word (a monitor's line) or of
+// a task not noted here changes nothing
+function backgroundEnded(e) {
+  if (e.origin?.kind !== 'task-notification' || typeof e.text !== 'string') return
+  // (one envelope a task; several may come in one message)
+  for (const part of e.text.split('<task-notification>')) {
+    const id = /<task-id>([^<]*)<\/task-id>/.exec(part)?.[1].trim()
+    const how = /<status>([^<]*)<\/status>/.exec(part)?.[1].trim().toLowerCase()
+    if (id && ENDED.includes(how)) tasks.delete(id)
+  }
 }
 
 // The watcher, started at the end of a reply of the main conversation: a timer of turn.complete
