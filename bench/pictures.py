@@ -739,16 +739,22 @@ def main(argv):
     for m in msgs:
         print(m)
     rel = lambda p: os.path.relpath(p, root)
+    site = os.path.join(root, "site", "build.py")
+    site_args = [sys.executable, site, "--results", results, "--root", root]
     if check:
         for p in differs:
             print("differs from the results: %s" % rel(p))
         print("green: every number and picture is what the results give" if not differs else "%d differ: run python3 bench/pictures.py" % len(differs))
-        return 1 if differs else 0
+        # (the website's data.json and generated parts too: stale when they differ from what the results give)
+        site_bad = False
+        if os.path.exists(site) and not differs:
+            print("site/build.py --check:")
+            site_bad = subprocess.call(site_args + ["--check"], cwd=root) != 0
+        return 1 if differs or site_bad else 0
     print("rewritten: %s" % (", ".join(rel(p) for p in differs) if differs else "nothing (all as the results give)"))
-    site = os.path.join(root, "site", "build.py")
     if os.path.exists(site):
         print("site/build.py:")
-        return subprocess.call([sys.executable, site], cwd=root)
+        return subprocess.call(site_args, cwd=root)
     return 0
 
 
