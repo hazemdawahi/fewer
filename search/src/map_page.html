@@ -72,6 +72,7 @@ h2:focus:not(:focus-visible){outline:none}
 .you-s{font-size:clamp(10px,1.15cqw,12px);font-weight:800;color:#C7D2FE}
 .you-s.less{color:#5EEAD4}
 .you-s.more{color:#FCA5A5}
+.you-w{font-size:clamp(10px,1.15cqw,12px);font-weight:800;line-height:1.2;color:#5EEAD4}
 .act{background-image:radial-gradient(circle at 34% 28%,rgba(255,255,255,.55) 0%,rgba(255,255,255,0) 55%);transition:left .7s cubic-bezier(.2,.8,.2,1),top .7s cubic-bezier(.2,.8,.2,1),width .7s cubic-bezier(.2,.8,.2,1),height .7s cubic-bezier(.2,.8,.2,1),background-color .6s ease,box-shadow .4s ease,opacity .35s ease,filter .2s ease;animation:tmPop .6s cubic-bezier(.2,.9,.25,1.25) backwards}
 .pulse{display:none;position:absolute;inset:-7px;border-radius:50%;border:2px solid;pointer-events:none;animation:tmPulse 2.6s ease-out infinite}
 .act.hot .pulse{display:block}
@@ -83,11 +84,18 @@ h2:focus:not(:focus-visible){outline:none}
 .lbl-n{font-size:clamp(12px,1.45cqw,15px);font-weight:800;line-height:1.25;color:#FFFFFF}
 .lbl-t{font-size:clamp(12px,1.4cqw,15px);font-weight:700;line-height:1.25;color:#E0E7FF}
 .lbl-a{font-size:clamp(11px,1.2cqw,13px);font-weight:700;line-height:1.25;color:#C7D2FE}
+.lbl-r{display:flex;align-items:baseline;gap:6px}
+.lbl-left .lbl-r,.lbl-right .lbl-r{flex-direction:column;gap:2px}
+.lbl-left .lbl-r{align-items:flex-end}
+.lbl-right .lbl-r{align-items:flex-start}
+.lbl-c{font-size:clamp(11px,1.2cqw,13px);font-weight:700;line-height:1.25;color:#5EEAD4}
 .tag{padding:1px 7px;border-radius:999px;font-size:clamp(11px,1.25cqw,13px);font-weight:800;animation:tmFade .3s ease-out backwards}
 .tag.less{color:#042F2E;background:#2DD4BF}
 .tag.more{color:#FFFFFF;background:#DC2626}
 .ghost{position:absolute;border-radius:50%;border:2px dashed rgba(224,231,255,.55);opacity:0;transition:opacity .4s ease;pointer-events:none}
 .ghost.on{opacity:1}
+.wasbox{position:absolute;inset:0;overflow:hidden;pointer-events:none}
+.was{position:absolute;border-radius:50%;border:1px solid rgba(199,210,254,.45);pointer-events:none;transition:opacity .35s ease;animation:tmFade .9s ease-out 1.2s backwards}
 .agent{display:none;position:absolute;border-radius:50%;background-color:#6366F1;background-image:radial-gradient(circle at 34% 28%,rgba(255,255,255,.55) 0%,rgba(255,255,255,0) 55%);box-shadow:inset 0 0 0 1px rgba(255,255,255,.35),0 0 18px rgba(99,102,241,.6);pointer-events:none;transition:left .7s cubic-bezier(.2,.8,.2,1),top .7s cubic-bezier(.2,.8,.2,1);animation:tmPop .5s cubic-bezier(.2,.9,.25,1.25) backwards}
 .mapbox.agents-on .agent{display:block}
 .ag-lines{display:none}
@@ -248,6 +256,7 @@ button.mrow:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
 <span><span class="dot" aria-hidden="true" style="background:#EAB308"></span>10M to 20M</span>
 <span><span class="dot" aria-hidden="true" style="background:#3B82F6"></span>Under 10M</span>
 <span><span class="dot" aria-hidden="true" style="border:2px dashed rgba(224,231,255,.8)"></span>Size before the preview</span>
+<span id="fm-leg-was" hidden><span class="dot" aria-hidden="true" style="border:1px solid rgba(199,210,254,.8)"></span><span id="fm-leg-was-t">Size without Fewer</span></span>
 <span class="note">Every reply also re-reads the whole chat; each circle includes that.</span>
 </div>
 </div>
@@ -308,14 +317,14 @@ button.mrow:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
   "replies": 2190,
   "fewerSince": "2026-11-28T15:09:00Z",
   "activities": [
-    { "id": "test",   "tokens": 38400000, "count": 412, "saved": 18900000 },
-    { "id": "fix",    "tokens": 30200000, "count": 318, "saved": 8200000 },
-    { "id": "read",   "tokens": 27500000, "count": 1036, "saved": 14100000 },
-    { "id": "chat",   "tokens": 22100000, "count": 480, "saved": 3600000 },
-    { "id": "search", "tokens": 11600000, "count": 392, "saved": 0 },
-    { "id": "build",  "tokens": 11000000, "count": 131, "saved": 5200000 },
-    { "id": "help",   "tokens": 7600000,  "count": 7,   "saved": 3200000 },
-    { "id": "web",    "tokens": 5200000,  "count": 18,  "saved": 5200000 }
+    { "id": "test",   "tokens": 38400000, "count": 412, "saved": 18900000, "before": 57300000, "exact": true },
+    { "id": "fix",    "tokens": 30200000, "count": 318, "saved": 8200000, "before": 38400000, "exact": false },
+    { "id": "read",   "tokens": 27500000, "count": 1036, "saved": 14100000, "before": 41600000, "exact": false },
+    { "id": "chat",   "tokens": 22100000, "count": 480, "saved": 3600000, "before": 25700000, "exact": false },
+    { "id": "search", "tokens": 11600000, "count": 392, "saved": 0, "before": 11600000, "exact": true },
+    { "id": "build",  "tokens": 11000000, "count": 131, "saved": 5200000, "before": 16200000, "exact": true },
+    { "id": "help",   "tokens": 7600000,  "count": 7,   "saved": 3200000, "before": 10800000, "exact": false },
+    { "id": "web",    "tokens": 5200000,  "count": 18,  "saved": 5200000, "before": 10400000, "exact": false }
   ],
   "switches": [
     { "id": "short-output",   "on": true,  "by": "fewer",  "effect": { "test": 18900000, "build": 5200000 } },
@@ -467,7 +476,11 @@ button.mrow:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
     if (!isObj(o) || !Array.isArray(o.activities)) return null;
     const acts = ACT_IDS.map(function (id) {
       const a = o.activities.filter(function (x) { return isObj(x) && x.id === id; })[0];
-      return { id: id, tokens: a ? num(a.tokens) : 0, count: a ? num(a.count) : 0, saved: a ? num(a.saved) : 0 };
+      // (before: its tokens without Fewer, where the data says them as a number, finite and not
+      // negative; data of before 1.3 does not, and its map is drawn as it was. exact: by Fewer's
+      // own records, only when the data says so; anything else is an estimate)
+      const before = a && typeof a.before === "number" && isFinite(a.before) && a.before >= 0 ? a.before : null;
+      return { id: id, tokens: a ? num(a.tokens) : 0, count: a ? num(a.count) : 0, saved: a ? num(a.saved) : 0, before: before, exact: !!a && a.exact === true };
     });
     const switches = [], seen = [];
     (Array.isArray(o.switches) ? o.switches : []).forEach(function (s) {
@@ -529,6 +542,30 @@ button.mrow:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
     d.acts.forEach(function (a) { total += a.tokens; saved += a.saved; });
     d.switches.forEach(function (sw) { if (!sw.on) could += effTotal(sw); });
     return { total: total, saved: saved, could: could };
+  }
+
+  // ---- Before and after: each circle's size without Fewer, and what Fewer saved of it all ----
+  // A part of a whole in whole percent, a half going up: as the token card rounds it (fewer
+  // tokens: "Fewer saved about N% of your tokens").
+  function wholePct(part, all) {
+    return all > 0 ? Math.floor((part * 100 + Math.floor(all / 2)) / all) : 0;
+  }
+  // A circle's ring: its size without Fewer and how much smaller the circle is now ("−33%";
+  // "−34% est." when any of it is an estimate). Null when the data does not say the size without
+  // Fewer (data of before 1.3), when Fewer saved nothing there, or less than a whole percent (a
+  // ring that could not be told from the circle's edge).
+  function wasView(a) {
+    if (a.before === null || !(a.before > a.tokens)) return null;
+    const p = wholePct(a.before - a.tokens, a.before);
+    return p > 0 ? { before: a.before, pct: p, est: !a.exact, text: "−" + p + "%" + (a.exact ? "" : " est.") } : null;
+  }
+  // The center's line: what Fewer saved of what the tokens would have been without it, from the
+  // token card's own two numbers (the tokens used, the tokens saved) and rounded as it rounds, so
+  // the two say the same. Null for data of before 1.3 and under a whole percent.
+  function savedView(d) {
+    if (!d.acts.some(function (a) { return a.before !== null; })) return null;
+    const s = sums(d), p = wholePct(s.saved, s.total + s.saved);
+    return p > 0 ? { pct: p, text: "saved " + p + "%" } : null;
   }
 
   // What the map shows with the switches in "over" flipped: a switch that is on, previewed off,
@@ -786,7 +823,9 @@ button.mrow:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
     you.appendChild(E("span", "you-k", "You"));
     ui.youV = you.appendChild(E("span", "you-v"));
     ui.youS = you.appendChild(E("span", "you-s"));
+    ui.youW = you.appendChild(E("span", "you-w"));
     you.addEventListener("click", function () { select(ui, "you"); });
+    buildWas(ui, box);
     box.appendChild(you);
     ui.you = you;
 
@@ -809,7 +848,10 @@ button.mrow:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
       n.pulse.setAttribute("aria-hidden", "true");
       const lbl = b.appendChild(E("span", "lbl lbl-" + t.side));
       lbl.appendChild(E("span", "lbl-n", t.name));
-      n.tok = lbl.appendChild(E("span", "lbl-t"));
+      const row = lbl.appendChild(E("span", "lbl-r"));
+      n.tok = row.appendChild(E("span", "lbl-t"));
+      n.cut = row.appendChild(E("span", "lbl-c", ui.was[id] ? ui.was[id].text : ""));
+      n.cut.hidden = true;
       n.tag = lbl.appendChild(E("span", "tag"));
       n.tag.hidden = true;
       if (id === "help" && ui.info) lbl.appendChild(E("span", "lbl-a", agentsLine(ui.info)));
@@ -871,6 +913,46 @@ button.mrow:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
     });
     buildModels(ui);
     return ui;
+  }
+
+  // Before and after, once as the page is built: under You and the circles, a thin ring at each
+  // circle's size without Fewer (wasView), in a box of the map's own size that cuts a ring at the
+  // map's edge, so that none makes the map scroll; the center's line (savedView); the ring's line
+  // of the legend. With no ring (data of before 1.3, or nothing saved) nothing is added.
+  function buildWas(ui, box) {
+    const E = ui.E;
+    let wrap = null, est = false;
+    ui.was = {};
+    ACT_IDS.forEach(function (id) {
+      const v = wasView(actOf(ui.d, id));
+      if (!v) return;
+      if (!wrap) {
+        wrap = box.appendChild(E("div", "wasbox"));
+        wrap.setAttribute("aria-hidden", "true");
+      }
+      const el = wrap.appendChild(E("div", "was")), p = at(ACT[id].ang);
+      place(el, p.x, p.y, dOf(v.before, ui.k));
+      ui.was[id] = { el: el, text: v.text };
+      est = est || v.est;
+    });
+    ui.saved = savedView(ui.d);
+    ui.youW.textContent = ui.saved ? ui.saved.text : "";
+    ui.youW.hidden = !ui.saved;
+    ui.byId("fm-leg-was").hidden = !wrap;
+    ui.byId("fm-leg-was-t").textContent = "Size without Fewer" + (est ? " (est.: estimated)" : "");
+  }
+
+  // Before and after, at each render: a ring dims with its circle; "−N%" stands by a circle's
+  // tokens while they are the real ones (a preview that changes them shows its own tag there); the
+  // center says what Fewer saved while nothing is previewed.
+  function renderWas(ui, p) {
+    const every = ui.sel === "you";
+    ACT_IDS.forEach(function (id) {
+      const w = ui.was[id];
+      ui.nodes[id].cut.hidden = !w || p.change[id] !== 0;
+      if (w) w.el.style.opacity = every || ui.sel === "a:" + id ? "1" : "0.3";
+    });
+    ui.youW.hidden = !ui.saved || p.previewing;
   }
 
   // The model part, apart from the map: it never changes with a preview, and nothing in it is a
@@ -997,6 +1079,7 @@ button.mrow:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
       n.tag.textContent = ch === 0 ? "" : (ch < 0 ? "−" : "+") + fmtTok(Math.abs(ch));
       n.ghost.className = "ghost" + (ch !== 0 ? " on" : "");
     });
+    renderWas(ui, p);
 
     const showAgents = ui.sel === "a:help" && ui.info !== null;
     ui.byId("fm-box").className = "mapbox" + (showAgents ? " agents-on" : "");
@@ -1170,7 +1253,8 @@ button.mrow:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
     num: num, fmtTok: fmtTok, fmtCount: fmtCount, plural: plural, period: period, heat: heat, parseData: parseData,
     sums: sums, preview: preview, bannerView: bannerView, bars: bars, rowView: rowView, agentsInfo: agentsInfo,
     agentsLine: agentsLine, agentSpots: agentSpots, panelView: panelView, at: at, dOf: dOf, sizeScale: sizeScale,
-    centerOnYou: centerOnYou, start: start, render: render, MODEL: MODEL, BENCHED: BENCHED, MODEL_FLOOR: MODEL_FLOOR, fmtUsd: fmtUsd, modelsView: modelsView
+    centerOnYou: centerOnYou, start: start, render: render, MODEL: MODEL, BENCHED: BENCHED, MODEL_FLOOR: MODEL_FLOOR, fmtUsd: fmtUsd, modelsView: modelsView,
+    wholePct: wholePct, wasView: wasView, savedView: savedView
   };
   root.FewerMap = api;
   if (root.document) api.ui = start(root.document);

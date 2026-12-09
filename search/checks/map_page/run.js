@@ -5,7 +5,9 @@
 // tiny fake DOM (fake_dom.js); nothing is loaded from anywhere. sample.json is the data contract's
 // example (version 1, agents included); sample_models.json is the same with the model estimate's
 // block (helpers and workflows on another model); FEWER_MAP_CONTRACT, when set, names the
-// contract's text to check them against.
+// contract's text to check them against. FEWER_MAP_DATA and FEWER_MAP_SAVED, when set
+// (analyze_check.py sets them), name a file with a map's data as this fewer wrote it (--json, of
+// the token card's days) and the whole percent its token card said Fewer saved: one test more.
 
 const fs = require("fs");
 const path = require("path");
@@ -539,6 +541,233 @@ test("a narrow screen starts the map's scroll with You in the middle; a wide one
   const plain = boot();
   eq(plain.errors.length, 0);
   eq(plain.$("fm-scroll").scrollLeft, undefined, "no sizes: not touched");
+});
+
+// ---- Before and after: a ring at each circle's size without Fewer, "−N%" by it, "saved N%" in the center ----
+
+const RING_IDS = ["test", "fix", "read", "chat", "build", "help", "web"]; // the sample: every circle but Searching
+function cutOf(b, id) { const c = nodeOf(b, id).cut; return visible(c) ? c.textContent : null; }
+function withActs(change) { const data = clone(SAMPLE); data.activities.forEach(change); return withData(data); }
+
+test("before and after: a thin ring at each circle's size without Fewer, around it; none where Fewer saved nothing", () => {
+  const b = boot();
+  eq(b.errors.length, 0, b.errors.join(" | "));
+  eq(Object.keys(b.ui.was).join(","), RING_IDS.join(","), "a ring for each circle Fewer saved on");
+  const box = b.$("fm-box"), wrap = byClass(box, "wasbox");
+  eq(wrap.length, 1, "one box for the rings");
+  eq(byClass(box, "was").length, 7, "7 rings");
+  ok(byClass(box, "was").every((r) => r.parentNode === wrap[0] && !r.hasClass("node") && r.localName === "div"), "plain rings in their box, none a circle one can click");
+  eq(wrap[0].getAttribute("aria-hidden"), "true", "not read aloud: the words are by the circle");
+  ok(box.children.indexOf(wrap[0]) < box.children.indexOf(b.ui.you), "under You and the circles");
+  const k = b.api.sizeScale(b.ui.d);
+  for (const a of SAMPLE.activities) {
+    const w = b.ui.was[a.id], n = nodeOf(b, a.id);
+    if (a.id === "search") { ok(!w, "no ring on Searching"); continue; }
+    eq(a.before, a.tokens + a.saved, a.id + ": the sample's size without Fewer");
+    // (the circle's own rule of size, for the tokens without Fewer; the circle as it was)
+    near(parseFloat(w.el.style.width) * 10, b.api.dOf(a.before, k), a.id + " ring size");
+    near(parseFloat(n.b.style.width) * 10, b.api.dOf(a.tokens, k), a.id + " circle size");
+    eq(w.el.style.width, w.el.style.height, a.id + ": round");
+    ok(parseFloat(w.el.style.width) > parseFloat(n.b.style.width), a.id + ": the ring is the bigger");
+    for (const side of ["left", "top"]) {
+      const [at, half] = w.el.style[side].split(" - ");
+      eq(at, n.b.style[side].split(" - ")[0], a.id + ": the same middle (" + side + ")");
+      near(parseFloat(half) * 2, parseFloat(w.el.style.width), a.id + ": placed by its own size (" + side + ")");
+    }
+    eq(w.el.style.opacity, "1", a.id + ": shown");
+  }
+  // (the numbers the sample shows)
+  same(RING_IDS.map((id) => Math.round(parseFloat(b.ui.was[id].el.style.width) * 100) / 10), [138.4, 120.6, 123.8, 105.9, 92.3, 82.7, 81.9], "the rings' sizes in map units");
+  same(RING_IDS.map((id) => Math.round(parseFloat(nodeOf(b, id).b.style.width) * 100) / 10), [120.6, 111.4, 108.2, 101.1, 83.1, 75.8, 69.6], "the circles' sizes in map units");
+});
+
+test("before and after: −N% by each circle's tokens, est. where any of it is an estimate; saved N% in the center", () => {
+  const b = boot();
+  same(b.api.ACT_IDS.map((id) => cutOf(b, id)), ["−33%", "−21% est.", "−34% est.", "−14% est.", null, "−32%", "−30% est.", "−50% est."], "what each circle says");
+  eq(shownText(nodeOf(b, "test").b).trim(), "Testing 38.4M −33%");
+  eq(shownText(nodeOf(b, "search").b).trim(), "Searching 11.6M");
+  eq(shownText(nodeOf(b, "help").b).trim(), "Helpers and workflows 7.6M −30% est. 26 agents · up to 6 at once");
+  for (const id of b.api.ACT_IDS) {
+    const n = nodeOf(b, id);
+    ok(n.cut.parentNode === n.tok.parentNode && n.cut.parentNode.hasClass("lbl-r") && n.cut.hasClass("lbl-c"), id + ": with the tokens, in the circle's label");
+    eq(n.tok.textContent, b.api.fmtTok(SAMPLE.activities.find((a) => a.id === id).tokens), id + ": the tokens as they were");
+  }
+  eq(shownText(b.ui.you).trim(), "You 153.6M tokens saved 28%", "the center");
+  ok(visible(b.ui.youW) && b.ui.youW.hasClass("you-w"), "its own line");
+  ok(visible(b.$("fm-leg-was")), "the legend names the ring");
+  eq(shownText(b.$("fm-leg-was")).trim(), "Size without Fewer (est.: estimated)");
+  // exact only when the data says so: anything else is an estimate
+  for (const v of [undefined, false, "true", 1, null]) {
+    const e = withActs((a) => { if (a.id === "test") { if (v === undefined) delete a.exact; else a.exact = v; } });
+    eq(cutOf(e, "test"), "−33% est.", "exact " + JSON.stringify(v) + ": an estimate");
+    eq(cutOf(e, "build"), "−32%", "the others as they are");
+  }
+  // Fewer's own records everywhere: no est. anywhere, the legend neither
+  const all = withActs((a) => { a.exact = true; });
+  ok(!shownText(all.doc).includes("est."), "no est. when every circle is exact");
+  eq(shownText(all.$("fm-leg-was")).trim(), "Size without Fewer");
+  eq(shownText(all.ui.you).trim(), "You 153.6M tokens saved 28%", "the center says the same either way");
+});
+
+test("the whole percent is the token card's: a half goes up (the same cases as fewer's own test of it)", () => {
+  const b = boot(), { wholePct, wasView, savedView } = b.api;
+  // (used, saved, percent: analyze.rs, before_and_after_by_activity)
+  const cases = [[153600000, 58400000, 28], [199, 1, 1], [201, 1, 0], [1, 199, 100], [3, 1, 25], [2, 1, 33], [1, 2, 67], [7, 1, 13], [39, 1, 3], [0, 5, 100], [38400000, 18900000, 33], [27500000, 14100000, 34], [7600000, 3200000, 30]];
+  for (const [used, saved, want] of cases) {
+    eq(wholePct(saved, used + saved), want, saved + " of " + (used + saved));
+    // a circle with these numbers, and a map of that one circle, say it too (nothing under 1%)
+    const v = wasView({ tokens: used, before: used + saved, exact: true });
+    eq(v ? v.text : null, want > 0 ? "−" + want + "%" : null, "a circle with " + used + " now, " + (used + saved) + " before");
+    const data = clone(SAMPLE);
+    data.activities = [{ id: "test", tokens: used, count: 1, saved: saved, before: used + saved, exact: true }];
+    data.switches = [];
+    const sv = savedView(b.api.parseData(JSON.stringify(data)));
+    eq(sv ? sv.text : null, want > 0 ? "saved " + want + "%" : null, "a map with " + used + " used, " + saved + " saved");
+  }
+  eq(wholePct(5, 0), 0, "of nothing: 0");
+  // the center's two numbers are the card's: all the tokens, and all that was saved in them
+  const d = b.api.parseData(SAMPLE_TEXT), s = b.api.sums(d);
+  eq(s.total, SAMPLE.tokens, "the tokens used");
+  eq(savedView(d).pct, wholePct(s.saved, s.total + s.saved));
+  eq(savedView(d).text, "saved 28%", "58.4M of 212.0M");
+});
+
+test("data of before 1.3 (no sizes without Fewer): the map draws as it did", () => {
+  const old = clone(SAMPLE);
+  old.activities.forEach((a) => { delete a.before; delete a.exact; });
+  const b = withData(old), now = boot();
+  eq(b.errors.length, 0, b.errors.join(" | "));
+  eq(byClass(b.doc, "was").length + byClass(b.doc, "wasbox").length, 0, "no ring, and no box for them");
+  eq(Object.keys(b.ui.was).length, 0);
+  ok(b.api.ACT_IDS.every((id) => hidden(nodeOf(b, id).cut) && nodeOf(b, id).cut.textContent === ""), "no −N% by any circle");
+  ok(hidden(b.ui.youW), "no line more in the center");
+  eq(shownText(b.ui.you).trim(), "You 153.6M tokens", "the center as it was");
+  ok(hidden(b.$("fm-leg-was")), "no line for the ring in the legend");
+  eq(b.api.savedView(b.ui.d), null);
+  const words = shownText(b.doc);
+  for (const w of ["est.", "saved 28%", "Size without Fewer", "−33%", "−50%"]) ok(!words.includes(w), "does not say " + w);
+  // every circle, dashed ring, line and bar is placed, sized and coloured as with today's data:
+  // the numbers without Fewer move nothing that was there
+  const styles = (x) => JSON.stringify(b.api.ACT_IDS.map((id) => [nodeOf(x, id).b.style, nodeOf(x, id).ghost.style, nodeOf(x, id).b.className, x.$("fm-eb-" + id).style, x.$("fm-ed-" + id).style, x.$("fm-e-" + id).style]).concat([x.ui.bar1.segs.map((el) => el.style)]));
+  eq(styles(b), styles(now), "the same places, sizes and colours");
+  // and every word a person sees is today's, the rings' own words apart
+  for (const id of b.api.ACT_IDS) nodeOf(now, id).cut.hidden = true;
+  now.ui.youW.hidden = true;
+  now.$("fm-leg-was").hidden = true;
+  eq(words, shownText(now.doc), "the same words");
+  // a preview and a picked circle work as they did
+  switchBtn(b, "Short command output").click();
+  eq(b.errors.length, 0);
+  eq(nodeOf(b, "test").tag.textContent, "+18.9M");
+  eq(b.ui.youS.textContent, "+24.1M");
+  ok(hidden(b.ui.youW) && b.api.ACT_IDS.every((id) => hidden(nodeOf(b, id).cut)), "still none of it in a preview");
+  b.$("fm-end").click();
+  nodeOf(b, "read").b.click();
+  eq(b.$("fm-ptitle").textContent, "Reading code");
+  ok(hidden(b.ui.youW) && b.api.ACT_IDS.every((id) => hidden(nodeOf(b, id).cut)), "nor with a circle picked");
+  eq(b.errors.length, 0);
+});
+
+test("before and after in a preview and with a circle picked: no ring moves; −N% gives way to the preview's tag, the center's line to its change", () => {
+  const b = boot();
+  const rings = () => JSON.stringify(RING_IDS.map((id) => { const s = b.ui.was[id].el.style; return [s.left, s.top, s.width, s.height]; }));
+  const placed = rings();
+  switchBtn(b, "Short command output").click(); // on, previewed off: Testing and Builds grow
+  for (const id of b.api.ACT_IDS) {
+    const changed = id === "test" || id === "build";
+    eq(visible(nodeOf(b, id).tag), changed, id + ": the preview's tag");
+    eq(cutOf(b, id) !== null, !changed && id !== "search", id + ": −N% only by tokens that are the real ones");
+  }
+  ok(hidden(b.ui.youW), "the center says the preview's change, not what was saved");
+  eq(shownText(b.ui.you).trim(), "You 177.7M +24.1M");
+  eq(rings(), placed, "the rings stay where they are, as big as they are");
+  // (all that Fewer saved on Testing is this switch's: without it the circle is as big as its ring)
+  for (const key of ["left", "top", "width", "height"]) eq(nodeOf(b, "test").b.style[key], b.ui.was.test.el.style[key], "Testing fills its ring: " + key);
+  switchBtn(b, "/clear reminder").click(); // off, previewed on: six circles shrink
+  eq(cutOf(b, "fix"), null, "a second switch: its circles' −N% gone too");
+  eq(cutOf(b, "help"), "−30% est.", "Helpers is in neither: as it was");
+  eq(cutOf(b, "web"), "−50% est.");
+  eq(rings(), placed);
+  b.$("fm-end").click();
+  same(b.api.ACT_IDS.map((id) => cutOf(b, id)), ["−33%", "−21% est.", "−34% est.", "−14% est.", null, "−32%", "−30% est.", "−50% est."], "the preview ended: all back");
+  eq(shownText(b.ui.you).trim(), "You 153.6M tokens saved 28%");
+  // a picked circle: the others' rings dim with them; the words stay
+  nodeOf(b, "read").b.click();
+  for (const id of RING_IDS) eq(b.ui.was[id].el.style.opacity, id === "read" ? "1" : "0.3", "ring of " + id + " with Reading picked");
+  for (const id of RING_IDS) eq(b.ui.was[id].el.style.opacity, nodeOf(b, id).b.style.opacity, id + ": as its circle");
+  eq(cutOf(b, "test"), "−33%");
+  ok(visible(b.ui.youW), "the center's line stays");
+  eq(rings(), placed);
+  b.$("fm-back").click();
+  for (const id of RING_IDS) eq(b.ui.was[id].el.style.opacity, "1", id + ": back");
+});
+
+test("before and after at the edges: under 1% nothing is drawn; numbers are checked; all of it saved is −100%", () => {
+  // a saving under half a percent: no ring that could not be told from the circle, no "−0%"
+  let b = withActs((a) => { if (a.id === "test") { a.saved = 100000; a.before = a.tokens + 100000; } });
+  eq(b.errors.length, 0);
+  ok(!b.ui.was.test && cutOf(b, "test") === null, "0.26% on Testing: nothing");
+  eq(byClass(b.$("fm-box"), "was").length, 6);
+  ok(visible(b.ui.youW), "the center still has what the others saved");
+  // nothing saved anywhere, or under 1% in all: no ring, no words, no legend line, the center as it was
+  for (const tiny of [0, 1000]) {
+    b = withActs((a) => { a.saved = tiny; a.before = a.tokens + tiny; });
+    eq(byClass(b.doc, "was").length + byClass(b.doc, "wasbox").length, 0, tiny + " saved: no ring");
+    ok(b.api.ACT_IDS.every((id) => cutOf(b, id) === null) && hidden(b.ui.youW) && hidden(b.$("fm-leg-was")), tiny + " saved: no words");
+    eq(shownText(b.ui.you).trim(), "You 153.6M tokens");
+    ok(!shownText(b.doc).includes("0%"), tiny + " saved: no 0%");
+  }
+  // a size without Fewer that is no number, negative or smaller than the tokens: no ring there
+  for (const bad of ["57300000", null, true, -57300000, 1, 38400000, [57300000]]) {
+    b = withActs((a) => { if (a.id === "test") a.before = bad; });
+    eq(b.errors.length, 0, JSON.stringify(bad));
+    ok(!b.ui.was.test && cutOf(b, "test") === null, "before " + JSON.stringify(bad) + ": no ring on Testing");
+    eq(cutOf(b, "build"), "−32%", "the others as they are");
+  }
+  b = boot(JSON.stringify(SAMPLE).replace('"before":57300000', '"before":1e999'));
+  ok(!b.ui.was.test && cutOf(b, "test") === null && b.errors.length === 0, "before 1e999 (not finite): no ring");
+  // nothing left of it now: the smallest circle in its ring
+  b = withActs((a) => { if (a.id === "web") { a.tokens = 0; a.saved = 10400000; } });
+  eq(cutOf(b, "web"), "−100% est.");
+  ok(parseFloat(b.ui.was.web.el.style.width) > parseFloat(nodeOf(b, "web").b.style.width));
+  const shown = shownText(b.doc);
+  for (const w of ["NaN", "Infinity", "undefined", "null", "−0%"]) ok(!shown.includes(w), "no " + w);
+});
+
+test("the ring is quiet and the map card's own; nothing new moves or resizes on hover", () => {
+  const css = /<style>([\s\S]*?)<\/style>/.exec(HTML)[1];
+  const rule = (sel) => { const m = new RegExp("(?:^|\\})\\s*" + sel.replace(/[.\\-]/g, "\\$&") + "\\{([^}]*)\\}").exec(css); ok(m, "the page's CSS has " + sel); return m[1]; };
+  const ring = rule(".was");
+  ok(/border:1px solid rgba\(\d+,\d+,\d+,\.[0-4]\d*\)/.test(ring), "a thin line, mostly see-through: " + ring);
+  ok(/pointer-events:none/.test(ring) && /border-radius:50%/.test(ring) && !/dashed/.test(ring), "round, never in the way of a click, not the preview's dashed ring");
+  ok(/overflow:hidden/.test(rule(".wasbox")) && /pointer-events:none/.test(rule(".wasbox")), "its box cuts a ring at the map's edge: none makes the map scroll");
+  // the map card is dark in light and in dark, and the ring, its words and the center's line have
+  // its fixed colours (the page's light and dark are the parts around it)
+  ok(/^background:#100E27;/.test(rule(".mapcard")), "the map card's own dark");
+  for (const sel of [".was", ".lbl-c", ".you-w"]) ok(!/var\(/.test(rule(sel)), sel + ": no light or dark of its own");
+  eq(/color:(#[0-9A-F]{6})/.exec(rule(".lbl-c"))[1], /color:(#[0-9A-F]{6})/.exec(rule(".you-s.less"))[1], "the words in the map's colour for less");
+  // beside a circle to the left or right the words go under the tokens, so its label is no wider
+  ok(/flex-direction:column/.test(rule(".lbl-left .lbl-r,.lbl-right .lbl-r")), "left and right labels: a line of its own");
+  // hover: the three rules the page had, and a circle only brightens
+  const hovers = [...css.matchAll(/([^{}]+:hover[^{}]*)\{([^}]*)\}/g)].map((m) => m[1].trim() + " { " + m[2] + " }");
+  same(hovers, [".endbtn:hover,.backbtn:hover { background:rgba(255,255,255,.1) }", ".node:hover { filter:brightness(1.12) }", "button.mrow:hover { border-color:var(--line) }"], "the hover rules");
+  ok(!/mouseover|mouseenter|mousemove|pointerover|pointerenter/.test(HTML), "no script listens for a hover");
+});
+
+if (process.env.FEWER_MAP_DATA) test("this fewer's own map: its center says what its token card says Fewer saved", () => {
+  const text = fs.readFileSync(process.env.FEWER_MAP_DATA, "utf8"), card = Number(process.env.FEWER_MAP_SAVED);
+  ok(Number.isInteger(card) && card >= 0 && card <= 100, "the card's percent: " + process.env.FEWER_MAP_SAVED);
+  const b = boot(text), data = JSON.parse(text);
+  eq(b.errors.length, 0, b.errors.join(" | "));
+  eq(visible(b.ui.youW) ? b.ui.youW.textContent : null, card > 0 ? "saved " + card + "%" : null, "the center, and the card's " + card + "%");
+  // and its rings are of this fewer's own numbers: one for each activity it saved a whole percent
+  // or more of, exact as the data says
+  for (const a of data.activities) {
+    const pct = b.api.wholePct(a.before - a.tokens, a.before);
+    eq(a.before, a.tokens + a.saved, a.id + ": the tokens without Fewer");
+    eq(cutOf(b, a.id), pct > 0 ? "−" + pct + "%" + (a.exact ? "" : " est.") : null, a.id + ": by its circle");
+    eq(!!b.ui.was[a.id], pct > 0, a.id + ": its ring");
+  }
 });
 
 // ---- The model estimate: helpers and workflows on another model ----
