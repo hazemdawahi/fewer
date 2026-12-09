@@ -70,7 +70,10 @@
 // background reports past that hook, so the plugin runs it on the report (agent.report), with the
 // input Claude Code gives it for a helper in the foreground, and delivers the text it gives back:
 // each report by itself, before helpers together joins them. Where Fewer's program is not found,
-// or its hook fails or gives nothing back, the report goes on as its helper wrote it.
+// or its hook fails or gives nothing back, the report goes on as its helper wrote it. The same
+// hook keeps a helper's notes with `remember = on` and its programs with `learn = on` (each off
+// unless set), and gives nothing back for them: with either switch alone it is run on the report
+// too, which then goes on byte for byte as its helper wrote it.
 //
 // The history librarian (1.2.19; off unless Fewer's config says `trim = on`, until measured): a
 // long chat re-reads its old tool outputs every reply. Once it re-reads TRIM_AT tokens a reply,
@@ -378,7 +381,8 @@ export function register(on) {
     } else if (!e.fork && !e.name && !e.parentAgentId && e.subagentType !== 'fork') {
       jobs.set(id, { prompt: e.prompt, description: e.description, subagentType: e.subagentType, restarts: 0 })
     }
-    // (the smaller main chat: a background helper whose report Fewer's hook may cut, noted)
+    // (the smaller main chat, the notes and programs kept: a background helper whose report
+    // Fewer's hook is run on, noted)
     await shortNote($, e, id)
     return result
   })
@@ -1442,24 +1446,27 @@ function together(e, result) {
 const SHORT_MS = 20000
 const shortFor = new Map()
 
-// Whether the smaller main chat is on by Fewer's config (`short_report = on`, off unless set;
-// with Fewer on; a # note after the word left out, as Fewer reads it: short_on in
-// search/src/remember.rs)
-function shortReportSwitchOn(cfg) {
-  return stateOf(cfg) === 'on' && setting(cfg, 'short_report').split('#')[0].trim().toLowerCase() === 'on'
+// Whether Fewer's config has a switch on whose work is done by Fewer's hook on a helper's report
+// (`fewer hook agent-done`): the smaller main chat (`short_report = on`), the notes kept
+// (`remember = on`) or the programs kept (`learn = on`); each off unless set; with Fewer on; a #
+// note after the word left out, as Fewer reads them (short_on and on in search/src/remember.rs,
+// on in search/src/learn.rs)
+const DONE_SWITCHES = ['short_report', 'remember', 'learn']
+function agentDoneSwitchOn(cfg) {
+  return stateOf(cfg) === 'on' && DONE_SWITCHES.some((key) => setting(cfg, key).split('#')[0].trim().toLowerCase() === 'on')
 }
 
 // A helper as it starts (agent.spawn's input and the id it got), noted when its report is one
-// Fewer's hook may cut: with the switch on, the main chat's own helper in the background (a
-// helper in the foreground has its result cut by Fewer's PostToolUse hook itself), no fork, no
-// teammate, no workflow's agent, started in the session's own folder (where the main chat runs
-// `fewer notes`)
+// Fewer's hook is to be run on: with one of its switches on (agentDoneSwitchOn), the main chat's
+// own helper in the background (a helper in the foreground has its result given to Fewer's
+// PostToolUse hook by Claude Code itself), no fork, no teammate, no workflow's agent, started in
+// the session's own folder (where the main chat runs `fewer notes`)
 async function shortNote($, e, id) {
   if (!e.background || e.fork || e.isTeammate || e.workflow || e.parentAgentId || e.subagentType === 'fork') return
   try {
     const dir = await store($)
     const file = dir ? join(dir, 'config') : ''
-    if (!file || !(await $.fs.exists(file)) || !shortReportSwitchOn(await $.fs.read(file))) return
+    if (!file || !(await $.fs.exists(file)) || !agentDoneSwitchOn(await $.fs.read(file))) return
     const folder = await $.session.cwd()
     if (typeof folder === 'string' && folder !== '' && (e.cwd === undefined || e.cwd === folder)) shortFor.set(id, folder)
   } catch {
@@ -1475,7 +1482,8 @@ async function shortNote($, e, id) {
 // for word taken out, one line with `fewer notes KEY` where the first was. As it is: a helper
 // that failed or was stopped, a report Fewer or another mod wrote anew (a fresh helper's), a
 // session with no transcript, or in another folder now, no fewer program, a hook that fails or
-// gives nothing back (the switch off, a handoff, no note kept). What it did is noted (logNote:
+// gives nothing back (the switch off, a handoff, no note kept; `remember = on` or `learn = on`
+// without `short_report = on`, whose hook keeps and says nothing). What it did is noted (logNote:
 // the sizes, or why a report was left where Fewer's program should have answered; never a word
 // of the report)
 async function shortReport($, e, result) {

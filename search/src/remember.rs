@@ -38,8 +38,9 @@
 //! - hook.rs agent_done (`keep_reply`): the notes of a helper's reply are kept under the key its
 //!   own job holds, only for the files that helper itself read (the Read tool, `fewer read`) and
 //!   did not change (handoff.rs helper_tail_within, JOB_FILES of each). A reply that is itself a
-//!   handoff has none kept (hook.rs handoff_reply); the fresh helper that goes on from its note
-//!   has, as any other.
+//!   handoff (hook.rs handoff_reply) has its notes kept too, as learn.rs keeps such a helper's
+//!   programs: a note is about its file, however the helper ended; and so has the fresh helper
+//!   that goes on from its note, as any other.
 //!
 //! REPORT SMALL, the smaller main chat (part three), only with `short_report = on` in fewer's
 //! config (`short_on`; off unless set, and then a helper's job, its reply and the store are as

@@ -769,8 +769,9 @@ fn agent_size(b: &[u8]) -> Option<String> {
 
 /// `fewer hook agent-done` (PostToolUse, the Agent tool): a helper's result that is a handoff
 /// gets fewer's note to the main chat (handed_off); any other result: nothing, before parsing,
-/// unless fewer's config says `short_report = on` (short_done) or `remember = on` (its notes kept).
-/// With `learn = on` the helper's programs are kept first, whatever its result (learn.rs).
+/// unless fewer's config says `short_report = on` (short_done). With `learn = on` the helper's
+/// programs are kept first, and with `remember = on` its notes, whatever its result (learn.rs,
+/// remember.rs keep_reply).
 fn agent_done(b: &[u8]) -> Option<String> {
     done_for(b, crate::store::home().ok().as_deref(), crate::times::now_ms())
 }
@@ -792,33 +793,36 @@ fn done_for(b: &[u8], store: Option<&std::path::Path>, now: i64) -> Option<Strin
     // as the main chat passes the note on, and that helper's notes are kept as any other's. The
     // bytes first: a result without the words is no handoff, before any parsing)
     let handoff = b.windows(HANDOFF_LINE.len()).any(|w| w == HANDOFF_LINE.as_bytes()) && json::parse(b).is_ok_and(|j| j.get("tool_response").is_some_and(handoff_reply));
-    if !handoff {
-        // (REPORT SMALL, only with `short_report = on` in fewer's config: the notes of a helper's
-        // reply kept, and the main chat given the reply without them, short_done)
-        if let Some(home) = store
-            && crate::remember::short_on(home)
-        {
-            return short_done(&json::parse(b).ok()?, home, now);
-        }
-        // (REMEMBER, only with `remember = on` in fewer's config: the notes of a helper's reply
-        // kept for the same message asked again, remember.rs keep_reply; nothing is said)
-        if let Some(home) = store
-            && crate::remember::on(home)
-            && let Ok(j) = json::parse(b)
-        {
-            crate::remember::keep_reply(&j, home, now);
-        }
-        return None;
+    // (REPORT SMALL, only with `short_report = on` in fewer's config: the notes of a helper's
+    // reply kept, and the main chat given the reply without them, short_done. A handoff goes to
+    // the main chat as it is: the fresh helper is given its note)
+    if !handoff
+        && let Some(home) = store
+        && crate::remember::short_on(home)
+    {
+        return short_done(&json::parse(b).ok()?, home, now);
     }
-    handed_off(b)
+    // (REMEMBER, only with `remember = on` in fewer's config: the notes of a helper's reply kept
+    // for the same message asked again, remember.rs keep_reply; nothing is said. Those of a
+    // helper that handed off too, as learn keeps its programs: a note is about its file, kept
+    // while the file's bytes are as they were, however the helper ended)
+    if let Some(home) = store
+        && crate::remember::on(home)
+        && let Ok(j) = json::parse(b)
+    {
+        crate::remember::keep_reply(&j, home, now);
+    }
+    if handoff { handed_off(b) } else { None }
 }
 
 /// Whether a helper's result (`resp`: the Agent tool's tool_response) is a handoff: one of its
-/// texts begins with the handoff line (its first line that is not empty), each text by itself, as
-/// with_texts takes them (Claude Code 2.1.332 puts its own note of the tools the helper used in a
-/// part before the helper's reply). The line quoted further down in a reply is none.
+/// texts begins with the handoff line (its first line that is not empty) once Claude Code's own
+/// parts before the reply are passed over (reply_part), each text by itself, as with_texts takes
+/// them (Claude Code 2.1.332 puts its own note of the tools the helper used in a part before the
+/// helper's reply). The line quoted further down in a reply is none. handed_off reads a result
+/// the same way, so the main chat is told of every handoff whose notes this sees.
 fn handoff_reply(resp: &Json) -> bool {
-    let begins = |text: &str| text.lines().map(str::trim).find(|l| !l.is_empty()).is_some_and(|l| l.starts_with(HANDOFF_LINE));
+    let begins = |text: &str| reply_part(text).lines().map(str::trim).find(|l| !l.is_empty()).is_some_and(|l| l.starts_with(HANDOFF_LINE));
     match resp {
         Json::Str(s) => begins(s),
         _ => match resp.get("content") {
@@ -826,6 +830,28 @@ fn handoff_reply(resp: &Json) -> bool {
             Some(c) => c.str().is_some_and(begins),
             None => false,
         },
+    }
+}
+
+/// A text of a helper's result from where the helper's own words begin: past the blocks of
+/// Claude Code's own that stand at its start, each `<NAME ...>` up to its `</NAME ...>`, NAME two
+/// words or more of a to z joined by hyphens (as `<tools-used-before-summary>`, the note of the
+/// tools a helper used, which 2.1.332 puts in a part of its own before the reply, and
+/// `<system-reminder>`, with an id too), and the white space between them. A block that is not
+/// closed, or a tag of another form (as a helper's own `<result>`), ends the passing over.
+fn reply_part(text: &str) -> &str {
+    let mut rest = text;
+    loop {
+        let Some(after) = rest.trim_start().strip_prefix('<') else { return rest };
+        let name = &after[..after.find(|c: char| !(c.is_ascii_lowercase() || c == '-')).unwrap_or(after.len())];
+        let own = name.split('-').count() >= 2 && name.split('-').all(|w| !w.is_empty());
+        if !own || !after[name.len()..].starts_with(['>', ' ']) {
+            return rest;
+        }
+        let close = format!("</{name}");
+        let Some(at) = after.match_indices(&close).map(|(i, _)| i + close.len()).find(|&i| after[i..].starts_with(['>', ' '])) else { return rest };
+        let Some(end) = after[at..].find('>') else { return rest };
+        rest = &after[at + end + 1..];
     }
 }
 
@@ -1034,10 +1060,10 @@ fn handed_off(b: &[u8]) -> Option<String> {
     if !matches!(j.get("tool_name").and_then(Json::str), Some("Agent" | "Task")) {
         return None;
     }
-    // (a handoff only when the result starts with its line: a helper working on fewer's own text
-    // may quote it anywhere else)
-    let text = result_text(j.get("tool_response")?);
-    if !text.lines().map(str::trim).find(|l| !l.is_empty()).is_some_and(|l| l.starts_with(HANDOFF_LINE)) {
+    // (a handoff only when the helper's reply starts with its line, Claude Code's own parts before
+    // it passed over: handoff_reply. A helper working on fewer's own text may quote it anywhere
+    // else)
+    if !handoff_reply(j.get("tool_response")?) {
         return None;
     }
     let kind = j.get("tool_input").and_then(|i| i.get("subagent_type")).and_then(Json::str).filter(|k| !k.is_empty()).unwrap_or("general-purpose");
@@ -1358,6 +1384,27 @@ mod tests {
         assert_eq!(agent_done(result("Bash", "HANDOFF: not finished. echo").as_bytes()), None);
         assert_eq!(agent_done(result("Agent", "all done: 4 findings").as_bytes()), None);
         assert_eq!(agent_done(result("Agent", "Changed hook.rs: the note's first line is \\\"HANDOFF: not finished.\\\" as before").as_bytes()), None);
+        // behind Claude Code's own parts (each a block of a tag of two words or more joined by
+        // hyphens, closed, an id in it or not), in a part of their own or in the reply's text:
+        // the same note, byte for byte
+        let alone = agent_done(result("Agent", "HANDOFF: not finished. Start a fresh fewer-worker helper").as_bytes()).unwrap();
+        let used = "<tools-used-before-summary>Read, Bash</tools-used-before-summary>\\n";
+        let reminder = "<system-reminder id=\\\"0123456789abcdef\\\">\\nnote\\n</system-reminder id=\\\"0123456789abcdef\\\">\\n";
+        let parts = |a: &str, b: &str| format!(r#"{{"tool_name":"Agent","tool_input":{{"subagent_type":"fewer-worker"}},"tool_response":{{"content":[{{"type":"text","text":"{a}"}},{{"type":"text","text":"{b}"}}]}}}}"#);
+        for before in [used.to_string(), reminder.to_string(), format!("{used}\\n{reminder}")] {
+            assert_eq!(agent_done(parts(&before, "HANDOFF: not finished. Start a fresh fewer-worker helper").as_bytes()).as_deref(), Some(alone.as_str()), "{before}");
+            assert_eq!(agent_done(result("Agent", &format!("{before}HANDOFF: not finished. Start a fresh fewer-worker helper")).as_bytes()).as_deref(), Some(alone.as_str()), "{before}");
+        }
+        // (a block not closed, a tag of another form, words before the line: no handoff)
+        for text in ["<tools-used-before-summary>Read\\nHANDOFF: not finished. Start", "<result>x</result>\\nHANDOFF: not finished. Start", "<tools-used-before-summary>Read</tools-used-before-summary>\\nSee: HANDOFF: not finished."] {
+            assert_eq!(agent_done(result("Agent", text).as_bytes()), None, "{text}");
+            assert_eq!(agent_done(parts(used, text).as_bytes()), None, "{text}");
+        }
+        assert_eq!(reply_part("<tools-used-before-summary>Read</tools-used-before-summary>\n\nDONE."), "\n\nDONE.");
+        assert_eq!(reply_part("<a-b>x</a-b > <c-d e=\"1\">y</c-d e=\"1\">DONE."), "DONE.");
+        for same in ["DONE.", "<a>x</a>DONE.", "<a-b>x DONE.", "<-a>x</-a>DONE.", "<a-b>x</a-bc>DONE.", ""] {
+            assert_eq!(reply_part(same), same);
+        }
         // (agent-size leaves the main chat alone, a handoff in its result or not)
         assert_eq!(agent_size(result("Agent", "HANDOFF: not finished. Start a fresh fewer-worker helper").as_bytes()), None);
     }
@@ -1466,25 +1513,50 @@ mod tests {
         // the switch not set: a handoff gets fewer's note to the main chat, the fresh helper's
         // reply nothing, and nothing is kept
         std::fs::write(store.join("config"), "").unwrap();
-        assert!(told(done("a1", &job, &[&handoff])));
+        // (the handoff alone, after Claude Code's note of the tools used in a part of its own,
+        // and after it in the same text: the main chat told each time)
+        let behind = format!("{used}{handoff}");
+        for texts in [vec![handoff.as_str()], vec![used, handoff.as_str()], vec![behind.as_str()]] {
+            let out = done("a1", &job, &texts);
+            assert!(told(out.clone()), "{texts:?}: {out:?}");
+            // (the same bytes as fewer printed for a handoff alone, byte for byte)
+            assert_eq!(out, done("a1", &job, &[&handoff]));
+        }
         assert_eq!(done("a2", &next, &[used, reply]), None);
         assert!(!store.join(crate::remember::DIR).exists());
-        // on. A reply that is itself a handoff: the note to the main chat, and none of its notes
-        // kept (alone, or after Claude Code's note of the tools used), as before
+        // on. A reply that is itself a handoff: the note to the main chat, and its notes kept as
+        // any helper's are (alone, or after Claude Code's note of the tools used): only those of
+        // the files it read itself
         std::fs::write(store.join("config"), "remember = on\n").unwrap();
         assert!(told(done("a1", &job, &[&handoff])));
-        let _ = done("a1", &job, &[used, &handoff]);
-        assert!(kept().is_empty(), "{:?}", kept());
+        assert_eq!(kept(), [("a.py".to_string(), "RATE 1, line 1.".to_string())]);
+        assert!(told(done("a1", &job, &[used, &handoff])));
+        assert_eq!(kept(), [("a.py".to_string(), "RATE 1, line 1.".to_string())]);
         // the fresh helper's reply is no handoff, though its job holds one: nothing is said, and
         // its note of the file it read itself is kept
         assert_eq!(done("a2", &next, &[used, reply]), None);
-        assert_eq!(kept(), [("b.py".to_string(), "RATE 1, line 1.".to_string())]);
-        // with `short_report = on` alike: the fresh helper's reply goes to the main chat without
-        // its kept note, a handoff as it is
+        assert_eq!(kept(), [("a.py".to_string(), "RATE 1, line 1.".to_string()), ("b.py".to_string(), "RATE 1, line 1.".to_string())]);
+        // the next helper the same message gets: the handing-off helper's note in its job, and the
+        // fresh one's; once a.py's bytes change, a.py named as changed and its note not given
+        let given = |prompt: &str| -> String {
+            let out = json::parse(job_for(&call(prompt), Some(&store), |_, _, _| None).unwrap().as_bytes()).unwrap();
+            out.get("hookSpecificOutput").and_then(|h| h.get("updatedInput")).and_then(|i| i.get("prompt")).and_then(Json::str).unwrap().to_string()
+        };
+        let later = given("Review a.py and b.py again.");
+        assert!(later.contains(crate::remember::MARK) && later.contains("\n- a.py: RATE 1, line 1.\n") && later.contains("\n- b.py: RATE 1, line 1.\n"), "{later}");
+        std::fs::write(d.join("proj/a.py"), "RATE = 2\n").unwrap();
+        let later = given("Review a.py and b.py again.");
+        assert!(!later.contains("- a.py:") && later.contains("\n- b.py: RATE 1, line 1.\n") && later.contains("Changed since those notes, so read as the job says: a.py."), "{later}");
+        std::fs::write(d.join("proj/a.py"), "RATE = 1\n").unwrap();
+        // with `short_report = on` alone: the fresh helper's reply goes to the main chat without
+        // its kept note, a handoff as it is, and none of a handoff's notes kept (as before: none
+        // is given to a later helper without `remember = on`)
+        std::fs::remove_dir_all(store.join(crate::remember::DIR)).unwrap();
         std::fs::write(store.join("config"), "short_report = on\n").unwrap();
         let short = done("a2", &next, &[used, reply]).unwrap();
         assert!(short.contains("updatedToolOutput") && short.contains(crate::remember::SHORT_MARK) && short.contains("- a.py: RATE 1, as the note says.") && !short.contains("- b.py"), "{short}");
         assert!(told(done("a1", &job, &[&handoff])));
+        assert!(told(done("a1", &job, &[used, &handoff])));
         assert_eq!(kept(), [("b.py".to_string(), "RATE 1, line 1.".to_string())]);
         let _ = std::fs::remove_dir_all(&d);
     }

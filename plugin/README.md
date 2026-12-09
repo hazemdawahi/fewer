@@ -73,6 +73,8 @@ until the last one is done and hands them over in one message, each as its helpe
 the main chat reads its whole chat once instead of once a helper.
 With `short_report = on` in Fewer's config (off by default), a background helper's report comes
 without the notes Fewer kept on each file it read: `fewer notes KEY` prints them, word for word.
+With `remember = on` or `learn = on` (off by default), a background helper's notes or programs
+are kept as a foreground helper's are, and its report comes as its helper wrote it.
 
 ## Elephant memory for agents (on unless you turn it off)
 
