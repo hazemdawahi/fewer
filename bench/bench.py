@@ -753,7 +753,12 @@ def allowed(more=(), windows=None):
     tool's twin of each Bash rule after them, `PowerShell(git:*)` for `Bash(git:*)`: Claude Code
     there often runs the same command in its PowerShell tool, which a `-p` run would refuse (a
     reply lost, on either side). Elsewhere the list is as it always was."""
-    rules = ALLOWED + list(more)
+    return twinned(ALLOWED + list(more), windows)
+
+
+def twinned(rules, windows=None):
+    """`rules`, and on Windows the PowerShell twin of each Bash rule after them (allowed)."""
+    rules = list(rules)
     if os.name == "nt" if windows is None else windows:
         rules += ["PowerShell(" + r[len("Bash("):] for r in rules if r.startswith("Bash(")]
     return rules
@@ -2264,10 +2269,11 @@ def node_ok(major, minor):
     return [int(x) for x in v[:2] if x.isdigit()] >= [major, minor]
 
 
-def other_setup(s, work, store, args, env):
+def other_setup(s, work, store, args, env, windows=None):
     """A run with one of the other tools on its defaults, as the tool's own install sets up
     Claude Code, loaded for this run only: its flags and environment go into args and env, and
-    the tools of its own a `-p` run must be allowed (nothing can be asked) are returned."""
+    the tools of its own a `-p` run must be allowed (nothing can be asked) are returned (on
+    Windows, `windows` as in allowed, a Bash rule with its PowerShell twin, as Fewer's has)."""
     tp = tool_paths(work)
     if s == "concise":
         args += ["--settings", json.dumps({"outputStyle": "Concise"})]
@@ -2288,7 +2294,7 @@ def other_setup(s, work, store, args, env):
         # run's folder, not yours)
         env.update({"PATH": os.path.dirname(tp["rtk"]) + os.pathsep + env.get("PATH", ""), "RTK_TELEMETRY_DISABLED": "1", "RTK_SUPPRESS_HOOK_WARNING": "1",
                     "RTK_DB_PATH": os.path.join(data, "history.db"), "RTK_TEE_DIR": os.path.join(data, "tee"), "RTK_AUDIT_DIR": os.path.join(data, "audit")})
-        return ["Bash(rtk:*)"]
+        return twinned(["Bash(rtk:*)"], windows)
     elif s == "caveman":
         args += ["--plugin-dir", plugin_root(tp["caveman"], "caveman")]
     elif s == "headroom":

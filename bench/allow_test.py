@@ -2,9 +2,9 @@
 """Tests of bench.py's allowed tools (a `-p` run cannot ask): on Mac and Linux every run's rules
 are byte for byte what they were before the PowerShell twins (the Fewer setups' settings file
 and the other setups' --allowedTools); on Windows each Bash rule has its PowerShell twin, on both
-sides, `fewer` on Fewer's side. No Claude Code runs.
+sides, `fewer` on Fewer's side, `rtk` on RTK's. No Claude Code runs.
 Run: python3 bench/allow_test.py (search/tests/bench_allow_py.rs runs it with the rest)."""
-import json, os, sys, unittest
+import json, os, sys, tempfile, unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -51,6 +51,21 @@ class Allowed(unittest.TestCase):
             self.assertEqual([r[len("PowerShell("):] for r in rules if r.startswith("PowerShell(")], bash)
             self.assertEqual(len(rules), len(set(rules)))
         self.assertNotIn("PowerShell(fewer:*)", bench.alone_allow("T6", windows=True))
+
+    def test_rtk_rule_and_its_twin(self):
+        # (RTK's own rule, added after alone_allow's: as before on Mac and Linux; on Windows its
+        # PowerShell twin too, as Fewer's has, since RTK's rules tell Claude to run `rtk ...`)
+        with tempfile.TemporaryDirectory() as work:
+            md = bench.tool_paths(work)["rtk_md"]
+            os.makedirs(os.path.dirname(md))
+            with open(md, "w") as f:
+                f.write("rtk's rules\n")
+            store = os.path.join(work, "store")
+            for windows, want in ((False, ["Bash(rtk:*)"]), (True, ["Bash(rtk:*)", "PowerShell(rtk:*)"])):
+                self.assertEqual(bench.other_setup("rtk", work, store, [], dict(PATH=""), windows=windows), want)
+            self.assertEqual(bench.other_setup("rtk", work, store, [], dict(PATH="")), want if os.name == "nt" else ["Bash(rtk:*)"])
+            # (the other tools' own rules are not Bash rules: no twin, on Windows either)
+            self.assertEqual(bench.other_setup("concise", work, store, [], dict(PATH=""), windows=True), [])
 
 
 if __name__ == "__main__":
