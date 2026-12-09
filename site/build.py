@@ -65,7 +65,8 @@ def kind_row(g, kid, label, about, tasks, setup):
     ta, tm = (bench.summed(g.got, tasks, s) for s in ("claude", setup))
     if not (ca and cm and ta and tm):
         return k
-    rounds = g.of_rounds(tasks, ("claude", setup))
+    # (each task's own rounds: a job may come from folders of its own, as M2 after its fixes)
+    rounds = [r for r in g.rounds if any(r.got.get((t, "claude")) and r.got.get((t, setup)) for t in tasks)]
     each = pictures.runs_each(g, tasks, "claude")
     k.update(measured=True, ratio=cm / ca, usd_alone=usd_say(ca), usd_fewer=usd_say(cm), usd_less=pictures.pct(ca, cm), tokens_less=pictures.pct(ta, tm),
              jobs=len(tasks), runs=g.runs(tasks, ("claude", setup)), runs_each=each, rounds=[r.name for r in rounds])

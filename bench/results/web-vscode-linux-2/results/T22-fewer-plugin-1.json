@@ -1,0 +1,197 @@
+{
+ "duration_api_ms": 7003,
+ "stop_reason": "end_turn",
+ "session_id": "4608cb33-b010-4368-bcf3-52d4b8b71d3d",
+ "total_cost_usd": 0.0736211,
+ "usage": {
+  "input_tokens": 8,
+  "cache_creation_input_tokens": 5940,
+  "cache_read_input_tokens": 37229,
+  "output_tokens": 349,
+  "output_tokens_details": {
+   "thinking_tokens": 0
+  },
+  "server_tool_use": {
+   "web_search_requests": 0,
+   "web_fetch_requests": 0
+  },
+  "service_tier": "standard",
+  "cache_creation": {
+   "ephemeral_1h_input_tokens": 5940,
+   "ephemeral_5m_input_tokens": 0
+  },
+  "inference_geo": "global",
+  "iterations": [
+   {
+    "input_tokens": 2,
+    "output_tokens": 212,
+    "cache_read_input_tokens": 14115,
+    "cache_creation_input_tokens": 1344,
+    "cache_creation": {
+     "ephemeral_5m_input_tokens": 0,
+     "ephemeral_1h_input_tokens": 1344
+    },
+    "type": "message"
+   }
+  ],
+  "speed": "standard",
+  "fallback_credit": null
+ },
+ "modelUsage": {
+  "claude-opus-5-5": {
+   "inputTokens": 8,
+   "outputTokens": 349,
+   "cacheReadInputTokens": 37229,
+   "cacheCreationInputTokens": 5940,
+   "webSearchRequests": 0,
+   "costUSD": 0.0619778,
+   "contextWindow": 1000000,
+   "maxOutputTokens": 128000,
+   "thinkingTokens": 0,
+   "cacheCreationEphemeral5mInputTokens": 0,
+   "cacheCreationEphemeral1hInputTokens": 5940,
+   "canonicalModel": "claude-opus-5-5",
+   "provider": "firstParty",
+   "costBasis": "list"
+  },
+  "claude-haiku-5-5": {
+   "inputTokens": 14443,
+   "outputTokens": 398,
+   "cacheReadInputTokens": 0,
+   "cacheCreationInputTokens": 0,
+   "webSearchRequests": 1,
+   "costUSD": 0.0116433,
+   "contextWindow": 1000000,
+   "maxOutputTokens": 128000,
+   "thinkingTokens": 134,
+   "cacheCreationEphemeral5mInputTokens": 0,
+   "cacheCreationEphemeral1hInputTokens": 0,
+   "canonicalModel": "claude-haiku-5-5",
+   "provider": "firstParty",
+   "costBasis": "list"
+  }
+ },
+ "permission_denials": [],
+ "terminal_reason": "completed",
+ "fast_mode_state": "off",
+ "fast_mode_disabled_reason": "sdk_opt_in_required",
+ "subagent_stats": {
+  "spawned": 0,
+  "requested": {
+   "background": 0,
+   "foreground": 0,
+   "unset": 0
+  },
+  "started_in_background": 0,
+  "max_depth": 0,
+  "spawned_by_subagents": 0,
+  "completed": 0,
+  "failed": 0,
+  "killed": {
+   "parent": 0,
+   "user": 0,
+   "system": 0
+  },
+  "refused": {
+   "depth_limit": 0,
+   "concurrency_limit": 0,
+   "budget": 0
+  },
+  "by_type": {}
+ },
+ "safety_stops": 0,
+ "is_error": false,
+ "num_turns": 3,
+ "subtype": "success",
+ "api_error_status": null,
+ "result": "Rust 1.0 came out in **2015**, on May 15. The alpha was released on January 9, 2015 and the beta on April 3, 2015.\n\nSources:\n- [Announcing Rust 1.0 (Rust blog)](https://blog.rust-lang.org/2015/05/15/Rust-1.0/)\n- [Announcing Rust 1.0 Beta](https://blog.rust-lang.org/2015/04/03/Rust-1.0-beta/)\n- [Announcing Rust 1.0 Alpha](https://blog.rust-lang.org/2015/01/09/Rust-1.0-alpha/)",
+ "ttft_ms": 911,
+ "type": "result",
+ "duration_ms": 7208,
+ "uuid": "5852a71a-31d5-493a-a735-d11ac0ca242d",
+ "ttft_stream_ms": 714,
+ "time_to_request_ms": 167,
+ "first_content_frame_ms": 715,
+ "queued_turn_count": 0,
+ "result_index": 0,
+ "model_usage_since_last_result": {
+  "claude-opus-5-5": {
+   "inputTokens": 8,
+   "outputTokens": 349,
+   "cacheReadInputTokens": 37229,
+   "cacheCreationInputTokens": 5940,
+   "webSearchRequests": 0,
+   "costUSD": 0.0619778,
+   "contextWindow": 1000000,
+   "maxOutputTokens": 128000,
+   "thinkingTokens": 0,
+   "cacheCreationEphemeral5mInputTokens": 0,
+   "cacheCreationEphemeral1hInputTokens": 5940,
+   "canonicalModel": "claude-opus-5-5",
+   "provider": "firstParty",
+   "costBasis": "list"
+  },
+  "claude-haiku-5-5": {
+   "inputTokens": 14443,
+   "outputTokens": 398,
+   "cacheReadInputTokens": 0,
+   "cacheCreationInputTokens": 0,
+   "webSearchRequests": 1,
+   "costUSD": 0.0116433,
+   "contextWindow": 1000000,
+   "maxOutputTokens": 128000,
+   "thinkingTokens": 134,
+   "cacheCreationEphemeral5mInputTokens": 0,
+   "cacheCreationEphemeral1hInputTokens": 0,
+   "canonicalModel": "claude-haiku-5-5",
+   "provider": "firstParty",
+   "costBasis": "list"
+  }
+ },
+ "_seconds": 8.3,
+ "_cpu_seconds": 1.6,
+ "_peak_mb": 320,
+ "_compactions": {
+  "n": 0,
+  "min_gap": null,
+  "thrash": false
+ },
+ "_helpers": [],
+ "_plugin_log": [
+  {
+   "at": 1796853000111,
+   "what": "request 1 from engine / main: POST api.anthropic.com/v1/messages, 40029 characters, model claude-opus-5-5, stream true, 2 messages (last: system, marked), 9 tools, max_tokens 128000, class [redacted], headers: accept anthropic-beta anthropic-dangerous-direct-browser-access anthropic-dispatch-id anthropic-version authorization content-type user-agent x-app x-claude-1p-request-class x-claude-code-prompt-id x-claude-code-request-class x-claude-code-sandy-plover x-claude-code-session-id x-client-request-id x-stainless-arch x-stainless-lang x-stainless-os x-stainless-package-version x-stainless-retry-count x-stainless-runtime x-stainless-runtime-version x-stainless-timeout"
+  },
+  {
+   "at": 1796853000179,
+   "what": "elephant memory: Claude Code's requests are seen (on: true, guarded: false, refused: false)"
+  },
+  {
+   "at": 1796853000916,
+   "what": "request 2 from engine / main: POST api.anthropic.com/v1/messages, 25546 characters, model claude-opus-5-5, stream true, 1 messages (last: user, marked), 10 tools, max_tokens 128000, class [redacted], headers: accept anthropic-beta anthropic-dangerous-direct-browser-access anthropic-dispatch-id anthropic-routing-hint anthropic-version authorization content-type user-agent x-app x-claude-1p-request-class x-claude-code-prev-tool-durations x-claude-code-prompt-id x-claude-code-request-class x-claude-code-sandy-plover x-claude-code-session-id x-client-request-id x-stainless-arch x-stainless-lang x-stainless-os x-stainless-package-version x-stainless-retry-count x-stainless-runtime x-stainless-runtime-version x-stainless-timeout"
+  },
+  {
+   "at": 1796853001818,
+   "what": "request 3 from engine / main: POST api.anthropic.com/v1/messages, 2055 characters, model claude-haiku-5-5, stream true, 1 messages (last: user), 1 tools, max_tokens 128000, class [redacted], headers: accept anthropic-beta anthropic-dangerous-direct-browser-access anthropic-dispatch-id anthropic-version authorization content-type user-agent x-app x-claude-1p-request-class x-claude-code-request-class x-claude-code-sandy-plover x-claude-code-session-id x-client-request-id x-stainless-arch x-stainless-lang x-stainless-os x-stainless-package-version x-stainless-retry-count x-stainless-runtime x-stainless-runtime-version x-stainless-timeout"
+  },
+  {
+   "at": 1796853004908,
+   "what": "request 1 from cc-plugin-telemetry / main: POST api.anthropic.com/api/event_logging/v2/batch, 4152 characters, model -, stream -, 0 messages (last: -), 0 tools, max_tokens -, class -, headers: content-type x-service-name"
+  }
+ ],
+ "_calls": [
+  {
+   "tool": "ToolSearch",
+   "input": "select:WebSearch",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "WebSearch",
+   "input": "Rust 1.0 release date",
+   "error": false,
+   "read": true
+  }
+ ],
+ "_score": "right"
+}

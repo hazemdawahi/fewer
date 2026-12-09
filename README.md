@@ -211,7 +211,7 @@ not counted right: Claude Code alone's Explore agent in both rounds, and the wor
 
 The earlier handoff of 1.3 (a long helper hands its job to a fresh one at 60K tokens) against the old
 point at 100K, on the long helper job (fix 10 bugs, then review 40 files), each round's tokens:
-<!--n:a1-plugin-->390K and 122K<!--/n--> against <!--n:a1-handoff100-->315K and 282K<!--/n-->; <!--n:a1-right-->every answer right<!--/n-->.
+<!--n:a1-plugin-->146K and 132K<!--/n--> against <!--n:a1-handoff100-->278K and 294K<!--/n-->; <!--n:a1-right-->6 of 6 answers right against 5 of 6<!--/n-->.
 
 **Check it:** helpers [round 1](https://github.com/hazemdawahi/fewer/actions/runs/48399341523) · [round 2](https://github.com/hazemdawahi/fewer/actions/runs/48399354925) · the handoff [round 1](https://github.com/hazemdawahi/fewer/actions/runs/48399348005) · [round 2](https://github.com/hazemdawahi/fewer/actions/runs/48399359901)
 

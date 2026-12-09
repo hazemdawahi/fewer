@@ -181,8 +181,6 @@
   "model": "Opus 5.5",
   "results_url": "https://github.com/hazemdawahi/fewer/tree/main/bench/results",
   "rounds": [
-   "handoff-linux-1",
-   "handoff-linux-2",
    "helpers-linux-1",
    "helpers-linux-2",
    "main-linux-1",
@@ -190,7 +188,7 @@
    "main-windows-1",
    "main-windows-2"
   ],
-  "runs": 344,
+  "runs": 340,
   "systems": [
    "Linux",
    "Windows"

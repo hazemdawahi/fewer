@@ -1,0 +1,225 @@
+{
+ "duration_api_ms": 24256,
+ "stop_reason": "end_turn",
+ "session_id": "54c13998-21c8-4a98-9172-0cea170c9fd7",
+ "total_cost_usd": 0.0711609,
+ "usage": {
+  "input_tokens": 16,
+  "cache_creation_input_tokens": 1765,
+  "cache_read_input_tokens": 100776,
+  "output_tokens": 1159,
+  "output_tokens_details": {
+   "thinking_tokens": 208
+  },
+  "server_tool_use": {
+   "web_search_requests": 0,
+   "web_fetch_requests": 0
+  },
+  "service_tier": "standard",
+  "cache_creation": {
+   "ephemeral_1h_input_tokens": 1765,
+   "ephemeral_5m_input_tokens": 0
+  },
+  "inference_geo": "global",
+  "iterations": [
+   {
+    "input_tokens": 2,
+    "output_tokens": 97,
+    "cache_read_input_tokens": 15364,
+    "cache_creation_input_tokens": 365,
+    "cache_creation": {
+     "ephemeral_5m_input_tokens": 0,
+     "ephemeral_1h_input_tokens": 365
+    },
+    "type": "message"
+   }
+  ],
+  "speed": "standard",
+  "fallback_credit": null
+ },
+ "modelUsage": {
+  "claude-opus-5-5": {
+   "inputTokens": 16,
+   "outputTokens": 1159,
+   "cacheReadInputTokens": 100776,
+   "cacheCreationInputTokens": 1765,
+   "webSearchRequests": 0,
+   "costUSD": 0.0575192,
+   "contextWindow": 1000000,
+   "maxOutputTokens": 128000,
+   "thinkingTokens": 208,
+   "cacheCreationEphemeral5mInputTokens": 0,
+   "cacheCreationEphemeral1hInputTokens": 1765,
+   "canonicalModel": "claude-opus-5-5",
+   "provider": "firstParty",
+   "costBasis": "list"
+  },
+  "claude-haiku-5-5": {
+   "inputTokens": 124997,
+   "outputTokens": 2284,
+   "cacheReadInputTokens": 0,
+   "cacheCreationInputTokens": 0,
+   "webSearchRequests": 0,
+   "costUSD": 0.0136417,
+   "contextWindow": 1000000,
+   "maxOutputTokens": 128000,
+   "thinkingTokens": 1749,
+   "cacheCreationEphemeral5mInputTokens": 0,
+   "cacheCreationEphemeral1hInputTokens": 0,
+   "canonicalModel": "claude-haiku-5-5",
+   "provider": "firstParty",
+   "costBasis": "list"
+  }
+ },
+ "permission_denials": [],
+ "terminal_reason": "completed",
+ "fast_mode_state": "off",
+ "fast_mode_disabled_reason": "sdk_opt_in_required",
+ "subagent_stats": {
+  "spawned": 0,
+  "requested": {
+   "background": 0,
+   "foreground": 0,
+   "unset": 0
+  },
+  "started_in_background": 0,
+  "max_depth": 0,
+  "spawned_by_subagents": 0,
+  "completed": 0,
+  "failed": 0,
+  "killed": {
+   "parent": 0,
+   "user": 0,
+   "system": 0
+  },
+  "refused": {
+   "depth_limit": 0,
+   "concurrency_limit": 0,
+   "budget": 0
+  },
+  "by_type": {}
+ },
+ "safety_stops": 0,
+ "is_error": false,
+ "num_turns": 7,
+ "subtype": "success",
+ "api_error_status": null,
+ "result": "RFC 9110 gives these two codes:\n\n- **416 Range Not Satisfiable** (Section 15.5.17)\n- **421 Misdirected Request** (Section 15.5.20)\n\nI confirmed both section headings in the plain-text version of the RFC (rfc9110.txt).",
+ "ttft_ms": 913,
+ "type": "result",
+ "duration_ms": 25030,
+ "uuid": "8d1cec14-3124-42db-b15f-56ce6cc57186",
+ "ttft_stream_ms": 723,
+ "time_to_request_ms": 197,
+ "first_content_frame_ms": 724,
+ "queued_turn_count": 0,
+ "result_index": 0,
+ "model_usage_since_last_result": {
+  "claude-opus-5-5": {
+   "inputTokens": 16,
+   "outputTokens": 1159,
+   "cacheReadInputTokens": 100776,
+   "cacheCreationInputTokens": 1765,
+   "webSearchRequests": 0,
+   "costUSD": 0.0575192,
+   "contextWindow": 1000000,
+   "maxOutputTokens": 128000,
+   "thinkingTokens": 208,
+   "cacheCreationEphemeral5mInputTokens": 0,
+   "cacheCreationEphemeral1hInputTokens": 1765,
+   "canonicalModel": "claude-opus-5-5",
+   "provider": "firstParty",
+   "costBasis": "list"
+  },
+  "claude-haiku-5-5": {
+   "inputTokens": 124997,
+   "outputTokens": 2284,
+   "cacheReadInputTokens": 0,
+   "cacheCreationInputTokens": 0,
+   "webSearchRequests": 0,
+   "costUSD": 0.0136417,
+   "contextWindow": 1000000,
+   "maxOutputTokens": 128000,
+   "thinkingTokens": 1749,
+   "cacheCreationEphemeral5mInputTokens": 0,
+   "cacheCreationEphemeral1hInputTokens": 0,
+   "canonicalModel": "claude-haiku-5-5",
+   "provider": "firstParty",
+   "costBasis": "list"
+  }
+ },
+ "_seconds": 26.0,
+ "_cpu_seconds": 3.0,
+ "_peak_mb": 324,
+ "_compactions": {
+  "n": 0,
+  "min_gap": null,
+  "thrash": false
+ },
+ "_helpers": [],
+ "_plugin_log": [
+  {
+   "at": 1796852988275,
+   "what": "request 1 from engine / main: POST api.anthropic.com/v1/messages, 39629 characters, model claude-opus-5-5, stream true, 2 messages (last: system, marked), 9 tools, max_tokens 128000, class [redacted], headers: accept anthropic-beta anthropic-dangerous-direct-browser-access anthropic-dispatch-id anthropic-version authorization content-type user-agent x-app x-claude-1p-request-class x-claude-code-prompt-id x-claude-code-request-class x-claude-code-sandy-plover x-claude-code-session-id x-client-request-id x-stainless-arch x-stainless-lang x-stainless-os x-stainless-package-version x-stainless-retry-count x-stainless-runtime x-stainless-runtime-version x-stainless-timeout"
+  },
+  {
+   "at": 1796852988315,
+   "what": "elephant memory: Claude Code's requests are seen (on: true, guarded: false, refused: false)"
+  },
+  {
+   "at": 1796852989057,
+   "what": "request 2 from engine / main: POST api.anthropic.com/v1/messages, 25466 characters, model claude-opus-5-5, stream true, 1 messages (last: user, marked), 10 tools, max_tokens 128000, class [redacted], headers: accept anthropic-beta anthropic-dangerous-direct-browser-access anthropic-dispatch-id anthropic-routing-hint anthropic-version authorization content-type user-agent x-app x-claude-1p-request-class x-claude-code-prev-tool-durations x-claude-code-prompt-id x-claude-code-request-class x-claude-code-sandy-plover x-claude-code-session-id x-client-request-id x-stainless-arch x-stainless-lang x-stainless-os x-stainless-package-version x-stainless-retry-count x-stainless-runtime x-stainless-runtime-version x-stainless-timeout"
+  },
+  {
+   "at": 1796852990776,
+   "what": "request 3 from engine / main: POST api.anthropic.com/v1/messages, 104135 characters, model claude-haiku-5-5, stream true, 1 messages (last: user), 0 tools, max_tokens 128000, class [redacted], headers: accept anthropic-beta anthropic-dangerous-direct-browser-access anthropic-dispatch-id anthropic-version authorization content-type user-agent x-app x-claude-1p-request-class x-claude-code-request-class x-claude-code-sandy-plover x-claude-code-session-id x-client-request-id x-stainless-arch x-stainless-lang x-stainless-os x-stainless-package-version x-stainless-retry-count x-stainless-runtime x-stainless-runtime-version x-stainless-timeout"
+  },
+  {
+   "at": 1796852993031,
+   "what": "request 1 from cc-plugin-telemetry / main: POST api.anthropic.com/api/event_logging/v2/batch, 4152 characters, model -, stream -, 0 messages (last: -), 0 tools, max_tokens -, class -, headers: content-type x-service-name"
+  },
+  {
+   "at": 1796853010686,
+   "what": "request 10 from engine / main: POST api.anthropic.com/v1/messages, 104875 characters, model claude-haiku-5-5, stream true, 1 messages (last: user), 0 tools, max_tokens 128000, class [redacted], headers: accept anthropic-beta anthropic-dangerous-direct-browser-access anthropic-dispatch-id anthropic-version authorization content-type user-agent x-app x-claude-1p-request-class x-claude-code-request-class x-claude-code-sandy-plover x-claude-code-session-id x-client-request-id x-stainless-arch x-stainless-lang x-stainless-os x-stainless-package-version x-stainless-retry-count x-stainless-runtime x-stainless-runtime-version x-stainless-timeout"
+  }
+ ],
+ "_calls": [
+  {
+   "tool": "ToolSearch",
+   "input": "select:WebFetch",
+   "error": false,
+   "read": false
+  },
+  {
+   "tool": "WebFetch",
+   "input": "https://www.rfc-editor.org/rfc/rfc9110",
+   "error": false,
+   "read": true
+  },
+  {
+   "tool": "WebFetch",
+   "input": "https://www.rfc-editor.org/rfc/rfc9110",
+   "error": false,
+   "read": true
+  },
+  {
+   "tool": "WebFetch",
+   "input": "https://www.rfc-editor.org/rfc/rfc9110",
+   "error": false,
+   "read": true
+  },
+  {
+   "tool": "WebFetch",
+   "input": "https://www.rfc-editor.org/rfc/rfc9110",
+   "error": false,
+   "read": true
+  },
+  {
+   "tool": "WebFetch",
+   "input": "https://www.rfc-editor.org/rfc/rfc9110.txt",
+   "error": false,
+   "read": true
+  }
+ ],
+ "_score": "right"
+}
