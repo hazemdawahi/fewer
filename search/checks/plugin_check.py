@@ -33,10 +33,11 @@ stand-in on PATH, which prints a stand-in install script (or fails as curl does 
   lists it at the next reply's end);
 - the fresh chat while work runs (1.3, the default: no `busy` line), in such a session: a reply
   read 90,000 tokens while a command and a helper started in the background run; the next message
-  goes to a fresh chat holding nothing of the chat before, told of both; its first request read
-  120,000 tokens, so the next message typed there stays; the command's end comes into it; then the
-  next message goes to a second fresh chat told of the helper alone, whose report comes into that
-  one; the plugin's log has each fresh chat's sizes;
+  stays in the chat while the helper runs, and its report comes into that chat; then the next
+  message goes to a fresh chat holding nothing of the chat before, told of the command; its first
+  request read 120,000 tokens, so the messages typed there stay until a reply there read 150,000
+  (one answered at 125,000 stays too); the command's end comes into it; then the next message goes
+  to a second fresh chat, told of nothing; the plugin's log has the first fresh chat's sizes;
 - the small chat while work runs (1.3), in such a session with `busy = compact`: a reply that read
   160,000 tokens started a command in the background, and right after it the plugin's /compact
   compacts the chat (Claude Code's own summary, the made-up API's); the command goes on, its
@@ -827,7 +828,10 @@ while len(notices()) < 1 and time.time() < end:
     c.wait(lambda j: j.get("type") == "result", 1)
 calm(c)
 ok(len(notices()) == 1, "fresh chats after background work: the command ended and Claude Code's notification says so in the chat: %r" % sorted(notices()))
-moved = ask(c, "PLUGIN-CHECK-AUTO MOVE-ONE SIZE=90000: now review the parser module", "MOVE-ONE")
+# (each message that goes to a fresh chat says SIZE=20000, so the fresh chat starts small as a real
+# one does: one whose first request read 80,000 stays until it has grown 30,000, one fresh chat
+# after another, none)
+moved = ask(c, "PLUGIN-CHECK-AUTO MOVE-ONE SIZE=20000: now review the parser module", "MOVE-ONE")
 turns = calm(c)
 ok(moved is False, "fresh chats after background work: once it has ended, the next message goes to a fresh chat (the chat before came with it: %r)" % moved)
 # the same, the command ending while Claude still works (its notification into the running turn)
@@ -836,7 +840,7 @@ end = time.time() + 90
 while len(notices()) < 2 and time.time() < end:
     c.wait(lambda j: j.get("type") == "result", 1)
 turns = calm(c) - turns
-moved = ask(c, "PLUGIN-CHECK-AUTO MOVE-TWO SIZE=90000: now review the lexer module", "MOVE-TWO")
+moved = ask(c, "PLUGIN-CHECK-AUTO MOVE-TWO SIZE=20000: now review the lexer module", "MOVE-TWO")
 calm(c)
 ok(len(notices()) == 2 and moved is False, "fresh chats after background work: a command that ended while Claude worked (%d turn(s) ended meanwhile): the next message goes to a fresh chat (the chat before came with it: %r; ended: %r)" % (turns, moved, sorted(notices())))
 # a monitor stopped at its time limit: no notification comes into the chat (Claude Code's own
@@ -869,12 +873,14 @@ ok(code == 0 and not bad, "fresh chats after background work: the session ended 
 # ---------------------------------------------------------------------------- the fresh chat while work runs
 # (1.3, the default: no `busy` line; the session as the VS Code extension runs it) A reply read
 # 90,000 tokens while a command and a helper the chat started in the background still run: the
-# next message goes to a fresh chat, whose first request holds nothing of the chat before and the
-# plugin's lines naming both. That request read 120,000 tokens (as a long carry-over would), so the
-# next message typed there stays (one fresh chat after another, none). The command's end comes into
-# the fresh chat; then, that message answered with a reply of 90,000 tokens, the next goes to a
-# second fresh chat, told of the helper alone (Claude Code still lists it there, and the plugin
-# still counts it), and the helper's report comes into that one
+# next message stays in the chat while the helper runs (its job is in this chat alone), and the
+# helper's report comes into it. Then the next message goes to a fresh chat, whose first request
+# holds nothing of the chat before and the plugin's lines naming the command. That request read
+# 120,000 tokens (as a long carry-over would), so the messages typed there stay until the chat has
+# grown 30,000 past it (one fresh chat after another, none): one sent at 120,000 and one at 125,000
+# (that one went to a fresh chat before this guard grew); the command's end comes into the fresh
+# chat between them. Once a reply there read 150,000, the next goes to a second fresh chat, told of
+# nothing (nothing runs)
 fresh_store = os.path.join(WORK, "fresh-store")
 write_line(fresh_store, SAVED)
 with open(os.path.join(fresh_store, "config"), "w") as f:
@@ -916,10 +922,26 @@ first = len(REQS)
 started = [c.prompt("%s BG-COMMAND GATE=gate-fresh-c SIZE=50000: start the command" % FRESH_OLD, "turn.complete"),
            c.prompt("%s FRESH-AGENT SIZE=90000: start the helper" % FRESH_OLD, "turn.complete")]
 calm(c)
+kept = sent(c, "PLUGIN-CHECK-FRESH HELPER-STAYS SIZE=90000: now say what the helper is doing please", "HELPER-STAYS")
+ok(started == ["success", "success"] and kept and FRESH_OLD in kept and not notices(first),
+   "the fresh chat while work runs (the default): from 90K a reply, with a command and a helper running, the next message stays in the chat while the helper runs: %r %r %r" % (started, FRESH_OLD in kept, sorted(notices(first))))
+# the helper ends: its report comes into the chat it was started in
+mark = len(REQS)
+with open(os.path.join(WORK, "gate-fresh-h"), "w"):
+    pass
+end = time.time() + 90
+reports = []
+while not reports and time.time() < end:
+    c.wait(lambda j: j.get("type") == "result", 1)
+    reports = [json.dumps(r.get("messages")) for r in REQS[mark:] if r.get("tools") and "FRESH-HELPER-REPORT" in json.dumps(user_texts(r))]
+calm(c)
+ok(reports and FRESH_OLD in reports[0] and "HELPER-STAYS" in reports[0], "the fresh chat while work runs: the helper's report came into the chat it was started in: %r" % ([(FRESH_OLD in t, "HELPER-STAYS" in t) for t in reports],))
+# (the ends so far: the helper's alone; the command still runs)
+helper_ended = notices(first)
 moved = sent(c, "PLUGIN-CHECK-FRESH MOVE-FRESH SIZE=120000: now tell me about the parser module please", "MOVE-FRESH")
-ok(started == ["success", "success"] and moved and FRESH_OLD not in moved and told(moved) == ["shell", "subagent"] and not notices(first),
-   "the fresh chat while work runs (the default): from 90K a reply, with a command and a helper running, the next message goes to a fresh chat that holds nothing of the chat before and is told of both: %r %r %r" % (started, told(moved), sorted(notices(first))))
-stayed = sent(c, "PLUGIN-CHECK-FRESH STAY-FRESH SIZE=90000: say what the parser module does", "STAY-FRESH")
+ok(moved and FRESH_OLD not in moved and "HELPER-STAYS" not in moved and told(moved) == ["shell"] and len(helper_ended) == 1 and notices(first) == helper_ended,
+   "the fresh chat while work runs: the helper's report in, the command still running, the next message goes to a fresh chat that holds nothing of the chat before and is told of the command: %r %r" % (told(moved), sorted(notices(first))))
+stayed = sent(c, "PLUGIN-CHECK-FRESH STAY-FRESH SIZE=125000: say what the parser module does", "STAY-FRESH")
 ok("MOVE-FRESH" in stayed, "the fresh chat while work runs: its first request read 120K, and the next message typed there stays in it (one fresh chat after another, none): %r" % ("MOVE-FRESH" in stayed,))
 # the command ends: its notification comes into the fresh chat
 mark = len(REQS)
@@ -931,25 +953,17 @@ while not notices(mark) and time.time() < end:
 calm(c)
 ended = [json.dumps(r.get("messages")) for r in REQS[mark:] if "<task-notification>" in json.dumps(user_texts(r)[-1:]) and "FRESH-HELPER-JOB" not in json.dumps(user_texts(r)[:1])]
 ok(len(notices(mark)) == 1 and ended and "MOVE-FRESH" in ended[0] and FRESH_OLD not in ended[0], "the fresh chat while work runs: the command's end came into the fresh chat: %r %r" % (sorted(notices(mark)), [("MOVE-FRESH" in t, FRESH_OLD in t) for t in ended]))
-# the helper still runs: the next message, after a reply of 90K, goes to a second fresh chat told of it alone
+# answered at 125K, under 30K past its first request: the next message typed there stays too
+grown = sent(c, "PLUGIN-CHECK-FRESH GROW-FRESH SIZE=150000: say what the lexer module does", "GROW-FRESH")
+ok("MOVE-FRESH" in grown, "the fresh chat while work runs: answered at 125K, under 30K past its first request of 120K, the next message typed there stays in it too: %r" % ("MOVE-FRESH" in grown,))
+# that one answered at 150K: the next message goes to a second fresh chat, told of nothing
 again = sent(c, "PLUGIN-CHECK-FRESH AGAIN-FRESH SIZE=20000: now look at the lexer module please", "AGAIN-FRESH")
-ok(again and "MOVE-FRESH" not in again and FRESH_OLD not in again and told(again) == ["subagent"], "the fresh chat while work runs: with the helper still running, the next message goes to a second fresh chat, told of the helper alone: %r" % (told(again),))
-# the helper ends: its report comes into the second fresh chat
-mark = len(REQS)
-with open(os.path.join(WORK, "gate-fresh-h"), "w"):
-    pass
-end = time.time() + 90
-reports = []
-while not reports and time.time() < end:
-    c.wait(lambda j: j.get("type") == "result", 1)
-    reports = [json.dumps(r.get("messages")) for r in REQS[mark:] if r.get("tools") and "FRESH-HELPER-REPORT" in json.dumps(user_texts(r))]
-calm(c)
-ok(reports and "AGAIN-FRESH" in reports[0] and "MOVE-FRESH" not in reports[0] and FRESH_OLD not in reports[0], "the fresh chat while work runs: the helper's report came into the second fresh chat: %r" % ([("AGAIN-FRESH" in t, "MOVE-FRESH" in t) for t in reports],))
+ok(again and "MOVE-FRESH" not in again and FRESH_OLD not in again and told(again) is None, "the fresh chat while work runs: once a reply there read 150K, 30K past its first request, the next message goes to a second fresh chat, told of nothing as nothing runs: %r" % (told(again),))
 try:
     log = [n.get("what") for n in json.load(open(os.path.join(fresh_store, "plugin-log.json"))) if n.get("what", "").startswith("busy ")]
 except (OSError, ValueError):
     log = []
-ok(log == ["busy fresh: 90000 tokens a reply before, 120000 after", "busy fresh: 90000 tokens a reply before, 20000 after"], "the fresh chat while work runs: the plugin's log has each fresh chat's sizes before and after: %r" % log)
+ok(log == ["busy fresh: 90000 tokens a reply before, 120000 after"], "the fresh chat while work runs: the plugin's log has the fresh chat's sizes before and after: %r" % log)
 with open(os.path.join(WORK, "fresh-requests.jsonl"), "w") as f:
     for i, req in enumerate(REQS[first:]):
         f.write(json.dumps(dict(request=first + i, agent=bool(user_texts(req)) and "FRESH-HELPER-JOB" in user_texts(req)[0], messages=req.get("messages"))) + "\n")

@@ -56,20 +56,24 @@ search tools find anything in it.
 It leaves in the chat: a short reply (under 4 words, such as "yes", which answers the last
 reply), a slash command, a message with a picture or an `@file`, and a message sent while Claude
 is working. A fresh chat whose very first request was already that long (a long carry-over, many
-tools) is not made fresh again before your next message there has been answered. If the message
+tools) is not made fresh again until it has grown 30,000 tokens past that first request, with or
+without work running (before 1.3, each message there went to another fresh chat). If the message
 cannot be sent again, it goes back into the prompt box. `fewer autoclear off` turns it off; with
-Fewer off it does nothing.
+Fewer off it does nothing; either counts from your next message, as a `busy` line you add does.
 
 ### While work runs in the background
 
 <!-- For the lead (measured: 64% fewer tokens on the benchmark's way-of-working job, against 42% before). -->
-Your next message goes to a fresh chat at 80,000 tokens also while a command, a monitor, a
-workflow or a helper you started still runs. The work goes on, and its results come into the
-fresh chat, which the plugin tells of each task still running, with its id and what it was
-started for, so Claude can still read or stop it. If the plugin cannot name a task to the fresh
-chat (work started with no task named), the message stays in the chat until that work has ended.
-It hears every end: Claude Code's notice, a stop, and the ends no notice tells (a monitor at its
-time limit), from Claude Code's own list of the work still running at the end of each reply.
+Your next message goes to a fresh chat at 80,000 tokens also while a command or a workflow you
+started still runs. The work goes on, and its results come into the fresh chat, which the plugin
+tells of each task still running, with its id and what it was started for, so Claude can still
+read or stop it. The message stays in the chat, until that work has ended, while a helper runs
+(its job is in this chat alone) or a monitor (it ends at its time limit with no notice), and
+while work runs that was started with no task named. It also stays while Claude Code's list of
+the work still running, at the end of the last reply, does not name each task: before the first
+reply's end, or for a task started after it; the next reply's end lists it. It hears every end:
+Claude Code's notice, a stop, and the ends no notice tells (a monitor at its time limit), from
+Claude Code's own list of the work still running at the end of each reply.
 
 To keep every message in the chat while work runs, add `busy = off` to Fewer's config (`config`
 in Fewer's folder): then the next message goes to a fresh chat once the last of the work has ended
@@ -81,7 +85,8 @@ Other lines:
   The work goes on, its notices come into the compacted chat, and Claude is told what still runs
   (Claude Code names the commands, monitors and helpers; the plugin adds each workflow). The next
   one waits until the chat has grown past that size again.
-- `busy = fresh`: the fresh chat while work runs, from 150,000 tokens.
+- `busy = fresh`: the fresh chat while any work runs, helpers and monitors too, from 150,000
+  tokens.
 
 `busy_at = 200000` sets the size for any of them (a whole number from 50,000 to 900,000).
 

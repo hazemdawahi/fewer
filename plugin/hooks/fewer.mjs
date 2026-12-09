@@ -30,31 +30,38 @@
 // or # line, a message with a picture or an @file (a mod's message carries neither), one typed
 // while Claude works, and, while work the chat started in the background still runs (a command, a
 // monitor, a workflow or a helper; a /clear does not stop it, as probed on 2.1.332), a message
-// whose fresh chat could not be told of each piece of it, and with `busy = off` every message
-// (its results would come into a chat that knows nothing of it: the small chat while work runs,
-// below). Once the last of it has ended and its result is in the chat, the next message goes to a
-// fresh chat as any other (1.3: before, a chat that had once started work in the background was
-// never cleared, and a long one re-read itself whole at every reply for good). Fewer off:
-// nothing. The work's end is heard from its notification (completed, failed, killed or
-// stopped), from TaskStop's result, and, for the ends
+// whose fresh chat could not be told of each piece of it or could not carry it (a helper, a
+// monitor), and with `busy = off` every message (its results would come into a chat that knows
+// nothing of it: the small chat while work runs, below). Once the last of it has ended and its
+// result is in the chat, the next message goes to a fresh chat as any other (1.3: before, a chat
+// that had once started work in the background was never cleared, and a long one re-read itself
+// whole at every reply for good). Fewer off: nothing. The work's end is heard from its
+// notification (completed, failed, killed or stopped), from TaskStop's result, and, for the ends
 // no notification tells (a monitor at its time limit, a task stopped by the person), from Claude
 // Code's own list of the work in flight at each end of a reply (the Stop event's background_tasks:
 // a task it no longer lists has ended). Probed on 2.1.332, stream-json and a terminal alike.
 //
-// One fresh chat after another, none (the same rule whether work runs or not): a chat Fewer made
-// fresh whose first request already read the point (what it carried over and read ahead, a long
-// tool list) is made fresh again only once a message typed in it after the one carried over has
-// been answered, and that reply read the point. One that grew past the point by its own first
-// reply goes on as any other, and so does one whose first request Claude Code gave no figure of.
+// One fresh chat after another, none (the same rule whether work runs or not; before 1.3, a chat
+// whose fresh start already read AUTO_AT went to another fresh chat at each message, re-reading as
+// much and losing what it had read): a chat Fewer made fresh whose first request already read
+// AUTO_AT (what it carried over and read ahead, a long tool list) is made fresh again only once it
+// has grown FRESH_GROW past that first request; a reply that read less than that first request (a
+// compaction made the chat smaller) ends the guard. One under AUTO_AT at its first request goes
+// on as any other, and so does one whose first reply gave no figure of its first request.
 //
 // The small chat while work runs (1.3). By default (no `busy` line in Fewer's config), from
 // AUTO_AT the person's next message goes to a fresh chat while work runs in the background too:
 // the work goes on through /clear and reports into the fresh chat, which the plugin tells of each
 // task still running, by its id and what it was started for, from Claude Code's own list at the
-// last reply's end (Claude Code tells it nothing). Only where that list names each command,
-// monitor, workflow and helper noted here, and no work was started with no task named: else the
-// message stays, as with `busy = off`, which turns this off (a fresh chat once nothing runs);
-// `fewer autoclear off` turns it off with every fresh chat, and Fewer off with everything. `busy =
+// last reply's end (Claude Code tells it nothing). Only commands and workflows: while a helper
+// runs (its job, which its handoff note asks to give a fresh helper, is in the chat before alone,
+// and Fewer's hooks would look for its own chat under the fresh one) or a monitor (its time limit
+// ends it with no notification) the message stays; and only where that list names each task
+// noted here, and no work was started with no task named: else the message stays too, as with
+// `busy = off`, which turns this off (a fresh chat once nothing runs); `fewer autoclear off` turns
+// it off with every fresh chat, and Fewer off with everything, each from the next message (the
+// switches are read again before a message goes to a fresh chat). The fresh chat is told that a
+// task the person stopped since, or a monitor at its time limit, sends no notification. `busy =
 // fresh` written alone starts at BUSY_AT; `busy_at = N` sets the point either way. Without it a
 // long chat re-reads itself whole at every notification while the work runs. With `busy =
 // compact`, once a reply of the main chat has read BUSY_AT tokens (`busy_at = N` in the config)
@@ -188,6 +195,10 @@ const AUTO_AT = 80000
 const AUTO_WORDS = 4
 const AUTO_KINDS = ['composer', 'sdk', 'bridge']
 const WATCH_MS = 250
+// One fresh chat after another, none: how much a chat Fewer made fresh, whose first request
+// already read AUTO_AT, must grow past that first request before its next message goes to a fresh
+// chat (tokens a reply)
+const FRESH_GROW = 30000
 
 // The history librarian: the chat's size, in tokens a reply, from which its old outputs are cut,
 // and how much it must grow after a trim before the next (each trim writes the chat's cache
@@ -248,6 +259,8 @@ let background = false
 // in flight at the last end of a reply ({ id, type, description, name }; null until one came)
 const BACKGROUND_TOOLS = ['Bash', 'Monitor', 'Workflow', 'TaskStop']
 const tasks = new Set()
+// (the monitors among them: by default no fresh chat while one runs, busyStays)
+const monitors = new Set()
 const ENDED = ['completed', 'failed', 'killed', 'stopped']
 let inFlight = null
 // The small chat while work runs: 'compact', 'fresh' or '' (`busy` in Fewer's config), and from
@@ -256,6 +269,8 @@ let inFlight = null
 // the chat has been under that size since the last; a task's notification since the reply ended;
 // the size before the last, for the plugin's log at the next reply's end
 let busyMode = ''
+// (whether busyMode is the default's, no `busy` line: it carries no helper and no monitor)
+let busyUsual = false
 let busyAt = BUSY_AT
 let busyDue = false
 let busyNow = ''
@@ -264,9 +279,7 @@ let busyArmed = true
 let noticeSince = false
 let busyBefore = null
 // One fresh chat after another, none: a chat Fewer made fresh, while its guard stands (null: none),
-// as { first, left }: its first request's size (what it carried over and read ahead; null until
-// it came) and the messages still to be typed in it before the reply that may lift the guard (1:
-// the person's next; 2 where the message carried over went back into the prompt box)
+// as { first }: its first request's size (what it carried over and read ahead; null until it came)
 let fresh = null
 // The history librarian: on (`trim = on`); a trim due once the reply has ended; Fewer's own
 // /compact running, and whether its hook cut the chat; the chat's size after the last trim (null
@@ -368,9 +381,7 @@ export function register(on) {
       await refresh($)
       auto = await autoOn($)
       trimOn = await trimHistoryOn($)
-      const busy = await busySwitch($, auto)
-      busyMode = busy.mode
-      busyAt = busy.at
+      await busyRead($)
       await memoryRead($)
       if (auto || trimOn || busyMode) {
         // (the reply's last request first: after a trim Claude Code may give no figure, and
@@ -384,9 +395,9 @@ export function register(on) {
         if (busyMode) await busyEnd($)
         watch($)
       }
-      // (one fresh chat after another: a message typed in the fresh chat has been answered, and
-      // this reply's size decides from now on)
-      if (fresh !== null && fresh.left === 0) fresh = null
+      // (one fresh chat after another: no guard where the fresh chat's first reply gave no figure
+      // of its first request, nor once the chat is smaller than it started, as after a compaction)
+      if (fresh !== null && (fresh.first === null || size < fresh.first)) fresh = null
     }
     return result
   })
@@ -414,11 +425,12 @@ export function register(on) {
     // (a background task's notification: that task has ended, its result is in the chat)
     backgroundEnded(e)
     if (e.origin?.kind === 'task-notification') noticeSince = true
-    if (!clearsFirst(e)) {
-      // (one fresh chat after another: a message the person typed in a chat Fewer made fresh)
-      if (fresh !== null && fresh.left > 0 && AUTO_KINDS.includes(e.origin?.kind) && !e.isMeta) fresh.left--
-      return next(e)
-    }
+    if (!clearsFirst(e)) return next(e)
+    // (the switches as Fewer's config says them now: `fewer off` or /fewer-off, `fewer autoclear
+    // off`, or a `busy = off` line written since the reply ended count for this message)
+    auto = await autoOn($)
+    await busyRead($)
+    if (!clearsFirst(e)) return next(e)
     held = e.text
     return { drop: `Fewer: this chat re-reads ${short(size)} tokens a reply, so your message goes to a fresh chat; where you were is carried over` }
   })
@@ -485,9 +497,9 @@ export function register(on) {
     const result = yield* next(e)
     if (!e.agentId && result?.usage) {
       lastStep = tokensOf(result.usage)
-      // (one fresh chat after another: a chat Fewer made fresh, its first request, before any
-      // message typed in it; one under AUTO_AT, or not seen first, stands no guard)
-      if (fresh !== null && fresh.first === null) fresh = fresh.left > 0 && lastStep >= AUTO_AT ? { ...fresh, first: lastStep } : null
+      // (one fresh chat after another: a chat Fewer made fresh, its first request; one under
+      // AUTO_AT stands no guard)
+      if (fresh !== null && fresh.first === null) fresh = lastStep >= AUTO_AT ? { first: lastStep } : null
     }
     return result
   })
@@ -674,12 +686,12 @@ async function freshHelpersOn($) {
 }
 
 // Whether this message goes to a fresh chat (the header's rules; while work runs, only with `busy
-// = fresh`, the default, from busy_at, and where the fresh chat can be told of all of it; one
-// fresh chat after another, none, either way)
+// = fresh`, the default, from busy_at, where the fresh chat can be told of all of it, and by
+// default with no helper or monitor running; one fresh chat after another, none, either way)
 function clearsFirst(e) {
   if (!auto || !watcher || held !== null || size < AUTO_AT) return false
-  if (working() && !(busyMode === 'fresh' && size >= busyAt && busyTold())) return false
-  if (fresh !== null && fresh.first !== null && fresh.first >= (working() ? Math.max(AUTO_AT, busyAt) : AUTO_AT)) return false
+  if (working() && !(busyMode === 'fresh' && size >= busyAt && busyTold() && !(busyUsual && busyStays()))) return false
+  if (fresh !== null && fresh.first !== null && size < fresh.first + FRESH_GROW) return false
   if (!AUTO_KINDS.includes(e.origin?.kind) || e.command || e.isMeta || e.turnId || e.attachments?.length) return false
   const text = typeof e.text === 'string' ? e.text.trim() : ''
   if (/^[/!#]/.test(text) || /(^|\s)@\S/.test(text)) return false
@@ -707,7 +719,10 @@ function backgroundCall(e, answer) {
     return
   }
   const id = e.tool === 'Bash' ? result?.backgroundTaskId : result?.taskId
-  if (typeof id === 'string' && id !== '') tasks.add(id)
+  if (typeof id === 'string' && id !== '') {
+    tasks.add(id)
+    if (e.tool === 'Monitor') monitors.add(id)
+  }
   // (no task named: a command asked to run in the background; a monitor, or a workflow, whose
   // result does not say it failed to start)
   else if (e.tool === 'Bash' ? e.run_in_background === true : result?.error === undefined) background = true
@@ -744,23 +759,31 @@ function backgroundSeen(list) {
 // on`) 'fresh' from AUTO_AT, where Fewer's fresh chats are (`auto`: `fewer autoclear off` turns it
 // off with them); `busy = compact` or `busy = fresh` from BUSY_AT; `busy = off`, or any other word,
 // '' (none), and so while Fewer is turned off. `busy_at`, a whole number from BUSY_MIN to BUSY_MAX,
-// sets the size in each
+// sets the size in each. `usual`: the default's 'fresh' (no helper or monitor carried, busyStays)
 async function busySwitch($, auto) {
   try {
     const dir = await store($)
     const file = dir ? join(dir, 'config') : ''
-    if (!file || !(await $.fs.exists(file))) return { mode: '', at: BUSY_AT }
+    if (!file || !(await $.fs.exists(file))) return { mode: '', at: BUSY_AT, usual: false }
     const cfg = await $.fs.read(file)
     const busyWord = setting(cfg, 'busy').split('#')[0].trim().toLowerCase()
     const usual = busyWord === '' || busyWord === 'on'
     const n = setting(cfg, 'busy_at').split('#')[0].trim()
     const at = /^\d+$/.test(n) && Number(n) >= BUSY_MIN && Number(n) <= BUSY_MAX ? Number(n) : usual ? AUTO_AT : BUSY_AT
-    if (busyWord === 'off' || stateOf(cfg) === 'off') return { mode: '', at }
-    if (usual) return { mode: auto ? 'fresh' : '', at }
-    return { mode: busyWord === 'compact' || busyWord === 'fresh' ? busyWord : '', at }
+    if (busyWord === 'off' || stateOf(cfg) === 'off') return { mode: '', at, usual: false }
+    if (usual) return { mode: auto ? 'fresh' : '', at, usual }
+    return { mode: busyWord === 'compact' || busyWord === 'fresh' ? busyWord : '', at, usual: false }
   } catch {
-    return { mode: '', at: BUSY_AT }
+    return { mode: '', at: BUSY_AT, usual: false }
   }
+}
+
+// The small chat while work runs, as Fewer's config says it now (busySwitch, with `auto` as read)
+async function busyRead($) {
+  const busy = await busySwitch($, auto)
+  busyMode = busy.mode
+  busyUsual = busy.usual
+  busyAt = busy.at
 }
 
 // Whether a fresh chat can be told of all the work still running: none was started with no task
@@ -770,6 +793,14 @@ function busyTold() {
   if (background || inFlight === null) return false
   const listed = new Set(inFlight.map((t) => t.id))
   return [...tasks, ...running].every((id) => listed.has(id))
+}
+
+// Work the default (no `busy` line) does not carry into a fresh chat, so the message stays while it
+// runs: a helper in the background (its job, which its handoff note asks to give a fresh helper, is
+// in this chat alone, and Fewer's hooks would look for its own chat under the fresh one) and a
+// monitor (its time limit ends it with no notification, which the fresh chat would wait for)
+function busyStays() {
+  return running.size > 0 || [...tasks].some((id) => monitors.has(id))
 }
 
 // At an end of a reply of the main chat, with `busy` on: the last one's sizes noted in the
@@ -818,7 +849,7 @@ function busyLines(kind) {
   if (!list.length) return ''
   const head =
     kind === 'fresh'
-      ? 'Fewer: this fresh chat goes on from a longer one, whose work still runs in the background: each task reports here with a task notification when it ends, and TaskStop stops it by its id.'
+      ? 'Fewer: this fresh chat goes on from a longer one, whose work still ran in the background at its last reply: each task reports here with a task notification when it ends (none comes for one the user stopped since, or a monitor at its time limit), and TaskStop stops it by its id.'
       : 'Fewer: this work, started before the compaction, still runs in the background: it reports with a task notification when it ends, and TaskStop stops it by its id.'
   const what = (t) => [t.name, t.description].filter((s) => s !== '').join(': ') || 'no description'
   return [head, ...list.map((t) => `- ${t.type || 'task'} ${t.id}: ${what(t).replace(/\s+/g, ' ').slice(0, 300)}`)].join('\n')
@@ -1586,15 +1617,13 @@ async function resend($) {
     busyNow = ''
   }
   // (one fresh chat after another: the fresh chat's first request is yet to come)
-  if (cleared) fresh = { first: null, left: 1 }
+  if (cleared) fresh = { first: null }
   try {
     const sent = await $.prompt.submit({ text, asUser: true })
     // (refused, as a Stop or a host's limit refuses it: back into the box too)
     if (sent?.drop !== undefined) throw new Error(sent.drop)
     $.ui.toast('Fewer started a fresh chat for your message; where you were is carried over (fewer autoclear off: never)', { timeoutMs: 8000 })
   } catch {
-    // (the person sends it again: the first message typed in the fresh chat)
-    if (cleared && fresh !== null) fresh.left = 2
     await $.prompt.fill({ text, mode: 'replace' }).catch(() => {})
     $.ui.toast('Fewer could not send your message to a fresh chat: it is back in the prompt box, send it again', { timeoutMs: 8000 })
   } finally {
