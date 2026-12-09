@@ -43,6 +43,19 @@
   preview's own change instead. `--json` gives each activity its tokens without Fewer (`before`)
   and whether they are exact (`exact`); a map made from data without them draws as it did, and
   the token card and the line above the prompt say what they said.
+- `fewer analyze` has three reports, each a line of its summary, shown only when it has something
+  to say. The cache: of the tokens your chats read, how many came from the prompt cache, how many
+  were written to it and how many were plain input, and what each cost at API list prices, with
+  what the cache reads would have cost as plain input. Tool search: when 10 or more MCP tools
+  load in full at the start of a chat, in how many chats, about how many tools and their tokens,
+  and the Claude Code setting that keeps them out until one is needed (`ENABLE_TOOL_SEARCH`).
+  Claude Code 2.1.332 writes the tools a chat loads into the chat's record; where your chats'
+  records do not name them, the report goes by the size of a chat's start alone, and says so.
+  Cache time: how many replies came 5 to 60 minutes after the reply before, what your chats'
+  cache writes and reads cost with the 5-minute cache and with the 1-hour one, which is cheaper
+  for you, which your chats use now, and the Claude Code setting (`promptCacheTtl`). Fewer
+  changes none of these settings. `--json` has the three under `reports`, numbers only; the
+  map's page does not show them yet, and data without them loads as it did.
 
 ## 1.2.20 (2026-12-04)
 
