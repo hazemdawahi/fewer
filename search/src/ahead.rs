@@ -1599,7 +1599,9 @@ mod tests {
                 assert!(!got.contains(&format!("net = amount * {} + fee_in", 77 + k)), "{kind}: {got}");
             }
             // (the lines not shown are named, with the command that shows them)
-            assert!(got.contains(&format!(" not shown: fewer read --from 6 {}", names[0])), "{kind}: {got}");
+            // (the file's name as the command needs it: in quotes where a shell would cut or change
+            // it, as a Windows path is)
+            assert!(got.lines().any(|l| l.contains(" not shown: fewer read --from 6 ") && l.contains(names[0].as_str())), "{kind}: {got}");
         }
         let _ = std::fs::remove_dir_all(&d);
     }
