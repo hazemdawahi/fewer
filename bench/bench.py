@@ -1223,9 +1223,12 @@ def score_multi(t, res, facts):
     text = next((x for x in texts if any(found(x, alts) for alts in want)), texts[0])
     # (labels only named in a row, as in "the values in (a), (b) and (c) match", are no answers' starts:
     # left out, so the answers are split at the labels that begin them; three right answers were
-    # counted "4 of 7" on 2026-12-03 for such a last sentence)
+    # counted "4 of 7" on 2026-12-03 for such a last sentence). So are labels that name a range,
+    # "(a) to (c)", "(a) through (c)", "(a) thru (c)", "(a)-(c)": a right answer that ended "The
+    # answers to (a) to (c) also match the file overview ..." was counted "6 of 7" on 2026-12-08,
+    # its (c) taken from that sentence (bench M2, run 48399341523)
     every = list(LABEL.finditer(text))
-    listed = lambda gap: re.sub(r"[\s,;.&]|\band\b|\bor\b", "", gap) == ""
+    listed = lambda gap: re.sub(r"[\s,;.&\-–—]|\band\b|\bor\b|\bto\b|\bthrough\b|\bthru\b", "", gap) == ""
     marks = [m for i, m in enumerate(every)
              if not ((i + 1 < len(every) and listed(text[m.end():every[i + 1].start()])) or (i > 0 and listed(text[every[i - 1].end():m.start()])))]
     c = next((m for m in reversed(marks) if m.group(1) == "c"), None)
