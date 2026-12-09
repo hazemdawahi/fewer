@@ -2063,12 +2063,16 @@ fn tenx_step(s: &Setup, o: Opts, t: &mut Talk, me: &Path, plan_shown: Plan) -> i
     // workflow agents the CLAUDE.md files; read now, so that `fewer on` brings the files to it,
     // on already or not)
     let (md, md_notes) = s.home.as_ref().map(|h| savers::claude_md_switch(&config::text(h))).unwrap_or_default();
+    // (helper_model = <model> in the store's config: fewer-worker's file names it, so helpers and
+    // workflow agents run on it; none unless the line is there, never a default. Read now for the
+    // same reason)
+    let model = model_in_config(s);
     let config_file = s.home.as_ref().map(|h| tilde(&config::path(h))).unwrap_or_else(|_| "Fewer's config".into());
     // (the smaller start's tools: as the store's config says, or decided now from the person's
     // chats, written to the config unless nothing is to change yet)
     let (left, decided) = tools_for(s, &dir, o.dry_run || plan_shown == Plan::Preview);
     // (the agents' files are this version's for the switch's other state: it changed since)
-    let switched = savers::agents_there(&dir, &word, !md, &left);
+    let switched = savers::agents_there(&dir, &word, !md, model.as_deref(), &left);
     // (a config line meant for the switch that does not say what it seems to: said in the list of
     // changes when there is one, else under what was said; not again after install's question,
     // whose screen said it)
@@ -2129,7 +2133,7 @@ fn tenx_step(s: &Setup, o: Opts, t: &mut Talk, me: &Path, plan_shown: Plan) -> i
     // (the smaller start's tools said once, when decided, and only while fewer's lean agent is
     // Claude Code's main one: with the person's own agent they change nothing)
     let tools_due = decided && !left.is_empty() && after.get("agent").and_then(crate::json::Json::str) == Some(savers::LEAN_AGENT);
-    if after == now && savers::agents_there(&dir, &word, md, &left) {
+    if after == now && savers::agents_there(&dir, &word, md, model.as_deref(), &left) {
         if plan_shown == Plan::Quiet {
             writeln!(t.out, "Fewer is on already. To turn it off: fewer off")?;
         } else {
@@ -2143,9 +2147,9 @@ fn tenx_step(s: &Setup, o: Opts, t: &mut Talk, me: &Path, plan_shown: Plan) -> i
         }
         return Ok(true);
     }
-    // (on already, its agents' files from another version, or for the switch's other state: only
-    // they are written, no copy of a settings file that does not change, the token card's start
-    // kept; release check)
+    // (on already, its agents' files from another version, for the switch's other state or for
+    // another helper_model line: only they are written, no copy of a settings file that does not
+    // change, the token card's start kept; release check)
     if after == now {
         if o.dry_run || plan_shown == Plan::Preview {
             if switched {
@@ -2162,7 +2166,7 @@ fn tenx_step(s: &Setup, o: Opts, t: &mut Talk, me: &Path, plan_shown: Plan) -> i
             }
             return Ok(true);
         }
-        if let Err(e) = savers::write_lean_agent(&dir, &word, md, &left) {
+        if let Err(e) = savers::write_lean_agent(&dir, &word, md, model.as_deref(), &left) {
             writeln!(t.err, "fewer: its agents' files could not be written: {e}")?;
             return Ok(false);
         }
@@ -2276,7 +2280,7 @@ fn tenx_step(s: &Setup, o: Opts, t: &mut Talk, me: &Path, plan_shown: Plan) -> i
     // not left as "{}" and an empty folder, the release check)
     let made_file = was.is_none();
     let made_agents = !dir.join("agents").exists();
-    if let Err(e) = savers::write_lean_agent(&dir, &word, md, &left) {
+    if let Err(e) = savers::write_lean_agent(&dir, &word, md, model.as_deref(), &left) {
         writeln!(t.err, "fewer: not turned on: {e}")?;
         return Ok(false);
     }
@@ -2964,24 +2968,35 @@ fn threads_step(s: &Setup, set: Option<bool>, t: &mut Talk) -> io::Result<i32> {
     Ok(0)
 }
 
-/// Fewer's agents' files written for CLAUDE_MD_SWITCH (`md`) and the tools left out (`left`) as
-/// `fewer on` writes them (tenx_step): in Claude Code's folder, naming fewer as agents_word does;
-/// left as they are when they are so already.
+/// Fewer's agents' files written for CLAUDE_MD_SWITCH (`md`), the worker's model as the store's
+/// config names it (model_in_config) and the tools left out (`left`) as `fewer on` writes them
+/// (tenx_step): in Claude Code's folder, naming fewer as agents_word does; left as they are when
+/// they are so already.
 fn write_agents_for(s: &Setup, md: bool, left: &[String]) -> Result<(), String> {
     let dir = savers::settings_file(&s.places)?.parent().map(Path::to_path_buf).unwrap_or_default();
     let me = s.me.clone()?;
     let word = agents_word(me.to_str().ok_or("this program's path is not UTF-8, so the agents' files cannot name it")?);
-    if savers::agents_there(&dir, &word, md, left) {
+    let model = model_in_config(s);
+    if savers::agents_there(&dir, &word, md, model.as_deref(), left) {
         return Ok(());
     }
-    savers::write_lean_agent(&dir, &word, md, left)
+    savers::write_lean_agent(&dir, &word, md, model.as_deref(), left)
 }
 
-/// Whether fewer's agents' files are there as this version writes them for CLAUDE_MD_SWITCH `md`
-/// and the tools left out (`left`).
+/// Whether fewer's agents' files are there as this version writes them for CLAUDE_MD_SWITCH `md`,
+/// the worker's model as the store's config names it (model_in_config) and the tools left out
+/// (`left`).
 fn agents_for(s: &Setup, md: bool, left: &[String]) -> bool {
     let (Ok(settings), Ok(me)) = (savers::settings_file(&s.places), &s.me) else { return false };
-    me.to_str().is_some_and(|me| savers::agents_there(settings.parent().unwrap_or(Path::new("")), &agents_word(me), md, left))
+    let model = model_in_config(s);
+    me.to_str().is_some_and(|me| savers::agents_there(settings.parent().unwrap_or(Path::new("")), &agents_word(me), md, model.as_deref(), left))
+}
+
+/// The model the store's config names for fewer's helpers and workflow agents
+/// (savers::HELPER_MODEL_SWITCH, as savers::worker_model takes it): fewer-worker's `model:` line.
+/// None when the config names none, which is the default, or when the store is not known.
+fn model_in_config(s: &Setup) -> Option<String> {
+    s.home.as_ref().ok().and_then(|h| savers::worker_model(&config::text(h)))
 }
 
 /// The tools the store's config leaves out (savers::tools_left_out), none when it is not decided
@@ -5315,6 +5330,85 @@ mod tests {
     }
 
     #[test]
+    fn the_helper_model_line_follows_fewer_on() {
+        // `helper_model = <model>` in the store's config (savers::HELPER_MODEL_SWITCH: off unless
+        // set, never a default): fewer-worker's file names the model, at install and at every
+        // `fewer on`, on already or not, and `fewer subagents claude-md` keeps it; with the line
+        // taken out the file is byte for byte what it was. The main chat's agent, the workflow
+        // session's and Claude Code's settings never change with it
+        const MD_ON: Flow = |s, _, t| subagents_claude_md(s, Some(true), t);
+        const MD_OFF: Flow = |s, _, t| subagents_claude_md(s, Some(false), t);
+        let (d, s) = setup("helper-model");
+        let home = d.join("home");
+        let yes = Opts { yes: true, ..Opts::default() };
+        let agents = d.join("claude").join("agents");
+        let settings_json = d.join("claude").join("settings.json");
+        let worker = || fs::read_to_string(agents.join("fewer-worker.md")).unwrap();
+        let others = || (fs::read_to_string(agents.join("fewer-lean.md")).unwrap(), fs::read_to_string(agents.join("fewer-lean-workflow.md")).unwrap(), fs::read_to_string(&settings_json).unwrap());
+        let done = "✓ Fewer is on. To turn it off: fewer off\n";
+        let already = "Fewer is on already. To turn it off: fewer off\n";
+        // no line: no agent's file names a model
+        let (code, out, err) = talk(install, &s, yes, false, "");
+        assert_eq!((code, err.as_str()), (0, ""), "{out}");
+        let (plain, rest) = (worker(), others());
+        assert!(plain.contains("\nomitClaudeMd: true\n---\n") && [&plain, &rest.0, &rest.1].iter().all(|t| !t.contains("\nmodel: ")), "{plain}");
+        // the line set, Fewer on already: a dry run says the files would be written and changes
+        // nothing; `fewer on` writes the worker's file for it, and nothing else
+        config::set(&home, savers::HELPER_MODEL_SWITCH, "haiku").unwrap();
+        let (code, out, _) = talk(ON_DRY, &s, Opts::default(), false, "");
+        assert_eq!((code, flat(&out)), (0, format!("fewer is on; its agents' files would be brought up to this version ({} unchanged).", settings_json.display())));
+        assert_eq!(worker(), plain);
+        let (code, out, _) = talk(ON, &s, Opts::default(), false, "");
+        assert_eq!((code, out.as_str()), (0, done));
+        let with = worker();
+        assert!(with.contains("\ntools: Bash, Read, Edit, Write\nomitClaudeMd: true\nmodel: haiku\n---\n"), "{with}");
+        assert_eq!(with.replacen("model: haiku\n", "", 1), plain);
+        assert_eq!(others(), rest);
+        // on again: nothing left to do
+        let (code, out, _) = talk(ON, &s, Opts::default(), false, "");
+        assert_eq!((code, out.as_str()), (0, already));
+        // `fewer subagents claude-md on` writes the file for its own switch and keeps the line;
+        // off again gives the same file back
+        let (code, _, err) = talk(MD_ON, &s, Opts::default(), false, "");
+        assert_eq!((code, err.as_str()), (0, ""));
+        assert!(worker().contains("\ntools: Bash, Read, Edit, Write\nmodel: haiku\n---\n"), "{}", worker());
+        assert_eq!(talk(ON, &s, Opts::default(), false, "").1, format!("{already}{}\n", wrapped("  ", "  ", CLAUDE_MD_ON)));
+        let (code, _, err) = talk(MD_OFF, &s, Opts::default(), false, "");
+        assert_eq!((code, err.as_str(), worker()), (0, "", with.clone()));
+        assert_eq!(talk(ON, &s, Opts::default(), false, "").1, already);
+        // the line taken out: `fewer on` gives the first file back byte for byte
+        assert_eq!(config::remove_lines(&home, savers::HELPER_MODEL_SWITCH, &|_| true).unwrap(), 1);
+        let (code, out, _) = talk(ON, &s, Opts::default(), false, "");
+        assert_eq!((code, out.as_str(), worker()), (0, done, plain.clone()));
+        // a word a switch is turned off with names no model: nothing to write
+        config::set(&home, savers::HELPER_MODEL_SWITCH, "off").unwrap();
+        let (code, out, _) = talk(ON, &s, Opts::default(), false, "");
+        assert_eq!((code, out.as_str(), worker()), (0, already, plain.clone()));
+        // the line again, a comment after it: the same file as before, the others and Claude
+        // Code's settings as they were all along
+        config::set(&home, savers::HELPER_MODEL_SWITCH, "haiku    # the cheaper one").unwrap();
+        let (code, out, _) = talk(ON, &s, Opts::default(), false, "");
+        assert_eq!((code, out.as_str(), worker()), (0, done, with.clone()));
+        assert_eq!(others(), rest);
+        // fewer off: the files go whichever text they have; `fewer on` writes the worker's with
+        // the line at once
+        let (code, out, _) = talk(OFF, &s, Opts::default(), false, "");
+        assert_eq!((code, out), (0, off_said()));
+        assert!(["fewer-lean.md", "fewer-lean-workflow.md", "fewer-worker.md"].iter().all(|f| !agents.join(f).exists()));
+        assert_eq!(talk(ON, &s, Opts::default(), false, "").0, 0);
+        assert_eq!(worker(), with);
+        // the line there before the install (as the bench's setup writes it): install writes the
+        // file with it
+        let (code, out, _) = talk(uninstall, &s, yes, false, "");
+        assert!(code == 0 && !agents.join("fewer-worker.md").exists(), "{out}");
+        config::set(&home, savers::HELPER_MODEL_SWITCH, "haiku").unwrap();
+        let (code, out, _) = talk(install, &s, yes, false, "");
+        assert_eq!(code, 0, "{out}");
+        assert_eq!(worker(), with);
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
     fn the_claude_md_command_turns_the_switch() {
         // (GitHub issue #1) `fewer subagents claude-md on | off`, and alone which it is: the line
         // set through config::set, every other line of the config kept byte for byte; with Fewer
@@ -5369,14 +5463,14 @@ mod tests {
         // Fewer turned on (install), the switch off: the agents' files without the CLAUDE.md files
         let (code, out, _) = talk(install, &s, Opts { yes: true, ..Opts::default() }, false, "");
         assert_eq!(code, 0, "{out}");
-        assert!(savers::agents_there(&claude, &word, false, &left()));
+        assert!(savers::agents_there(&claude, &word, false, None, &left()));
         // on, Fewer on: the line set, the agents' files written for it at once as `fewer on` writes
         // them, one line on when it applies; `fewer on` finds nothing left to do
         let before = read();
         let (code, out, err) = run(MD_ON);
         assert_eq!((code, out, err), (0, on_now.clone(), String::new()));
         assert_eq!(read(), before.replace("subagents_claude_md = off\n", "subagents_claude_md = on\n"));
-        assert!(savers::agents_there(&claude, &word, true, &left()));
+        assert!(savers::agents_there(&claude, &word, true, None, &left()));
         assert_eq!(run(ON).1, format!("Fewer is on already. To turn it off: fewer off\n{}\n", wrapped("  ", "  ", CLAUDE_MD_ON)));
         assert_eq!(run(MD).1, format!("{}\n{}", wrapped("", "", &format!("subagents_claude_md is on in {config_file}: subagents, workflows and helpers start with your CLAUDE.md files.")), turn("off")));
         // the same again: the same line, nothing else changes
@@ -5385,14 +5479,14 @@ mod tests {
         let before = read();
         assert_eq!(run(MD_OFF), (0, off_now.clone(), String::new()));
         assert_eq!(read(), before.replace("subagents_claude_md = on\n", "subagents_claude_md = off\n"));
-        assert!(savers::agents_there(&claude, &word, false, &left()));
+        assert!(savers::agents_there(&claude, &word, false, None, &left()));
         assert_eq!(run(ON).1, "Fewer is on already. To turn it off: fewer off\n");
         // the line by hand still works: the state says the agents' files were written before it,
         // and `fewer on` writes them for it
         write(&read().replace("subagents_claude_md = off\n", "subagents_claude_md = on # mine\n"));
         let (_, out, _) = run(MD);
         assert!(out.ends_with(&format!("Fewer's agents' files were written with it off: fewer on writes them again.\n{}", turn("off"))), "{out}");
-        assert!(run(ON).1.ends_with(&format!("{}\n", wrapped("  ", "  ", CLAUDE_MD_ON))) && savers::agents_there(&claude, &word, true, &left()));
+        assert!(run(ON).1.ends_with(&format!("{}\n", wrapped("  ", "  ", CLAUDE_MD_ON))) && savers::agents_there(&claude, &word, true, None, &left()));
         assert!(!run(MD).1.contains("Fewer's agents' files"));
         // the issue's own line (its comment, a CR LF end) and the key again further down: the
         // first set in its place with its own line end, the other taken out, every other line
@@ -5401,12 +5495,12 @@ mod tests {
         write(&format!("subagents_claude_md = on    # off by default\r\n{rest}# below\r\nsubagents_claude_md = yes\r\n"));
         assert_eq!(run(MD_OFF), (0, off_now.clone(), String::new()));
         assert_eq!(read(), format!("subagents_claude_md = off\r\n{rest}# below\r\n"));
-        assert!(savers::agents_there(&claude, &word, false, &left()));
+        assert!(savers::agents_there(&claude, &word, false, None, &left()));
         // a key like it that is not it: the switch set all the same; the line like it said not read
         write(&format!("{}SUBAGENTS_CLAUDE_MD = on\n", read()));
         let (code, out, _) = run(MD_ON);
         assert_eq!((code, out), (0, format!("{on_now}{}\n", wrapped("  ", "  ", &format!("{config_file}: `SUBAGENTS_CLAUDE_MD = on` is not read: the switch is written subagents_claude_md.")))));
-        assert!(savers::agents_there(&claude, &word, true, &left()));
+        assert!(savers::agents_there(&claude, &word, true, None, &left()));
         // someone else's agent file in the way: the line is set, the error said, exit 1
         fs::write(agents.join("fewer-worker.md"), "---\nname: fewer-worker\n---\nmine\n").unwrap();
         let (code, out, err) = run(MD_OFF);
@@ -5420,7 +5514,7 @@ mod tests {
         assert!(["fewer-lean.md", "fewer-lean-workflow.md", "fewer-worker.md"].iter().all(|f| !agents.join(f).exists()));
         // `fewer on` then writes them for it
         assert_eq!(run(ON).0, 0);
-        assert!(savers::agents_there(&claude, &word, true, &left()));
+        assert!(savers::agents_there(&claude, &word, true, None, &left()));
         // a wrong word: the usage, exit 2, nothing read or written (it stops before the setup)
         let w = |v: &[&str]| v.iter().map(OsString::from).collect::<Vec<_>>();
         for bad in [&[][..], &["claude-md", "maybe"], &["claude-md", "o n"], &["claude-md", "on", "off"], &["claude-md", "--dry-run"], &["claude_md", "on"], &["on"], &["claude-md", "on", "--yes"]] {

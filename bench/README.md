@@ -92,6 +92,9 @@ CLAUDE.md too, as Claude Code's own agents always do):
 python3 bench/bench.py run ~/fewer-bench-rules --tasks M1,M2 --setups claude,fewer,fewer-rules --claude-md
 ```
 
+To measure Fewer's helpers and workflow agents on a cheaper model than the chat's, add the setup
+`fewer-helpers-haiku` beside `fewer-plugin`: the same with `helper_model = haiku` in Fewer's config.
+
 If it hits your usage limit, it stops. Run the same command later and it picks up where it left off.
 
 Claude answers a little differently every time, so expect numbers close to ours, not the same.
