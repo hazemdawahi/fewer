@@ -819,11 +819,15 @@ export async function guarded($, platform) {
 // one chat would lose its prompt cache (and, with message threads on, its thread: Claude Code
 // compares the tools before it continues one). So the new text depends on a tool's name and
 // description alone, and the switch is read once, by the first request, for as long as the
-// plugin runs: never again on the 30-second timer. No tool is taken out; a tool's name, input
-// schema and every other field stay as they came, as do an MCP server's tools and every line the
-// table does not know (a user's own setup adds lines; another Claude Code words them anew). Kept
-// word for word: what asks for the user's yes, and what guards the user's files, account and
-// secrets.
+// plugin runs: never again on the 30-second timer. Only a description's own text is written
+// anew, in its place in the request's text: every other character goes on as it came, so
+// nothing a chat holds decides how its tools are sent (while the whole request was written
+// anew, a helper's third request, which held a number with 16 digits after its point, went as
+// it came, its tool list whole: plugin_check.py, 2026-12-09). No tool is taken out; a tool's
+// name, input schema and every other field stay as they came, as do an MCP server's tools and
+// every line the table does not know (a user's own setup adds lines; another Claude Code words
+// them anew). Kept word for word: what asks for the user's yes, and what guards the user's
+// files, account and secrets.
 //
 // COMPACT_LINES: each tool's known lines (Claude Code 2.1.332) by length and hash (lineHash),
 // with the line sent in its place ('': the line goes)
@@ -899,28 +903,116 @@ export function compactDescription(name, description) {
   return changed ? lines.join('\n').replace(/\n{3,}/g, '\n\n').trim() : description
 }
 
+// JSON text read in place, no value built. The index after the text in double quotes that
+// starts at s[i] (its closing quote: the first with an even count of backslashes before it); -1
+// when it does not close
+function textEnd(s, i) {
+  for (let j = s.indexOf('"', i + 1); j >= 0; j = s.indexOf('"', j + 1)) {
+    let b = j
+    while (s[b - 1] === '\\') b--
+    if ((j - b) % 2 === 0) return j + 1
+  }
+  return -1
+}
+
+function pastSpace(s, i) {
+  while (s[i] === ' ' || s[i] === '\n' || s[i] === '\r' || s[i] === '\t') i++
+  return i
+}
+
+// The index after the JSON value that starts at s[i]: a text's closing quote, an object's or an
+// array's closing bracket (the texts inside it stepped over), the last character of a number or
+// a word; -1 when it has no end
+function valueEnd(s, i) {
+  if (s[i] === '"') return textEnd(s, i)
+  if (s[i] !== '{' && s[i] !== '[') {
+    let j = i
+    while (j < s.length && !',]} \n\r\t'.includes(s[j])) j++
+    return j > i ? j : -1
+  }
+  let depth = 0
+  for (let j = i; j < s.length; j++) {
+    const c = s[j]
+    if (c === '"') {
+      j = textEnd(s, j) - 1
+      if (j < 0) return -1
+    } else if (c === '{' || c === '[') depth++
+    else if ((c === '}' || c === ']') && --depth === 0) return j + 1
+  }
+  return -1
+}
+
+// Each member of the object or the array that starts at s[i], given to `each(key, start, end)`:
+// its key as JSON.parse reads it (in an array: its place) and where its value's text starts and
+// ends. The index after the closing bracket; -1 when s[i] starts neither, or it does not read
+function members(s, i, each) {
+  const close = s[i] === '{' ? '}' : s[i] === '[' ? ']' : ''
+  if (!close) return -1
+  let j = pastSpace(s, i + 1)
+  if (s[j] === close) return j + 1
+  for (let n = 0; ; n++) {
+    let key = n
+    if (close === '}') {
+      const k = s[j] === '"' ? textEnd(s, j) : -1
+      if (k < 0) return -1
+      key = JSON.parse(s.slice(j, k))
+      j = pastSpace(s, k)
+      if (s[j] !== ':') return -1
+      j = pastSpace(s, j + 1)
+    }
+    const end = valueEnd(s, j)
+    if (end < 0) return -1
+    each(key, j, end)
+    j = pastSpace(s, end)
+    if (s[j] === close) return j + 1
+    if (s[j] !== ',') return -1
+    j = pastSpace(s, j + 1)
+  }
+}
+
 // A model request with its tools' descriptions compact; `e` itself when there is nothing to
-// change: not a POST to the messages API, a body that is no JSON object or would not read back
-// the same, no tool list, no line the table knows
+// change: not a POST to the messages API, a body that does not read as a JSON object, no tool
+// list, no line the table knows. The body is its own text with each new description written in
+// the old one's place: not a character of the rest changes (the messages, a schema, a number
+// JavaScript cannot hold exactly), and nothing but the tool list decides whether it changes
 export function withCompactTools(e) {
   const init = e?.init ?? {}
   if (typeof init.body !== 'string' || String(init.method ?? 'POST').toUpperCase() !== 'POST' || !messagesUrl(e.url)) return e
-  let body
+  const text = init.body
   try {
-    body = JSON.parse(init.body)
+    // (the body's last "tools" key, and a tool's last "name" and "description": the ones
+    // JSON.parse reads where a key is written twice)
+    let list = -1
+    const root = pastSpace(text, 0)
+    const end = members(text, root, (key, at) => {
+      if (key === 'tools') list = at
+    })
+    if (text[root] !== '{' || end < 0 || pastSpace(text, end) !== text.length || text[list] !== '[') return e
+    const anew = []
+    const read = members(text, list, (_, at) => {
+      let name
+      let where = null
+      const tool = members(text, at, (key, from, to) => {
+        if (key === 'name') name = text[from] === '"' ? JSON.parse(text.slice(from, to)) : undefined
+        if (key === 'description') where = text[from] === '"' ? [from, to] : null
+      })
+      // (not an object, a name that is no text, no description that is one: as it came)
+      if (text[at] !== '{' || tool < 0 || typeof name !== 'string' || !where) return
+      const description = JSON.parse(text.slice(where[0], where[1]))
+      const compact = compactDescription(name, description)
+      if (compact !== description) anew.push([where[0], where[1], JSON.stringify(compact)])
+    })
+    if (read < 0 || anew.length === 0) return e
+    let body = ''
+    let from = 0
+    for (const [start, stop, written] of anew) {
+      body += text.slice(from, start) + written
+      from = stop
+    }
+    return { ...e, init: { ...init, body: body + text.slice(from) } }
   } catch {
     return e
   }
-  if (!body || typeof body !== 'object' || Array.isArray(body) || !Array.isArray(body.tools) || sameMeaning(body, init.body) !== '') return e
-  let changed = false
-  const tools = body.tools.map((t) => {
-    if (!t || typeof t !== 'object' || Array.isArray(t)) return t
-    const description = compactDescription(t.name, t.description)
-    if (description === t.description) return t
-    changed = true
-    return { ...t, description }
-  })
-  return changed ? { ...e, init: { ...init, body: JSON.stringify({ ...body, tools }) } } : e
 }
 
 // Whether the start is compact by Fewer's config (`compact_tools = on`, off by default; with
