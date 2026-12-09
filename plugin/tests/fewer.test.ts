@@ -1254,6 +1254,167 @@ test("Fewer's slash commands with a program but no store where the plugin looks:
   expect(t.files).toEqual(['fewer-on'])
 })
 
+// Web answers in short (1.3). Claude Code beneath the plugin, answering a web call as its core
+// does ({ result, text }; a call refused by a rule or by the person: an error, or { deny }), and
+// Fewer's program, which answers `hook web-short` as Fewer does: the line of the text with the
+// question's first word, between marks, and the file the whole is "kept" in (`kept`: what it was
+// handed); nothing for a text without that word. `runs`: how often it was asked
+function web(on: any, answers: Record<string, any>) {
+  const kept: { tool: string; question: string; url: string; text: string }[] = []
+  const t = { kept, runs: 0, written: {} as Record<string, string> }
+  on('tool.call', ($: unknown, e: any) => answers[e.url ?? e.query])
+  on('fs.write', ($: unknown, e: any) => {
+    t.written[e.path] = e.text
+    return { value: undefined }
+  })
+  on('process.run', ($: unknown, e: any) => {
+    if (e.argv[1] === '--version') return e.argv[0] === 'fewer' ? { value: { exitCode: 0, stdout: 'fewer 1.3.0\n', stderr: '' } } : { deny: 'spawn failed: ENOENT' }
+    if (e.argv.slice(1).join(' ') !== 'hook web-short') return { value: { exitCode: 2, stdout: '', stderr: 'usage' } }
+    t.runs += 1
+    const call = JSON.parse(e.init.stdin)
+    const line = call.text.split('\n').find((l: string) => l.includes(call.question.split(' ')[0]))
+    if (!line) return { value: { exitCode: 0, stdout: '', stderr: '' } }
+    kept.push(call)
+    const file = `/home/u/.fewer/addons/page-${kept.length}.txt`
+    return { value: { exitCode: 0, stdout: JSON.stringify({ text: `Fewer: what ${call.tool} gave, in short:\n«data m»\n${line}\n«end m»\nall of it: ${file} (read on with: fewer read ${file} --from LINE)` }) + '\n', stderr: '' } }
+  })
+  return t
+}
+const WEB_ON = { '/home/u/.fewer': '', '/home/u/.fewer/config': 'savers.on = 2026-12-04\n' }
+const GUIDE = 'https://zebra.example/guide'
+const LIMIT = 'The zebra limit is 42 stripes per request.'
+const page = (paragraphs: number, answer = LIMIT) =>
+  '# The guide\n\n' + Array.from({ length: paragraphs }, (_, i) => `Paragraph ${i} says nothing that matters to anyone at all, here.\n\n`).join('') + `## Limits\n\n${answer}\n`
+// WebFetch's answer as Claude Code's core gives it: the tool's record, and the text the model reads
+const fetched = (text: string, more = {}) => ({ result: { bytes: text.length, code: 200, codeText: 'OK', result: text, durationMs: 5, url: GUIDE, ...more }, text })
+// WebSearch's, its text as Claude Code writes it for the model from the record
+const searched = (results: any[], more = {}) => {
+  const written = results.map((r) => (typeof r === 'string' ? r : `Links: ${JSON.stringify(r.content)}`)).join('\n\n')
+  return { result: { query: 'zebra limit', results, durationSeconds: 1, ...more }, text: `Web search results for query: "zebra limit"\n\n${written}\n\nREMINDER: You MUST include the sources above in your response to the user using markdown hyperlinks.` }
+}
+const fetchOf = ($: any, url = GUIDE, more = {}) => $.tool.call({ tool: 'WebFetch', url, prompt: 'zebra limit per request?', ...more } as any)
+
+test('web answers in short: a long page an allowed WebFetch read is given as the parts that match its question, the whole kept', async ($, on) => {
+  mock.clock(on)
+  machine(on, WEB_ON, { HOME: '/home/u' })
+  const long = page(400)
+  const t = web(on, { [GUIDE]: fetched(long) })
+  await start($)
+  const r = await fetchOf($)
+  const file = '/home/u/.fewer/addons/page-1.txt'
+  expect(r.result.result).toBe(`Fewer: what WebFetch gave, in short:\n«data m»\n${LIMIT}\n«end m»\nall of it: ${file} (read on with: fewer read ${file} --from LINE)`)
+  // (the record's other fields as they came; less than half of what Claude would have read)
+  expect({ ...r.result, result: '' }).toEqual({ bytes: long.length, code: 200, codeText: 'OK', result: '', durationMs: 5, url: GUIDE })
+  expect(r.result.result.length * 2).toBeLessThan(long.length)
+  // the whole handed to Fewer once, with the call's question and the page's address
+  expect(t.kept).toEqual([{ tool: 'WebFetch', question: 'zebra limit per request?', url: GUIDE, text: long }])
+  // (its sizes noted for Fewer's checks: nothing of the page)
+  expect(t.written['/home/u/.fewer/plugin-log.json']).toContain(`web answers in short: WebFetch, ${long.length} characters given as ${r.result.result.length}`)
+  expect(t.written['/home/u/.fewer/plugin-log.json']).not.toContain('zebra')
+})
+
+test('web answers in short: a denied fetch, one refused when asked and a failed one are untouched, and nothing is kept', async ($, on) => {
+  mock.clock(on)
+  machine(on, WEB_ON, { HOME: '/home/u' })
+  const long = page(400)
+  const answers: Record<string, any> = {
+    // (a deny rule for the page's host, and the person's no at Claude Code's question: errors, as Claude Code 2.1.332 answers them; a refusal from a hook beneath)
+    'https://denied.example/': { result: 'Error: Permission to use WebFetch has been denied.', text: 'Permission to use WebFetch has been denied.', isError: true },
+    'https://asked.example/': { result: 'Error: not now', text: 'not now', isError: true },
+    'https://refused.example/': { deny: 'not allowed here' },
+    // (the tool's own error, even a long one that holds the question's words)
+    'https://broken.example/': { result: `Error: ${long}`, text: long, isError: true },
+  }
+  const t = web(on, answers)
+  await start($)
+  for (const [url, answer] of Object.entries(answers)) {
+    const r = await fetchOf($, url)
+    expect(r.isError ?? false).toBe(answer.isError ?? false)
+    expect(r.deny ?? r.text).toBe(answer.deny ?? answer.text)
+    expect(JSON.stringify(r)).not.toContain('Fewer:')
+  }
+  expect(t.runs).toBe(0)
+  expect(t.kept).toEqual([])
+})
+
+test("web answers in short: untouched are a short answer, one with no part for the question, a short version not half smaller, a form not known, a helper's call, and all with the switch or Fewer off", async ($, on) => {
+  mock.clock(on)
+  const files: Files = { ...WEB_ON }
+  machine(on, files, { HOME: '/home/u' })
+  const long = page(400)
+  const answers: Record<string, any> = {
+    [GUIDE]: fetched(long),
+    'https://short.example/': fetched(page(80)),
+    'https://other.example/': fetched(page(400, 'Nothing here is about that animal.')),
+    // (the line that answers is more than half of the page)
+    'https://tight.example/': fetched(page(40, `${LIMIT} `.repeat(90))),
+    'https://cited.example/': fetched(long, { citable: true }),
+    'https://artifact.example/': fetched(long, { artifactRead: { slug: 'a1' } }),
+    'https://noted.example/': fetched(`${long}\n\n[WebFetch note: this page's text is 90000 characters long and the answer above covers only characters 0 to 50000.]`),
+  }
+  const t = web(on, answers)
+  await start($)
+  const same = async (url: string, more = {}) => {
+    const r = await fetchOf($, url, more)
+    return r.result.result === answers[url].result.result && r.text === answers[url].text
+  }
+  expect(await same('https://short.example/')).toBe(true)
+  expect(t.runs).toBe(0)
+  expect(await same('https://other.example/')).toBe(true)
+  expect([t.runs, t.kept.length]).toEqual([1, 0])
+  // (Fewer's own program keeps nothing then; the plugin counts again all the same)
+  expect(await same('https://tight.example/')).toBe(true)
+  expect(t.runs).toBe(2)
+  for (const url of ['https://cited.example/', 'https://artifact.example/', 'https://noted.example/']) expect(await same(url)).toBe(true)
+  // a later part of a page, read on with WebFetch's own offset; a helper's call
+  expect(await same(GUIDE, { offset: 50000 })).toBe(true)
+  expect(JSON.stringify(await fetchOf($, GUIDE, { agentId: 'a1' }))).not.toContain('Fewer: what')
+  expect(t.runs).toBe(2)
+  // the switch off, Fewer off, Fewer never set up: as it came; on again: in short
+  for (const cfg of ['savers.on = 2026-12-04\nweb_short = off  # my own choice\n', 'savers.on = 2026-12-04\nsavers.off = 2026-12-05\n', 'autoclear = on\n']) {
+    files['/home/u/.fewer/config'] = cfg
+    expect(await same(GUIDE)).toBe(true)
+  }
+  expect(t.runs).toBe(2)
+  files['/home/u/.fewer/config'] = 'savers.on = 2026-12-04\nweb_short = on\n'
+  expect(await same(GUIDE)).toBe(false)
+  expect(t.runs).toBe(3)
+})
+
+test('web answers in short: a long search keeps every link and gives its texts in short; a short one, and hits that could be cited, as they came', async ($, on) => {
+  mock.clock(on)
+  machine(on, WEB_ON, { HOME: '/home/u' })
+  const links = (n: number, more = (i: number) => ({})) => ({ tool_use_id: `srvtoolu_${n}`, content: Array.from({ length: 5 }, (_, i) => ({ title: `Stripes ${n}.${i}`, url: `https://stripes.example/${n}/${i}`, ...more(i) })) })
+  const said = page(300)
+  const answers: Record<string, any> = {
+    'zebra limit': searched([links(1), said, links(2)]),
+    'zebra short': searched([links(1), page(20)]),
+    // (each hit's page text in the result, as plain text: plainPageText; without it they could be cited)
+    'zebra pages': searched([links(1, (i) => ({ snippet: page(60, i === 3 ? LIMIT : 'Nothing here.') }))], { plainPageText: true }),
+    'zebra cited': searched([links(1, (i) => ({ snippet: page(60, i === 3 ? LIMIT : 'Nothing here.') }))]),
+  }
+  const t = web(on, answers)
+  await start($)
+  const search = (query: string) => $.tool.call({ tool: 'WebSearch', query, mode: 'standard' } as any)
+  const short = (n: number) => `Fewer: what WebSearch gave, in short:\n«data m»\n${LIMIT}\n«end m»\nall of it: /home/u/.fewer/addons/page-${n}.txt (read on with: fewer read /home/u/.fewer/addons/page-${n}.txt --from LINE)`
+  // every link as it came, then the texts in short: what the search wrote was handed to Fewer
+  let r = await search('zebra limit')
+  expect(r.result).toEqual({ query: 'zebra limit', results: [links(1), links(2), short(1)], durationSeconds: 1 })
+  expect(t.kept).toEqual([{ tool: 'WebSearch', question: 'zebra limit', url: '', text: said }])
+  // a short search: as it came
+  r = await search('zebra short')
+  expect(r.result).toEqual(answers['zebra short'].result)
+  expect(t.runs).toBe(1)
+  // page texts under their hits' titles and addresses; the links without them
+  r = await search('zebra pages')
+  expect(r.result).toEqual({ query: 'zebra limit', results: [links(1), short(2)], durationSeconds: 1, plainPageText: true })
+  expect(t.kept[1].text.startsWith(`Stripes 1.0 (https://stripes.example/1/0)\n# The guide\n`)).toBe(true)
+  expect(t.kept[1].text).toContain(`\n\nStripes 1.3 (https://stripes.example/1/3)\n# The guide\n`)
+  r = await search('zebra cited')
+  expect(r.result).toEqual(answers['zebra cited'].result)
+  expect(t.runs).toBe(2)
+})
+
 // The answer to /fewer-install's question (null: dismissed), the Fewer programs on the machine
 // (path -> what --version prints) and what the install does; `home` the home folder
 function installer(on: any, answer: string | null, files: Files, versions: Record<string, string> = {}, outcome: Outcome = 'ok', home = '/home/u') {

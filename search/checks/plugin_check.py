@@ -29,6 +29,16 @@ stand-in on PATH, which prints a stand-in install script (or fails as curl does 
   the next message stays in the chat; once the command has ended and Claude Code's notification
   of it is in the chat, the next message goes to a fresh chat (its request holds nothing of the
   chat before); the same when the command ended while Claude was still working;
+- web answers in short (1.3), in such a session, where `fewer web` reads nothing and Claude uses
+  WebFetch: the made-up API's reply asks for a WebFetch of a page that a made-up https server on
+  127.0.0.1 serves (its certificate made here with openssl and trusted through
+  NODE_EXTRA_CA_CERTS; Claude Code's own check of the host with api.anthropic.com turned off by
+  its setting skipWebFetchPreflight, so nothing leaves the machine), and the small model's answer
+  about the page is the made-up API's too, the page's text. Allowed at Claude Code's question:
+  Claude reads Fewer's short version, at most half of WebFetch's answer, the whole is in Fewer's
+  store, and the command the short version names reads on in it; with `web_short = off`: the
+  whole answer, nothing kept; refused at the question, or denied by a rule for the host: Claude
+  Code's own refusal, the page not fetched, nothing kept;
 - /fewer-install: with no one to answer (claude -p) it runs nothing and says how to install by
   hand; its question shows the one-line install and a No runs nothing; a Yes runs it (the
   stand-in gets `--yes`) and, once Fewer is there and on, says to open a new chat; with no
@@ -49,7 +59,7 @@ stand-in on PATH, which prints a stand-in install script (or fails as curl does 
   `fewer memory clear` deletes it.
 It prints the Claude Code version it ran.
 """
-import calendar, fcntl, http.server, importlib.util, json, os, queue, re, shutil, subprocess, sys, threading, time
+import calendar, fcntl, http.server, importlib.util, json, os, queue, re, shlex, shutil, ssl, subprocess, sys, threading, time
 
 if len(sys.argv) != 4:
     raise SystemExit(__doc__)
@@ -104,6 +114,14 @@ def usage_of(req):
 
 # (the made-up commands the API has asked for, each once: ("wait" or "hold", the gate's name))
 BG_SENT = set()
+# (web answers in short: the made-up page, a long one with one line that answers WEB_ASK; its
+# address once its server runs; each time it was fetched)
+WEB_LIMIT = "The zebra limit is 42 stripes per request."
+WEB_ASK = "What is the zebra limit per request?"
+WEB_PAGE = ("# The zebra guide\n\n" + "".join("## Part %d\n\nParagraph %d says nothing that matters to anyone at all, here, and goes on for a while to be long.\n\n" % (i, i) for i in range(150))
+            + "## Limits\n\n" + WEB_LIMIT + "\n\n" + "".join("## More %d\n\nMore words %d of no use to the question, said again for length.\n\n" % (i, i) for i in range(150)))
+WEB_URL = []
+WEB_HITS = []
 
 
 def sse(model, block=None, stop="end_turn", usage=None):
@@ -149,6 +167,12 @@ class Api(http.server.BaseHTTPRequestHandler):
         usage = usage_of(req)
         said = [json.dumps(m.get("content")) for m in req.get("messages") or [] if m.get("role") == "user"] or [""]
         last = said[-1]
+        # (web answers in short: the person's texts that say WEB-FETCH, and the results of the
+        # fetches asked for here that the chat holds. Counted, as every reply here has the same
+        # id and Claude Code then sends a chat's later prompts and tool results in one message)
+        mine = [b for m in req.get("messages") or [] if m.get("role") == "user" and isinstance(m.get("content"), list) for b in m["content"] if isinstance(b, dict)]
+        web_asked = sum(1 for b in mine if b.get("type") == "text" and "WEB-FETCH" in b.get("text", ""))
+        web_done = sum(1 for b in mine if b.get("type") == "tool_result" and str(b.get("tool_use_id", "")).startswith("toolu_01WebCheckFetchCall"))
         block, stop = dict(type="text", text="ok"), "end_turn"
         # (the helper's own chat begins with its task)
         if "HELPER-TASK" in said[0]:
@@ -157,6 +181,15 @@ class Api(http.server.BaseHTTPRequestHandler):
             agent = "Agent" if "Agent" in [t.get("name") for t in req.get("tools") or []] else "Task"
             # (an id as the API makes them: Claude Code refuses ids it keeps for its own calls)
             block = dict(type="tool_use", id="toolu_01SizeCheckHelperCall000001", name=agent, input=dict(description="a helper", prompt="HELPER-TASK SIZE=%d: say ok" % HELPER_SIZE, subagent_type="general-purpose", run_in_background=False))
+            stop = "tool_use"
+        elif "Web page content:" in last and not req.get("tools"):
+            # (WebFetch's small model, asked about the page WebFetch read: its answer is the
+            # page's own text, a long one)
+            block = dict(type="text", text=WEB_PAGE)
+        elif web_asked > web_done and req.get("tools") and WEB_URL:
+            # (a text of the person's that says WEB-FETCH, not answered with a fetch yet: the
+            # reply asks for a WebFetch of the made-up page)
+            block = dict(type="tool_use", id="toolu_01WebCheckFetchCall%07d" % len(REQS), name="WebFetch", input=dict(url=WEB_URL[0], prompt=WEB_ASK))
             stop = "tool_use"
         elif "Bash" in [t.get("name") for t in req.get("tools") or []]:
             # (BG-COMMAND GATE=name in the newest message: the reply runs a command in the
@@ -674,6 +707,133 @@ ok(code == 0 and n >= 1, "Fewer's slash commands: without the plugin, the comman
 os.remove(slash_file)
 if commands_made:
     os.rmdir(commands)
+
+# ---------------------------------------------------------------------------- web answers in short
+# (1.3; the session as the VS Code extension runs it, where `fewer web` reads nothing and Claude
+# uses WebFetch) A real WebFetch of the made-up page, which a made-up https server on 127.0.0.1
+# serves (WebFetch reads https only: a certificate made here, trusted through
+# NODE_EXTRA_CA_CERTS; Claude Code's own check of the host with api.anthropic.com is turned off
+# by its setting skipWebFetchPreflight, so nothing leaves the machine). WebFetch's answer is what
+# its small model says of the page: the made-up API's reply, the page's text. Allowed at Claude
+# Code's question, Claude reads Fewer's short version and the whole is in Fewer's store; with
+# `web_short = off`, refused at the question, or denied by a rule: as Claude Code answered.
+ok("web_short = off" in readme and "WebFetch" in readme, "plugin/README.md says what web answers in short are and how to turn them off")
+
+
+class WebPage(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def do_GET(self):
+        WEB_HITS.append(self.path)
+        data = WEB_PAGE.encode()
+        self.send_response(200)
+        self.send_header("content-type", "text/markdown; charset=utf-8")
+        self.send_header("content-length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+
+def web_read():
+    """What Claude read for each WebFetch the made-up API asked for, in their order: the tool
+    result's text in the main chat's next request, and whether it is an error."""
+    found = dict()
+    for req in REQS:
+        for m in req.get("messages") or []:
+            c = m.get("content") if m.get("role") == "user" else None
+            for b in c if isinstance(c, list) else []:
+                if isinstance(b, dict) and b.get("type") == "tool_result" and str(b.get("tool_use_id", "")).startswith("toolu_01WebCheckFetchCall"):
+                    t = b.get("content")
+                    found[b["tool_use_id"]] = (t if isinstance(t, str) else "".join(x.get("text", "") for x in t or [] if isinstance(x, dict)), bool(b.get("is_error")))
+    return [found[k] for k in sorted(found)]
+
+
+def web_store(name):
+    """A store of Fewer's, set up and on."""
+    d = os.path.join(WORK, name)
+    write_line(d, SAVED)
+    with open(os.path.join(d, "config"), "w") as f:
+        f.write("savers.on = 2026-11-30T21:00:00\n")
+    return d
+
+
+def web_kept(store):
+    d = os.path.join(store, "addons")
+    return sorted(os.path.join(d, n) for n in os.listdir(d)) if os.path.isdir(d) else []
+
+
+web_dir = os.path.join(WORK, "web")
+os.makedirs(web_dir)
+cert, cert_key = os.path.join(web_dir, "cert.pem"), os.path.join(web_dir, "key.pem")
+openssl = shutil.which("openssl", path=":".join(safe_env.SYSTEM_PATH))
+made = openssl and subprocess.run([openssl, "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", cert_key, "-out", cert, "-days", "2", "-subj", "/CN=127.0.0.1", "-addext", "subjectAltName=IP:127.0.0.1"],
+                                  capture_output=True, text=True, timeout=120)
+ok(made and made.returncode == 0, "web answers in short: a certificate for the made-up page's server (openssl, on the system's PATH): %r" % (made and made.stderr[-300:]))
+if made and made.returncode == 0:
+    web_srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), WebPage)
+    tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    tls.load_cert_chain(cert, cert_key)
+    web_srv.socket = tls.wrap_socket(web_srv.socket, server_side=True)
+    threading.Thread(target=web_srv.serve_forever, daemon=True).start()
+    WEB_URL.append("https://127.0.0.1:%d/guide" % web_srv.server_address[1])
+    # (Fewer's program, SEARCH, where the plugin looks for it; the settings each session adds)
+    web_bin = os.path.join(WORK, "web-bin")
+    os.makedirs(web_bin)
+    try:
+        os.link(SEARCH, os.path.join(web_bin, "fewer"))
+    except OSError:
+        shutil.copy2(SEARCH, os.path.join(web_bin, "fewer"))
+    web_settings, web_denied = os.path.join(web_dir, "settings.json"), os.path.join(web_dir, "settings-denied.json")
+    with open(web_settings, "w") as f:
+        json.dump(dict(skipWebFetchPreflight=True), f)
+    with open(web_denied, "w") as f:
+        json.dump(dict(skipWebFetchPreflight=True, permissions=dict(deny=["WebFetch(domain:127.0.0.1)"])), f)
+    web_env = lambda store: cenv(FEWER_HOME=store, FEWER_BIN_DIR=web_bin, NODE_EXTRA_CA_CERTS=cert)
+    web_prompt = "PLUGIN-CHECK-WEB WEB-FETCH: what is the zebra limit per request?"
+    # allowed at Claude Code's question (the caller's yes): Fewer's short version, the whole kept
+    store = web_store("web-store")
+    debug = os.path.join(WORK, "debug-web.txt")
+    c = Chat([*PLUG, "--settings", web_settings], web_env(store), debug)
+    c.until("session.start", 1)
+    done = c.prompt(web_prompt, "turn.complete")
+    read, kept = web_read(), web_kept(store)
+    short = read[0][0] if read else ""
+    ok(done == "success" and len(read) == 1 and not read[0][1] and WEB_HITS == ["/guide"], "web answers in short: the page was fetched once, after the caller's yes: %s %r %r" % (done, [(len(t), e) for t, e in read], WEB_HITS))
+    ok(short.startswith("Fewer: what WebFetch gave, in short") and WEB_LIMIT in short and len(short) * 2 <= len(WEB_PAGE),
+       "web answers in short: Claude read Fewer's short version with the line that answers, at most half of what WebFetch gave (%d of %d characters): %r" % (len(short), len(WEB_PAGE), short[:300]))
+    ok(len(kept) == 1 and open(kept[0]).read() == WEB_PAGE and kept[0] in short, "web answers in short: all that WebFetch gave is in Fewer's store, in the file the short version names: %r" % kept)
+    # (the command the short version names, from the line its part starts at)
+    m, at = re.search(r"\(read on with: (.+ --from) LINE\)", short), re.search(r"^line (\d+): ", short, re.M)
+    r = subprocess.run([*shlex.split(m.group(1)), at.group(1)], cwd=proj, env=web_env(store), capture_output=True, text=True, timeout=60) if m and at else None
+    ok(r and r.returncode == 0 and WEB_LIMIT in r.stdout, "web answers in short: the command the short version names reads on in the kept page: %r" % [r and (r.args, r.returncode, r.stdout[:200], r.stderr[-200:])])
+    print("plugin_check: web answers in short: WebFetch gave %d characters, Claude read %d" % (len(WEB_PAGE), len(short)))
+    # the switch off (read at each answer): the whole answer, nothing more kept
+    with open(os.path.join(store, "config"), "a") as f:
+        f.write("web_short = off\n")
+    done = c.prompt(web_prompt, "turn.complete")
+    read = web_read()
+    ok(done == "success" and len(read) == 2 and read[1] == (WEB_PAGE, False) and web_kept(store) == kept, "web answers in short: with `web_short = off` Claude reads all that WebFetch gave, and nothing more is kept: %s %r %r" % (done, [(len(t), e) for t, e in read], web_kept(store)))
+    code, err = c.close()
+    text, bad = problems(debug)
+    ok(code == 0 and not bad, "web answers in short: the session ended well, no error of the plugin in its debug log: %d %r %r" % (code, bad[:5], err[-300:]))
+    # refused at Claude Code's question (the caller's no), then denied by a rule for the page's
+    # host: Claude Code's own refusal, the page not fetched, nothing kept
+    store, hits = web_store("web-store-none"), len(WEB_HITS)
+    for n, (what, settings, said) in enumerate((("refused at Claude Code's question", web_settings, True), ("denied by a rule for the page's host", web_denied, False))):
+        debug = os.path.join(WORK, "debug-web-%d.txt" % n)
+        s = sdk(web_prompt, [*PLUG, "--settings", settings, "--debug-file", debug], env=web_env(store))
+        read = web_read()
+        got = read[2 + n] if len(read) == 3 + n else ("", False)
+        text, bad = problems(debug)
+        # ("not now": what this check's caller answers the question with)
+        ok(s["code"] == 0 and got[1] and ("not now" in got[0]) is said and "Fewer" not in got[0] and len(WEB_HITS) == hits and not web_kept(store) and not bad,
+           "web answers in short: a fetch %s: Claude reads Claude Code's own refusal, the page is not fetched and nothing is kept: %r %r %r %r %r" % (what, s["code"], got, WEB_HITS, web_kept(store), bad[:5]))
+    web_srv.shutdown()
+    # (what each request of this part held, for reading after a failure: its messages, a line each)
+    with open(os.path.join(WORK, "web-requests.jsonl"), "w") as f:
+        for i, req in enumerate(REQS):
+            if any("PLUGIN-CHECK-WEB" in t or "Web page content:" in t for t in user_texts(req)):
+                f.write(json.dumps(dict(request=i, tools=len(req.get("tools") or []), messages=req.get("messages"))) + "\n")
 
 # ---------------------------------------------------------------------------- /fewer-install
 local_bin = os.path.join(safe.home, ".local", "bin")
