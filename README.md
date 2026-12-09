@@ -64,6 +64,10 @@ chats when one grows long; `--no-plugin` skips it).
 </p>
 
 <p align="center">
+  <img src="assets/race.gif" alt="The same job in two terminals, replayed from two measured benchmark runs: Claude Code alone is still counting tokens long after Claude Code with Fewer has finished, and both give the same answer." width="800">
+</p>
+
+<p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/benchmark-dark.svg">
     <img src="assets/benchmark-light.svg" alt="Tokens used on the same tasks. Code tasks: Fewer 141,476 tokens against 1,545,108 alone (each round 88–94% fewer); web tasks: Fewer 34,259 against 378,099 (each round 89–93% fewer)." width="880">
@@ -178,7 +182,11 @@ Each one is a line you add to Fewer's config, `~/.fewer/config`.
 | `short_report = on` | The main chat gets a helper's report without its notes on each file; `fewer notes KEY` prints them | Off |
 | `learn = on` | The python3 program a helper ran with success is kept, and offered to the next helper with the same kind of job | Off |
 | `pick = on` | A helper that only reads gets, of its job's files, the lines the job asks about; the rest are named, with the command that shows them | Off |
-| `review_jobs = on` | A helper told "do not edit any file" counts as one that only reads, so it gets the parts of its files its job asks about | Off |
+| `review_jobs = on` | A helper told "do not edit any file" or "change no files" counts as one that only reads, so it gets the parts of its files its job asks about | Off, but for a workflow's agents |
+| `review_jobs = off` | A workflow's agent told "do not edit any file" or "change no files" counts as one that may change files, so none of its files' text is read ahead for it (as before 1.3; with `whole_reads = off` too, nothing at all) | On for a workflow's agents |
+| `whole_reads = off` | A helper or workflow agent whose job asks for its files whole no longer gets, at the end of what is read ahead for it, the `fewer read` commands that read them all in one step. Without the line it gets them only when its files are too big to be read ahead whole for it and past one output together, each fits in one, five commands or fewer read them all, and `pick = on` gave it no lines | On |
+| `workflow_card = off` | A message that asks for a workflow ("run one workflow", "with the Workflow tool"; not GitHub's or another tool's, as Temporal's or Airflow's) no longer gets a short card of a Workflow script's shape. Without the line Claude gets it with the message, so it writes the script in its first reply without loading the workflow-authoring guide | On |
+| `ahead = off` | Nothing is read ahead, for your messages or your helpers: no `fewer read` commands and no workflow card either | On |
 | `compact_tools = on` | Claude Code's own tool descriptions go in shorter at a chat's start: the same tools (Fewer's plugin) | Off |
 | `helper_model = haiku` | Fewer's helpers and workflow agents run on the model you name (an alias, or a model's id), from your next `fewer on` | Off |
 | `handoff_at = off` | A long helper hands its job to a fresh one at 60K tokens, or 40K past its own start where that is more. `off` stops that; a number (30000 or more) sets the point for every helper | On, at that point |
@@ -217,7 +225,7 @@ Each one is a line you add to Fewer's config, `~/.fewer/config`.
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/bench-agents-dark.svg">
-    <img src="assets/bench-agents-light.svg" alt="Long jobs with helpers, Claude Code alone then with Fewer's plugin (each round's saving): one helper reads 40 files, one at a time 5,487,260 then 1,799,902 (67–68% fewer); an Explore agent reviews 20 files 651,262 then 127,566 (80–81%); four helpers at once review 20 files 437,516 then 92,176 (78.9–79.0%); a workflow of four agents reviews 20 files 336,274 then 248,836 (11–40%). All 4 jobs: 6,912,313 then 2,268,480 (66–68%). Right answers: 6 of 8 alone, 7 of 8 with Fewer's plugin." width="880">
+    <img src="assets/bench-agents-light.svg" alt="Long jobs with helpers, Claude Code alone then with Fewer's plugin (each round's saving): one helper reads 40 files, one at a time 5,487,260 then 1,799,902 (67–68% fewer); an Explore agent reviews 20 files 651,262 then 127,566 (80–81%); four helpers at once review 20 files 437,516 then 92,176 (78.9–79.0%); a workflow of four agents reviews 20 files 336,274 then 248,836 (11–40%). All 4 jobs: 6,912,313 then 2,268,480 (66–68%). Right answers: 6 of 8 alone, 8 of 8 with Fewer's plugin." width="880">
   </picture>
 </p>
 
