@@ -7,7 +7,11 @@
 // block (helpers and workflows on another model); FEWER_MAP_CONTRACT, when set, names the
 // contract's text to check them against. FEWER_MAP_DATA and FEWER_MAP_SAVED, when set
 // (analyze_check.py sets them), name a file with a map's data as this fewer wrote it (--json, of
-// the token card's days) and the whole percent its token card said Fewer saved: one test more.
+// the token card's days) and the whole percent its token card said Fewer saved: one test more,
+// which also holds that data to 1.3's rule: what it says Fewer saved is what Fewer's own records
+// count (every activity exact, the shortened outputs' the only switch on, no "est." on the page).
+// sample.json keeps its estimates: the contract's example of data that says "exact": false (an
+// earlier fewer's map held estimates among its switches on), which the page still draws "est." for.
 
 const fs = require("fs");
 const path = require("path");
@@ -768,6 +772,18 @@ if (process.env.FEWER_MAP_DATA) test("this fewer's own map: its center says what
     eq(cutOf(b, a.id), pct > 0 ? "−" + pct + "%" + (a.exact ? "" : " est.") : null, a.id + ": by its circle");
     eq(!!b.ui.was[a.id], pct > 0, a.id + ": its ring");
   }
+  // what this fewer says it saved is what its own records count (1.3, the founder: never a number
+  // that was not counted): the outputs it shortened are its only switch on, every activity's tokens
+  // without Fewer are exact, each is its tokens and what that switch saved in it, and the page
+  // says "est." nowhere, its legend neither
+  same(data.switches.filter((s) => s.on).map((s) => s.id), data.switches.some((s) => s.on) ? ["short-output"] : [], "the switches on: the shortened outputs' alone");
+  const kept = (data.switches.find((s) => s.id === "short-output") || { effect: {} }).effect;
+  for (const a of data.activities) {
+    eq(a.exact, true, a.id + ": exact");
+    eq(a.saved, kept[a.id] || 0, a.id + ": saved is what the shortened outputs kept out of it");
+  }
+  ok(!shownText(b.doc).includes("est."), "no est. on the page");
+  if (visible(b.$("fm-leg-was"))) eq(shownText(b.$("fm-leg-was")).trim(), "Size without Fewer", "the legend: no estimate");
 });
 
 // ---- The model estimate: helpers and workflows on another model ----

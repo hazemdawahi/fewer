@@ -15,7 +15,22 @@ anew after new lines, other periods or a broken file; a chat Claude Code deleted
 counts, and with none kept, from fewer's saved copy; a chat whose saved copy was forgotten, still
 counted from Claude Code's own file; 1.2.6's file deleted. One chat with most of the tokens with
 fewer (1.3): its share as Python counts it, and why it never moved to a fresh chat only when its
-own counts say so and Fewer's fresh chats are on; counts kept before 1.3 still load. Then
+own counts say so and Fewer's fresh chats are on; counts kept before 1.3 still load. Then what
+the card stands behind (1.3), four made-up people with a store and a Claude Code folder each: (A)
+the founder's chat, which never ran with Fewer and whose transcript ends with an agent's setting
+that has no time, beside a helper's file: all of it before fewer, from Claude Code's files, from
+the kept counts and from fewer's saved copy; the setting in the middle of a transcript; counts
+kept with the fault counted again while the files are there, and as they were when they are
+gone; (B) sessions a program ran (`claude -p`: "entrypoint":"sdk-cli") in a line of their own
+and in none of the table's counts, the VS Code extension's, a terminal's and an Agent SDK
+program's as chats; counts kept before, which held them as chats; (C) a comparison that would
+not be fair (one chat with 12 of the 22 messages compared) not said, why, and where the tokens
+with fewer are, each line Python's own count of the same lines (the chats themselves and their
+helpers, their shares and what a reply re-reads; the share read while a command ran in the
+background, from its result that names the task to its notification; the reply that answers the
+notification), the line above the prompt, and what Fewer's plugin does when its fresh chats are
+on; (D) more tokens a message with fewer: said, with "no saving shows in this comparison", never
+"about 0 tokens saved", and no badge; fewer tokens a message: its percent and the tokens saved. Then
 `memory --total` in plain words, and `memory clear`. Every process gets a made-up HOME and agents' folders (safe_env.py); WORK is a
 new scratch folder.
 """
@@ -142,10 +157,11 @@ def sent(o):
     c = o["message"]["content"]
     if o["type"] != "user" or o.get("isMeta") or o.get("isCompactSummary") or o.get("isSidechain"):
         return False
-    return bool(c) if isinstance(c, str) else not any(p.get("type") == "tool_result" for p in c)
+    # (a background task's notification is Claude Code's own: no message)
+    return bool(c) and not c.lstrip().startswith("<task-notification>") if isinstance(c, str) else not any(p.get("type") == "tool_result" for p in c)
 
 
-def count(sessions, split=None, periods=None, here=False, by_mode=False):
+def count(sessions, split=None, periods=None, here=False, by_mode=False, RUNS=RUNS):
     """Python's own count: [before, after], each {sessions, messages, replies, helpers, tokens,
     starts, compactions, workflows}; `sessions`: each chat's lines (its transcript's, then its
     helpers'). A message: sent(); a reply with no message before it, or on the other side of a
@@ -155,10 +171,16 @@ def count(sessions, split=None, periods=None, here=False, by_mode=False):
     before their time; the first one for one before it), on its side; a run without a parent by
     its own time (`here`: only those in PROJ); a session that is the own session of a run with a
     parent is that run, no chat. `by_mode`: by how each chat ran (from an agent-setting line
-    naming fewer's agent on, with fewer: from the time of the first line after it; a chat naming
-    none, by when it began, in fewer's `periods`), else each by its own time (from `split` on, or
-    in `periods`)."""
-    sides = [dict(sessions=0, messages=0, replies=0, helpers=0, tokens=0, starts=[], compactions=0, workflows=0, models=dict()) for _ in range(2)]
+    naming fewer's agent on, with fewer: from the time of the first line after it in its own file
+    (these made-up helpers' lines, marked isSidechain, are all in files of their own: none gives a
+    setting of the transcript its time; a setting that ends the transcript switches nothing); a
+    chat naming none, by when it began, in fewer's `periods`), else each by its own time (from
+    `split` on, or in `periods`). A session a program ran (`claude -p`: every line of its main
+    thread that names an entry point names sdk-cli) is no chat: its sessions, replies and tokens
+    are each side's `programs`, and in none of its other counts. `RUNS`: fewer's own runs (the
+    first store's; none for a store without them)."""
+    new = lambda: dict(sessions=0, messages=0, replies=0, helpers=0, tokens=0, starts=[], compactions=0, workflows=0, models=dict(), programs=[0, 0, 0])
+    sides = [new() for _ in range(2)]
 
     def add_model(t, m, tok):
         # (each of the chat's own replies' tokens by its message.model; "<synthetic>" and none
@@ -181,7 +203,7 @@ def count(sessions, split=None, periods=None, here=False, by_mode=False):
             if ts:
                 if start is None or ts < start:
                     start = ts
-                if pending is not None:
+                if pending is not None and not o.get("isSidechain"):
                     switches.append((ts, pending))
                     pending = None
         return sorted(switches), start
@@ -226,9 +248,11 @@ def count(sessions, split=None, periods=None, here=False, by_mode=False):
     for sess in sessions:
         sid = next(o["sessionId"] for o in sess if o.get("sessionId"))
         mode = mode_of(sess)
+        # (this chat's own counts, added to the sides' at its end)
+        total, sides = sides, [new(), new()]
         msgs, seen, started, used = [], set(), False, [False, False]  # msgs: [time, side, tokens, replies]
         for o in sess:
-            if o["type"] == "agent-setting" or (o["type"] == "assistant" and o["isSidechain"]):
+            if o["type"] not in ("user", "assistant") or (o["type"] == "assistant" and o["isSidechain"]):
                 continue
             ts = o.get("timestamp", "")
             k = side_at(mode, ts)
@@ -286,6 +310,19 @@ def count(sessions, split=None, periods=None, here=False, by_mode=False):
                 used[x[1]] = True
         for k in (0, 1):
             sides[k]["sessions"] += int(used[k])
+        # (to the sides': a session a program ran, apart)
+        entries = set(o["entrypoint"] for o in sess if o["type"] in ("user", "assistant") and not o.get("isSidechain") and o.get("entrypoint"))
+        for k in (0, 1):
+            if entries == {"sdk-cli"}:
+                for i, key in enumerate(("sessions", "replies", "tokens")):
+                    total[k]["programs"][i] += sides[k][key]
+                continue
+            for key in ("sessions", "messages", "replies", "helpers", "tokens", "compactions", "workflows"):
+                total[k][key] += sides[k][key]
+            total[k]["starts"] += sides[k]["starts"]
+            for m, n in sides[k]["models"].items():
+                total[k]["models"][m] = total[k]["models"].get(m, 0) + n
+        sides = total
     for x in loose:
         # (no parent: by the git root of its folder; these made-up folders are no repositories)
         if here and x["cwd"] != PROJ:
@@ -299,7 +336,7 @@ def table(text):
     columns), up to the empty line under it."""
     rows = {}
     lines = text.split("\n")
-    start = next((i for i, l in enumerate(lines) if l.strip() in ("before fewer      with fewer", "all") or (l.startswith(" ") and "before" in l and "after" in l)), 0) + 1
+    start = next((i for i, l in enumerate(lines) if l.strip() in ("before fewer      with fewer", "all") or (l.startswith(" ") and l.split() == ["before", "after"])), 0) + 1
     for l in lines[start:]:
         if not l.strip():
             break
@@ -503,7 +540,7 @@ ok(card_now() == held, "counted again from Claude Code's own files: the same")
 # person's own, there is no such line, nor in the line above the prompt
 SID3, SID4 = "7a0e5c11-0000-4000-8000-0000000070c6", "7a0e5c11-0000-4000-8000-0000000070c7"
 ON = "dna = off\nsessions = on\nsavers.on = 2026-11-23T18:00:00\n"
-WHY = ": it never moved to a fresh chat because it had started work in the background; from Fewer 1.3 such a chat moves once that work has ended"
+WHY = ": it never moved to a fresh chat because it had started work in the background"
 LONGEST = "  your longest chats re-read about 400K tokens every reply: a new chat for each new task saves the most"
 
 
@@ -620,6 +657,325 @@ here = card_now(("tokens", "--here"))
 ok(here[0] == 0 and one_chat(here[1]) == ("  one chat is %d%% of your tokens with fewer" % share(True) + WHY, LONGEST), "--here: the share of this project's tokens: %r" % (here[1][:900],))
 split = card_now(("tokens", "--split", "2026-11-23T18:00"))
 ok(split[0] == 0 and "one chat" not in split[1] and LONGEST in split[1], "--split: no line about one chat: %r" % (split[1][:900],))
+
+# ---------------------------------------------------------------------------- what the card stands behind (1.3)
+# The founder's own card said "10% more tokens per message" and "about 0 tokens saved". Four made-up
+# people, each with a store and a Claude Code folder of their own, show what it says now: (A) a
+# setting with no time takes its time from its own file; (B) a session a program ran is no chat;
+# (C) a comparison that would not be fair is not said, and where the tokens with fewer are is; (D)
+# a difference that is not a saving is said so, and makes no badge.
+
+
+def person(name, on):
+    """A made-up person's store (fewer on since `on`, their chats saved) and Claude Code folder,
+    and the environment for them."""
+    home, cdir = "%s/%s-store" % (WORK, name), "%s/%s-claude" % (WORK, name)
+    os.makedirs(home)
+    os.makedirs(cdir)
+    with open(home + "/config", "w") as f:
+        f.write("dna = off\nsessions = on\nsavers.on = %s\n" % on)
+    return home, cdir + "/projects/-made-up-proj", safe.env(FEWER_HOME=home, FEWER_CLAUDE_DIR=cdir, FEWER_PROJECT=PROJ, FEWER_TEST_NO_PACK="1", FEWER_PACK_BIN=PACK, GIT_CEILING_DIRECTORIES=WORK)
+
+
+def put(folder, sid, lines, helpers=()):
+    """A chat's own transcript in a Claude Code folder, and its helpers' files beside it."""
+    os.makedirs(os.path.join(folder, sid, "subagents"), exist_ok=True)
+    with open(os.path.join(folder, sid + ".jsonl"), "w") as f:
+        f.write("".join(jl(o) for o in lines))
+    for k, ls in enumerate(helpers):
+        with open(os.path.join(folder, sid, "subagents", "agent-a%d.jsonl" % k), "w") as f:
+            f.write("".join(jl(o) for o in ls))
+
+
+def card_of(e, args=("tokens",)):
+    r = subprocess.run([SEARCH] + list(args), cwd=PROJ, env=e, capture_output=True, text=True)
+    return r.returncode, r.stdout
+
+
+def kept_of(home, name="tokens-chats.jsonl"):
+    return dict((json.loads(l)["k"].split("/")[-1], json.loads(l)) for l in open(os.path.join(home, name)).read().splitlines()[1:])
+
+
+def rows_are(out, want, label):
+    """The table's chats, messages, replies and a chat's first reply, as Python's count has them."""
+    rows = table(out)
+    for k in (0, 1):
+        for name, key in (("chats", "sessions"), ("messages", "messages"), ("replies", "replies")):
+            got = rows.get(name, [[None, None]])[0][k]
+            ok(got == g(want[k][key]), "%s: %s %s, want %s" % (label, name, got, want[k][key]))
+        starts = sorted(want[k]["starts"])
+        ok(rows.get("a chat's first reply", [[None, None]])[0][k] == (g(starts[len(starts) // 2]) if starts else "-"), "%s: a chat's first reply %r, want %s" % (label, rows.get("a chat's first reply"), starts))
+
+
+def sid_of(n):
+    return "7a0e5c11-0000-4000-8000-%012d" % n
+
+
+def as_before(home, change=None):
+    """The kept counts as the fewer before this one wrote them: the same version, and none of
+    what 1.3's card stands behind ("bo", "ao", "bx", "ax", "bp", "ap"); `change(id, line)` makes a
+    chat's line what that fewer had counted."""
+    p = home + "/tokens-chats.jsonl"
+    ls = open(p).read().splitlines()
+    with open(p, "w") as f:
+        f.write(ls[0] + "\n")
+        for l in ls[1:]:
+            o = json.loads(l)
+            for key in ("bo", "ao", "bx", "ax", "bp", "ap"):
+                o.pop(key, None)
+            if change:
+                change(o["k"], o)
+            f.write(json.dumps(o, separators=(",", ":")) + "\n")
+
+
+def short_tokens(n):
+    """A count of tokens as the card says it in short: 9,870, 870K, 3.1M."""
+    return g(n) if n < 10000 else "%dK" % rround(n / 1e3) if n < 999500 else ("%.1f" % (n / 1e6)).replace(".0", "") + "M"
+
+
+NONE = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, [], [], 0, ""]  # a side with nothing, as the counts are kept
+lean = lambda sid: {"type": "agent-setting", "agentSetting": "fewer-lean", "sessionId": sid}
+last = lambda sid: {"type": "last-prompt", "lastPrompt": "x", "sessionId": sid}  # (as Claude Code ends a transcript: no time)
+
+# (A) the founder's chat: it ran Nov 10 to Nov 24 with no agent of Fewer's; reopened once Fewer was
+# on and left, its transcript ends with the agent's setting, which has no time, and its helper's
+# file, read next, begins Nov 14. All of it is before fewer (the fault: the helper's first line
+# gave the setting its time, and the chat's replies from Nov 14 on, 15 billion tokens of his,
+# counted with fewer). A chat begun with Fewer's agent, and one where the setting is in the middle
+# of the transcript (it switches at the transcript's next line that has a time, whatever its
+# helper's file holds), are sided as before
+A_ON = "2026-11-28T15:09:41"
+homeA, folderA, envA = person("a", A_ON)
+A1, A2, A3 = sid_of(101), sid_of(102), sid_of(103)
+a1 = [user("2026-11-10T09:00:00Z", "start", sid=A1), reply("a1m1", "2026-11-10T09:00:05Z", False, 1, 30000, 0, 10, sid=A1),
+      user("2026-11-20T09:00:00Z", "more", sid=A1), reply("a1m2", "2026-11-20T09:00:05Z", False, 1, 500, 30001, 10, sid=A1),
+      user("2026-11-24T22:00:00Z", "the last", sid=A1), reply("a1m3", "2026-11-24T22:29:27Z", False, 1, 500, 30502, 10, sid=A1), lean(A1), last(A1)]
+a1h = [reply("a1h1", "2026-11-14T22:13:37Z", True, 1, 9000, 0, 10, sid=A1), reply("a1h2", "2026-11-21T10:00:00Z", True, 1, 9000, 0, 10, sid=A1)]
+a2 = [lean(A2), user("2026-11-29T09:00:00Z", "start", sid=A2), reply("a2m1", "2026-11-29T09:00:05Z", False, 1, 42000, 0, 10, sid=A2)]
+a3 = [user("2026-11-27T09:00:00Z", "start", sid=A3), reply("a3m1", "2026-11-27T09:00:05Z", False, 1, 31000, 0, 10, sid=A3), lean(A3), last(A3),
+      user("2026-11-27T21:34:00Z", "go on", sid=A3), reply("a3m2", "2026-11-27T21:34:05Z", False, 1, 500, 31001, 10, sid=A3)]
+a3h = [reply("a3h1", "2026-11-27T09:30:00Z", True, 1, 8000, 0, 10, sid=A3)]
+put(folderA, A1, a1, [a1h])
+put(folderA, A2, a2)
+put(folderA, A3, a3, [a3h])
+wantA = count([a1 + a1h, a2, a3 + a3h], periods=[(A_ON, None)], by_mode=True, RUNS=[])
+ok([(s["sessions"], s["messages"], s["replies"], s["helpers"]) for s in wantA] == [(2, 4, 7, 3), (2, 2, 2, 0)], "(A) Python's own count: %r" % (wantA,))
+cardA = card_of(envA)
+print(cardA[1])
+ok(cardA[0] == 0, "(A) the card: exit %d" % cardA[0])
+rows_are(cardA[1], wantA, "(A) a setting with no time")
+keptA = kept_of(homeA)
+ok(keptA[A1]["m"] is False and keptA[A1]["a"] == NONE and keptA[A2]["m"] == [["2026-11-29T09:00:00Z", True]] and keptA[A3]["m"] == [["2026-11-27T21:34:00Z", True]],
+   "(A) how each chat ran, as kept: the setting that ends a transcript switches nothing: %r" % [(k[-3:], o["m"]) for k, o in sorted(keptA.items())])
+ok(card_of(envA) == cardA, "(A) the same card from the kept counts")
+# (from fewer's saved copy, where a chat's files come as mixed pieces: the same)
+subprocess.run([SEARCH, "sessions", "sync"], cwd=PROJ, env=envA, capture_output=True)
+subprocess.run([SEARCH, "pack-pending", "--wait"], cwd=PROJ, env=envA, capture_output=True)
+os.rename(folderA, WORK + "/a-away")
+for p in ("tokens-chats.jsonl", "tokens-cache.jsonl"):
+    if os.path.exists(os.path.join(homeA, p)):
+        os.remove(os.path.join(homeA, p))
+savedA = card_of(envA)
+ok(savedA == cardA and kept_of(homeA, "tokens-cache.jsonl")[A1]["m"] is False, "(A) from fewer's saved copy: the same card: %r" % (savedA[1][:700],))
+os.rename(WORK + "/a-away", folderA)
+ok(card_of(envA) == cardA, "(A) its files back: the same card")
+
+
+# (an upgrade: the counts as the fewer before kept them, the founder's chat sided by its helper's
+# first line, so all it had since on Fewer's side. While its files are there it is counted again,
+# and is all before fewer; where Claude Code has deleted them, the kept counts hold as they were)
+def faulty(k, o):
+    if k == A1:
+        o["m"], o["a"], o["b"] = [["2026-11-14T22:13:37Z", True]], o["b"], NONE
+
+
+as_before(homeA, faulty)
+ok(card_of(envA) == cardA and kept_of(homeA)[A1]["m"] is False and "bo" in kept_of(homeA)[A1], "(A) counts kept with the fault: counted again from the chat's files, the same card")
+as_before(homeA, faulty)
+os.rename(folderA, WORK + "/a-away")
+goneA = card_of(envA)
+ok(goneA[0] == 0 and [table(goneA[1])["chats"][0], table(goneA[1])["replies"][0]] == [["1", "3"], ["2", "7"]], "(A) its files gone: the counts kept before hold as they were: %r" % (goneA[1][:700],))
+os.rename(WORK + "/a-away", folderA)
+ok(card_of(envA) == cardA, "(A) its files back: counted again")
+
+# (B) sessions a program ran. Claude Code names in each line how the session was started (probed
+# with the real 2.1.332 against a made-up API): `claude -p` writes "entrypoint":"sdk-cli"; the VS
+# Code extension, which runs Claude Code as a program too (its prompts name the source "sdk" as
+# -p's do), "claude-vscode"; a terminal "cli". Five test sessions of one reply of about 17,750
+# tokens are no chats of the person's: the table's chats, messages, replies and a chat's first
+# reply are of the five real chats (VS Code's, a terminal's, an Agent SDK program's, one whose
+# lines name no entry point), and the programs' sessions have a line of their own
+homeB, folderB, envB = person("b", A_ON)
+
+
+def entered(o, entry):
+    o = dict(o)
+    o.update(userType="external", entrypoint=entry, promptSource="sdk")
+    return o
+
+
+mineB, ranB = [], []
+for n, (entry, start) in enumerate((("claude-vscode", 42743), ("claude-vscode", 57108), ("cli", 44988), (None, 45759), ("sdk-ts", 55336))):
+    ls = [user("2026-11-29T09:%02d:00Z" % n, "start", sid=sid_of(200 + n)), reply("b%dm1" % n, "2026-11-29T09:%02d:05Z" % n, False, 3, start - 3, 0, 10, sid=sid_of(200 + n))]
+    mineB.append([entered(o, entry) for o in ls] if entry else ls)
+    put(folderB, sid_of(200 + n), mineB[-1])
+for n in range(5):
+    ls = [user("2026-11-29T04:%02d:00Z" % (7 + n), "run the check", sid=sid_of(300 + n)), reply("p%dm1" % n, "2026-11-29T04:%02d:05Z" % (7 + n), False, 3, 17750 + n, 0, 10, sid=sid_of(300 + n))]
+    ranB.append([entered(o, "sdk-cli") for o in ls])
+    put(folderB, sid_of(300 + n), ranB[-1])
+oldB = [entered(o, "cli") for o in (user("2026-11-20T09:00:00Z", "start", sid=sid_of(250)), reply("o250", "2026-11-20T09:00:05Z", False, 3, 29997, 0, 10, sid=sid_of(250)))]
+put(folderB, sid_of(250), oldB)
+wantB = count(mineB + ranB + [oldB], periods=[(A_ON, None)], by_mode=True, RUNS=[])
+ok([(s["sessions"], s["messages"], s["replies"], s["programs"]) for s in wantB] == [(1, 1, 1, [0, 0, 0]), (5, 5, 5, [5, 5, 5 * 17753 + 10])], "(B) Python's own count: %r" % (wantB,))
+cardB = card_of(envB)
+print(cardB[1])
+rows_are(cardB[1], wantB, "(B) a program's sessions")
+ran = "and 5 sessions that programs ran (5 replies, %s tokens): in none of the counts above" % short_tokens(wantB[1]["programs"][2])
+ok(cardB[0] == 0 and ("\n" + ran + "\n\nCounted on this computer, from your own Claude Code chats.\n") in cardB[1] and cardB[1].count("programs ran") == 1, "(B) the programs' sessions in a line of their own (%s): %r" % (ran, cardB[1][-500:]))
+ok("; a new chat starts at 45,759 tokens\n" in cardB[1] and "17,75" not in cardB[1], "(B) a new chat's start is of the person's chats, never the programs' sessions': %r" % (cardB[1][:600],))
+keptB = kept_of(homeB)
+ok(all(keptB[sid_of(300 + n)].get("ap") == [1, 1, 17753 + n] and keptB[sid_of(300 + n)]["a"] == NONE for n in range(5)) and all(keptB[sid_of(200 + n)].get("ap") == [0, 0, 0] and keptB[sid_of(200 + n)]["a"][0] == 1 for n in range(5)),
+   "(B) kept: a program's session apart, a chat as a chat: %r" % sorted((k[-3:], o.get("ap"), o["a"][:3]) for k, o in keptB.items()))
+ok(card_of(envB) == cardB, "(B) the same card from the kept counts")
+ok("programs ran" not in first[1], "no session a program ran: no such line")
+
+
+# (an upgrade: the fewer before counted each of the programs' sessions as a chat. Their files
+# there: counted again, apart; gone: those counts hold as they were, ten chats)
+def as_chat(k, o):
+    n = int(k[-3:]) - 300
+    if 0 <= n < 5:
+        o["a"] = [1, 1, 1, 0, 3, 17750 + n, 0, 10, 0, 0, 0, [17753 + n], [[1, 17753 + n, 1]], 0, "2026-11-29T04:%02d:00Z" % (7 + n)]
+
+
+as_before(homeB, as_chat)
+ok(card_of(envB) == cardB and kept_of(homeB)[sid_of(300)].get("ap") == [1, 1, 17753], "(B) counts kept before: counted again from the chats' files, the same card")
+as_before(homeB, as_chat)
+os.rename(folderB, WORK + "/b-away")
+goneB = card_of(envB)
+ok(goneB[0] == 0 and table(goneB[1])["chats"][0] == ["1", "10"] and "programs ran" not in goneB[1], "(B) their files gone: the counts kept before hold as they were: %r" % (goneB[1][:700],))
+os.rename(WORK + "/b-away", folderB)
+ok(card_of(envB) == cardB, "(B) their files back: counted again")
+
+# (C) a comparison that would not be fair. Before fewer: 12 chats of 12 messages, a reply of 50,000
+# tokens each. With fewer: 10 chats of one message (40,000), and one of 12 messages, 400,000 tokens
+# a reply: its 3rd reply runs a command in the background, which ends after its 8th (5 replies
+# while it ran), its notification then starts a turn of its own (a reply that answers no message of
+# the person's), and its helper makes 4 replies of 100,000. That chat holds 12 of the 22 messages
+# compared with fewer, so the card says no percent, why, and where the tokens with fewer are, each
+# line a count that Python makes of the same lines
+C_ON = "2026-11-23T18:00:00"
+homeC, folderC, envC = person("c", C_ON)
+beforeC, smallC = [], []
+for c in range(12):
+    ls = []
+    for k in range(12):
+        ls += [user("2026-11-20T%02d:%02d:00Z" % (c, k), "go", sid=sid_of(400 + c)), reply("c%d-%d" % (c, k), "2026-11-20T%02d:%02d:05Z" % (c, k), False, 0, 0, 50000, 1, sid=sid_of(400 + c))]
+    beforeC.append(ls)
+    put(folderC, sid_of(400 + c), ls)
+for c in range(10):
+    ls = [user("2026-11-24T%02d:00:00Z" % c, "go", sid=sid_of(500 + c)), reply("s%d" % c, "2026-11-24T%02d:00:05Z" % c, False, 0, 0, 40000, 1, sid=sid_of(500 + c))]
+    smallC.append(ls)
+    put(folderC, sid_of(500 + c), ls)
+LONG_C = sid_of(600)
+NOTICE = "<task-notification>\n<task-id>b1</task-id>\n<tool-use-id>bgc</tool-use-id>\n<output-file>/tmp/tasks/b1.output</output-file>\n<status>completed</status>\n<summary>Background command \"x\" completed (exit code 0)</summary>\n</task-notification>"
+longC, busyC = [], []
+for k in range(1, 13):
+    longC.append(user("2026-11-25T10:%02d:00Z" % k, "go on", sid=LONG_C))
+    o = reply("g%d" % k, "2026-11-25T10:%02d:05Z" % k, False, 0, 0, 400000, 1, sid=LONG_C)
+    longC.append(o)
+    if k == 3:
+        # (the command in the background, and its result as Claude Code keeps it: the task's id)
+        o["message"]["content"].append({"type": "tool_use", "id": "bgc", "name": "Bash", "input": {"command": "cargo test --workspace", "run_in_background": True}})
+        longC.append({"type": "user", "cwd": PROJ, "sessionId": LONG_C, "isSidechain": False, "timestamp": "2026-11-25T10:03:06Z", "uuid": "bgr",
+                      "message": {"role": "user", "content": [{"tool_use_id": "bgc", "type": "tool_result", "content": "Command running in background with ID: b1."}]},
+                      "toolUseResult": {"stdout": "", "stderr": "", "interrupted": False, "backgroundTaskId": "b1"}})
+    elif 3 < k <= 8:
+        busyC.append(o)
+    if k == 8:
+        # (the task ended: its notification as Claude Code queued it, then as a turn of its own)
+        longC.append({"type": "queue-operation", "operation": "enqueue", "timestamp": "2026-11-25T10:08:30Z", "sessionId": LONG_C, "content": NOTICE})
+        longC.append(user("2026-11-25T10:08:31Z", NOTICE, {"origin": {"kind": "task-notification", "producer": "session-task"}, "promptSource": "system"}, sid=LONG_C))
+        longC.append(reply("g8n", "2026-11-25T10:08:35Z", False, 0, 0, 400000, 1, sid=LONG_C))
+helpC = [reply("ch%d" % k, "2026-11-25T10:%02d:20Z" % (3 * k), True, 0, 0, 100000, 1, sid=LONG_C) for k in range(1, 5)]
+put(folderC, LONG_C, longC, [helpC])
+wantC = count(beforeC + smallC + [longC + helpC], periods=[(C_ON, None)], by_mode=True, RUNS=[])
+ok([(s["sessions"], s["messages"], s["replies"], s["helpers"]) for s in wantC] == [(12, 144, 144, 0), (11, 22, 27, 4)], "(C) Python's own count: %r" % (wantC,))
+main_tok = sum(tokens_of(o) for ls in smallC + [longC] for o in ls if o["type"] == "assistant")
+help_tok, all_tok = sum(tokens_of(o) for o in helpC), wantC[1]["tokens"]
+main_n = wantC[1]["replies"] - wantC[1]["helpers"]
+busy_tok = sum(tokens_of(o) for o in busyC)
+share_c = rround(main_tok * 100 / all_tok)
+ok((main_tok, help_tok, all_tok, main_n, busy_tok, len(busyC)) == (5600000, 400000, 6000000, 23, 2000000, 5), "(C) Python's sums: %r" % ((main_tok, help_tok, all_tok, main_n, busy_tok, len(busyC)),))
+cardC = card_of(envC)
+print(cardC[1])
+rows_are(cardC[1], wantC, "(C) an unfair comparison")
+linesC = cardC[1].split("\n")
+whyC = "  no before-and-after percent: one chat holds %d%% of the messages compared with fewer, so the percent would be that chat's, not fewer's" % (12 * 100 // 22)
+whereC = ["  your chats themselves: %d%% of them, about %s re-read every reply" % (share_c, short_tokens(main_tok // main_n)),
+          "  their helpers and workflow agents: %d%%, about %s every reply" % (100 - share_c, short_tokens(help_tok // len(helpC))),
+          "  %d%% of your chats' own tokens were read while work ran in the background" % rround(busy_tok * 100 / main_tok),
+          "  what would save the most in your chats themselves: a fresh chat once background work has ended",
+          "  same tasks with and without fewer, on clean machines: 86% fewer (github.com/hazemdawahi/fewer#benchmark)",
+          "  one chat is %d%% of your tokens with fewer" % ((sum(tokens_of(o) for o in longC + helpC if o["type"] == "assistant")) * 100 // all_tok), ""]
+ok(cardC[0] == 0 and linesC[1] == whyC and re.fullmatch(r"  with fewer since .+: %s tokens in 11 chats, 22 messages" % short_tokens(all_tok), linesC[2]) is not None and linesC[3:10] == whereC,
+   "(C) why no percent, and where the tokens with fewer are:\n%s\nwant\n%s" % ("\n".join(linesC[:10]), "\n".join([whyC, "  with fewer since ..."] + whereC)))
+ok(" tokens per message you send " not in cardC[1] and "tokens saved" not in cardC[1] and "replies now" not in cardC[1], "(C) no percent, no saving, no replies a message: %r" % (cardC[1][:900],))
+keptC = kept_of(homeC)
+ok(keptC[LONG_C].get("ao") == [13, 13 * 400000, 1, 400000, 5, 5 * 400000] and keptC[LONG_C].get("ax") == [x for k in range(1, 13) for x in (keptC[LONG_C]["ax"][2 * (k - 1)], 400000 + (100000 if k in (3, 6, 9) else 0) + (400000 if k == 8 else 0) + (100000 if k == 12 else 0))],
+   "(C) kept beside the counts: what the chat's own thread did, and each message's tokens: %r %r" % (keptC[LONG_C].get("ao"), keptC[LONG_C].get("ax")))
+ok(all(w not in open(p).read() for p in (homeC + "/tokens-chats.jsonl", homeC + "/line.json") for w in ("cargo test", "go on", "task-notification")), "(C) numbers only in the kept counts and the line")
+ok(json.load(open(homeC + "/line.json"))["text"] == "Fewer: on; a new chat starts at 40,000 tokens", "(C) the line above the prompt says no percent either: %r" % open(homeC + "/line.json").read())
+ok(card_of(envC) == cardC, "(C) the same card from the kept counts")
+# (with Fewer's plugin in Claude Code, its fresh chats on: the same lines. The advice is the
+# person's to take; the card does not say the plugin starts that fresh chat, which it does only
+# when it has heard every task's end)
+os.makedirs(os.path.dirname(folderC) + "/../plugins", exist_ok=True)
+with open(os.path.normpath(os.path.dirname(folderC) + "/../plugins/installed_plugins.json"), "w") as f:
+    json.dump({"version": 2, "plugins": {"fewer@fewer": [{"scope": "user"}]}}, f)
+freshC = card_of(envC)
+ok(freshC == cardC and "plugin" not in freshC[1], "(C) with Fewer's fresh chats on: the same card: %r" % (freshC[1][:900],))
+
+# (D) a difference that is not a saving. 10 chats of 4 messages on each side, a reply a message: no
+# chat with half of a side's messages, every reply an answer to the person, and a percent that
+# holds when the messages are drawn again, so the comparison is said. With fewer a message costs
+# 30,000 tokens against 20,000: 50% more, and "no saving shows in this comparison" (never "about 0
+# tokens saved"); `fewer badge` then makes no badge. The same chats at 10,000 a message: 50% fewer,
+# and the tokens that saved
+homeD, folderD, envD = person("d", C_ON)
+
+
+def chats_d(first, day, each):
+    out = []
+    for c in range(10):
+        ls = []
+        for k in range(4):
+            ls += [user("2026-11-%s:%02d:00Z" % (day, k), "go", sid=sid_of(first + c)), reply("d%d-%d-%d" % (first, c, k), "2026-11-%s:%02d:05Z" % (day, k), False, 0, 0, each, 1, sid=sid_of(first + c))]
+        out.append(ls)
+        put(folderD, sid_of(first + c), ls)
+    return out
+
+
+beforeD, afterD = chats_d(700, "20T09", 20000), chats_d(800, "25T09", 30000)
+wantD = count(beforeD + afterD, periods=[(C_ON, None)], by_mode=True, RUNS=[])
+cardD = card_of(envD)
+print(cardD[1])
+rows_are(cardD[1], wantD, "(D) a difference that is no saving")
+linesD = cardD[1].split("\n")
+ok(cardD[0] == 0 and re.fullmatch(r"  50% more tokens per message you send since .+, at the same point in a chat: 30,000 now, 20,000 before", linesD[1]) is not None
+   and linesD[2:5] == ["  Claude answers a message in 1.0 replies now, 1.0 before", "  no saving shows in this comparison, of 40 messages", ""],
+   "(D) more tokens a message with fewer: said, and that no saving shows:\n%s" % "\n".join(linesD[:6]))
+ok("about 0" not in cardD[1] and "tokens saved" not in cardD[1], "(D) never \"about 0 tokens saved\": %r" % (cardD[1][:600],))
+ok(re.fullmatch(r"Fewer: 50% more tokens per message since .+", json.load(open(homeD + "/line.json"))["text"]) is not None, "(D) the line above the prompt: %r" % open(homeD + "/line.json").read())
+os.makedirs(WORK + "/d-badge")
+r = subprocess.run([SEARCH, "badge"], cwd=WORK + "/d-badge", env=envD, capture_output=True, text=True, stdin=subprocess.DEVNULL)
+ok(r.returncode == 1 and r.stdout == "" and r.stderr.startswith("fewer badge: no badge: ") and os.listdir(WORK + "/d-badge") == [], "(D) no saving in the comparison: no badge: %d %r %r" % (r.returncode, r.stdout, r.stderr))
+afterD = chats_d(800, "25T09", 10000)
+lessD = card_of(envD)
+linesD = lessD[1].split("\n")
+ok(lessD[0] == 0 and re.fullmatch(r"  50% fewer tokens per message you send since .+, at the same point in a chat: 10,000 now, 20,000 before", linesD[1]) is not None
+   and linesD[2:5] == ["  Claude answers a message in 1.0 replies now, 1.0 before", "  about %s tokens saved, in 40 messages" % short_tokens(40 * 10000), ""],
+   "(D) fewer tokens a message with fewer: its percent and the tokens saved:\n%s" % "\n".join(linesD[:6]))
 
 # the totals alone (/fewer-memory): no project's lines
 r = subprocess.run([SEARCH, "memory", "--total"], cwd=PROJ, env=env, capture_output=True, text=True)
