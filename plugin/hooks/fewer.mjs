@@ -29,10 +29,29 @@
 // reply of fewer than AUTO_WORDS words ("yes", "go on": an answer to the last reply), a slash, !
 // or # line, a message with a picture or an @file (a mod's message carries neither), one typed
 // while Claude works, and every message while work the chat started in the background still runs
-// (a /clear would stop it): a command, a monitor, a workflow or a helper. Once the last of it has
+// (its results would come into a chat that knows nothing of it; a /clear does not stop it, as
+// probed on 2.1.332): a command, a monitor, a workflow or a helper. Once the last of it has
 // ended and its result is in the chat, the next message goes to a fresh chat as any other (1.3:
 // before, a chat that had once started work in the background was never cleared, and a long one
-// re-read itself whole at every reply for good). Fewer off: nothing.
+// re-read itself whole at every reply for good). Fewer off: nothing. Its end is heard from its
+// notification (completed, failed, killed or stopped), from TaskStop's result, and, for the ends
+// no notification tells (a monitor at its time limit, a task stopped by the person), from Claude
+// Code's own list of the work in flight at each end of a reply (the Stop event's background_tasks:
+// a task it no longer lists has ended). Probed on 2.1.332, stream-json and a terminal alike.
+//
+// The small chat while work runs (1.3; off unless Fewer's config says `busy = compact` or `busy =
+// fresh`): while work runs in the background no fresh chat is made, so a long chat re-reads
+// itself whole at every notification. With `busy = compact`, once a reply of the main chat has
+// read BUSY_AT tokens (`busy_at = N` in the config) and work still runs, right after the reply the
+// plugin runs Claude Code's own /compact (its summary: no hook of Fewer's answers it). The work
+// goes on through it and its notifications come after it; Claude Code names each command, monitor
+// and helper still running in the compacted chat, the plugin each workflow (Claude Code leaves
+// those out), and Fewer's start hook adds its card of where the chat was. The next waits until the
+// chat has been under the point and grown past it again; none where a notification came since the
+// reply ended (the next reply's end tries again), none in a helper, none while a compaction or a
+// /clear of Fewer's own is under way. With `busy = fresh`, from that size the person's next message
+// goes to a fresh chat while work runs too: the work goes on through /clear and reports into the
+// fresh chat, which the plugin tells of each task still running (Claude Code tells it nothing).
 //
 // Fresh helpers (1.2.18; off unless Fewer's config says `fresh_helpers = on`: on the long helper
 // job of bench.py, A1, they cost more, 770K tokens a run against 167K, as today's helpers finish
@@ -165,6 +184,13 @@ const TRIM_HEAD = 400
 const TRIM_MIN = 0.2
 const TRIM_MARK = 'fewer: the history librarian'
 
+// The small chat while work runs: the chat's size, in tokens a reply, from which it is made small
+// while work runs in the background (`busy_at` in Fewer's config: a whole number from BUSY_MIN to
+// BUSY_MAX; any other value, this)
+const BUSY_AT = 150000
+const BUSY_MIN = 50000
+const BUSY_MAX = 900000
+
 // Elephant memory for agents: the API's tool use clearing (its context editing) and the beta
 // Claude Code already sends for its own; an agent's request this big (tokens: its characters / 4)
 // may clear a batch; a batch holds this many tokens of old outputs and inputs or more; the newest
@@ -198,10 +224,25 @@ let background = false
 // Background work whose end can be told (1.3): the tools whose call may start it, and the one
 // that stops it; each task still running, by the id its tool call's result gave (a command's, a
 // monitor's, a workflow's; a helper: `running`, below); how a task's notification says it ended
-// (any other word, or none: a monitor's line, it still runs)
+// (any other word, or none: a monitor's line, it still runs); Claude Code's own list of the work
+// in flight at the last end of a reply ({ id, type, description, name }; null until one came)
 const BACKGROUND_TOOLS = ['Bash', 'Monitor', 'Workflow', 'TaskStop']
 const tasks = new Set()
-const ENDED = ['completed', 'failed', 'killed']
+const ENDED = ['completed', 'failed', 'killed', 'stopped']
+let inFlight = null
+// The small chat while work runs: 'compact', 'fresh' or '' (`busy` in Fewer's config), and from
+// what size (busy_at); a compaction due once the reply has ended; Fewer's own compaction or fresh
+// chat of it under way ('compact', 'fresh' or ''), and whether its compaction was made; whether
+// the chat has been under that size since the last; a task's notification since the reply ended;
+// the size before the last, for the plugin's log at the next reply's end
+let busyMode = ''
+let busyAt = BUSY_AT
+let busyDue = false
+let busyNow = ''
+let busyMade = false
+let busyArmed = true
+let noticeSince = false
+let busyBefore = null
 // The history librarian: on (`trim = on`); a trim due once the reply has ended; Fewer's own
 // /compact running, and whether its hook cut the chat; the chat's size after the last trim (null
 // until the next reply's measure says it)
@@ -302,8 +343,11 @@ export function register(on) {
       await refresh($)
       auto = await autoOn($)
       trimOn = await trimHistoryOn($)
+      const busy = await busySwitch($)
+      busyMode = busy.mode
+      busyAt = busy.at
       await memoryRead($)
-      if (auto || trimOn) {
+      if (auto || trimOn || busyMode) {
         // (the reply's last request first: after a trim Claude Code may give no figure, and
         // fresh chats must still come at AUTO_AT; else where no session.measure came, the size
         // as Claude Code says it now)
@@ -312,22 +356,41 @@ export function register(on) {
         if (trimFloor === null && size > 0) trimFloor = size
         // (the history librarian: a long chat's old outputs cut once this reply has ended)
         trimDue = trimOn && size >= Math.max(TRIM_AT, (trimFloor ?? size) + TRIM_GROW) && !working()
+        if (busyMode) await busyEnd($)
         watch($)
       }
     }
     return result
   })
 
+  // Background work's end as Claude Code itself keeps it: at each end of a reply of the main chat
+  // (the Stop event, raised whether or not a hook of the settings is set), the work it lists as
+  // in flight; a task noted here that it no longer lists has ended (backgroundSeen)
+  on('classic.Stop', ($, e, next) => {
+    if (!e.agent_id && Array.isArray(e.background_tasks)) backgroundSeen(e.background_tasks)
+    return next(e)
+  })
+
+  // The small chat while work runs: the compacted chat, or the fresh one, told of the work Claude
+  // Code does not name there itself (busyLines), beside Fewer's card of where the chat was
+  on('classic.SessionStart', async ($, e, next) => {
+    const result = await next(e)
+    const lines = busyNow && e.source === (busyNow === 'compact' ? 'compact' : 'clear') ? busyLines(busyNow) : ''
+    if (!lines) return result
+    return { ...result, additionalContext: [...(result?.additionalContext ?? []), lines] }
+  })
+
   // Fewer's own /clear: the person's message held back for a fresh chat (the watcher sends it)
   on('prompt.submit', async ($, e, next) => {
     // (a background task's notification: that task has ended, its result is in the chat)
     backgroundEnded(e)
+    if (e.origin?.kind === 'task-notification') noticeSince = true
     if (!clearsFirst(e)) return next(e)
     held = e.text
     return { drop: `Fewer: this chat re-reads ${short(size)} tokens a reply, so your message goes to a fresh chat; where you were is carried over` }
   })
 
-  // Work started in the background: a /clear would stop it, so this chat is not cleared while
+  // Work started in the background: its results come into the chat, so this chat is not cleared while
   // any of it runs (backgroundCall; a helper: while it runs, from agent.spawn to its report)
   on('tool.call', { tool: BACKGROUND_TOOLS }, async ($, e, next) => {
     const answer = await next(e)
@@ -444,7 +507,13 @@ export function register(on) {
   on('session.compact', async ($, e, next) => {
     const mine = trimming || e.instructions === TRIM_MARK
     if (!e.agentId && !mine && e.trigger === 'auto') trimOn = await trimHistoryOn($)
-    if (e.agentId || !(mine || (e.trigger === 'auto' && trimOn))) return next(e)
+    if (e.agentId || !(mine || (e.trigger === 'auto' && trimOn))) {
+      // (the small chat while work runs: Claude Code's own summary, and whether it was made)
+      if (e.agentId || busyNow !== 'compact') return next(e)
+      const result = await next(e)
+      busyMade = result?.skip === undefined
+      return result
+    }
     const messages = trimmed(e.messages)
     if (messages) {
       trimmedNow = true
@@ -487,9 +556,12 @@ export function register(on) {
       size = 0
       trimFloor = 0
       lastStep = 0
-      background = false
-      tasks.clear()
-      running.clear()
+      // (Fewer's own fresh chat while work runs: the work goes on, and stays noted)
+      if (busyNow !== 'fresh') {
+        background = false
+        tasks.clear()
+        running.clear()
+      }
       draw($)
     }
     return next(e)
@@ -560,9 +632,11 @@ async function freshHelpersOn($) {
   }
 }
 
-// Whether this message goes to a fresh chat (the header's rules)
+// Whether this message goes to a fresh chat (the header's rules; while work runs, only with `busy
+// = fresh` from busy_at)
 function clearsFirst(e) {
-  if (!auto || !watcher || held !== null || working() || size < AUTO_AT) return false
+  if (!auto || !watcher || held !== null || size < AUTO_AT) return false
+  if (working() && !(busyMode === 'fresh' && size >= busyAt)) return false
   if (!AUTO_KINDS.includes(e.origin?.kind) || e.command || e.isMeta || e.turnId || e.attachments?.length) return false
   const text = typeof e.text === 'string' ? e.text.trim() : ''
   if (/^[/!#]/.test(text) || /(^|\s)@\S/.test(text)) return false
@@ -610,6 +684,89 @@ function backgroundEnded(e) {
   }
 }
 
+// Claude Code's own list of the work in flight, at an end of a reply of the main chat: a task or
+// a helper noted here that it does not list has ended (no notification tells a monitor's end at
+// its time limit, nor a task the person stopped), and with nothing listed, work started with no
+// task named has ended too. Kept for the lines of the small chat while work runs
+function backgroundSeen(list) {
+  const listed = list.filter((t) => typeof t?.id === 'string' && t.id !== '')
+  const ids = new Set(listed.map((t) => t.id))
+  for (const id of [...tasks]) if (!ids.has(id)) tasks.delete(id)
+  for (const id of [...running]) if (!ids.has(id)) running.delete(id)
+  if (ids.size === 0) background = false
+  inFlight = listed.map((t) => ({ id: t.id, type: String(t.type ?? ''), description: String(t.description ?? ''), name: String(t.name ?? '') }))
+}
+
+// Whether the small chat while work runs is on: `busy = compact` or `busy = fresh` in Fewer's
+// config ('' for neither, and while Fewer is turned off), and from what size: `busy_at`, a whole
+// number from BUSY_MIN to BUSY_MAX, else BUSY_AT
+async function busySwitch($) {
+  try {
+    const dir = await store($)
+    const file = dir ? join(dir, 'config') : ''
+    if (!file || !(await $.fs.exists(file))) return { mode: '', at: BUSY_AT }
+    const cfg = await $.fs.read(file)
+    const word = setting(cfg, 'busy').split('#')[0].trim().toLowerCase()
+    const mode = stateOf(cfg) !== 'off' && (word === 'compact' || word === 'fresh') ? word : ''
+    const n = setting(cfg, 'busy_at').split('#')[0].trim()
+    return { mode, at: /^\d+$/.test(n) && Number(n) >= BUSY_MIN && Number(n) <= BUSY_MAX ? Number(n) : BUSY_AT }
+  } catch {
+    return { mode: '', at: BUSY_AT }
+  }
+}
+
+// At an end of a reply of the main chat, with `busy` on: the last one's sizes noted in the
+// plugin's log (numbers only), and a compaction due (busy = compact) once the reply read busy_at
+// while work runs, the chat having been under that size since the last
+async function busyEnd($) {
+  if (busyBefore !== null) {
+    await logNote($, `busy ${busyBefore.mode}: ${busyBefore.size} tokens a reply before, ${size} after`)
+    busyBefore = null
+  }
+  if (size < busyAt) busyArmed = true
+  busyDue = busyMode === 'compact' && busyArmed && size >= busyAt && working() && !trimDue && held === null && !busyNow
+  noticeSince = false
+}
+
+// The small chat while work runs (busy = compact): Claude Code's own /compact, once the reply has
+// ended. None where a task's notification came since (the next reply's end tries again), or a
+// message is held for a fresh chat; a turn running: Claude Code refuses it, and the next reply's
+// end tries again
+async function busyCompact($) {
+  busyDue = false
+  if (noticeSince || held !== null || trimming || busyNow || !working()) return
+  const before = size
+  busyNow = 'compact'
+  busyMade = false
+  try {
+    await $.command.run({ command: 'compact', args: '' })
+  } catch {
+    // (a turn running, or the command refused: the chat as it is)
+  } finally {
+    busyNow = ''
+  }
+  if (!busyMade) return
+  busyArmed = false
+  busyBefore = { mode: 'compact', size: before }
+  size = 0
+  draw($)
+}
+
+// The lines that tell the compacted chat (busy = compact: the work Claude Code's own note there
+// leaves out, its workflows) or the fresh one (every task) of the work still running: its id and
+// what it was started for, from Claude Code's own list; '' when there is none
+function busyLines(kind) {
+  const named = ['shell', 'monitor', 'subagent']
+  const list = (inFlight ?? []).filter((t) => kind === 'fresh' || !named.includes(t.type))
+  if (!list.length) return ''
+  const head =
+    kind === 'fresh'
+      ? 'Fewer: this fresh chat goes on from a longer one, whose work still runs in the background: each task reports here with a task notification when it ends, and TaskStop stops it by its id.'
+      : 'Fewer: this work, started before the compaction, still runs in the background: it reports with a task notification when it ends, and TaskStop stops it by its id.'
+  const what = (t) => [t.name, t.description].filter((s) => s !== '').join(': ') || 'no description'
+  return [head, ...list.map((t) => `- ${t.type || 'task'} ${t.id}: ${what(t).replace(/\s+/g, ' ').slice(0, 300)}`)].join('\n')
+}
+
 // The watcher, started at the end of a reply of the main conversation: a timer of turn.complete
 // may run /clear, a timer of prompt.submit may not
 function watch($) {
@@ -617,6 +774,7 @@ function watch($) {
   watcher = $.clock.every(WATCH_MS, () => {
     if (held !== null) void resend($)
     else if (trimDue) void trimNow($)
+    else if (busyDue) void busyCompact($)
   })
 }
 
@@ -1353,10 +1511,16 @@ async function resend($) {
   const text = held
   watcher?.cancel()
   watcher = null
+  // (busy = fresh: work still runs, and goes on through the /clear)
+  const busy = busyMode === 'fresh' && working() ? { mode: 'fresh', size } : null
+  if (busy) busyNow = 'fresh'
   try {
     await $.command.run({ command: 'clear' })
+    if (busy) busyBefore = busy
   } catch {
     // (not cleared: the message goes on in this chat)
+  } finally {
+    busyNow = ''
   }
   try {
     const sent = await $.prompt.submit({ text, asUser: true })
