@@ -54,9 +54,11 @@ search tools find anything in it.
 
 It leaves in the chat: a short reply (under 4 words, such as "yes", which answers the last
 reply), a slash command, a message with a picture or an `@file`, a message sent while Claude is
-working, and every message of a chat that started work in the background (a `/clear` would stop
-it, a helper still running included). If the message cannot be sent again, it goes back into
-the prompt box. `fewer autoclear off` turns it off; with Fewer off it does nothing.
+working, and every message while work the chat started in the background still runs: a command,
+a monitor, a workflow or a helper (a `/clear` would stop it). Once the last of it has ended and
+its result is in the chat, your next message goes to a fresh chat as any other. If the message
+cannot be sent again, it goes back into the prompt box. `fewer autoclear off` turns it off; with
+Fewer off it does nothing.
 
 For helpers (subagents) the same can be turned on, with `fresh_helpers = on` in Fewer's config
 (off by default: on our long helper benchmark it cost more, as a fresh helper redoes work): once
@@ -140,7 +142,8 @@ its status line has: when a chat starts, after each reply, and every 30 seconds.
 
 For fresh chats it reads the `autoclear` line of Fewer's settings file (`config` in Fewer's
 folder) after each reply, runs Claude Code's own `/clear`, and sends your message again through
-Claude Code; it notes whether a chat started work in the background.
+Claude Code; it notes the work a chat started in the background (the task each tool call's
+result names) and each task's end (Claude Code's notification of it).
 
 For elephant memory it reads the same file's `agent_memory` line, and looks at the requests
 Claude Code itself sends to Anthropic's API for a helper or a workflow's agent: to a long one it

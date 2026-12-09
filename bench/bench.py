@@ -11,6 +11,11 @@ is Fewer.
                                   [--claude-code VERSION]
   python3 bench/bench.py report WORK [WORK...]   (several of one Claude Code version: their runs
                                                  together, and each one's)
+  python3 bench/bench.py tools WORK [SETUPS]     (fetches the other tools, for the comparison)
+
+--setups claude,fewer,concise,rtk,caveman,headroom,context-mode measures five other tools on the
+same tasks, each on its defaults (OTHERS below; not the main page's numbers). Fetch them first
+with `bench.py tools WORK`; they run only with a login token.
 
 --setups claude,fewer-old measures a chat begun before Fewer was on, then reopened with it
 (not the main page's numbers).
@@ -108,6 +113,32 @@ MAIN = [t for t in TASKS if t not in MULTI]
 WEB = {"T21", "T22"}
 TURNS = {"T9": "45"}
 SETUPS = ("claude", "fewer")
+# (not in the main page's numbers) the other tools, for the comparison: each on its defaults, in
+# its latest release of 2026-12-09, fetched by `bench.py tools WORK` into WORK/tools (checksums
+# checked), and loaded for its runs only (other_setup). They run only with a login token: none
+# of your own Claude Code is loaded then, so nothing of yours is touched.
+OTHERS = {
+    "concise": "Claude Code's Concise output style",
+    "rtk": "RTK 1.3.0",
+    "caveman": "Caveman 5.1.0",
+    "headroom": "Headroom 0.45.0",
+    "context-mode": "context-mode 2.2.11",
+}
+OTHER_SETUPS = tuple(OTHERS)
+RTK_VERSION, CAVEMAN_TAG, HEADROOM_VERSION, CONTEXT_MODE_VERSION = "1.3.0", "v5.1.0", "0.45.0", "2.2.11"
+# (a run's result names its tool as OTHERS does, in "_tool": so the version said there is the one fetched)
+assert all(OTHERS[k].endswith(" " + v.lstrip("v")) for k, v in (("rtk", RTK_VERSION), ("caveman", CAVEMAN_TAG), ("headroom", HEADROOM_VERSION), ("context-mode", CONTEXT_MODE_VERSION)))
+# (RTK's download as its README's install takes it; "rtk-oss" is its Apache-2.0-only edition:
+# the same hook and filters. Headroom with the packages its README names for coding agents)
+RTK_EDITION, HEADROOM_EXTRAS = "rtk", "all"
+HEADROOM_PORT = 8799
+# (context-mode's tool comes from an MCP server its plugin starts, and --strict-mcp-config, which
+# every other run has, drops that server: the request then holds 12 tools, as Claude alone;
+# without the flag 13, the added one mcp__plugin_context-mode_context-mode__ctx_execute. So
+# these setups run without the flag. Nothing else comes in with it gone: the other tools run
+# only with a login token, where none of your own Claude Code is loaded, the made-up project
+# names no MCP server, and the claude.ai connectors are off in every run)
+OWN_MCP = ("context-mode",)
 # (not in the main page's numbers) "fewer-old": a chat begun with Fewer off (one short first
 # message, WARMUP), then reopened with Fewer on for the task. Claude Code keeps the setup a chat
 # began with, so such a chat gets Fewer's hooks but not its rules (checks/oldchat_check.py)
@@ -319,9 +350,13 @@ ELEPHANT_SETUPS = ("fewer-elephant",)
 # "fewer-nomemory": the plugin's defaults with elephant memory off (`agent_memory = off`; on by
 # default since 1.2.20), to measure it against fewer-plugin.
 NOMEMORY_SETUPS = ("fewer-nomemory",)
-# "fewer-handoff60": the plugin's defaults with a helper's handoff at 60K tokens (`handoff_at =
-# 60000`; 100K by default): a long helper writes its note and a fresh one goes on from it sooner.
-HANDOFF_SETUPS = ("fewer-handoff60",)
+# "fewer-handoff100": the plugin's defaults with a helper's handoff at 100K tokens for every helper
+# (`handoff_at = 100000`, the default before 1.3): the control 1.3's default is measured against
+# (fewer-plugin: the larger of 60K and the helper's own start plus 40K, so a long helper writes its
+# note and a fresh one goes on from it sooner). "fewer-handoff60": the handoff at 60K whatever the
+# helper's start (`handoff_at = 60000`).
+HANDOFF_AT = {"fewer-handoff60": 60000, "fewer-handoff100": 100000}
+HANDOFF_SETUPS = tuple(HANDOFF_AT)
 # "fewer-nothreads": the plugin's defaults with Claude Code's message threads off
 # (CLAUDE_CODE_TETHER_LIVE=0): every request carries the whole chat, as against a made-up API, so
 # elephant memory can clear a long agent's old tool uses (in a thread the API keeps the chat and
@@ -330,7 +365,7 @@ HANDOFF_SETUPS = ("fewer-handoff60",)
 # tool uses cleared too (`main_memory = on`), as observation masking does
 NOTHREADS_SETUPS = ("fewer-nothreads", "fewer-deep")
 PLUGIN_SETUPS = ("fewer-plugin",) + ELEPHANT_SETUPS + NOMEMORY_SETUPS + HANDOFF_SETUPS + NOTHREADS_SETUPS
-ALL_SETUPS = SETUPS + OLD_SETUPS + SHORT_SETUPS + CLEAR_SETUPS + RULES_SETUPS + NOSUB_SETUPS + AUTO_SETUPS + PLUGIN_SETUPS
+ALL_SETUPS = SETUPS + OLD_SETUPS + SHORT_SETUPS + CLEAR_SETUPS + RULES_SETUPS + NOSUB_SETUPS + AUTO_SETUPS + PLUGIN_SETUPS + OTHER_SETUPS
 PROJECT_RULES = """# Working in this repository
 
 Small Python services for pricing, ledgers and reports. Python 3.11, standard library only: do not
@@ -1196,6 +1231,185 @@ def setup_of(work, claude, model, claude_md=False):
     return now
 
 
+# ---------------------------------------------------------------------------- the other tools
+
+def fetch(url, dest):
+    import urllib.request
+    with urllib.request.urlopen(url, timeout=600) as r, open(dest, "wb") as f:
+        shutil.copyfileobj(r, f)
+
+
+def exe(name):
+    return name + (".exe" if os.name == "nt" else "")
+
+
+def tool_paths(work):
+    td = os.path.join(work, "tools")
+    hr = os.path.join(td, "headroom", "Scripts" if os.name == "nt" else "bin", exe("headroom"))
+    rh = os.path.join(td, "rtk-home", ".claude")
+    return {"rtk": os.path.join(td, "rtk", exe("rtk")), "rtk_md": os.path.join(rh, "RTK.md"), "rtk_settings": os.path.join(rh, "settings.json"),
+            "caveman": os.path.join(td, "caveman"), "headroom": hr, "context-mode": os.path.join(td, "context-mode")}
+
+
+def plugin_root(repo, name):
+    """Where a plugin lives in its marketplace's repository (the `source` its marketplace.json
+    gives it): what `claude plugin install` loads, here given to --plugin-dir."""
+    try:
+        m = json.load(open(os.path.join(repo, ".claude-plugin", "marketplace.json")))
+    except (OSError, ValueError):
+        return repo
+    for p in m.get("plugins") or []:
+        if p.get("name") == name and isinstance(p.get("source"), str):
+            return os.path.normpath(os.path.join(repo, (m.get("metadata") or {}).get("pluginRoot") or "", p["source"]))
+    return repo
+
+
+def tools(work, only=None):
+    """The other tools, in the versions pinned above, into WORK/tools (each once; `only`: just
+    those setups'): RTK's release file (checked against its checksums.txt) and what its
+    `rtk init -g` sets up, in a home of its own; Caveman at its tag; Headroom from PyPI in a
+    Python of its own; context-mode's npm package (checked against the registry's sha512)."""
+    import base64, hashlib, platform, tarfile, zipfile
+    want = [s for s in OTHERS if s != "concise" and (not only or s in only)]
+    tp = tool_paths(work)
+    td = os.path.join(work, "tools")
+    os.makedirs(td, exist_ok=True)
+    tmp = os.path.join(td, "download")
+    os.makedirs(tmp, exist_ok=True)
+    if "rtk" in want and not os.path.exists(tp["rtk_md"]):
+        m = platform.machine().lower()
+        target = {("Linux", "x86_64"): "x86_64-unknown-linux-musl", ("Linux", "aarch64"): "aarch64-unknown-linux-musl", ("Linux", "arm64"): "aarch64-unknown-linux-musl",
+                  ("Darwin", "arm64"): "aarch64-apple-darwin", ("Darwin", "x86_64"): "x86_64-apple-darwin", ("Windows", "amd64"): "x86_64-pc-windows-msvc"}.get((platform.system(), m))
+        if not target:
+            die("no RTK %s for %s on %s" % (RTK_VERSION, platform.system(), m))
+        name = "%s-%s.%s" % (RTK_EDITION, target, "zip" if os.name == "nt" else "tar.gz")
+        base = "https://github.com/rtk-ai/rtk/releases/download/v%s/" % RTK_VERSION
+        fetch(base + name, os.path.join(tmp, name))
+        fetch(base + "checksums.txt", os.path.join(tmp, "rtk-checksums.txt"))
+        sums = [l.split() for l in open(os.path.join(tmp, "rtk-checksums.txt")) if l.strip()]
+        got = hashlib.sha256(open(os.path.join(tmp, name), "rb").read()).hexdigest()
+        if [x[0] for x in sums if x[-1].lstrip("*") == name] != [got]:
+            die("RTK's download does not match its checksums.txt")
+        out = os.path.dirname(tp["rtk"])
+        os.makedirs(out, exist_ok=True)
+        if name.endswith(".zip"):
+            with zipfile.ZipFile(os.path.join(tmp, name)) as z:
+                member = next(n for n in z.namelist() if os.path.basename(n) == exe("rtk"))
+                with z.open(member) as src, open(tp["rtk"], "wb") as dst:
+                    shutil.copyfileobj(src, dst)
+        else:
+            with tarfile.open(os.path.join(tmp, name)) as t:
+                member = next(x for x in t.getmembers() if os.path.basename(x.name) == "rtk" and x.isfile())
+                with t.extractfile(member) as src, open(tp["rtk"], "wb") as dst:
+                    shutil.copyfileobj(src, dst)
+            os.chmod(tp["rtk"], 0o755)
+        # (`rtk init -g`, its README's line, in a home of its own: the hook and the instructions
+        # it sets up there are what a run loads. --auto-patch: no terminal to be asked in)
+        home = os.path.join(td, "rtk-home")
+        os.makedirs(home, exist_ok=True)
+        env = dict(os.environ, HOME=home, USERPROFILE=home, RTK_TELEMETRY_DISABLED="1", PATH=out + os.pathsep + os.environ.get("PATH", ""))
+        env.pop("CLAUDE_CONFIG_DIR", None)
+        for more in (["--auto-patch"], []):
+            if not os.path.exists(tp["rtk_md"]):
+                subprocess.run([tp["rtk"], "init", "-g"] + more, env=env, stdin=subprocess.DEVNULL, capture_output=True, timeout=120)
+        if not os.path.exists(tp["rtk_md"]):
+            die("RTK's init wrote no RTK.md")
+        print("RTK %s (%s)" % (RTK_VERSION, name), flush=True)
+    if "caveman" in want and not os.path.exists(tp["caveman"]):
+        subprocess.run(["git", "clone", "-q", "--depth", "1", "--branch", CAVEMAN_TAG, "https://github.com/JuliusBrussee/caveman", tp["caveman"]], check=True)
+        print("Caveman %s" % CAVEMAN_TAG, flush=True)
+    venv = os.path.join(td, "headroom")
+    if "headroom" in want and not os.path.exists(os.path.join(venv, "installed")):
+        subprocess.run([sys.executable, "-m", "venv", venv], check=True)
+        py = os.path.join(venv, "Scripts" if os.name == "nt" else "bin", exe("python"))
+        subprocess.run([py, "-m", "pip", "install", "-q", "--disable-pip-version-check", "headroom-ai[%s]==%s" % (HEADROOM_EXTRAS, HEADROOM_VERSION)], check=True)
+        open(os.path.join(venv, "installed"), "w").write(HEADROOM_VERSION + "\n")
+        print("Headroom %s [%s]" % (HEADROOM_VERSION, HEADROOM_EXTRAS), flush=True)
+    if "context-mode" in want and not os.path.exists(tp["context-mode"]):
+        import urllib.request
+        meta = json.load(urllib.request.urlopen("https://registry.npmjs.org/context-mode/%s" % CONTEXT_MODE_VERSION, timeout=120))
+        tgz = os.path.join(tmp, "context-mode.tgz")
+        fetch(meta["dist"]["tarball"], tgz)
+        algo, digest = meta["dist"]["integrity"].split("-", 1)
+        if algo != "sha512" or base64.b64encode(hashlib.sha512(open(tgz, "rb").read()).digest()).decode() != digest:
+            die("context-mode's download does not match the npm registry's sha512")
+        x = os.path.join(tmp, "context-mode")
+        with tarfile.open(tgz) as t:
+            try:
+                t.extractall(x, filter="data")
+            except TypeError:
+                # (Python before 3.12 has no filter; the archive was checked above)
+                t.extractall(x)
+        shutil.move(os.path.join(x, "package"), tp["context-mode"])
+        print("context-mode %s" % CONTEXT_MODE_VERSION, flush=True)
+    shutil.rmtree(tmp, ignore_errors=True)
+    return 0
+
+
+def node_ok(major, minor):
+    """Whether node of that version or later is on PATH (context-mode's and Caveman's hooks)."""
+    node = shutil.which("node")
+    if not node:
+        return False
+    v = subprocess.run([node, "--version"], capture_output=True, text=True).stdout.strip().lstrip("v").split(".")
+    return [int(x) for x in v[:2] if x.isdigit()] >= [major, minor]
+
+
+def other_setup(s, work, store, args, env):
+    """A run with one of the other tools on its defaults, as the tool's own install sets up
+    Claude Code, loaded for this run only: its flags and environment go into args and env, and
+    the tools of its own a `-p` run must be allowed (nothing can be asked) are returned."""
+    tp = tool_paths(work)
+    if s == "concise":
+        args += ["--settings", json.dumps({"outputStyle": "Concise"})]
+    elif s == "rtk":
+        data = os.path.join(store, "rtk")
+        os.makedirs(data, exist_ok=True)
+        # (the hook as `rtk init -g` wrote it into its own home's settings.json; were none
+        # written there, the hook its documentation gives; and its RTK.md, which its init has
+        # CLAUDE.md load)
+        try:
+            made = json.load(open(tp["rtk_settings"])).get("hooks")
+        except (OSError, ValueError):
+            made = None
+        hooks = made or {"PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": '"%s" hook claude' % tp["rtk"]}]}]}
+        args += ["--settings", json.dumps({"hooks": hooks}), "--append-system-prompt", open(tp["rtk_md"]).read()]
+        # (RTK_SUPPRESS_HOOK_WARNING: its hook is loaded for the run, not installed, so rtk would
+        # say "No hook installed" in the output; an installed rtk does not. Its own files: in the
+        # run's folder, not yours)
+        env.update({"PATH": os.path.dirname(tp["rtk"]) + os.pathsep + env.get("PATH", ""), "RTK_TELEMETRY_DISABLED": "1", "RTK_SUPPRESS_HOOK_WARNING": "1",
+                    "RTK_DB_PATH": os.path.join(data, "history.db"), "RTK_TEE_DIR": os.path.join(data, "tee"), "RTK_AUDIT_DIR": os.path.join(data, "audit")})
+        return ["Bash(rtk:*)"]
+    elif s == "caveman":
+        args += ["--plugin-dir", plugin_root(tp["caveman"], "caveman")]
+    elif s == "headroom":
+        env["ANTHROPIC_BASE_URL"] = "http://127.0.0.1:%d" % HEADROOM_PORT
+    elif s == "context-mode":
+        args += ["--plugin-dir", plugin_root(tp["context-mode"], "context-mode")]
+        env["CONTEXT_MODE_DATA_DIR"] = os.path.join(store, "context-mode")
+        return ["mcp__plugin_context-mode_context-mode"]
+    return []
+
+
+def start_headroom(work):
+    """Headroom's proxy for the headroom runs, its usage counters and upload beacon off
+    (--no-telemetry, HEADROOM_BEACON=off); its log in WORK/tools."""
+    import socket
+    log = open(os.path.join(work, "tools", "headroom-proxy.log"), "a")
+    env = dict(os.environ, HEADROOM_TELEMETRY="off", HEADROOM_BEACON="off")
+    p = subprocess.Popen([tool_paths(work)["headroom"], "proxy", "--port", str(HEADROOM_PORT), "--no-telemetry"], stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, env=env)
+    for _ in range(600):
+        try:
+            socket.create_connection(("127.0.0.1", HEADROOM_PORT), timeout=1).close()
+            return p
+        except OSError:
+            if p.poll() is not None:
+                die("Headroom's proxy stopped (its log: tools/headroom-proxy.log)")
+            time.sleep(0.5)
+    p.kill()
+    die("Headroom's proxy did not start in 5 minutes")
+
+
 def run(work, argv):
     tasks, runs, setups, model, version, claude_md = list(MAIN), 3, list(SETUPS), MODEL, None, False
     it = iter(argv)
@@ -1216,6 +1430,17 @@ def run(work, argv):
             die("unknown argument %s" % a)
     if bad := [t for t in tasks if t not in TASKS and t not in LONG] + [s for s in setups if s not in ALL_SETUPS]:
         die("unknown task or setup: %s (tasks: %s; setups: %s)" % (", ".join(bad), ", ".join(list(TASKS) + list(LONG)), ", ".join(ALL_SETUPS)))
+    if others := [s for s in setups if s in OTHERS]:
+        if not clean_claude(work):
+            die("the other tools run only with a login token (CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_API_KEY), so that none of your own Claude Code is touched")
+        tp = tool_paths(work)
+        here = {"rtk": tp["rtk_md"], "caveman": tp["caveman"], "headroom": os.path.join(work, "tools", "headroom", "installed"), "context-mode": tp["context-mode"]}
+        if missing := [s for s in others if s != "concise" and not os.path.exists(here[s])]:
+            die("fetch the other tools first: python3 bench/bench.py tools %s (missing: %s)" % (work, ", ".join(missing)))
+        if "context-mode" in others and not node_ok(24, 15):
+            die("context-mode needs Node.js 24.15 or later on PATH")
+        if "caveman" in others and not node_ok(22, 13):
+            die("Caveman needs Node.js 22.13 or later on PATH")
     if any(s in CLEAR_SETUPS for s in setups) and tasks != ["L3"]:
         die("fewer-clear is for the workday only: --tasks L3")
     if any(s in AUTO_SETUPS for s in setups) and tasks != ["L3"]:
@@ -1249,7 +1474,13 @@ def run(work, argv):
         die("the project in %s was made before %s: use a new folder for them" % (work, ", ".join(missing)))
     how = setup_of(work, claude, model, claude_md)
     print("Claude Code %s, %s, %s" % (how["claude_code"], how["model"], "none of your own Claude Code loaded" if how["clean"] else "your own login and Claude Code setup (no login token given)"), flush=True)
-    return run_all(work, tasks, runs, setups, model, claude, fewer, project, facts)
+    # (Headroom works as a proxy between Claude Code and the API: up for the headroom runs)
+    proxy = start_headroom(work) if "headroom" in setups else None
+    try:
+        return run_all(work, tasks, runs, setups, model, claude, fewer, project, facts)
+    finally:
+        if proxy:
+            proxy.terminate()
 
 
 LIMIT_WORDS = ("usage limit", "limit reached", "rate limit", "out of extra usage")
@@ -1430,7 +1661,9 @@ def run_all(work, tasks, runs, setups, model, claude, fewer, project, facts):
                 env["ENABLE_CLAUDEAI_MCP_SERVERS"] = "false"
                 # (a task's messages: one, or a long chat's many, each sent into the same chat)
                 msgs = LONG[t] if isinstance(LONG.get(t), list) else [TASKS.get(t) or LONG[t]]
-                args = [claude, "-p", msgs[0], "--output-format", "json", "--max-turns", TURNS.get(t, "30"), "--setting-sources", "project,local", "--strict-mcp-config", "--model", model]
+                # (--strict-mcp-config: no MCP server at all, a plugin's own neither, so the setups of
+                # OWN_MCP run without it; every other setup's arguments are as they were)
+                args = [claude, "-p", msgs[0], "--output-format", "json", "--max-turns", TURNS.get(t, "30"), "--setting-sources", "project,local"] + ([] if s in OWN_MCP else ["--strict-mcp-config"]) + ["--model", model]
                 first = None
                 if s.startswith("fewer"):
                     more, run_env = prepare_fewer(dest, store, fewer, claude, t in WEB, SHORT_WINDOW if s in SHORT_SETUPS else None, ALLOW_MORE.get(t, []), s in RULES_SETUPS, s in NOSUB_SETUPS)
@@ -1455,7 +1688,7 @@ def run_all(work, tasks, runs, setups, model, claude, fewer, project, facts):
                                 f.write("agent_memory = %s\n" % ("on" if s in ELEPHANT_SETUPS else "off"))
                         if s in HANDOFF_SETUPS:
                             with open(os.path.join(store, "config"), "a") as f:
-                                f.write("handoff_at = 60000\n")
+                                f.write("handoff_at = %d\n" % HANDOFF_AT[s])
                         if s in NOTHREADS_SETUPS:
                             env["CLAUDE_CODE_TETHER_LIVE"] = "0"
                         if s == "fewer-deep":
@@ -1474,7 +1707,13 @@ def run_all(work, tasks, runs, setups, model, claude, fewer, project, facts):
                     # either here brings both back, while the Fewer side's allow rules in a settings
                     # file do not: until 2026-11-30 the alone side had them on Linux. Both sides now
                     # have the same tools; Windows has both on either side)
-                    args += ["--allowedTools", *([a for a in ALLOWED if a not in ("Grep", "Glob")] + (["WebFetch", "WebSearch"] if t in WEB else []) + ALLOW_MORE.get(t, []))]
+                    allow = [a for a in ALLOWED if a not in ("Grep", "Glob")] + (["WebFetch", "WebSearch"] if t in WEB else []) + ALLOW_MORE.get(t, [])
+                    if s in OTHERS:
+                        # (another tool, on every task Fewer runs: what its own install sets
+                        # up, loaded for this run, and its own tools allowed with the others)
+                        os.makedirs(store, exist_ok=True)
+                        allow += other_setup(s, work, store, args, env)
+                    args += ["--allowedTools", *allow]
                 t0 = time.time()
                 parts, res, took = [], {}, dict(cpu=None, mb=None)
                 if t == "L3":
@@ -1554,6 +1793,9 @@ def run_all(work, tasks, runs, setups, model, claude, fewer, project, facts):
                 # read from your own Claude Code's)
                 calls = [c for c in (calls_of(dict(session_id=x), own) for x in sids) if c is not None] if own else []
                 res["_calls"] = [c for cs in calls for c in cs] if calls else None
+                # (the other tool this run was made with, and its version: as OTHERS names it)
+                if s in OTHERS:
+                    res["_tool"] = OTHERS[s]
                 res["_score"] = score(t, res, facts) if not res.get("error") else "error: %s" % res["error"]
                 os.makedirs(os.path.dirname(out), exist_ok=True)
                 with open(out, "w") as f:
@@ -1740,6 +1982,19 @@ def report(*works):
                 if a1:
                     parts.append("%s %d%%" % (os.path.basename(os.path.normpath(w)), round(100 * (1 - f1 / a1))))
             print("Each folder on its own: %s." % ", ".join(parts))
+    # (with runs of the other tools: each setup against Claude Code alone on the tasks both ran)
+    compared = [x for x in ("fewer",) + OTHER_SETUPS if any(got.get((t, x)) and got.get((t, "claude")) for t in MAIN)]
+    if any(x in OTHERS for x in compared):
+        print("\n| Setup | Tokens | Claude Code alone, same tasks | Fewer tokens | Dollars | Alone, same tasks | Right answers |")
+        print("|---|--:|--:|--:|--:|--:|--:|")
+        for x in compared:
+            alone, mine = totals(got, x)
+            da, dx = totals(got, x, 2)
+            ts = [t for t in MAIN if got.get((t, x)) and got.get((t, "claude"))]
+            ok, n = sum(sum(v[1] for v in got[(t, x)]) for t in ts), sum(len(got[(t, x)]) for t in ts)
+            print("| %s | %s | %s | **%d%%** | $%.2f | $%.2f | %d of %d |" % ("Fewer" if x == "fewer" else OTHERS[x], "{:,}".format(int(mine)), "{:,}".format(int(alone)),
+                                                                        round(100 * (1 - mine / alone)) if alone else 0, dx, da, ok, n))
+        print("\nSums of each task's medians, over the tasks each setup ran; each tool on its defaults, loaded for its runs only.")
     old_chats(got)
     long_chats(got)
     many_helpers(got)
@@ -1758,9 +2013,12 @@ def report(*works):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) < 3 or sys.argv[1] not in ("run", "report"):
+    if len(sys.argv) < 3 or sys.argv[1] not in ("run", "report", "tools"):
         raise SystemExit(__doc__)
     w = os.path.abspath(sys.argv[2])
     os.makedirs(w, exist_ok=True)
+    if sys.argv[1] == "tools":
+        # (tools WORK [SETUPS]: all the other tools, or only those the named setups need)
+        sys.exit(tools(w, sys.argv[3].split(",") if len(sys.argv) > 3 else None))
     # (report takes several folders: their runs together, and each folder's own result)
     sys.exit(run(w, sys.argv[3:]) if sys.argv[1] == "run" else report(w, *[os.path.abspath(x) for x in sys.argv[3:]]))

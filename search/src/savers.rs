@@ -57,7 +57,8 @@ const HOOKS: [(&str, Option<&str>, &str, Option<u64>); 13] = [
     ("UserPromptSubmit", None, "ahead-4", None),
     ("UserPromptSubmit", None, "ahead-5", None),
     // (1.2.15: fewer's tool lines for helpers of Claude Code's own kinds; a helper's handoff past
-    // ~100K, checked after its tools, out at once outside a helper)
+    // its handoff point (60K, or 40K past its own start; ~100K before 1.3), checked after its
+    // tools, out at once outside a helper)
     ("SubagentStart", None, "subagent-start", None),
     ("PostToolUse", Some(AGENT_SIZE_TOOLS), "agent-size", None),
     // (the main chat, as a helper's result comes back: Claude Code 2.1.332 runs a hook on the

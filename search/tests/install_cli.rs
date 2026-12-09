@@ -536,3 +536,81 @@ fn autoclear_by_its_command() {
     assert!(ok(&cmd(&["--help"])).contains("\n  fewer autoclear [on | off]      on (the default): once a chat grows long"));
     c.done();
 }
+
+#[test]
+fn threads_by_its_command() {
+    // `fewer threads [on|off]` (1.3): Claude Code's message threads turned off by a line in its
+    // settings' env, written only when asked (a copy of the file kept; the store records that
+    // fewer wrote it); on takes it out again; what is so already is left; a line the person wrote
+    // is theirs, and fewer off takes out fewer's line only; settings fewer cannot read are left
+    // as they are; a wrong word: the usage, exit 2; listed in fewer --help
+    let c = Case::new("threads");
+    let claude = c.base.join("claude");
+    let cmd = |args: &[&str]| c.cmd(args).env("FEWER_CLAUDE_DIR", &claude).output().unwrap();
+    let flat = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ");
+    let settings = claude.join("settings.json");
+    let config = c.home.join("config");
+    let read = |p: &Path| fs::read_to_string(p).unwrap();
+    let line = "\"CLAUDE_CODE_TETHER_LIVE\": \"0\"";
+    let copies = || fs::read_dir(&claude).map(|d| d.filter(|e| e.as_ref().unwrap().file_name().to_string_lossy().starts_with("settings.json.before-fewer-")).count()).unwrap_or(0);
+    // (no settings file: on, Claude Code's default; saying so writes nothing)
+    assert_eq!(flat(&ok(&cmd(&["threads"]))), "Message threads are on (Claude Code's default): after a chat's first request Claude Code sends only the newest message. To turn them off: fewer threads off");
+    assert_eq!(flat(&ok(&cmd(&["threads", "on"]))), "Message threads are on already (Claude Code's default).");
+    assert!(!settings.exists() && !config.exists());
+    // (off: the line, in a file fewer makes when there is none; the store's two records)
+    let out = flat(&ok(&cmd(&["threads", "OFF"])));
+    assert!(out.starts_with("✓ Message threads are off: CLAUDE_CODE_TETHER_LIVE=0 is in the env part of ") && out.ends_with("It counts for chats you start from now on. To turn them back on: fewer threads on"), "{out}");
+    assert!(read(&settings).contains(line), "{}", read(&settings));
+    assert!(read(&config).contains("threads.set = 2") && read(&config).contains("threads.made = settings.json"), "{}", read(&config));
+    let out = flat(&ok(&cmd(&["threads"])));
+    assert!(out.starts_with("Message threads are off: CLAUDE_CODE_TETHER_LIVE=0 in ") && out.contains("(fewer threads off put it there)") && out.ends_with("To turn them on: fewer threads on"), "{out}");
+    assert!(flat(&ok(&cmd(&["threads", "off"]))).starts_with("Message threads are off already: CLAUDE_CODE_TETHER_LIVE=0 is in "));
+    // (on: the file fewer made for that line alone is removed, and the records are cleared)
+    let out = flat(&ok(&cmd(&["threads", "on"])));
+    assert!(out.starts_with("✓ Message threads are on again (Claude Code's default): CLAUDE_CODE_TETHER_LIVE=0 is out of ") && out.ends_with("It counts for chats you start from now on."), "{out}");
+    assert!(!settings.exists());
+    assert!(!read(&config).contains("threads.set = 2") && !read(&config).contains("threads.made = settings.json"), "{}", read(&config));
+    // (the person's own settings: everything of theirs kept, a copy of the file kept first)
+    fs::create_dir_all(&claude).unwrap();
+    fs::write(&settings, "{\"env\": {\"MINE\": \"1\"}, \"model\": \"opus\"}\n").unwrap();
+    ok(&cmd(&["threads", "off"]));
+    let now = read(&settings);
+    assert!(now.contains(line) && now.contains("\"MINE\": \"1\"") && now.contains("\"model\": \"opus\""), "{now}");
+    assert_eq!(copies(), 1);
+    assert!(!read(&config).contains("threads.made = settings.json"));
+    ok(&cmd(&["threads", "on"]));
+    let now = read(&settings);
+    assert!(!now.contains("CLAUDE_CODE_TETHER_LIVE") && now.contains("\"MINE\": \"1\"") && now.contains("\"model\": \"opus\""), "{now}");
+    // (a line the person wrote: said as theirs, and fewer off leaves it where it is)
+    let theirs = "{\"env\": {\"CLAUDE_CODE_TETHER_LIVE\": \"0\"}}\n";
+    fs::write(&settings, theirs).unwrap();
+    assert!(flat(&ok(&cmd(&["threads"]))).contains("(you wrote it yourself)"));
+    assert!(flat(&ok(&cmd(&["threads", "off"]))).starts_with("Message threads are off already"));
+    assert_eq!(flat(&ok(&cmd(&["off"]))), "fewer is off already.");
+    assert_eq!(read(&settings), theirs);
+    // (asked by name, it goes; set by fewer again, fewer off takes it out with the rest)
+    ok(&cmd(&["threads", "on"]));
+    assert!(!read(&settings).contains("CLAUDE_CODE_TETHER_LIVE"));
+    ok(&cmd(&["threads", "off"]));
+    assert!(read(&settings).contains(line));
+    assert!(flat(&ok(&cmd(&["off", "--dry-run"]))).contains("message threads back on (CLAUDE_CODE_TETHER_LIVE=0 out of env)"));
+    assert!(read(&settings).contains(line));
+    assert!(flat(&ok(&cmd(&["off"]))).starts_with("✓ Fewer is off."));
+    assert!(!read(&settings).contains("CLAUDE_CODE_TETHER_LIVE") && !read(&config).contains("threads.set = 2"));
+    // (settings fewer cannot read, or an env that is no object: left as they are, exit 1)
+    for bad in ["{\"env\": ", "{\"env\": 5}\n"] {
+        fs::write(&settings, bad).unwrap();
+        let o = cmd(&["threads", "off"]);
+        assert_eq!(o.status.code(), Some(1), "{bad}");
+        assert!(o.stdout.is_empty() && text(&o.stderr).contains("left as it is"), "{bad}: {}", text(&o.stderr));
+        assert_eq!(read(&settings), bad);
+    }
+    for bad in [&["threads", "yes"][..], &["threads", "on", "off"]] {
+        let o = cmd(bad);
+        assert_eq!(o.status.code(), Some(2), "{bad:?}");
+        assert!(o.stdout.is_empty() && text(&o.stderr).contains("usage: fewer threads [on|off]\n"), "{bad:?}");
+    }
+    assert!(ok(&cmd(&["threads", "--help"])).starts_with("usage: fewer threads [on|off]\n"));
+    assert!(ok(&cmd(&["--help"])).contains("\n  fewer threads [on | off]        off: Claude Code's message threads off in its settings"));
+    c.done();
+}
