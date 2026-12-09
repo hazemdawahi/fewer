@@ -13,10 +13,14 @@ starting Claude Code with the task until it exits with the answer. Each is the m
 task's runs; a row of several tasks adds the tasks' medians.
 
   python3 bench/bench.py run WORK [--tasks T1,T3] [--runs 3] [--setups claude,fewer] [--model M]
-                                  [--claude-code VERSION]
+                                  [--claude-code VERSION] [--sdk]
   python3 bench/bench.py report WORK [WORK...]   (several of one Claude Code version: their runs
                                                  together, and each one's)
   python3 bench/bench.py tools WORK [SETUPS]     (fetches the other tools, for the comparison)
+
+--sdk starts every setup's Claude Code as a program starts it (the VS Code extension, the Agent SDK):
+the task's message sent as stream-json on its input, the answer and the usage read from its
+stream-json output. Nothing else differs; its runs go in a folder of their own (setup.json: sdk).
 
 --setups claude,fewer,concise,rtk,caveman,headroom,context-mode measures five other tools on the
 same tasks, each on its defaults (OTHERS below; not the main page's numbers). Fetch them first
@@ -1833,13 +1837,17 @@ def which_fewer(fewer):
     return {"fewer": version, "commit": commit, "tree_clean": None if changes is None or git("rev-parse", "HEAD") is None else not changes}
 
 
-def setup_of(work, claude, model, claude_md=False, fewer=None):
+def setup_of(work, claude, model, claude_md=False, fewer=None, sdk=False):
     """How the runs in WORK are made (saved with the first run; later runs must match):
     Claude Code's version, the model, whether your own Claude Code is left out, the system,
     whether the project has a CLAUDE.md (--claude-md), and which Fewer (which_fewer: its version,
     the benchmark's commit, a clean tree). A later run of another Fewer or commit does not stop:
-    it is written under "also" and said, and the report says so."""
+    it is written under "also" and said, and the report says so. With `sdk` (--sdk: Claude Code
+    started as a program starts it) setup.json says "sdk": true, and a folder is of one kind: the
+    runs of the other kind are not added to it."""
     now = {"claude_code": claude_version(claude), "model": model, "clean": bool(clean_claude(work)), "system": platform.system(), "claude_md": claude_md}
+    if sdk:
+        now["sdk"] = True
     which = which_fewer(fewer) if fewer else None
     p = os.path.join(work, "setup.json")
     if os.path.exists(p):
@@ -1848,6 +1856,8 @@ def setup_of(work, claude, model, claude_md=False, fewer=None):
             die("the runs in %s were made with Claude Code %s, and this is %s: each Claude Code version's runs go in a folder of their own (use a new folder)" % (work, was.get("claude_code"), now["claude_code"]))
         if (was.get("model"), was.get("clean"), bool(was.get("claude_md"))) != (now["model"], now["clean"], now["claude_md"]):
             die("the runs in %s were made another way (%s); these would not compare: use a new folder" % (work, json.dumps(was)))
+        if bool(was.get("sdk")) != sdk:
+            die("the runs in %s were made %s --sdk (Claude Code started as a program starts it): the two kinds are never mixed; use a new folder" % (work, "with" if was.get("sdk") else "without"))
         if which and "fewer" in was and (was.get("fewer"), was.get("commit"), was.get("tree_clean")) != (which["fewer"], which["commit"], which["tree_clean"]):
             if which not in was.setdefault("also", []):
                 was["also"].append(which)
@@ -2202,11 +2212,13 @@ def headroom_stop(work):
 
 
 def run(work, argv):
-    tasks, runs, setups, model, version, claude_md = list(MAIN), 3, list(SETUPS), MODEL, None, False
+    tasks, runs, setups, model, version, claude_md, sdk = list(MAIN), 3, list(SETUPS), MODEL, None, False, False
     it = iter(argv)
     for a in it:
         if a == "--claude-md":
             claude_md = True
+        elif a == "--sdk":
+            sdk = True
         elif a == "--tasks":
             tasks = next(it, "").split(",")
         elif a == "--runs":
@@ -2232,6 +2244,10 @@ def run(work, argv):
             die("context-mode needs Node.js 24.15 or later on PATH")
         if "caveman" in others and not node_ok(22, 13):
             die("Caveman needs Node.js 22.13 or later on PATH")
+    if sdk and any(s == "headroom" or s in OLD_SETUPS for s in setups):
+        die("--sdk is not for headroom (its wrap hands Claude Code its own input) or fewer-old (its first chat is begun with -p): leave them out")
+    if sdk and "A3" in tasks:
+        die("--sdk is not for A3 (its first pass is started with -p): leave A3 out")
     if any(s in CLEAR_SETUPS for s in setups) and tasks != ["L3"]:
         die("fewer-clear is for the workday only: --tasks L3")
     if any(s in AUTO_SETUPS for s in setups) and tasks != ["L3"]:
@@ -2275,10 +2291,12 @@ def run(work, argv):
         die("the project in %s was made without the long tasks' files: use a new folder for them" % work)
     if missing := [t for t in tasks if (t in MULTI or t == "W1") and t not in facts]:
         die("the project in %s was made before %s: use a new folder for them" % (work, ", ".join(missing)))
-    how = setup_of(work, claude, model, claude_md, fewer)
+    how = setup_of(work, claude, model, claude_md, fewer, sdk)
+    if sdk:
+        print("--sdk: every setup's Claude Code is started as a program starts it (stream-json on its input and output)", flush=True)
     print("Claude Code %s, %s, %s" % (how["claude_code"], how["model"], "none of your own Claude Code loaded" if how["clean"] else "your own login and Claude Code setup (no login token given)"), flush=True)
     try:
-        return run_all(work, tasks, runs, setups, model, claude, fewer, project, facts)
+        return run_all(work, tasks, runs, setups, model, claude, fewer, project, facts, sdk)
     finally:
         # (Headroom's proxy, which its `wrap` leaves running between its runs: headroom_warm)
         if "headroom" in setups:
@@ -2312,14 +2330,46 @@ def tree_rss(root):
     return total
 
 
-def measured(argv, cwd, env, timeout):
+# (--sdk, a web task: the person's yes at Claude Code's question, as the claude setup has it with
+# --allowedTools; the fewer setups get it too, where Fewer's own `fewer web` cannot run)
+SDK_WEB = ["WebFetch", "WebSearch"]
+
+
+def sdk_argv(argv):
+    """A task's arguments (claude, -p, the message, --output-format json, then the rest) as a
+    program starts Claude Code: the message is no argument, it goes in on stdin (sdk_input), and
+    the answer comes out as stream-json."""
+    return [argv[0], "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"] + argv[5:]
+
+
+def sdk_input(message):
+    """The message as a program sends it: one stream-json line, a user message of one text."""
+    return json.dumps({"type": "user", "message": {"role": "user", "content": [{"type": "text", "text": message}]}}) + "\n"
+
+
+def sdk_json(r):
+    """The result of a run started by sdk_argv: the last `result` event of its stream, which holds
+    what `--output-format json` holds (result, usage, num_turns, total_cost_usd, session_id).
+    ValueError where the stream has none, as json.loads gives for output that is no JSON."""
+    for line in reversed(r.stdout.splitlines()):
+        if line.startswith("{"):
+            try:
+                e = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(e, dict) and e.get("type") == "result":
+                return e
+    raise ValueError("no result event in the stream")
+
+
+def measured(argv, cwd, env, timeout, stdin_text=None):
     """subprocess.run(argv, capture_output=True, text=True), and what the run took of the computer:
     the CPU seconds of it and of the processes it started and waited for (getrusage of the
-    children; None on Windows), and on Linux the most memory it and its processes held at once
+    children; None on Windows; with `stdin_text`, that text is sent on its input and the input closed), and on Linux the most memory it and its processes held at once
     (MB: their resident memory added up, read every 0.2 s; None elsewhere). A process that left
     the run's tree (a daemon) is not counted in either."""
     before = resource.getrusage(resource.RUSAGE_CHILDREN) if resource else None
-    p = subprocess.Popen(argv, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    p = subprocess.Popen(argv, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, **({} if stdin_text is None else dict(stdin=subprocess.PIPE)))
     peak, stop = [0], threading.Event()
 
     def watch():
@@ -2333,7 +2383,7 @@ def measured(argv, cwd, env, timeout):
     if watcher:
         watcher.start()
     try:
-        out, err = p.communicate(timeout=timeout)
+        out, err = p.communicate(input=stdin_text, timeout=timeout)
     except subprocess.TimeoutExpired:
         p.kill()
         p.communicate()
@@ -2616,7 +2666,7 @@ def workstyle(args, dest, env):
     return res
 
 
-def run_all(work, tasks, runs, setups, model, claude, fewer, project, facts):
+def run_all(work, tasks, runs, setups, model, claude, fewer, project, facts, sdk=False):
     for rep in range(1, runs + 1):
         for ti, t in enumerate(tasks):
             # (the setups take turns going first: neither always runs first or last)
@@ -2644,7 +2694,7 @@ def run_all(work, tasks, runs, setups, model, claude, fewer, project, facts):
                 args = [claude, "-p", msgs[0], "--output-format", "json", "--max-turns", TURNS.get(t, "30"), "--setting-sources", "project,local"] + ([] if s in OWN_MCP else ["--strict-mcp-config"]) + ["--model", model]
                 first = None
                 if s.startswith("fewer"):
-                    more, run_env = prepare_fewer(dest, store, fewer, claude, t in WEB_TOOLS, SHORT_WINDOW if s in SHORT_SETUPS else None, ALLOW_MORE.get(t, []), s in RULES_SETUPS, s in NOSUB_SETUPS, HELPER_MODEL.get(s))
+                    more, run_env = prepare_fewer(dest, store, fewer, claude, t in WEB_TOOLS, SHORT_WINDOW if s in SHORT_SETUPS else None, ALLOW_MORE.get(t, []) + (SDK_WEB if sdk and t in WEB_TOOLS else []), s in RULES_SETUPS, s in NOSUB_SETUPS, HELPER_MODEL.get(s))
                     args += more
                     env.update(run_env)
                     if t in ("L3", "W1"):
@@ -2756,12 +2806,15 @@ def run_all(work, tasks, runs, setups, model, claude, fewer, project, facts):
                     a[2] = msg
                     if k:
                         a += ["--resume", res.get("session_id") or "none"]
-                    r, cpu, mb = measured(headroom_wrap(work, a) if s == "headroom" else a, dest, env, 3600)
+                    if sdk:
+                        r, cpu, mb = measured(sdk_argv(a), dest, env, 3600, sdk_input(msg))
+                    else:
+                        r, cpu, mb = measured(headroom_wrap(work, a) if s == "headroom" else a, dest, env, 3600)
                     # (a chat of many messages: the CPU seconds added up, the most memory of any)
                     took["cpu"] = None if cpu is None else (took["cpu"] or 0) + cpu
                     took["mb"] = None if mb is None else max(took["mb"] or 0, mb)
                     try:
-                        res = wrapped_json(r) if s == "headroom" else json.loads(r.stdout)
+                        res = sdk_json(r) if sdk else wrapped_json(r) if s == "headroom" else json.loads(r.stdout)
                     except ValueError:
                         res = {"error": "no JSON from claude", "exit": r.returncode, "stderr": r.stderr[-2000:]}
                     said = (res.get("result") or "") + (res.get("stderr") or "")
@@ -3083,6 +3136,14 @@ def report(*works):
     if len(versions) > 1:
         die("the runs in these folders were made with different Claude Code versions (%s): each version's runs are reported on their own, so report one version's folders at a time"
             % "; ".join("%s: %s" % (v, ", ".join(ws)) for v, ws in versions.items()))
+    kinds = dict()
+    for w in works:
+        sp = os.path.join(w, "setup.json")
+        kinds.setdefault(bool(json.load(open(sp)).get("sdk")) if os.path.exists(sp) else False, []).append(os.path.basename(os.path.normpath(w)))
+    if len(kinds) > 1:
+        die("some of these folders hold --sdk runs (Claude Code started as a program starts it: %s) and some do not (%s): the two kinds are never in one row, so report them apart" % (", ".join(kinds[True]), ", ".join(kinds[False])))
+    if True in kinds:
+        print("--sdk runs: Claude Code was started as a program starts it (the VS Code extension, the Agent SDK: stream-json on its input and output), in %s. Not the main page's numbers." % ", ".join(kinds[True]))
     for line in fewer_lines(works):
         print(line)
     each = [(w, load(w)) for w in works]
