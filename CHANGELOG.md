@@ -32,6 +32,17 @@
   two more counts a chat are kept, never its words. The card's other numbers and the line above
   the prompt are as they were; counts kept by an earlier version still load, and only a chat
   long enough for that line is counted again.
+- The Fewer map shows before and after. Around each circle `fewer analyze` draws a thin ring at
+  the size the circle would have had without Fewer, and beside its tokens how much smaller it is
+  now: "−33%" where all of that is command output Fewer shortened and kept whole, so its full
+  size is in Fewer's own records, and "−34% est." where any of it is estimated from your chats
+  (whole files in one read, read-ahead, short web answers, lean helpers, the carry-over after
+  `/clear`). A circle Fewer saved nothing on has no ring. The center says what Fewer saved of
+  all your tokens, "saved 28%", from the token card's own two numbers and rounding, so the map
+  and `fewer tokens` say the same for the same days. In a preview a changed circle shows the
+  preview's own change instead. `--json` gives each activity its tokens without Fewer (`before`)
+  and whether they are exact (`exact`); a map made from data without them draws as it did, and
+  the token card and the line above the prompt say what they said.
 
 ## 1.2.20 (2026-12-04)
 
