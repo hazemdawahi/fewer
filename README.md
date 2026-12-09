@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/logo-dark.svg">
-    <img src="assets/logo-light.svg" alt="Fewer" width="340">
+    <img src="assets/logo-light.svg" alt="Fewer: an elephant holding up a goldfish in its bowl." width="340">
   </picture>
 </p>
 

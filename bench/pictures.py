@@ -502,7 +502,7 @@ def drawing(name, theme, x, y, size, logo=True):
     if os.path.exists(path):
         return inline(path, x, y, size)
     if name == "elephant" and logo:
-        # the logo's elephant (its mark: from the comment 'the mark' to the one for 'the name'), until the cartoon's is there
+        # the logo's mark, the elephant holding up the goldfish's bowl (from the comment 'the mark' to the one for 'the name'), until the cartoon's elephant is there
         t = slurp(os.path.join(ROOT, "assets", "logo-%s.svg" % theme))
         mark = t.split("<!-- the mark", 1)[1].split("-->", 1)[1].split("<!-- the name", 1)[0]
         return '<g transform="translate(%s %s) scale(%.4f)">%s</g>' % (x, y, size / 160.0, mark.strip()), size
