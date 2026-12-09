@@ -414,6 +414,14 @@ PLUGIN_SETUPS, ALL_SETUPS = PLUGIN_SETUPS + REMEMBER_SETUPS, ALL_SETUPS + REMEMB
 SPLIT_RULE = " When helpers do a job: one helper unless the user says how many or its files do not fit in one (each costs a start and a report)."
 NOSPLIT_SETUPS = ("fewer-nosplit",)
 PLUGIN_SETUPS, ALL_SETUPS = PLUGIN_SETUPS + NOSPLIT_SETUPS, ALL_SETUPS + NOSPLIT_SETUPS
+# "fewer-report": the plugin's defaults with the smaller main chat (`short_report = on`; off unless
+# set): a helper is asked for its notes on the files it read and, above them, for its findings
+# only, in a short form; the notes are kept in Fewer's store and the main chat gets the helper's
+# report without them, with the command that prints them (`fewer notes KEY`). For M1, whose main
+# chat is most of the job's tokens (each helper's report is read again at each of its later
+# replies), against fewer-plugin in the same hour. A plugin setup as the others above are.
+REPORT_SETUPS = ("fewer-report",)
+PLUGIN_SETUPS, ALL_SETUPS = PLUGIN_SETUPS + REPORT_SETUPS, ALL_SETUPS + REPORT_SETUPS
 PROJECT_RULES = """# Working in this repository
 
 Small Python services for pricing, ledgers and reports. Python 3.11, standard library only: do not
@@ -1917,6 +1925,9 @@ def run_all(work, tasks, runs, setups, model, claude, fewer, project, facts):
                         if s in REMEMBER_SETUPS:
                             with open(os.path.join(store, "config"), "a") as f:
                                 f.write("remember = on\n")
+                        if s in REPORT_SETUPS:
+                            with open(os.path.join(store, "config"), "a") as f:
+                                f.write("short_report = on\n")
                         if s in NOSPLIT_SETUPS:
                             # (the installed rules without the split rule's sentence: the control)
                             no_split_rule(dest)

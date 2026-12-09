@@ -77,6 +77,12 @@ sentence taken out of its rules, to measure the rule on M1C:
 `--setups claude,fewer-plugin,fewer-nosplit`. The report's Agents column says how many helpers
 each setup started.
 
+To measure the smaller main chat (M1's main chat reads each helper's report, and reads it again at
+each of its later replies), add `fewer-report`: Fewer's plugin with `short_report = on` (a helper
+gives its findings in a short form above its notes per file; the notes are kept in Fewer's store,
+and the main chat gets the report without them and the command that prints them, `fewer notes KEY`):
+`--tasks M1 --setups claude,fewer-plugin,fewer-report` in a new folder.
+
 To measure a long agent (A1: one helper fixes the 10 failing tests, then reviews the 40 ledger files
 one at a time and answers questions on them, its own chat growing for some 60 steps), add
 `--tasks A1` in a new folder. It is checked like the bug fixes (the whole suite passes, no test

@@ -38,6 +38,22 @@
 //! - hook.rs agent_done (`keep_reply`): the notes of a helper's reply are kept under the key its
 //!   own job holds, only for the files that helper itself read (the Read tool, `fewer read`) and
 //!   did not change (handoff.rs helper_tail_within, JOB_FILES of each).
+//!
+//! REPORT SMALL, the smaller main chat (part three), only with `short_report = on` in fewer's
+//! config (`short_on`; off unless set, and then a helper's job, its reply and the store are as
+//! without it). A helper's reply is read by the main chat and read again at each of its later
+//! replies (bench M1: the main chat was 54K of the job's 91K tokens):
+//! - hook.rs agent_job (`for_helper`): a job that gets ASK, REMEMBER on or not, is asked after it
+//!   (SHORT_ASK) to give above its notes its findings only, in a short form. With REMEMBER off
+//!   the notes are kept and none is given to a later helper.
+//! - hook.rs agent_done (`short_reply`): the reply's notes are kept as keep_reply keeps them, but
+//!   every note with its own words stays (a later one for the same file takes no earlier one's
+//!   place), and the main chat gets the reply without the lines whose notes are in the store word
+//!   for word and are shown by `fewer notes` (looked up after the write, never taken for
+//!   granted); where the first was, one line with the command that prints them, `fewer notes KEY
+//!   [FILE...]` (`cmd_notes`). A line whose note is not kept as written (a file the helper did
+//!   not read or did change, a secret hidden in it, a file a Read rule denies) stays in the
+//!   reply, so nothing a helper found is lost; a reply with no such line is left as it is.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -55,6 +71,12 @@ pub const HEAD: &str = "Notes per file:";
 pub const ASK: &str = "fewer keeps your notes for the next helper that gets this same job: if the job has you read files whole, end your reply with the line `Notes per file:` and under it one line for each of those files, `- PATH: NOTE` (what the job asks about that file, with the names, numbers and line numbers as the file has them, in 300 characters at most; no line for a file you did not read whole in this job).";
 /// The first words of what goes into a job.
 pub const MARK: &str = "fewer remembers this job";
+/// What a helper is asked after ASK and its key with `short_report = on` (short_on).
+pub const SHORT_ASK: &str = "The main chat is given only what your reply says above that line (your notes go into fewer's store, and it is told the command that prints them), and it reads that again at each of its later replies: so above the line write your findings only, in a short form, unless the job asks for another: each thing the job asks for once, with its file and line as the file has them, and nothing else (no account of your steps, no file with nothing to report).";
+/// The first words of the line a reply gets where its kept notes were (short_reply).
+pub const SHORT_MARK: &str = "fewer: this helper's notes on";
+/// What one `fewer notes` prints at most, in characters: past it, the files are to be named.
+const SHOWN_CHARS: usize = 20_000;
 /// A note at most, in characters: a longer one is not kept (a note is whole or not there).
 pub const NOTE_CHARS: usize = 400;
 /// A path in a note's line at most, in characters.
@@ -183,11 +205,23 @@ fn item(text: &str) -> Option<Option<(String, String)>> {
 /// that is not one (blank lines and a code fence are passed over before the first only). A note
 /// that goes on in a line set further in is not whole: not taken. A path with two notes: neither.
 pub fn notes_in(reply: &str) -> Vec<(String, String)> {
-    let mut found: Vec<(String, String)> = Vec::new();
+    let found: Vec<(String, String)> = note_lines(reply).into_iter().map(|(_, path, note)| (path, note)).collect();
+    let mut notes: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+    for (p, n) in &found {
+        notes.entry(p).or_default().insert(n);
+    }
+    let mut seen = BTreeSet::new();
+    found.iter().filter(|(p, _)| notes[p.as_str()].len() == 1 && seen.insert(p.as_str())).cloned().collect()
+}
+
+/// The lines of a reply that are notes by notes_in's rules, every one (a path's second line
+/// too): (the line's number from 0, its path, its note), as written.
+fn note_lines(reply: &str) -> Vec<(usize, String, String)> {
+    let mut found: Vec<(usize, String, String)> = Vec::new();
     // under a head: how far in its lines are set (once the first is seen), and whether the line
     // before gave a note
     let mut open: Option<(Option<usize>, bool)> = None;
-    for line in reply.lines() {
+    for (at, line) in reply.lines().enumerate() {
         let line = line.trim_end();
         if is_head(line) {
             open = Some((None, false));
@@ -205,7 +239,7 @@ pub fn notes_in(reply: &str) -> Vec<(String, String)> {
         match if indent.is_none_or(|i| i == here) { item(text) } else { None } {
             Some(note) => {
                 open = Some((Some(here), note.is_some()));
-                found.extend(note);
+                found.extend(note.map(|(path, note)| (at, path, note)));
             }
             None => {
                 if last && indent.is_some_and(|i| here > i) {
@@ -218,12 +252,7 @@ pub fn notes_in(reply: &str) -> Vec<(String, String)> {
             break;
         }
     }
-    let mut notes: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
-    for (p, n) in &found {
-        notes.entry(p).or_default().insert(n);
-    }
-    let mut seen = BTreeSet::new();
-    found.iter().filter(|(p, _)| notes[p.as_str()].len() == 1 && seen.insert(p.as_str())).cloned().collect()
+    found
 }
 
 fn canonical(p: &Path) -> PathBuf {
@@ -265,10 +294,13 @@ fn whole(root: &Path, kept: &str) -> Option<PathBuf> {
 /// note are hidden (`extra`: secrets.rs store_extras). A note for the same job, file and bytes
 /// takes the earlier one's place.
 pub fn keep(at: &Place, job: &str, notes: &[(String, String)], extra: &[Extra], now: i64) -> io::Result<usize> {
-    keep_at_most(at, job, notes, extra, now, KEPT)
+    keep_at_most(at, job, notes, extra, now, KEPT, false)
 }
 
-fn keep_at_most(at: &Place, job: &str, notes: &[(String, String)], extra: &[Extra], now: i64, cap: usize) -> io::Result<usize> {
+/// keep's work, `cap` notes a project at most. `each` (short_reply, whose notes are cut from a
+/// reply): a note takes an earlier one's place only when its words are the same too, so that two
+/// helpers' notes on one file are both there.
+fn keep_at_most(at: &Place, job: &str, notes: &[(String, String)], extra: &[Extra], now: i64, cap: usize, each: bool) -> io::Result<usize> {
     use crate::portable::DirBuilderExt;
     let root = canonical(at.root);
     let mut new: BTreeMap<String, Option<Rec>> = BTreeMap::new();
@@ -298,7 +330,7 @@ fn keep_at_most(at: &Place, job: &str, notes: &[(String, String)], extra: &[Extr
     let _lock = crate::store::Lock::take(&dir)?;
     let file = file(at.home, at.pid);
     let mut all = read(&file);
-    all.retain(|r| !new.iter().any(|n| n.job == r.job && n.fp == r.fp && n.path == r.path));
+    all.retain(|r| !new.iter().any(|n| n.job == r.job && n.fp == r.fp && n.path == r.path && (!each || n.note == r.note)));
     let kept = new.len();
     all.extend(new);
     if all.len() > cap {
@@ -406,6 +438,11 @@ pub fn on(home: &Path) -> bool {
     crate::config::get(&crate::config::read(home), "remember").is_some_and(|v| v.split('#').next().unwrap_or("").trim().eq_ignore_ascii_case("on"))
 }
 
+/// Whether REPORT SMALL is on: `short_report = on` in the store's config. Off unless set.
+pub fn short_on(home: &Path) -> bool {
+    crate::config::get(&crate::config::read(home), "short_report").is_some_and(|v| v.split('#').next().unwrap_or("").trim().eq_ignore_ascii_case("on"))
+}
+
 /// The person's newest message in a chat's transcript, in their own words (Claude Code's notices
 /// and reminders taken out, ahead.rs own_words; a line that is no message of theirs passed
 /// over), for `job_key`. None where it cannot be told: no message in the transcript's end, or
@@ -475,21 +512,26 @@ fn files_named(job: &str, cwd: &Path) -> usize {
 /// notes for this message: for_job's text for the files the job names that the session's Read
 /// rules leave free, then ASK with the job's key. With none: ASK and the key when the job names
 /// ASK_FILES files or more. None: REMEMBER off, a message that cannot be told, a job that names
-/// fewer files and gets no note.
+/// fewer files and gets no note. With `short_report = on` (short_on), REMEMBER on or not: the
+/// same jobs get ASK and the key, then SHORT_ASK; notes are given only with REMEMBER on.
 pub fn for_helper(input: &Json, job: &str, home: &Path) -> Option<(String, Vec<PathBuf>)> {
     given(input, job, home, None)
 }
 
 /// for_helper's work, under `rules` (None: the session's own, read when there is a note).
 fn given(input: &Json, job: &str, home: &Path, rules: Option<&crate::perms::Rules>) -> Option<(String, Vec<PathBuf>)> {
-    if !on(home) || job.contains(KEY_HEAD) {
+    let (remember, short) = (on(home), short_on(home));
+    if !(remember || short) || job.contains(KEY_HEAD) {
         return None;
     }
     let key = job_key(&asked(Path::new(input.get("transcript_path").and_then(Json::str)?))?);
     let cwd = folder(input)?;
-    let root = crate::store::project_root(&cwd);
-    let pid = crate::store::pid_for(home, &root).0;
-    let mut r = recall(&Place { home, pid: &pid, root: &root, cwd: &cwd }, &key);
+    let mut r = Recall::default();
+    if remember {
+        let root = crate::store::project_root(&cwd);
+        let pid = crate::store::pid_for(home, &root).0;
+        r = recall(&Place { home, pid: &pid, root: &root, cwd: &cwd }, &key);
+    }
     if !r.notes.is_empty() || !r.changed.is_empty() {
         let own;
         let rules = match rules {
@@ -509,7 +551,7 @@ fn given(input: &Json, job: &str, home: &Path, rules: Option<&crate::perms::Rule
     if notes.is_none() && files_named(job, &cwd) < ASK_FILES {
         return None;
     }
-    let ask = format!("{ASK} ({KEY_HEAD}{key})");
+    let ask = if short { format!("{ASK} ({KEY_HEAD}{key}) {SHORT_ASK}") } else { format!("{ASK} ({KEY_HEAD}{key})") };
     let Some(notes) = notes else { return Some((ask, Vec::new())) };
     let noted = r.notes.iter().filter(|(name, note)| notes.contains(&format!("- {name}: {note}\n"))).map(|(name, _)| canonical(&cwd.join(name))).collect();
     Some((format!("{notes}{ask}"), noted))
@@ -576,8 +618,30 @@ fn kept(input: &Json, home: &Path, extra: &[Extra], now: i64) -> Option<usize> {
     if !matches!(input.get("tool_name").and_then(Json::str), Some("Agent" | "Task")) {
         return None;
     }
+    let t = told(input, &crate::hook::result_text(input.get("tool_response")?))?;
+    let root = crate::store::project_root(&t.cwd);
+    let pid = crate::store::pid_for(home, &root).0;
+    keep(&Place { home, pid: &pid, root: &root, cwd: &t.cwd }, &t.key, &t.own, extra, now).ok()
+}
+
+/// A helper's reply as it passes (kept, shortened): the key its own job holds, its folder, and
+/// the notes of the reply that may be kept: those of the files its own chat shows it read and did
+/// not change.
+struct Told {
+    key: String,
+    cwd: PathBuf,
+    own: Vec<(String, String)>,
+}
+
+/// What `input` (PostToolUse's input for the Agent tool) tells of a helper's reply, `text` being
+/// the reply's text (all of it, or one of its parts). None: no helper's reply, no notes in the
+/// text, a helper whose chat or key is not found.
+fn told(input: &Json, text: &str) -> Option<Told> {
+    if !matches!(input.get("tool_name").and_then(Json::str), Some("Agent" | "Task")) {
+        return None;
+    }
     let resp = input.get("tool_response")?;
-    let notes = notes_in(&crate::hook::result_text(resp));
+    let notes = notes_in(text);
     if notes.is_empty() {
         return None;
     }
@@ -589,9 +653,170 @@ fn kept(input: &Json, home: &Path, extra: &[Extra], now: i64) -> Option<usize> {
     let at = |p: &String| canonical(&cwd.join(p));
     let (read, changed): (BTreeSet<PathBuf>, BTreeSet<PathBuf>) = (t.reads.iter().map(at).collect(), t.files.iter().map(at).collect());
     let own: Vec<(String, String)> = notes.into_iter().filter(|(p, _)| read.contains(&at(p)) && !changed.contains(&at(p))).collect();
-    let root = crate::store::project_root(&cwd);
+    Some(Told { key, cwd, own })
+}
+
+/// One kept note as `fewer notes` shows it: its file, the file as the folder sees it, the note,
+/// and whether the file's bytes are as they were when the note was written.
+struct Shown {
+    file: PathBuf,
+    name: String,
+    note: String,
+    same: bool,
+}
+
+/// The notes kept for the job `job` (its key) that `fewer notes` shows: every one, the files in
+/// the paths' order and a file's notes the oldest first. None for a file the Read rules `rules`
+/// deny or ask about (as no helper is given its note, for_helper).
+fn listed(at: &Place, job: &str, rules: &crate::perms::Rules) -> Vec<Shown> {
+    let (root, cwd) = (canonical(at.root), canonical(at.cwd));
+    let mut by_path: BTreeMap<String, Vec<Rec>> = BTreeMap::new();
+    for r in read(&file(at.home, at.pid)) {
+        if r.job == job {
+            by_path.entry(r.path.clone()).or_default().push(r);
+        }
+    }
+    let mut out = Vec::new();
+    for (path, recs) in by_path {
+        let Some(f) = whole(&root, &path) else { continue };
+        let Some(name) = seen_from(&f, &cwd) else { continue };
+        if crate::perms::refused_read(&name, &rules.read(Path::new(&name), &cwd)).is_some() {
+            continue;
+        }
+        let now = fingerprint_of(&f);
+        for r in recs {
+            out.push(Shown { file: f.clone(), name: name.clone(), same: now.as_deref() == Some(r.fp.as_str()), note: r.note });
+        }
+    }
+    out
+}
+
+/// What `fewer notes KEY [FILE...]` prints for the job `job` (`only`: those files; none: every
+/// file with a note): one line a note, `- PATH: NOTE`, as its helper wrote it, SHOWN_CHARS at
+/// most (then how many are left, for the files to be named), and the files whose bytes are not
+/// as they were when their notes were written. None: no note.
+fn notes_text(at: &Place, job: &str, only: &[PathBuf], rules: &crate::perms::Rules) -> Option<String> {
+    let shown: Vec<Shown> = listed(at, job, rules).into_iter().filter(|s| only.is_empty() || only.contains(&s.file)).collect();
+    if shown.is_empty() {
+        return None;
+    }
+    let (mut out, mut room, mut left) = (String::new(), SHOWN_CHARS, 0usize);
+    let mut changed: Vec<&str> = Vec::new();
+    for s in &shown {
+        let line = format!("- {}: {}\n", s.name, s.note);
+        let size = line.chars().count();
+        if left > 0 || size > room {
+            left += 1;
+            continue;
+        }
+        room -= size;
+        out.push_str(&line);
+        if !s.same && !changed.contains(&s.name.as_str()) {
+            changed.push(&s.name);
+        }
+    }
+    if !changed.is_empty() {
+        out.push_str(&format!("Changed since its note was written (a note is of its file as it was then): {}.\n", changed.join(", ")));
+    }
+    if left > 0 {
+        out.push_str(&format!("{left} more notes did not fit in this output: name their files, `fewer notes {job} FILE...`.\n"));
+    }
+    Some(out)
+}
+
+/// hook.rs agent_done with `short_report = on` (`input`: PostToolUse's input for the Agent tool,
+/// `text` a text of the helper's reply in it, `home` the store): that text as the main chat gets
+/// it (`shortened`). None: REPORT SMALL off, or a text that is left as it is.
+pub fn short_reply(input: &Json, text: &str, home: &Path, now: i64) -> Option<String> {
+    if !short_on(home) {
+        return None;
+    }
+    shortened(input, text, home, &crate::secrets::store_extras(), None, now)
+}
+
+/// short_reply's work, under `rules` (None: the session's own): the text's notes kept (told,
+/// each with its own words), then the text without the lines whose notes the store now holds
+/// word for word and `fewer notes` shows (listed, read after the write), SHORT_MARK's line with
+/// that command where the first of them was. Every other line as it was, a note's line that is
+/// not kept as written too. None: no line to take out.
+fn shortened(input: &Json, text: &str, home: &Path, extra: &[Extra], rules: Option<&crate::perms::Rules>, now: i64) -> Option<String> {
+    let t = told(input, text)?;
+    let root = crate::store::project_root(&t.cwd);
     let pid = crate::store::pid_for(home, &root).0;
-    keep(&Place { home, pid: &pid, root: &root, cwd: &cwd }, &key, &own, extra, now).ok()
+    let at = Place { home, pid: &pid, root: &root, cwd: &t.cwd };
+    keep_at_most(&at, &t.key, &t.own, extra, now, KEPT, true).ok()?;
+    let own;
+    let rules = match rules {
+        Some(r) => r,
+        None => {
+            own = crate::perms::Rules::load_session(&t.cwd);
+            &own
+        }
+    };
+    let shown = listed(&at, &t.key, rules);
+    let mut files: BTreeSet<PathBuf> = BTreeSet::new();
+    let mut cut: BTreeSet<usize> = BTreeSet::new();
+    for (line, path, note) in note_lines(text) {
+        let f = canonical(&t.cwd.join(&path));
+        if t.own.iter().any(|(p, n)| *p == path && *n == note) && shown.iter().any(|s| s.file == f && s.note == note) {
+            cut.insert(line);
+            files.insert(f);
+        }
+    }
+    let first = *cut.first()?;
+    let n = if files.len() == 1 { "1 file".to_string() } else { format!("{} files", files.len()) };
+    let key = &t.key;
+    let line = format!("{SHORT_MARK} {n} are in fewer's store, not shown here: `fewer notes {key}` prints them (with FILE... after it: those files' only).");
+    let mut out: Vec<&str> = Vec::new();
+    for (i, l) in text.split('\n').enumerate() {
+        if i == first {
+            out.push(&line);
+        } else if !cut.contains(&i) {
+            out.push(l);
+        }
+    }
+    Some(out.join("\n"))
+}
+
+/// `fewer notes KEY [FILE...]`: the notes helpers wrote for the job named KEY (the name a short
+/// report gives, short_reply), in this folder's project: all of them, or those of FILE...
+pub fn cmd_notes(args: Vec<std::ffi::OsString>) -> i32 {
+    const USAGE: &str = "usage: fewer notes KEY [FILE...]\n\nThe notes helpers wrote on the files of a job, kept in fewer's store: one line a note,\n`- PATH: NOTE`, as its helper wrote it. KEY is fewer's name for the job, as a helper's short\nreport gives it (with `short_report = on` in fewer's config a helper's notes are kept, and the\nmain chat gets its report without them). FILE...: the notes of those files only.";
+    let args: Vec<String> = args.iter().map(|a| a.to_string_lossy().into_owned()).collect();
+    let Some(key) = args.first().filter(|k| !k.starts_with('-')) else {
+        let help = matches!(args.first().map(String::as_str), Some("-h" | "--help"));
+        if help {
+            println!("{USAGE}");
+        } else {
+            eprintln!("{USAGE}");
+        }
+        return if help { 0 } else { 2 };
+    };
+    let (home, cwd) = match (crate::store::home(), std::env::current_dir()) {
+        (Ok(home), Ok(cwd)) => (home, cwd),
+        (Err(e), _) => {
+            eprintln!("fewer notes: {e}");
+            return 1;
+        }
+        (_, Err(e)) => {
+            eprintln!("fewer notes: {e}");
+            return 1;
+        }
+    };
+    let root = crate::store::project_root(&cwd);
+    let pid = crate::store::pid_for(&home, &root).0;
+    let only: Vec<PathBuf> = args[1..].iter().map(|f| canonical(&cwd.join(f))).collect();
+    match notes_text(&Place { home: &home, pid: &pid, root: &root, cwd: &cwd }, key, &only, &crate::perms::Rules::load_session(&cwd)) {
+        Some(text) => {
+            print!("{text}");
+            0
+        }
+        None => {
+            let of = if only.is_empty() { "" } else { " for those files" };
+            eprintln!("fewer notes: no notes kept under {key}{of} in this project ({})", root.display());
+            1
+        }
+    }
 }
 
 #[cfg(test)]
@@ -792,6 +1017,161 @@ mod wired {
         // a job that names one file is left as it is
         assert_eq!(c.given("first", "Read ledger/l01.py and report its RATE."), None);
     }
+
+    // ---- REPORT SMALL (`short_report = on`)
+
+    /// What `fewer notes KEY [FILE...]` prints in the case's project (no Read rule set).
+    fn printed(c: &Case, key: &str, only: &[&str]) -> Option<String> {
+        let (home, root) = (c.store(), c.proj());
+        let pid = crate::store::pid_for(&home, &root).0;
+        let only: Vec<PathBuf> = only.iter().map(|f| canonical(&root.join(f))).collect();
+        notes_text(&Place { home: &home, pid: &pid, root: &root, cwd: &root }, key, &only, &crate::perms::Rules::default())
+    }
+
+    /// The text of the helper's reply in `input` (Case::input: its one text).
+    fn reply_of(input: &Json) -> String {
+        crate::hook::result_text(input.get("tool_response").unwrap())
+    }
+
+    /// The reply the main chat gets for `input` (no Read rule set, no secret shape of the person's).
+    fn short(c: &Case, input: &Json) -> Option<String> {
+        shortened(input, &reply_of(input), &c.store(), &[], Some(&crate::perms::Rules::default()), 1_000)
+    }
+
+    #[test]
+    fn a_short_report_keeps_the_notes_and_gives_the_main_chat_the_rest() {
+        let c = Case::new("short");
+        c.config("short_report = on\n");
+        c.says("first", MESSAGE.into());
+        let key = job_key(MESSAGE);
+        // the helper is asked for its notes, as with REMEMBER, and then for a short report
+        let asked = format!("{ASK} ({KEY_HEAD}{key}) {SHORT_ASK}");
+        assert_eq!(c.given("first", JOB).as_deref(), Some(asked.as_str()));
+        let done = c.helper("first", "a1", &format!("{JOB}\n\n{asked}"), &ALL, &[], REPLY);
+        // the main chat gets what is above the notes, and one line with the command for them
+        let line = format!("{SHORT_MARK} 3 files are in fewer's store, not shown here: `fewer notes {key}` prints them (with FILE... after it: those files' only).");
+        assert_eq!(short_reply(&done, REPLY, &c.store(), 1_000).unwrap(), format!("All three are reviewed.\n\nNotes per file:\n{line}\n"));
+        // nothing lost: every line taken out is printed by that command, word for word
+        let all = printed(&c, &key, &[]).unwrap();
+        let cut: Vec<&str> = REPLY.lines().filter(|l| l.starts_with("- ")).collect();
+        assert_eq!(all.lines().collect::<Vec<_>>(), cut);
+        assert_eq!(printed(&c, &key, &["ledger/l02.py"]).unwrap(), "- ledger/l02.py: RATE 660. Unguarded: share_l02, line 9.\n");
+        assert_eq!(printed(&c, &key, &["ledger/l04.py"]), None);
+        assert_eq!(printed(&c, &job_key("another message"), &[]), None);
+        // the short report passing again (another hook, the same reply twice) is left as it is
+        let again = c.input("first", JOB, Some(("a1", &short(&c, &done).unwrap())));
+        assert_eq!(short(&c, &again), None);
+        assert_eq!(short(&c, &done).unwrap(), short_reply(&done, REPLY, &c.store(), 2_000).unwrap());
+        // a text of the reply with no notes in it (Claude Code's own note of the tools used): as it is
+        assert_eq!(short_reply(&done, "<tools-used-before-summary>Read</tools-used-before-summary>\n", &c.store(), 2_000), None);
+        assert_eq!(printed(&c, &key, &[]).unwrap(), all);
+        // REMEMBER off: the notes are kept, and none is given to a later helper
+        assert_eq!(c.given("first", AGAIN).as_deref(), Some(asked.as_str()));
+        // with REMEMBER on too, the next helper gets them, and the same ask
+        c.config("short_report = on\nremember = on\n");
+        let got = c.given("first", AGAIN).unwrap();
+        assert!(got.starts_with(MARK) && got.ends_with(&asked) && cut.iter().all(|l| got.contains(&format!("{l}\n"))), "{got}");
+        // a file changed since: its note is still printed, and the file is named
+        fs::write(c.proj().join("ledger/l02.py"), "RATE = 661\n").unwrap();
+        assert_eq!(printed(&c, &key, &[]).unwrap(), format!("{all}Changed since its note was written (a note is of its file as it was then): ledger/l02.py.\n"));
+    }
+
+    #[test]
+    fn a_line_stays_in_a_short_report_unless_its_note_is_in_the_store_as_written() {
+        let c = Case::new("short-stays");
+        c.config("short_report = on\n");
+        c.says("first", MESSAGE.into());
+        let key = job_key(MESSAGE);
+        let job = format!("{JOB}\n\n{}", c.given("first", JOB).unwrap());
+        // l03 not read, l02 read and then changed by the helper itself: only l01's line goes,
+        // the other two stay as the helper wrote them, text after the notes too
+        let reply = format!("{REPLY}\nThat is all.");
+        let got = short(&c, &c.helper("first", "a1", &job, &ALL[..2], &ALL[1..2], &reply)).unwrap();
+        let line = format!("{SHORT_MARK} 1 file are in fewer's store, not shown here: `fewer notes {key}` prints them (with FILE... after it: those files' only).");
+        assert_eq!(got, format!("All three are reviewed.\n\nNotes per file:\n{line}\n- ledger/l02.py: RATE 660. Unguarded: share_l02, line 9.\n- ledger/l03.py: RATE 17.\n\nThat is all."));
+        assert_eq!(printed(&c, &key, &[]).unwrap(), "- ledger/l01.py: RATE 245, OWNER 'Dana Ruiz'. No unguarded division.\n");
+        // a note with a secret is kept with the secret hidden: its line stays in the reply
+        let shape = Extra::parse("acme_ alnum 20").unwrap();
+        let secret = format!("acme_{}", "Zz09Yy18".repeat(3));
+        let reply = format!("Done.\n\nNotes per file:\n- ledger/l02.py: the key is {secret}.\n- ledger/l03.py: RATE 17.\n");
+        let got = shortened(&c.helper("first", "a2", &job, &ALL, &[], &reply), &reply, &c.store(), &[shape], Some(&crate::perms::Rules::default()), 2_000).unwrap();
+        assert!(got.contains(&format!("- ledger/l02.py: the key is {secret}.\n")) && !got.contains("- ledger/l03.py") && got.contains(" 1 file are in fewer's store"), "{got}");
+        assert!(!fs::read_to_string(file(&c.store(), &crate::store::pid_for(&c.store(), &c.proj()).0)).unwrap().contains(&secret));
+        // a file a Read rule denies: `fewer notes` does not show its note, so its line stays
+        fs::create_dir_all(c.proj().join(".claude")).unwrap();
+        fs::write(c.proj().join(".claude/settings.local.json"), r#"{"permissions":{"deny":["Read(./ledger/l03.py)"]}}"#).unwrap();
+        let rules = crate::perms::Rules::load_session(&c.proj());
+        let got = shortened(&c.helper("first", "a3", &job, &ALL, &[], REPLY), REPLY, &c.store(), &[], Some(&rules), 3_000).unwrap();
+        assert!(got.contains("- ledger/l03.py: RATE 17.\n") && !got.contains("- ledger/l01.py") && !got.contains("- ledger/l02.py") && got.contains(" 2 files are in fewer's store"), "{got}");
+        fs::remove_dir_all(c.proj().join(".claude")).unwrap();
+        // two helpers' notes on one file, in other words: both are there (neither took the
+        // other's place), each as written
+        let other = "Checked.\n\nNotes per file:\n- ledger/l01.py: RATE 245 at line 1.\n";
+        assert!(short(&c, &c.helper("first", "a4", &job, &ALL, &[], other)).unwrap().ends_with("those files' only).\n"));
+        assert_eq!(printed(&c, &key, &["ledger/l01.py"]).unwrap(), "- ledger/l01.py: RATE 245, OWNER 'Dana Ruiz'. No unguarded division.\n- ledger/l01.py: RATE 245 at line 1.\n");
+        // a helper that was not asked (no key in its job), a reply without the notes' form, a
+        // reply whose files the helper did not read, a tool that is no helper: as it is
+        assert_eq!(short(&c, &c.helper("first", "a5", JOB, &ALL, &[], REPLY)), None);
+        assert_eq!(short(&c, &c.helper("first", "a6", &job, &ALL, &[], "l01: RATE 245. l02: RATE 660. l03: RATE 17.")), None);
+        assert_eq!(short(&c, &c.helper("first", "a7", &job, &[], &[], REPLY)), None);
+        let mut bash = c.helper("first", "a8", &job, &ALL, &[], REPLY);
+        if let Json::Obj(fields) = &mut bash {
+            fields[0].1 = "Bash".into();
+        }
+        assert_eq!(short(&c, &bash), None);
+    }
+
+    #[test]
+    fn with_short_report_off_a_job_a_reply_and_the_store_are_as_without_it() {
+        let c = Case::new("short-off");
+        c.says("first", MESSAGE.into());
+        let asked = format!("{ASK} ({KEY_HEAD}{})", job_key(MESSAGE));
+        let done = c.helper("first", "a1", &format!("{JOB}\n\n{asked}"), &ALL, &[], REPLY);
+        // not set, off, or anything but on: no reply is changed and nothing is kept for it
+        for off in ["", "short_report = off\n", "short_report = yes\n", "ahead = on\n"] {
+            c.config(off);
+            assert!(!short_on(&c.store()), "{off:?}");
+            assert_eq!((c.given("first", JOB), short_reply(&done, REPLY, &c.store(), 1_000)), (None, None), "{off:?}");
+        }
+        assert!(!c.store().join(DIR).exists());
+        // REMEMBER alone: its ask byte for byte, its notes kept, a later note in a file's place
+        for remember in ["remember = on\n", "remember = on\nshort_report = off\n"] {
+            c.config(remember);
+            assert_eq!(c.given("first", JOB).as_deref(), Some(asked.as_str()), "{remember:?}");
+            assert_eq!(short_reply(&done, REPLY, &c.store(), 1_000), None, "{remember:?}");
+        }
+        assert!(!c.store().join(DIR).exists());
+        assert_eq!(keep_reply(&done, &c.store(), 1_000), 3);
+        let notes = file(&c.store(), &crate::store::pid_for(&c.store(), &c.proj()).0);
+        let before = fs::read(&notes).unwrap();
+        assert_eq!(before.iter().filter(|&&b| b == b'\n').count(), 3);
+        let other = "Checked.\n\nNotes per file:\n- ledger/l01.py: RATE 245 at line 1.\n";
+        assert_eq!(keep_reply(&c.helper("first", "a2", &format!("{JOB}\n\n{asked}"), &ALL, &[], other), &c.store(), 2_000), 1);
+        assert_eq!(fs::read(&notes).unwrap().iter().filter(|&&b| b == b'\n').count(), 3);
+        c.config("short_report = ON  # the bench's\n");
+        assert!(short_on(&c.store()));
+    }
+
+    #[test]
+    fn the_check_with_a_real_claude_code_and_the_bench_setup_use_fewers_own_words() {
+        let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        // the check run by hand with a real Claude Code against a made-up API: what it looks for
+        // in a helper's job and in the result the main chat gets is what fewer writes
+        let check = fs::read_to_string(repo.join("search/checks/short_report_check.py")).unwrap();
+        let asks = "end your reply with the line `Notes per file:`";
+        let short = SHORT_ASK.split_once(" (").unwrap().0;
+        let line = format!("{SHORT_MARK} 2 files are in fewer's store, not shown here: `fewer notes ");
+        assert!(ASK.contains(asks) && short.ends_with("above that line"));
+        for words in [asks, KEY_HEAD, short, line.as_str(), "chat(\"short_report = on\\n\", \"on\")"] {
+            assert!(check.contains(words), "{words}");
+        }
+        // bench.py's setup fewer-report turns the switch on with the line short_on reads
+        let bench = fs::read_to_string(repo.join("bench/bench.py")).unwrap();
+        assert!(bench.contains("\nREPORT_SETUPS = (\"fewer-report\",)\n") && bench.contains("if s in REPORT_SETUPS:") && bench.contains("f.write(\"short_report = on\\n\")"));
+        let c = Case::new("short-words");
+        c.config("short_report = on\n");
+        assert!(short_on(&c.store()));
+    }
 }
 
 #[cfg(test)]
@@ -931,8 +1311,8 @@ mod tests {
         // a note longer than NOTE_CHARS is not kept
         assert_eq!(keep(&at, &job, &one("ledger/b.py", &"x".repeat(NOTE_CHARS + 1)), &[], 4).unwrap(), 0);
         // the store keeps the newest notes: the oldest go
-        assert_eq!(keep_at_most(&at, &job, &one("ledger/b.py", "b"), &[], 5, 2).unwrap(), 1);
-        assert_eq!(keep_at_most(&at, &job, &one("ledger/c.py", "c"), &[], 6, 2).unwrap(), 1);
+        assert_eq!(keep_at_most(&at, &job, &one("ledger/b.py", "b"), &[], 5, 2, false).unwrap(), 1);
+        assert_eq!(keep_at_most(&at, &job, &one("ledger/c.py", "c"), &[], 6, 2, false).unwrap(), 1);
         let kept: Vec<String> = read(&file(&home, "work-1a2b")).into_iter().map(|r| r.path).collect();
         assert_eq!(kept, ["ledger/b.py", "ledger/c.py"]);
         assert_eq!(recall(&at, &job).notes, pairs(&[("ledger/b.py", "b"), ("ledger/c.py", "c")]));

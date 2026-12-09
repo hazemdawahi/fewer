@@ -234,6 +234,9 @@ More commands:
                                   page in the store opened in your browser (--no-open: not;
                                   --json: its numbers only)
   fewer test -- COMMAND           a test command of your own, run and shown as fewer test runs one
+  fewer notes KEY [FILE...]       the notes helpers wrote on a job's files (all, or FILE...'s),
+                                  kept by fewer when `short_report = on` in its config gives the
+                                  main chat a helper's report without them; KEY: as that report says
   fewer mcp                       fewer's MCP server (Claude Code starts it; stdin/stdout)
   fewer add [--hide-secrets] [--force] PATH...
                                   save files and folders into the memory store ($FEWER_HOME); a
@@ -499,6 +502,8 @@ fn main() {
         // fewer's own tools from a command: fewer's agents have Bash, not MCP tools
         "tool" => cmd_tool(rest),
         "changes" => changes::cmd_changes(rest),
+        // the notes helpers wrote on a job's files, kept when a short report left them out
+        "notes" => remember::cmd_notes(rest),
         "read" => read::cmd_read(rest),
         "parts" => parts::cmd_parts(rest),
         "table" => table::cmd_table(rest),
