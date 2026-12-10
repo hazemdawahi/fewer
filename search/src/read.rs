@@ -571,7 +571,7 @@ fn shown(path: &str) -> String {
 }
 
 /// A path as a shell word.
-fn quote(s: &str) -> String {
+pub(crate) fn quote(s: &str) -> String {
     if !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric() || b"_./-+:@%,=".contains(&b)) {
         s.to_string()
     } else {
