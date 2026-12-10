@@ -331,7 +331,7 @@ code, out, err = run(["on", "--dry-run"], e=tenv)
 ok(code == 0 and out.endswith("Dry run: nothing was changed. fewer on turns it on; fewer off turns it off.\n") and open(settings).read() == before and not kept(), "on --dry-run changes nothing: %r %r" % (out[-200:], kept()))
 code, out, err = run(["on"], e=tenv)
 # (1.2.16: the smaller start's tools decided and said; a made-up Claude Code folder with no chats)
-ON_SAID = ("✓ Fewer is on. To turn it off: fewer off\n", "A smaller start: fewer leaves 12 of Claude Code's tools out of Claude's start from the next new chat", "to bring them back: fewer tools all")
+ON_SAID = ("✓ Fewer is on. To turn it off: fewer off\n", "A smaller start: fewer leaves 11 of Claude Code's tools out of Claude's start from the next new chat", "to bring them back: fewer tools all")
 said = lambda o: o.startswith(ON_SAID[0]) and ON_SAID[1] in " ".join(o.split()) and " ".join(o.split()).endswith(ON_SAID[2]) and o.count("\n") <= 5
 ok(code == 0 and said(out), "on: %r %r" % (out[-300:], err))
 fewers = open(settings, "rb").read()

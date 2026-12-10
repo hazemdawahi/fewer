@@ -1034,7 +1034,7 @@ mod tests {
             format!(
                 "{who} Check facts with commands; never guess. \
 Change only what was asked (fix code, not tests); look before you change; never delete data, force-push or reset unless asked; \
-never print secrets. Take the shortest path to a working result: the smallest complete change that does what was asked, \
+never print secrets. Take the shortest path to a working result: the least change that does all that was asked, \
 reusing what is there; no extras nobody asked for, no rewriting what works. Before you finish, make sure it works (run the tests \
 or try the examples given) and fix what fails. Every step re-reads everything, so: for a question, one Bash call that gets every fact at once (a command, \
 or a small python3 program printing only the facts), then answer. Read only the files a job needs, whole: `{c} read FILE...` (nothing \
@@ -1936,7 +1936,9 @@ mod start_tests {
 //   code, 2.1.287); the worker starts with the CLAUDE.md files, as Claude Code's own agents do,
 //   unless `claude_md = off` is in the store's config (CLAUDE_MD_SWITCH; 1.2.13 to 1.2.x: without
 //   them unless `subagents_claude_md = on`);
-// - skills: `fewer skill NAME` prints only the parts of one a job needs;
+// - skills: `fewer skill NAME` prints one's instructions, whole since 1.3 (`safe_skills = part` or
+//   `off` in the store's config gives a long one in part, and that output names `--all` itself, so
+//   the rules say nothing of parts);
 // - helpers: `fewer helper "<job>"`, and workflows: `fewer workflow "<job>"` (fewer's second agent,
 //   fewer-lean-workflow), stay as commands, for a terminal and for earlier versions' habits.
 // Only fewer's own MCP server is off with fewer on (a `deniedMcpServers` entry): its tools are
@@ -2416,7 +2418,7 @@ fn rules_asking(c: &str, who: &str, asks: Asks) -> String {
     format!(
         "{who} Check facts with commands; never guess. \
 Change only what was asked (fix code, not tests); look before you change; never delete data, force-push or reset unless asked; \
-never print secrets. Take the shortest path to a working result: the smallest complete change that does what was asked, \
+never print secrets. Take the shortest path to a working result: the least change that does all that was asked, \
 reusing what is there; no extras nobody asked for, no rewriting what works. Before you finish, make sure it works (run the tests \
 or try the examples given) and fix what fails. Every step re-reads everything, so: for a question, one Bash call that gets every fact at once (a command, \
 or a small python3 program printing only the facts), then answer. Read only the files a job needs, whole: `{c} read FILE...` (nothing \
@@ -2531,7 +2533,7 @@ pub fn feature_rules(c: &str, flow: &str) -> String {
     format!(
         " Claude Code's tools and features are all as the user has them; where fewer has a cheaper way, use it first: \
 the web: `{c} web \"question, or a page's address and question\"` (before WebFetch and WebSearch); a picture or a scanned \
-PDF: `{c} look FILE... \"question\"`; a skill: `{c} skill NAME \"the job\"` (the parts the job needs; `--all`: all of it). \
+PDF: `{c} look FILE... \"question\"`; a skill: `{c} skill NAME \"the job\"`. \
 Subagents and workflows only when the user asks or a job needs several agents at once, then every agent lean, its job with \
 the CLAUDE.md rules it must keep: the Agent \
 tool's subagent_type 'fewer-worker', and in a Workflow script agentType: '{flow}' for every agent() call (each \
