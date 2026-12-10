@@ -238,15 +238,51 @@ same in every request of a chat, a helper's and a workflow agent's too.
 Every tool stays, its name and its inputs exactly as Claude Code wrote them. What asks for your
 yes, what guards your files, account and secrets, destructive commands, git, limits and what a
 tool returns stay word for word; MCP and plugin tools, and any description that is not exactly
-one the plugin knows (another Claude Code version, your own setup), go as they came, whole. It
+one the plugin knows (another Claude Code version, your own setup), go as they came, whole, and
+the plugin's log says once a session which ones and why. Claude Code 2.1.332 words its tools one
+way for Claude Opus 5.5, Fable 5.2, Sonnet 5.5 and Haiku 5.5 and another for Claude Sonnet 5,
+Sonnet 4.5 and Haiku 4.5: the plugin knows both, each line in that model's own words. It
 is on with the plugin; `compact_tools = off` in Fewer's config turns it off. It does nothing with
-Fewer off or where an organization's managed settings apply, and stops for the rest of a session
+Fewer off or where an organization's managed settings apply (the plugin's log says which, once a
+session), and stops for the rest of a session
 once the API, or a gateway set with `ANTHROPIC_BASE_URL`, refused a request sent so for its body
 (400, 413 or 422) but not as Claude Code wrote it: that request is sent once more as Claude Code
 wrote it. Any other answer (a key, a rate limit, a server error) comes back as it came, never
 sent twice, and the start stays on. Turned off during a session (`fewer off` or
 `compact_tools = off`), the next request goes as Claude Code wrote it; turned on again, it starts
 with the next session.
+
+A skill: Fewer's rules have Claude read one with `fewer skill NAME "the job"`, which gives a
+SKILL.md whole, whatever its size: a part chosen for the job can leave out a step it needs.
+`safe_skills = part` in Fewer's config gives one past 12,000 bytes in part: in the file's own
+order and word for word, its start, every heading, every block of steps (under a heading such as
+Workflow, Steps or Usage, and every numbered list of three items or more, their code with them),
+every line that says MUST, NEVER, ALWAYS, IMPORTANT and the like and every line that names
+another of the skill's files, then the sections that share the most words with the job; each
+piece left out is named in its place, with its size and `fewer skill NAME --all`; a step written
+in another shape can be left out. Claude Code's Skill tool stays, and loads any skill whole.
+`safe_skills = off` cuts a skill as before (past 6,000 bytes: its start and the sections that
+share the most words with the job).
+
+## The first request's cache mark
+
+With its experimental betas off (`CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS=1`, as SlopCodeBench's
+harness and some gateways and providers' setups set it), Claude Code marks only the message for
+the prompt cache: its own attachments and what Fewer read ahead come after the mark, paid in full
+in the chat's first request and written to the cache by the second. When Fewer's read-ahead found
+that the message surely asks for a change in the project, so that a second request follows, the
+plugin adds one more mark, a copy of Claude Code's own, at the end of the first request, and the
+second reads that part from the cache. The second request is marked on that block again only
+when the first reply put more than 16 blocks after it, past where the API looks back. With the
+betas on (`claude -p` as it comes, the VS Code extension) Claude Code's mark is at the end
+already, and nothing changes. A question, an order whose answer is a reply ("show me the diff
+only", "or tell me there is none"), a helper's or a workflow agent's request and every other
+request go as they came. A run cut short after its first reply (`--max-turns 1`) cannot be seen
+from the request and pays more with the mark: turn it off there. `first_mark = off` in Fewer's
+config turns it off, and like the smaller start it does nothing with Fewer off or where an
+organization's managed settings apply. A request refused with the mark goes once more as Claude
+Code wrote it, and none is marked again that session; the smaller start is not turned off for
+it.
 
 ## What `/fewer-install` runs
 
@@ -274,8 +310,11 @@ that folder to your PATH. Then `fewer install` sets Fewer up in Claude Code:
 - in Claude Code's settings, after keeping a copy of the file: Fewer's hooks, Fewer's agent as
   the main agent, allow rules for Fewer's read-only commands (`fewer read`, `table`, `look`,
   `changes`, `tool` and `skill`), two env settings (`CLAUDE_CODE_ATTRIBUTION_ANNOUNCEMENT` and
-  `CLAUDE_CODE_TOTAL_TOKENS_REMINDER`, and `FEWER_HOME` when you set your own), and Fewer's own
-  MCP server turned off, as Claude runs Fewer's commands instead;
+  `CLAUDE_CODE_TOTAL_TOKENS_REMINDER`, and `FEWER_HOME` when you set your own), Fewer's own
+  MCP server turned off, as Claude runs Fewer's commands instead, and skills listed by name only
+  (`skillOverrides`: yours and Claude Code's own, these before your first chat only for Claude
+  Code 2.1.332; each still loads by its name, one you set yourself is left as you set it, and
+  `skills = all` in Fewer's config keeps them all whole);
 - Fewer's agents and slash commands in Claude Code's folder;
 - your Claude Code chats saved on this computer, secrets hidden, for Fewer's token count and
   memory.

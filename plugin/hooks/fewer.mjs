@@ -669,8 +669,13 @@ export function register(on) {
     // and file parts. Runs 47570731680/47570734731, 12-05: M1 $0.26-0.27 with or without it)
     // (the start: its tool descriptions compact first, so what elephant memory sends, and sends
     // again after a refusal of its own, is the compact one; refused still, Claude Code's own)
+    // (and the chat's first request with the first mark where a second surely follows: refused
+    // for its body, once more as Claude Code wrote it, and none marked again this session, the
+    // start not blamed for it: passStart)
     const notes = []
-    const r = await passCompact(e, await compactStart($, e, next), (x) => sendOn($, x, next), { refuse: () => (compactRefused = true), notes })
+    const compact = await compactStart($, e, next)
+    const sent = await firstMark($, compact, next)
+    const r = await passStart(e, compact, sent, (x) => sendOn($, x, next), { refuseCompact: () => (compactRefused = true), refuseMark: () => (firstMarkNow.refused = true), notes })
     for (const what of notes) await logNote($, what)
     return r
   })
@@ -1353,7 +1358,11 @@ export const COMPACT_TOOLS_DEFAULT = 'on'
 // account and secrets; destructive commands and git; limits; what a tool returns.
 //
 // COMPACT_LINES: each tool's known lines (Claude Code 2.1.332) by length and hash (lineHash),
-// with the line sent in its place ('': the line goes)
+// with the line sent in its place ('': the line goes). Claude Code 2.1.332 words its tools two
+// ways by the model: one way for Claude Opus 5.5, Fable 5.2, Sonnet 5.5 and Haiku 5.5 (Claude
+// Code's own aliases); the other for Claude Sonnet 5, Sonnet 4.5 and Haiku 4.5, whose texts name
+// the system's messages <system-reminder> (SkillsBench's runs, with Sonnet 5): both are known,
+// each line sent in that model's own words
 const COMPACT_LINES = {
   Agent: {
     '293:kbxf9q6ifn': '`subagent_type` selects the agent: `"fork"` forks yourself (your full conversation context, always your model: a `model` override is ignored); any other type, or none, starts a fresh agent (general-purpose by default).',
@@ -1381,9 +1390,13 @@ const COMPACT_LINES = {
   },
   Skill: {
     '759:21wavpfj0dq': "A skill is a packaged set of instructions the user or project has set up for a particular kind of task. Available skills appear in a listing from the system. When the task at hand is one a listed skill covers, call this tool first — its instructions load into the turn for you to follow in place of your default approach; some skills instead run in a subagent and return the finished result. A skill that runs in the background returns only the agent's name — its result arrives later as a task notification, so don't wait on it or invoke it again in the meantime. Users may also ask for one by name (`/<name>`, or \"slash command\"); that's a request to invoke it.",
+    // (the same line as Sonnet 5's text words it: "a system-reminder listing")
+    '759:1b3bjy8az0k': "A skill is a packaged set of instructions the user or project has set up for a particular kind of task. Available skills appear in a system-reminder listing. When the task at hand is one a listed skill covers, call this tool first — its instructions load into the turn for you to follow in place of your default approach; some skills instead run in a subagent and return the finished result. A skill that runs in the background returns only the agent's name — its result arrives later as a task notification, so don't wait on it or invoke it again in the meantime. Users may also ask for one by name (`/<name>`, or \"slash command\"); that's a request to invoke it.",
   },
   ToolSearch: {
     '435:1aavm8hf7d9': "Deferred tools appear by name in a message from the system; until fetched, one has no parameter schema and cannot be invoked. This tool matches a query against the deferred tool list and returns the matched tools' complete JSONSchema definitions inside a <functions> block. Once a tool's schema appears in that result, it is callable exactly like any tool defined at the top of the prompt.",
+    // (the same line as Sonnet 5's text words it: "in <system-reminder> messages")
+    '436:21kqt9oxn2f': "Deferred tools appear by name in <system-reminder> messages; until fetched, one has no parameter schema and cannot be invoked. This tool matches a query against the deferred tool list and returns the matched tools' complete JSONSchema definitions inside a <functions> block. Once a tool's schema appears in that result, it is callable exactly like any tool defined at the top of the prompt.",
     // (its "Result format" line, what the tool returns, goes word for word)
   },
   Workflow: {
@@ -1412,14 +1425,18 @@ const COMPACT_LINES = {
 }
 
 // COMPACT_FRAMES: each description of a tool above that Fewer knows whole (Claude Code 2.1.332,
-// as each kind of chat gets it), by length and hash: only one of these is sent compact
+// as each kind of chat gets it), by length and hash: only one of these is sent compact. Each
+// tool's first ones are the texts of Opus 5.5 and its kind, the ones after them Sonnet 5's and
+// its kind's (ScheduleWakeup's is the same for both). In Sonnet 5's Agent text only the line on
+// `subagent_type` is sent shorter: its lines on running in the background, on not racing an
+// agent's result and its examples go word for word
 const COMPACT_FRAMES = {
   // (a helper's SendMessage line, or the one of a chat that cannot continue one)
-  Agent: ['3175:62uf2ux4ds', '3225:1dm0ol7cwrr'],
+  Agent: ['3175:62uf2ux4ds', '3225:1dm0ol7cwrr', '8227:ylwxzur361', '8146:t1y40osq46'],
   ScheduleWakeup: ['3396:g5t3ty7rql'],
-  Skill: ['1417:1ql8cfz26fu'],
-  ToolSearch: ['952:o6auscc0rj'],
-  Workflow: ['3496:pwnmhiveu6'],
+  Skill: ['1417:1ql8cfz26fu', '1417:rzma21t3sc'],
+  ToolSearch: ['952:o6auscc0rj', '953:27ty00p8ewl'],
+  Workflow: ['3496:pwnmhiveu6', '3480:a2plk35wnh'],
 }
 
 // A text's length and hash, as the tables above name a line or a description
@@ -1529,8 +1546,10 @@ function members(s, i, each) {
 // change: not a POST to the messages API, a body that does not read as a JSON object, no tool
 // list, no line the table knows. The body is its own text with each new description written in
 // the old one's place: not a character of the rest changes (the messages, a schema, a number
-// JavaScript cannot hold exactly), and nothing but the tool list decides whether it changes
-export function withCompactTools(e) {
+// JavaScript cannot hold exactly), and nothing but the tool list decides whether it changes.
+// `unknown` (an array, when given): each tool the table names whose description is not one Fewer
+// knows whole, as `NAME (N characters)`, which went as it came
+export function withCompactTools(e, unknown) {
   const init = e?.init ?? {}
   if (typeof init.body !== 'string' || String(init.method ?? 'POST').toUpperCase() !== 'POST' || !messagesUrl(e.url)) return e
   const text = init.body
@@ -1554,6 +1573,7 @@ export function withCompactTools(e) {
       // (not an object, a name that is no text, no description that is one: as it came)
       if (text[at] !== '{' || tool < 0 || typeof name !== 'string' || !where) return
       const description = JSON.parse(text.slice(where[0], where[1]))
+      if (Array.isArray(unknown) && Object.hasOwn(COMPACT_LINES, name) && !(COMPACT_FRAMES[name] ?? []).includes(lineKey(description))) unknown.push(`${name} (${description.length} characters)`)
       const compact = compactDescription(name, description)
       if (compact !== description) anew.push([where[0], where[1], JSON.stringify(compact)])
     })
@@ -1578,13 +1598,28 @@ export function compactToolsSwitchOn(cfg) {
 }
 
 // The switch as the first request found it (a promise, asked for once: session.start reads its
-// own switches too late for a chat's first request); whether the API refused a request sent
+// own switches too late for a chat's first request: '' where the start is sent compact, else
+// startOffNote's note, logged once: compactOffNoted); whether the API refused a request sent
 // compact (none sent so again this session); whose compact requests were noted
 let compactToolsOn = null
+let compactOffNoted = false
 let compactRefused = false
 const compactNoted = new Set()
 // (turned off in Fewer's config since the first request: Fewer off or `compact_tools = off`)
 let compactOff = false
+// (the tools whose description went whole because Fewer did not know it, noted once a session)
+const compactUnknownNoted = new Set()
+
+// The plugin's note on the tools of a request whose description it sent whole because it is not
+// one this version knows (withCompactTools' `unknown`), each tool once a session (`noted`, the
+// names said before, gets the new ones); '' when there is no new one. A start that is not
+// shortened says why, never silent
+export function unknownStartNote(unknown, noted) {
+  const fresh = (unknown ?? []).filter((u) => !noted.has(u.split(' ')[0]))
+  if (fresh.length === 0) return ''
+  for (const u of fresh) noted.add(u.split(' ')[0])
+  return `the start: not shortened, sent whole as Claude Code wrote it (not one this version of Fewer knows): the description of ${fresh.join(', the description of ')}`
+}
 
 // Whether the start is still on by Fewer's config, looked at with each request while it is on:
 // Fewer off, `compact_tools = off` or no config any more, off; a read that fails, on, as it was
@@ -1599,16 +1634,30 @@ async function compactStillOn($) {
   }
 }
 
+// The plugin's note on a session whose start goes as Claude Code wrote it from its first request,
+// by Fewer's config as that request found it (`cfg`, null where there is none) and whether the
+// session is guarded (asked only with the switch on); '' where the start is sent compact. A
+// start that is not shortened says why, never silent
+const START_OFF = "the start: Claude Code's own tool descriptions go as it wrote them this session: "
+export function startOffNote(cfg, isGuarded) {
+  const why = cfg === null || cfg === undefined ? "Fewer's config is not there"
+    : stateOf(cfg) !== 'on' ? 'Fewer is not on'
+    : !compactToolsSwitchOn(cfg) ? "compact_tools = off in Fewer's config"
+    : isGuarded ? 'guarded (managed settings or a managed MCP file on this machine, or a session Fewer started)'
+    : ''
+  return why ? START_OFF + why : ''
+}
+
 async function compactToolsRead($) {
   try {
     // (the first request may come before session.start has named the system)
     if (!system) system = (await $.session.info().catch(() => ({})))?.platform ?? ''
     const dir = await store($)
     const file = dir ? join(dir, 'config') : ''
-    if (!file || !(await $.fs.exists(file)) || !compactToolsSwitchOn(await $.fs.read(file))) return false
-    return !(await guarded($, system))
+    const cfg = file && (await $.fs.exists(file)) ? await $.fs.read(file) : null
+    return startOffNote(cfg, compactToolsSwitchOn(cfg) && (await guarded($, system)))
   } catch {
-    return false
+    return START_OFF + "Fewer's config could not be read"
   }
 }
 
@@ -1618,7 +1667,15 @@ async function compactStart($, e, next) {
   if (next.origin?.plugin !== 'engine') return e
   try {
     compactToolsOn ??= compactToolsRead($)
-    if (compactRefused || compactOff || !(await compactToolsOn)) return e
+    if (compactRefused || compactOff) return e
+    const off = await compactToolsOn
+    if (off) {
+      if (!compactOffNoted) {
+        compactOffNoted = true
+        await logNote($, off)
+      }
+      return e
+    }
     // (turned off since: this request and every later one as Claude Code wrote it, until Claude
     // Code starts again; turned on again, from the next session)
     if (!(await compactStillOn($))) {
@@ -1628,13 +1685,16 @@ async function compactStart($, e, next) {
       }
       return e
     }
-    const sent = withCompactTools(e)
+    const unknown = []
+    const sent = withCompactTools(e, unknown)
     const agent = Object.keys(e.init?.headers ?? {}).some((h) => h.toLowerCase() === 'x-claude-code-agent-id')
     const who = agent ? 'a helper' : 'the main chat'
     if (sent !== e && !compactNoted.has(who)) {
       compactNoted.add(who)
       await logNote($, `the start: ${who}'s tool descriptions are sent compact (a request of ${e.init.body.length} characters: ${sent.init.body.length})`)
     }
+    const why = unknownStartNote(unknown, compactUnknownNoted)
+    if (why) await logNote($, why)
     return sent
   } catch {
     return e
@@ -1653,8 +1713,28 @@ export async function passCompact(e, sent, send, at) {
   const again = await send(e)
   if (again?.value?.status !== status) {
     at.refuse()
-    at.notes?.push(`the start: the API refused the compact tool descriptions (${status}), none sent compact again this session: ${String(r?.value?.text ?? '').slice(0, 300)}`)
+    at.notes?.push(`${at.what ?? 'the start: the API refused the compact tool descriptions'} (${status}), ${at.after ?? 'none sent compact again this session'}: ${String(r?.value?.text ?? '').slice(0, 300)}`)
   }
+  return again
+}
+
+// One request of the http.fetch hook through the start and the first mark: `compact` (the request
+// with its start compact, or `e` itself) and `sent` (`compact` with the first mark, or `compact`
+// itself) on through `send`. Without the mark: passCompact, as before the mark. With it and
+// refused for its body (BODY_REFUSED): once more as Claude Code wrote it, and no mark again this
+// session whatever that one gets (`at.refuseMark()`), so no later request is sent twice for it.
+// The compact start is not blamed for it: should the start be the cause, the next request sent
+// compact is refused and passCompact finds it. So a request is sent twice at most, as with the
+// start alone, and the mark's own retry comes once a session
+export async function passStart(e, compact, sent, send, at) {
+  if (sent === compact) return passCompact(e, compact, send, { refuse: at.refuseCompact, notes: at.notes })
+  const r = await send(sent)
+  const status = r?.value?.status
+  if (!BODY_REFUSED.includes(status)) return r
+  at.refuseMark()
+  const again = await send(e)
+  const same = again?.value?.status === status ? ', and refused the same way as Claude Code wrote it' : ''
+  at.notes?.push(`the first mark: the API refused a request sent with it (${status}), none added again this session${same}: ${String(r?.value?.text ?? '').slice(0, 300)}`)
   return again
 }
 
@@ -1664,6 +1744,189 @@ export async function passCompact(e, sent, send, at) {
 // start stays on: 401 and 403 (the key or a rule), 404 (the address), 408 (time), 409 (a
 // conflict), 429 (a rate limit) and every 5xx (the server)
 export const BODY_REFUSED = [400, 413, 422]
+
+// The first mark: the chat's first request with one more cache mark, a copy of Claude Code's own
+// last one (its type and time to live), on its last block (on with Fewer's plugin unless
+// `first_mark = off` in Fewer's config; only with Fewer on, never where the guard applies, and no
+// more in a session once the API refused a request sent with it: passStart). Claude Code
+// 2.1.332 with its experimental betas off (CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS=1, as
+// SlopCodeBench's harness, some gateways and providers' setups set it; W8_FACTS: that variable
+// alone decides it, not stdin or the command line) marks the message's own block and sends what
+// follows it in the chat's first request, its own attachment text and Fewer's read-ahead (a
+// message of its own after the person's), as plain input: the second request then writes it into
+// the cache. A mark on the last block writes it in the first request and the second reads it: $8
+// a million tokens and $0.20 for $4 and $8 (Opus 5.5, an hour's cache). With the betas on
+// (`claude -p` as Fewer's own benchmark starts it, SkillsBench, the VS Code extension) its mark is
+// on that last block already, and nothing changes.
+// A chat that ends after its first request would pay more (its tail written and never read), so
+// the mark goes only where a second request is sure: on the chat's first request when Fewer's
+// read-ahead noted its session's message as one that surely asks for a change in the project
+// (FIRST_MARK_DIR in Fewer's store: hook.rs note_first_mark, ahead.rs first_mark_sure), and
+// Claude Code's own mark leaves FIRST_MARK_TAIL tokens or more after it, the request has room for
+// one more mark (MARKS: system, tools and messages counted) and no longer time to live follows a
+// shorter one. The second request marks the same block again only when its first reply put more
+// than FIRST_MARK_REACH blocks between it and Claude Code's last mark, past which the API looks
+// for what the first request wrote (about 20 blocks). Every other request, a helper's and a
+// workflow agent's, goes as it came; a request refused for its body (BODY_REFUSED) goes once more
+// as Claude Code wrote it (passStart). Not seen from the request: a run cut short after its first
+// reply (`--max-turns 1`), which pays more with the mark (`first_mark = off` for such runs)
+export const FIRST_MARK_DIR = 'first-mark'
+export const FIRST_MARK_TAIL = 1000
+export const FIRST_MARK_REACH = 16
+// What the first mark keeps while the plugin runs: whether the API refused a request sent with
+// it, the guard as the first look found it, and the chats whose first request went marked, by
+// session (where the mark went and what the chat held up to there)
+export function firstMarkState() {
+  return { refused: false, guard: null, marked: new Map() }
+}
+const firstMarkNow = firstMarkState()
+const FIRST_MARKED_MOST = 64
+
+// Whether the first mark is on by Fewer's config (with Fewer on: unless `first_mark = off`; a #
+// note after the word left out)
+export function firstMarkSwitchOn(cfg) {
+  const word = setting(cfg, 'first_mark').split('#')[0].trim().toLowerCase()
+  return stateOf(cfg) === 'on' && word !== 'off'
+}
+
+// The session a request names (its metadata's user_id, which Claude Code writes as JSON); '' for
+// none
+function sessionOf(body) {
+  try {
+    const id = JSON.parse(body?.metadata?.user_id ?? '')?.session_id
+    return typeof id === 'string' && /^[A-Za-z0-9-]{1,100}$/.test(id) ? id : ''
+  } catch {
+    return ''
+  }
+}
+
+// What a chat holds up to its message k, its cache marks left out and a text written as a text
+// block (as the API reads it either way)
+function chatKey(msgs, k) {
+  const blocks = (c) => (typeof c === 'string' ? [{ type: 'text', text: c }] : Array.isArray(c) ? c.map((b) => (b && typeof b === 'object' ? (({ cache_control, ...rest }) => rest)(b) : b)) : c)
+  return JSON.stringify(msgs.slice(0, k + 1).map((m) => [m?.role, blocks(m?.content)]))
+}
+
+// The time to live of a mark, longer first ('1h', else the 5 minutes)
+function ttlRank(mark) {
+  return mark?.ttl === '1h' ? 2 : 1
+}
+
+// A request with the first mark; undefined to send it as it came (the module's rules above, but
+// the switch, the guard and the read-ahead's note: firstMark). `marked`: the chats whose first
+// request went marked. What it gives: the request, its session, and for a chat's first request
+// what to keep of it (`first`)
+export function withFirstMark(e, marked) {
+  const init = e?.init ?? {}
+  if (typeof init.body !== 'string' || String(init.method ?? 'POST').toUpperCase() !== 'POST' || !messagesUrl(e.url)) return
+  if (Object.keys(init.headers ?? {}).some((h) => h.toLowerCase() === 'x-claude-code-agent-id')) return
+  const text = init.body
+  let body
+  try {
+    body = JSON.parse(text)
+  } catch {
+    return
+  }
+  const msgs = body?.messages
+  if (!body || typeof body !== 'object' || !Array.isArray(msgs) || msgs.length === 0 || !Array.isArray(body.tools) || body.tools.length === 0) return
+  const session = sessionOf(body)
+  if (!session || marksIn(body) >= MARKS) return
+  // (each block of the messages in order, a text that is a message's whole content one)
+  const parts = []
+  msgs.forEach((m, mi) => {
+    if (typeof m?.content === 'string') parts.push({ mi, block: m.content })
+    else if (Array.isArray(m?.content)) for (const b of m.content) parts.push({ mi, block: b })
+  })
+  const marks = parts.map((p, i) => (p.block && typeof p.block === 'object' && p.block.cache_control ? i : -1)).filter((i) => i >= 0)
+  const last = marks[marks.length - 1]
+  const mark = parts[last]?.block?.cache_control
+  if (last === undefined || !mark || typeof mark !== 'object' || Array.isArray(mark)) return
+  const replies = msgs.filter((m) => m?.role === 'assistant').length
+  let k
+  if (replies === 0) {
+    k = msgs.length - 1
+  } else if (replies === 1 && marked.has(session)) {
+    const was = marked.get(session)
+    k = was.k
+    if (msgs[k + 1]?.role !== 'assistant' || chatKey(msgs, k) !== was.key) return
+  } else return
+  let at = -1
+  parts.forEach((p, i) => {
+    if (p.mi === k) at = i
+  })
+  const spot = parts[at]?.block
+  // (a block that takes no mark: a thinking block, an empty text, one marked already)
+  const takes = typeof spot === 'string' ? spot.length > 0 : spot && typeof spot === 'object' && !['thinking', 'redacted_thinking'].includes(spot.type) && !(spot.type === 'text' && !spot.text) && !spot.cache_control
+  if (at < 0 || !takes) return
+  // (what follows Claude Code's mark, in characters: about 4 a token)
+  let tail = 0
+  if (replies === 0) {
+    if (at <= last) return
+    tail = parts.slice(last + 1).reduce((n, p) => n + (typeof p.block === 'string' ? p.block.length : typeof p.block?.text === 'string' ? p.block.text.length : JSON.stringify(p.block ?? '').length), 0)
+    if (tail < FIRST_MARK_TAIL * 4) return
+  } else if (last - at <= FIRST_MARK_REACH) return
+  // (no longer time to live after a shorter one: the marks in the order the API reads them)
+  const order = [...(body.tools ?? []), ...(Array.isArray(body.system) ? body.system : [])].filter((b) => b?.cache_control).map((b) => b.cache_control)
+  for (const i of marks) if (i < at) order.push(parts[i].block.cache_control)
+  order.push(mark)
+  for (const i of marks) if (i > at) order.push(parts[i].block.cache_control)
+  if (body.cache_control || order.some((m, i) => i > 0 && ttlRank(m) > ttlRank(order[i - 1]))) return
+  // (the body's own text with the mark written in its place: not a character of the rest changes)
+  try {
+    const root = pastSpace(text, 0)
+    let list = -1
+    if (members(text, root, (key, from) => key === 'messages' && (list = from)) < 0 || text[list] !== '[') return
+    let message = -1
+    if (members(text, list, (n, from) => n === k && (message = from)) < 0 || text[message] !== '{') return
+    let content = null
+    if (members(text, message, (key, from, to) => key === 'content' && (content = [from, to])) < 0 || !content) return
+    const markText = JSON.stringify(mark)
+    let out
+    if (text[content[0]] === '"') {
+      out = text.slice(0, content[0]) + `[{"type":"text","text":${text.slice(content[0], content[1])},"cache_control":${markText}}]` + text.slice(content[1])
+    } else {
+      let block = null
+      if (members(text, content[0], (n, from, to) => (block = [from, to])) < 0 || !block || text[block[0]] !== '{' || text[block[1] - 1] !== '}') return
+      out = text.slice(0, block[1] - 1) + `,"cache_control":${markText}` + text.slice(block[1] - 1)
+    }
+    // (read back: the same request with one mark more, on that block)
+    const back = JSON.parse(out)
+    const got = back.messages?.[k]?.content
+    const lastBlock = Array.isArray(got) ? got[got.length - 1] : undefined
+    if (marksIn(back) !== marksIn(body) + 1 || JSON.stringify(lastBlock?.cache_control) !== markText) return
+    return { e: { ...e, init: { ...init, body: out } }, session, first: replies === 0 ? { k, key: chatKey(msgs, k) } : undefined, tokens: Math.round(tail / 4), reach: last - at }
+  } catch {
+    return
+  }
+}
+
+// A request from the http.fetch hook (`sent`: as the start sends it on), with the first mark
+// where it goes (withFirstMark: the switch, the guard, the read-ahead's note for a chat's first
+// request, which only Claude Code's own requests get); else `sent` itself
+export async function firstMark($, sent, next, state = firstMarkNow) {
+  if (next.origin?.plugin !== 'engine' || state.refused) return sent
+  try {
+    const plan = withFirstMark(sent, state.marked)
+    if (!plan) return sent
+    const dir = await store($)
+    const file = dir ? join(dir, 'config') : ''
+    if (!file || !(await $.fs.exists(file)) || !firstMarkSwitchOn(await $.fs.read(file))) return sent
+    if (!system) system = (await $.session.info().catch(() => ({})))?.platform ?? ''
+    state.guard ??= guarded($, system)
+    if (await state.guard) return sent
+    if (plan.first) {
+      if (!(await $.fs.exists(join(dir, FIRST_MARK_DIR, plan.session)))) return sent
+      if (state.marked.size >= FIRST_MARKED_MOST) state.marked.delete(state.marked.keys().next().value)
+      state.marked.set(plan.session, plan.first)
+      await logNote($, `the first mark: the chat's first request marked on its last block (~${plan.tokens} tokens after Claude Code's own mark)`)
+    } else {
+      await logNote($, `the first mark: the chat's second request marked on the same block again (${plan.reach} blocks before Claude Code's last mark)`)
+    }
+    return plan.e
+  } catch {
+    return sent
+  }
+}
 
 // A request on from the http.fetch hook: elephant memory's part (noted: Claude Code's requests
 // seen, an agent's 1st, 10th, 20th and 40th request with its size, why one passed by as it came)

@@ -86,7 +86,19 @@ stand-in on PATH, which prints a stand-in install script (or fails as curl does 
   not set, where each request
   starts or continues its thread as without the plugin. In every run each request of the main
   chat holds one tool list, character for character, and each request of the helper another,
-  whatever the chat holds; the first requests' sizes before and after are printed;
+  whatever the chat holds; the first requests' sizes before and after are printed. The plugin's
+  log says why a start goes as Claude Code wrote it: with `compact_tools = off`, once; with
+  background tasks off (CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1, which words Agent and Bash
+  otherwise), Agent's and Bash's descriptions go whole, as without the plugin, the log names
+  Agent's once (Bash's the plugin never shortens), and the others go as compact as with
+  background tasks on;
+- the first request's cache mark (1.3.x), with SlopCodeBench's flags and variables (`--print --
+  MESSAGE`): Fewer's read-ahead hook notes a message that surely asks for a change (not a
+  question, not with `first_mark = off`); with the note, the chat's first request carries one mark
+  more than Claude Code's three, a copy of its own on the last block, and is otherwise what Claude
+  Code wrote with `first_mark = off`; the second request goes as it came after a first reply of
+  one call and marks the same block again after one of twelve; the question, `first_mark = off`
+  and a chat without the plugin carry Claude Code's three marks alone; the marks' places printed;
 - the marketplace from its folder, in the made-up HOME: `plugin marketplace add`, `plugin install
   fewer@fewer`, a session loads fewer@fewer, `plugin uninstall` keeps Fewer's store;
 - the line from Fewer (SEARCH): `fewer tokens` writes line.json, the card's words in under 60
@@ -325,6 +337,32 @@ def deep_reply(req, headers, size):
 # starts one workflow agent (agentType 'fewer-worker') with WHOLE_JOB, which asks for the
 # WHOLE_FILES files whole and changes none; the agent answers at once. What each request of the
 # agent held: WHOLE_SEEN, the text of its user messages)
+# (the first request's cache mark: a chat whose prompt says FIRST_MARK is answered by first_reply
+# alone, its first request with CALLS=n tool calls (Bash), the next with "ok"; each body as read
+# kept in FIRST_SENT)
+FIRST_MARK = "PLUGIN-CHECK-FIRST-MARK"
+FIRST_SENT = []
+
+
+def first_reply(req):
+    calls = int((re.search(r"CALLS=(\d+)", json.dumps(req.get("messages"))) or re.match("()", "")).group(1) or 0)
+    if calls and '"tool_result"' not in json.dumps(req.get("messages")):
+        return [dict(type="tool_use", id="toolu_01FirstMarkCall%02d" % i, name="Bash", input=dict(command="echo %d" % i, description="echo")) for i in range(calls)], "tool_use"
+    return [dict(type="text", text="ok")], "end_turn"
+
+
+def sse_blocks(model, mid, blocks, stop):
+    """A reply of several blocks as a stream."""
+    ev = [("message_start", dict(type="message_start", message=dict(id=mid, type="message", role="assistant", model=model, content=[], stop_reason=None, stop_sequence=None, usage=dict(input_tokens=1, output_tokens=1))))]
+    for i, b in enumerate(blocks):
+        tool = b["type"] == "tool_use"
+        ev.append(("content_block_start", dict(type="content_block_start", index=i, content_block=dict(b, input=dict()) if tool else dict(type="text", text=""))))
+        ev.append(("content_block_delta", dict(type="content_block_delta", index=i, delta=dict(type="input_json_delta", partial_json=json.dumps(b["input"])) if tool else dict(type="text_delta", text=b["text"]))))
+        ev.append(("content_block_stop", dict(type="content_block_stop", index=i)))
+    ev += [("message_delta", dict(type="message_delta", delta=dict(stop_reason=stop, stop_sequence=None), usage=dict(output_tokens=1))), ("message_stop", dict(type="message_stop"))]
+    return "".join("event: %s\ndata: %s\n\n" % (n, json.dumps(d)) for n, d in ev).encode()
+
+
 WHOLE_MARK = "PLUGIN-CHECK-WHOLE"
 WHOLE_FILES = ["wl/m%02d.py" % k for k in range(1, 6)]
 WHOLE_JOB = WHOLE_MARK + "-JOB Read " + ", ".join(WHOLE_FILES) + " whole (not with grep) and report the RATE of each. Change no files."
@@ -435,6 +473,16 @@ class Api(http.server.BaseHTTPRequestHandler):
             if req.get("stream"):
                 return self.answer(200, "text/event-stream", sse(model, block, stop, usage).replace(b'"id": "msg_plugin"', ('"id": "%s"' % mid).encode()))
             msg = dict(id=mid, type="message", role="assistant", model=model, content=[block], stop_reason=stop, stop_sequence=None, usage=usage)
+            return self.answer(200, "application/json", json.dumps(msg).encode())
+        # (the first request's cache mark: its chats answered by first_reply alone, each reply with
+        # an id of its own)
+        if FIRST_MARK in body and req.get("messages") and req.get("tools"):
+            FIRST_SENT.append((self.headers.get("x-claude-code-agent-id"), body))
+            blocks, stop = first_reply(req)
+            mid = "msg_01FirstMark%06d" % len(FIRST_SENT)
+            if req.get("stream"):
+                return self.answer(200, "text/event-stream", sse_blocks(model, mid, blocks, stop))
+            msg = dict(id=mid, type="message", role="assistant", model=model, content=blocks, stop_reason=stop, stop_sequence=None, usage=dict(input_tokens=1, output_tokens=1))
             return self.answer(200, "application/json", json.dumps(msg).encode())
         # (whole files in one step: its chats answered by whole_reply alone, each reply with an id
         # of its own)
@@ -1788,11 +1836,33 @@ COMPACT_KEPT = (("Agent", "Never fabricate or predict a pending agent's results"
 # (the plugin's own note of the first request it sent compact, the main chat's and a helper's:
 # what bench.py's setup fewer-compact looks for after each of its runs)
 COMPACT_NOTE = "tool descriptions are sent compact"
+# (Claude Sonnet 5, as SkillsBench's runs start Claude Code: 2.1.332 words its tools for Sonnet 5,
+# Sonnet 4.5 and Haiku 4.5 otherwise, the system's messages named <system-reminder>, and the
+# plugin knows those texts too; and a list of agents of the user's own, which Claude Code names
+# in the chat's messages, not in the Agent tool's text: the same compact tools)
+COMPACT_AGENTS = json.dumps({"plugin-check-auditor": dict(description="Audits the made-up project", prompt="You audit."), "plugin-check-scribe": dict(description="Writes notes", prompt="You write notes.")})
 COMPACT_RUNS = (("plain", "without the plugin", [], COMPACT_ON, dict()),
                 ("off", "compact_tools = off", PLUG, COMPACT_ON + "compact_tools = off\n", dict()),
                 ("on", "the switch not set (on by default)", PLUG, COMPACT_ON, dict()),
                 ("threads-plain", "message threads on, without the plugin", [], COMPACT_ON, dict(CLAUDE_CODE_TETHER_LIVE="1")),
-                ("threads", "the switch not set, message threads on", PLUG, COMPACT_ON, dict(CLAUDE_CODE_TETHER_LIVE="1")))
+                ("threads", "the switch not set, message threads on", PLUG, COMPACT_ON, dict(CLAUDE_CODE_TETHER_LIVE="1")),
+                ("sonnet-plain", "Claude Sonnet 5, without the plugin", ["--model", "claude-sonnet-5"], COMPACT_ON, dict()),
+                ("sonnet", "Claude Sonnet 5, the switch not set", PLUG + ["--model", "claude-sonnet-5"], COMPACT_ON, dict()),
+                ("agents", "agents of the user's own (--agents), the switch not set", PLUG + ["--agents", COMPACT_AGENTS], COMPACT_ON, dict()),
+                ("nobg-plain", "background tasks off, without the plugin", [], COMPACT_ON, dict(CLAUDE_CODE_DISABLE_BACKGROUND_TASKS="1")),
+                ("nobg", "background tasks off, the switch not set", PLUG, COMPACT_ON, dict(CLAUDE_CODE_DISABLE_BACKGROUND_TASKS="1")))
+# (what stays word for word in Sonnet 5's texts the plugin sends compact)
+COMPACT_KEPT_SONNET = (("Agent", "Never fabricate or predict them in any format"), ("Agent", "do NOT sleep, poll, or proactively check on its progress"), ("Agent", "Trust but verify"),
+                       ("Agent", "</example>"), ("Agent", "the prompt must be self-contained"), ("Skill", "Only names from the listing (or that the user typed explicitly) are valid."),
+                       ("Skill", "a system-reminder listing"), ("ToolSearch", "Result format: each matched tool appears as one <function>"), ("ToolSearch", "<system-reminder> messages"),
+                       ("Workflow", "ONLY call this tool when the user has explicitly opted into multi-agent orchestration."), ("Workflow", "(a system-reminder confirms it)"),
+                       ("Workflow", "(shown in the permission dialog)"), ("Workflow", "load the `workflow-authoring` skill"), ("Workflow", "this tool returns immediately with a task ID"),
+                       ("ScheduleWakeup", "Do NOT schedule a short-interval wakeup to poll for background work you started"))
+# (the plugin's note on a start it did not shorten: none where it knows every text)
+COMPACT_UNKNOWN = "the start: not shortened"
+# (the plugin's note on a session whose start goes as Claude Code wrote it from its first request,
+# and why: fewer.mjs startOffNote)
+COMPACT_OFF_WHY = "the start: Claude Code's own tool descriptions go as it wrote them this session: "
 compact_ran = dict()
 with open(os.path.join(proj, COMPACT_FILE), "w") as f:
     f.write("a line of the made-up project\n")
@@ -1854,7 +1924,7 @@ for name, what, plug, config, env in COMPACT_RUNS:
         ok(len(texts) >= 2 and None not in texts and len(set(texts)) == 1, "compact tool descriptions, %s: every request of %s holds the same tool list, character for character (as written, in characters: %r)" % (what, whose, [t and len(t) for t in texts]))
     kinds = [[(x[1].get("thread") or dict()).get("type") for x in r[who]] for who in ("main", "helper")]
     asked = [compact_asked(x[1]) for x in r["helper"]]
-    if env:
+    if env.get("CLAUDE_CODE_TETHER_LIVE"):
         # (the request that brings a result continues the thread with that message alone. After
         # ToolSearch's answer Claude Code 2.1.332 starts the helper's thread anew, the whole chat
         # in its third request, without the plugin too: so that request holds the number here as
@@ -1868,6 +1938,9 @@ for name, what, plug, config, env in COMPACT_RUNS:
 # compact_tools = off: the requests Claude Code makes without the plugin
 ok(compact_differs("off", "plain") == [] and all([x[3] for x in compact_ran["off"][who]] == [x[3] for x in compact_ran["plain"][who]] for who in ("main", "helper")) and not [n for n in compact_ran["off"]["notes"] if COMPACT_NOTE in n],
    "compact tool descriptions, compact_tools = off: each request has the tools, character for character, the system and every other field it has without the plugin, and the plugin notes no compact start: %r %r" % (compact_differs("off", "plain"), compact_ran["off"]["notes"][:4]))
+offwhy = dict((name, [n for n in compact_ran[name]["notes"] if COMPACT_OFF_WHY in n]) for name in ("off", "on", "sonnet", "agents", "threads", "nobg"))
+ok(offwhy == dict(offwhy, off=[COMPACT_OFF_WHY + "compact_tools = off in Fewer's config"]) and not any(v for k, v in offwhy.items() if k != "off"),
+   "compact tool descriptions, compact_tools = off: the plugin's log says once why the start goes as Claude Code wrote it, and says nothing so where the switch is on: %r" % offwhy)
 # the switch not set (on by default): the same tools, five descriptions whole and the others shorter
 ok(compact_differs("on", "plain") == [], "compact tool descriptions, the switch on: each request has the system and every field but its tools as without the plugin: %r" % compact_differs("on", "plain"))
 for who, whose in (("main", "the main chat"), ("helper", "the helper")):
@@ -1888,12 +1961,49 @@ for who, whose in (("main", "the main chat"), ("helper", "the helper")):
     ok(None not in (full[3], short[3]) and full[2] - short[2] == len(full[3]) - len(short[3]) > 0, "compact tool descriptions, the switch on: %s's first request is shorter by what its tool list is shorter, and by nothing else: %r %r" % (whose, (full[2], short[2]), (full[3] and len(full[3]), short[3] and len(short[3]))))
 noted = [n for n in compact_ran["on"]["notes"] if COMPACT_NOTE in n]
 ok(len(noted) == 2 and "the main chat's" in noted[0] + noted[1] and "a helper's" in noted[0] + noted[1], "compact tool descriptions, the switch on: the plugin notes the first request it sent compact, the main chat's and a helper's (what bench.py's fewer-compact looks for): %r" % noted)
+# Claude Sonnet 5: Claude Code's own texts for it (<system-reminder>), each the plugin knows, compact
+ok(compact_differs("sonnet", "sonnet-plain") == [], "compact tool descriptions, Claude Sonnet 5: each request has the system and every field but its tools as without the plugin: %r" % compact_differs("sonnet", "sonnet-plain"))
+for who, whose in (("main", "the main chat"), ("helper", "the helper")):
+    was, now = (compact_first(run, who)[1].get("tools") or [] for run in ("sonnet-plain", "sonnet"))
+    rest = lambda tools: [[(k, v) for k, v in t.items() if k != "description"] for t in tools]
+    a, b = (dict((t.get("name"), t.get("description") or "") for t in tools) for tools in (was, now))
+    ok(was and rest(now) == rest(was) and "<system-reminder>" in a.get("ToolSearch", "") and a != dict((t.get("name"), t.get("description") or "") for t in compact_first("plain", who)[1].get("tools") or []),
+       "compact tool descriptions, Claude Sonnet 5: %s has every tool, each with its name, its input schema and every field but the description as without the plugin, and Claude Code wrote Sonnet 5's own texts (<system-reminder>) (%d tools, %d)" % (whose, len(was), len(now)))
+    whole = [n for n in COMPACT_WHOLE if n in a]
+    ok(whole and all(b.get(n) == a[n] for n in whole), "compact tool descriptions, Claude Sonnet 5: %s's descriptions that stay whole are the ones without the plugin: %r" % (whose, [n for n in whole if b.get(n) != a.get(n)]))
+    others = dict((n, (len(a[n]), len(b.get(n, "")))) for n in a if n not in COMPACT_WHOLE)
+    ok(others and all(short < full for full, short in others.values()), "compact tool descriptions, Claude Sonnet 5: each other description of %s is shorter: %r" % (whose, others))
+    lost = [(n, s) for n, s in COMPACT_KEPT_SONNET if n in a and (s not in a[n] or s not in b.get(n, ""))]
+    ok((who != "main" or all(n in a for n, _ in COMPACT_KEPT_SONNET)) and not lost, "compact tool descriptions, Claude Sonnet 5: what guards the user's work and Sonnet 5's own words are in %s's descriptions word for word: lost %r" % (whose, lost))
+    full, short = compact_first("sonnet-plain", who), compact_first("sonnet", who)
+    ok(None not in (full[3], short[3]) and full[2] - short[2] == len(full[3]) - len(short[3]) > 0, "compact tool descriptions, Claude Sonnet 5: %s's first request is shorter by what its tool list is shorter, and by nothing else: %r %r" % (whose, (full[2], short[2]), (full[3] and len(full[3]), short[3] and len(short[3]))))
+noted = [n for n in compact_ran["sonnet"]["notes"] if COMPACT_NOTE in n]
+unknown = [n for run in ("on", "sonnet", "agents") for n in compact_ran[run]["notes"] if COMPACT_UNKNOWN in n]
+ok(len(noted) == 2 and "the main chat's" in noted[0] + noted[1] and "a helper's" in noted[0] + noted[1] and not unknown, "compact tool descriptions, Claude Sonnet 5: the plugin notes the first request it sent compact, the main chat's and a helper's, and no description it did not know (nor with Opus 5.5 or agents of the user's own): %r %r" % (noted, unknown))
+# agents of the user's own: named in the chat (the system's messages), not in a tool's text: the
+# same compact tool list in every request as with Claude Code's agents alone
+listed = [json.dumps(dict((k, v) for k, v in compact_first("agents", "main")[1].items() if k != "tools")).count(n) for n in ("plugin-check-auditor", "plugin-check-scribe")]
+ok(all(compact_ran["agents"][who] and [x[3] for x in compact_ran["agents"][who]] == [compact_first("on", who)[3]] * len(compact_ran["agents"][who]) for who in ("main", "helper")) and all(listed),
+   "compact tool descriptions, agents of the user's own: the main chat's first request names them (%r) and every request holds the compact tool list of the run without them, character for character: %r" % (listed, [[x[3] and len(x[3]) for x in compact_ran["agents"][who]] for who in ("main", "helper")]))
 # message threads on: the compact tool list of the run with the switch on, in the threads Claude
 # Code makes without the plugin
 ok(all(compact_ran["threads"][who] and [x[3] for x in compact_ran["threads"][who]] == [compact_first("on", who)[3]] * len(compact_ran["threads"][who]) for who in ("main", "helper")),
    "compact tool descriptions, message threads on: every request holds the compact tool list it holds with threads off, character for character: %r" % [[x[3] and len(x[3]) for x in compact_ran["threads"][who]] for who in ("main", "helper")])
 refusals = [n for n in compact_ran["threads"]["notes"] if "refused: true" in n or "the API refused" in n]
 ok(compact_differs("threads", "threads-plain") == [] and not refusals, "compact tool descriptions, message threads on: each request starts or continues its thread as without the plugin, with as many messages and every field but its tools the same; none is sent twice and the plugin notes no refusal: %r %r" % (compact_differs("threads", "threads-plain"), refusals))
+# background tasks off: Claude Code words Agent and Bash otherwise, texts the plugin does not know:
+# those two go whole, as without the plugin, the log names Agent's once (Bash's it never
+# shortens), and the others go compact
+ok(compact_differs("nobg", "nobg-plain") == [], "compact tool descriptions, background tasks off: each request has the system and every field but its tools as without the plugin: %r" % compact_differs("nobg", "nobg-plain"))
+for who, whose in (("main", "the main chat"), ("helper", "the helper")):
+    plain, short, now = (dict((t.get("name"), t.get("description") or "") for t in compact_first(run, who)[1].get("tools") or []) for run in ("nobg-plain", "on", "nobg"))
+    whole = [n for n in ("Agent", "Bash") if n in plain]
+    same = [n for n in now if n not in ("Agent", "Bash")]
+    ok(now and list(now) == list(plain) and "Bash" in whole and (who != "main" or whole == ["Agent", "Bash"]) and all(now[n] == plain[n] != short.get(n) for n in whole) and all(now[n] == short.get(n) for n in same),
+       "compact tool descriptions, background tasks off: %s has every tool, Agent's and Bash's descriptions whole as without the plugin (%r) and each other as compact as with background tasks on: %r" % (whose, whole, [n for n in same if now[n] != short.get(n)]))
+unknown = [n for n in compact_ran["nobg"]["notes"] if COMPACT_UNKNOWN in n]
+ok(len(unknown) == 1 and unknown[0].count("the description of ") == 1 and "the description of Agent (" in unknown[0],
+   "compact tool descriptions, background tasks off: the plugin's log names the description it would shorten but sent whole (Agent's; Bash's it never shortens), once a session: %r" % unknown)
 # refused: the main chat's first request goes compact, is refused (400) and goes again as Claude
 # Code made it; every later request of the run, the main chat's and the helper's, as it came, and
 # the plugin notes the refusal. Fewer turned off once the main chat's first request (compact) came:
@@ -1917,6 +2027,99 @@ with open(os.path.join(WORK, "compact-requests.jsonl"), "w") as f:
 sizes = [compact_first(run, who)[2] for who in ("main", "helper") for run in ("plain", "on")]
 print("plugin_check: compact tool descriptions: the main chat's first request %d characters (about %d tokens), compact %d (about %d): %d fewer, about %d tokens a request; a helper's %d (about %d), compact %d (about %d): %d fewer, about %d tokens a request"
       % (sizes[0], round(sizes[0] / 4), sizes[1], round(sizes[1] / 4), sizes[0] - sizes[1], round((sizes[0] - sizes[1]) / 4), sizes[2], round(sizes[2] / 4), sizes[3], round(sizes[3] / 4), sizes[2] - sizes[3], round((sizes[2] - sizes[3]) / 4)))
+sizes = [compact_first(run, who)[2] for who in ("main", "helper") for run in ("sonnet-plain", "sonnet")]
+print("plugin_check: compact tool descriptions, Claude Sonnet 5: the main chat's first request %d characters, compact %d: %d fewer; a helper's %d, compact %d: %d fewer"
+      % (sizes[0], sizes[1], sizes[0] - sizes[1], sizes[2], sizes[3], sizes[2] - sizes[3]))
+
+# ---------------------------------------------------------------------------- the first request's cache mark
+# (1.3.x) A chat started as SlopCodeBench starts one (`claude ... --print -- MESSAGE`, its flags
+# and variables): Claude Code marks the person's message and sends its own attachments after it
+# in a message of their own. Fewer's read-ahead hook (SEARCH, `fewer hook ahead`, run here for
+# the session's id, as Claude Code runs it before the first request) notes a message that surely
+# asks for a change; the plugin then marks the first request's last block too, a copy of Claude
+# Code's own mark. Five chats: a sure message whose first reply holds one tool call (request 1
+# marked, request 2 as Claude Code wrote it), one whose first reply holds twelve (request 2 marks
+# the same block again: past what the API looks back for), a question (no note: as it came),
+# the sure message with `first_mark = off` (as it came), and without the plugin. The made-up API
+# cannot price it: the marks' places are printed.
+FIRST_FILE = "first.py"
+with open(os.path.join(proj, FIRST_FILE), "w") as f:
+    f.write("def first(a, b):\n    return a - b\n")
+FIRST_FLAGS = ["--output-format", "stream-json", "--verbose", "--max-turns", "5", "--permission-mode", "bypassPermissions"]
+FIRST_ENV = dict(CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS="1", DISABLE_NON_ESSENTIAL_MODEL_CALLS="1")
+
+
+def first_run(name, ask, plug, config):
+    """One chat, with a store of its own that holds `config` and the read-ahead's note when the
+    hook makes one: its main chat's bodies, as read, whether the hook noted it, the plugin's notes."""
+    import uuid
+    store = os.path.join(WORK, "first-store-" + name)
+    write_line(store, "Fewer: on since Nov 29")
+    with open(os.path.join(store, "config"), "w") as f:
+        f.write(config)
+    sid = str(uuid.uuid4())
+    hook = subprocess.run([SEARCH, "hook", "ahead"], cwd=proj, env=safe.env(FEWER_HOME=store, CLAUDE_CONFIG_DIR=claude_dir), input=json.dumps(dict(session_id=sid, transcript_path=os.path.join(WORK, sid + ".jsonl"), cwd=proj, permission_mode="bypassPermissions", hook_event_name="UserPromptSubmit", prompt=ask)), capture_output=True, text=True, timeout=120)
+    noted = os.path.exists(os.path.join(store, "first-mark", sid))
+    n = len(FIRST_SENT)
+    debug = os.path.join(WORK, "debug-first-%s.txt" % name)
+    code, out, err, _ = run_claude([*plug, *FIRST_FLAGS, "--session-id", sid, "--debug-file", debug, "--print", "--", ask], env=cenv(FEWER_HOME=store, **FIRST_ENV))
+    try:
+        notes = [str(x.get("what", "")) for x in json.load(open(os.path.join(store, "plugin-log.json")))]
+    except (OSError, ValueError):
+        notes = []
+    return dict(code=code, hook=hook.returncode, noted=noted, sent=[b for who, b in FIRST_SENT[n:] if who is None], notes=[x for x in notes if "the first mark" in x], bad=problems(debug)[1])
+
+
+def first_marks(body):
+    """Where a request's cache marks are (system[i], tools[i], messages[m][b]; a message's text,
+    messages[m]) and each one's mark."""
+    req = json.loads(body)
+    out = [("system[%d]" % i, b["cache_control"]) for i, b in enumerate(req.get("system") or []) if isinstance(b, dict) and b.get("cache_control")]
+    out += [("tools[%d]" % i, t["cache_control"]) for i, t in enumerate(req.get("tools") or []) if t.get("cache_control")]
+    for m, msg in enumerate(req.get("messages") or []):
+        for b, block in enumerate(msg["content"] if isinstance(msg.get("content"), list) else []):
+            if isinstance(block, dict) and block.get("cache_control"):
+                out.append(("messages[%d][%d]" % (m, b), block["cache_control"]))
+    return out
+
+
+def first_plain(body):
+    """A request as Claude Code would have written it: the first mark taken out (a text block
+    with nothing else, a text again), the session's ids left out."""
+    req = json.loads(body)
+    req.pop("metadata", None)
+    msgs = req.get("messages") or []
+    if msgs and not any(m.get("role") == "assistant" for m in msgs) and isinstance(msgs[-1].get("content"), list) and msgs[-1]["content"]:
+        last = msgs[-1]["content"][-1]
+        if last.get("cache_control") and len(first_marks(body)) == 4:
+            last.pop("cache_control")
+            if len(msgs[-1]["content"]) == 1 and set(last) == set(["type", "text"]):
+                msgs[-1]["content"] = last["text"]
+    return json.dumps(req, sort_keys=True)
+
+
+SURE = "Fix the bug in %s. %s CALLS=%%d" % (FIRST_FILE, FIRST_MARK)
+FIRST_ON = COMPACT_ON
+first = dict((name, first_run(name, ask, plug, config)) for name, ask, plug, config in (
+    ("sure", SURE % 1, PLUG, FIRST_ON), ("sure-long", SURE % 12, PLUG, FIRST_ON), ("question", "What does %s return? %s CALLS=1" % (FIRST_FILE, FIRST_MARK), PLUG, FIRST_ON),
+    ("off", SURE % 1, PLUG, FIRST_ON + "first_mark = off\n"), ("plain", SURE % 1, [], FIRST_ON)))
+for name, r in first.items():
+    print("plugin_check: the first mark, %s: %s" % (name, "; ".join("request %d: %s" % (i + 1, " ".join("%s%s" % (w, "" if m.get("ttl") is None else "/" + m["ttl"]) for w, m in first_marks(b))) for i, b in enumerate(r["sent"][:2]))))
+s, l, q, o, p = (first[k] for k in ("sure", "sure-long", "question", "off", "plain"))
+ok(all(r["code"] == 0 and r["hook"] == 0 and len(r["sent"]) == 2 and not r["bad"] for r in first.values()), "the first mark: five chats of two requests each, the hook ran: %r" % [(k, r["code"], r["hook"], len(r["sent"]), r["bad"][:2]) for k, r in first.items()])
+ok(s["noted"] and l["noted"] and not q["noted"] and not o["noted"], "the first mark: the read-ahead notes the sure message, not the question, not with first_mark = off: %r" % [(k, r["noted"]) for k, r in first.items()])
+if all(len(r["sent"]) == 2 for r in first.values()):
+    one = first_marks(s["sent"][0])
+    ok(len(one) == 4 and one[-1][1] == one[-2][1] and one[-1][0] == "messages[%d][%d]" % (len(json.loads(s["sent"][0])["messages"]) - 1, len(json.loads(s["sent"][0])["messages"][-1]["content"]) - 1),
+       "the first mark: the sure chat's first request has one mark more, a copy of Claude Code's own, on its last block: %r" % one)
+    ok(first_plain(s["sent"][0]) == first_plain(o["sent"][0]) and first_plain(s["sent"][1]) == first_plain(o["sent"][1]),
+       "the first mark: its mark taken out, the sure chat's requests are the ones Claude Code wrote with first_mark = off, and its second request as it came: %r" % [len(first_marks(x)) for x in s["sent"]])
+    ok([len(first_marks(x)) for x in o["sent"]] == [3, 3] and [len(first_marks(x)) for x in q["sent"]] == [3, 3] and [len(first_marks(x)) for x in p["sent"]] == [3, 3],
+       "the first mark: first_mark = off, the question and the chat without the plugin carry Claude Code's three marks alone: %r" % [[len(first_marks(x)) for x in r["sent"]] for r in (o, q, p)])
+    two = first_marks(l["sent"][1])
+    ok(len(first_marks(l["sent"][0])) == 4 and len(two) == 4 and ("messages[1][0]" in [w for w, _ in two]),
+       "the first mark: a first reply of twelve calls, the second request marks the same block again: %r" % two)
+    ok(len(s["notes"]) == 1 and len(l["notes"]) == 2 and not q["notes"] and not o["notes"], "the first mark: the plugin notes each mark it adds: %r" % [(k, r["notes"]) for k, r in first.items()])
 
 # ---------------------------------------------------------------------------- the marketplace, from its folder
 mstore = os.path.join(WORK, "market-store")

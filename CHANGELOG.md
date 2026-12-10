@@ -89,8 +89,8 @@
   helpers" (three runs a round, two rounds on GitHub's machines): 53,739 and 78,144 tokens with
   the sentence, 78,157 and 77,905 without it, 12 of 12 answers right.
 - Fewer's rules have two sentences more, for the main chat and for helpers: "Take the shortest
-  path to a working result: the smallest complete change that does what was asked, reusing what
-  is there; no extras nobody asked for, no rewriting what works. Before you finish, make sure it
+  path to a working result: the least change that does all that was asked, reusing what is
+  there; no extras nobody asked for, no rewriting what works. Before you finish, make sure it
   works (run the tests or try the examples given) and fix what fails."
 - Fewer's rules have one sentence more for when you ask for the Read tool by name: "where the
   user asks for the Read tool instead, every Read call in one message". In one measured job
@@ -279,8 +279,43 @@
   plugin. Turned off during a session (`fewer off`, or `compact_tools = off`), the next request
   goes as Claude Code wrote it; turned on again, it starts with the next session. Checked on
   Claude Code 2.1.332's own requests against a made-up API (`plugin_check.py`): from one request
-  of a chat to the next the tool list stays the same, character for character.
+  of a chat to the next the tool list stays the same, character for character. It also works
+  with Claude Sonnet 5, Sonnet 4.5 and Haiku 4.5, whose tool texts Claude Code words
+  differently, and the plugin's log says once a session why a chat's start went as Claude Code
+  wrote it (a description Fewer does not know, the switch off, Fewer off, no config, or managed
+  settings).
   <!-- LEAD: the smaller start on Anthropic's API, from the final benchmark -->
+- Before your first chat, the smaller start lists Claude Code 2.1.332's own skills by name only
+  too (each still loads by its name), as it already did once a chat had shown them: a fresh
+  computer no longer carries their descriptions in every chat's first message. With another
+  Claude Code version, the `fewer update` or `fewer on` after your first chat lists them.
+  `fewer update` now names the skills it lists so. New: `skills = all` in Fewer's config keeps
+  every skill's description whole and takes back what Fewer listed by name; the README names
+  the skills that lose a "when to use" line (keep claude-api and dataviz whole for Claude API
+  or chart work). A read-only settings.json is never written over.
+- Fewer's lean agent keeps TaskStop for the main chat: Claude Code names it when a command
+  passes its time limit and goes on in the background. Monitor stays left out until your chats
+  call it (`fewer tools all` brings every tool back).
+- `fewer skill` gives a skill whole, whatever its size: a part chosen for the job could leave
+  out a step the job needs. `safe_skills = part` gives a skill past 12,000 bytes in part (its
+  steps, its MUST and NEVER lines and its pointers to the skill's other files always kept, each
+  piece left out named with its size), `safe_skills = off` the cut as before. A skill it cannot
+  find now points to Claude Code's Skill tool. Fewer's rules no longer say that it gives parts.
+- A long output of a build, test, lint or install run that the command's own `| tail` let
+  through still long now comes as Fewer's short view, which names the tail and keeps every
+  line one call away (`short_filtered = off` keeps it whole). Searches, logs, data rows, diffs
+  and anything after a `| head` come whole, as before.
+- New, with Fewer's plugin (`first_mark = off` turns it off): the first request's cache mark.
+  With Claude Code's experimental betas off (CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS=1, as
+  SlopCodeBench's harness and some gateways set it), Claude Code's cache mark sits on the
+  message, and its own attachments and what Fewer read ahead come after it: paid in full in the
+  first request and written to the cache by the second. When the message surely asks for a
+  change in the project (not a question, not "show me the diff only"), the plugin adds one
+  mark at the end of the first request, a copy of Claude Code's own, so the second request
+  reads that part from the cache. With the betas on nothing changes. A request refused with the
+  mark goes once more as Claude Code wrote it and none is marked again that session. A run cut
+  short after its first reply (`--max-turns 1`) pays more with the mark: turn it off there.
+  <!-- LEAD: the first mark on SlopCodeBench, from the paid round -->
 - New, off unless set (`helper_model = haiku`, or another model's name): the model for Fewer's
   helpers and workflow agents. Fewer writes it into its helper's file at your next `fewer on`,
   install or update. The main chat stays on its own model, and Fewer names no model by itself.
@@ -307,7 +342,11 @@
   turns Claude Code's experimental betas off) and `deep-thinking` (`main_thinking = 1` too). A
   deep run fails when Fewer's log shows that no edit went out or that the API refused it; for
   the thinking edit it says plainly that "taken" means not refused, not that thinking was
-  cleared: a plugin cannot see the API's answer to a streamed request.
+  cleared: a plugin cannot see the API's answer to a streamed request. Its `default` setup now
+  is what `fewer install` leaves: Fewer's plugin loaded and `sessions = on` written, so the
+  plugin's request edits are measured there too. The new setup `cli` is the earlier default
+  (no plugin): use it to repeat a run from before 2026-12-09, and do not compare a `default`
+  run from now on with an earlier one.
 - What was measured, with `bench/bench.py` on GitHub's machines, Claude Opus 5.5 unless said, each
   row against Claude Code alone in the same run, two rounds unless said (each round's own number):
   - The 9 everyday jobs together, 3 runs a round: on Linux 91.9% and 89.2% fewer tokens, 84% and
