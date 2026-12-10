@@ -188,13 +188,17 @@ fn context(prompt: &str, a: Option<&Asked>) -> Option<String> {
     context_with(a, card_for(prompt))
 }
 
-/// context with the card `card` ("": none, as before 1.3).
+/// context with the card `card` ("": none, as before 1.3). And for a message that names a data,
+/// office or media file or a table, the machine line after what is read and run (machine_for),
+/// its room taken from theirs; for any other, what it got before, byte for byte.
 fn context_with(a: Option<&Asked>, card: &str) -> Option<String> {
     let text = match a {
         Some(a) => {
             let me = crate::savers::me();
-            let moved = long_file_with(a, &me, card);
-            give_in(&a.prompt, &a.jobs, &a.cwd, &a.rules, &a.mode, moved.as_ref().map(|(i, _, p)| (*i, p.len())), ROOM - card_room(card), true)
+            let machine = machine_for(a);
+            let moved = long_file_with(a, &me, card, machine.len());
+            let text = give_in(&a.prompt, &a.jobs, &a.cwd, &a.rules, &a.mode, moved.as_ref().map(|(i, _, p)| (*i, p.len())), (ROOM - card_room(card)).saturating_sub(machine.len()), true);
+            if text.is_empty() || machine.is_empty() { text } else { with_end(text) + &machine }
         }
         None => String::new(),
     };
@@ -210,6 +214,55 @@ fn context_with(a: Option<&Asked>, card: &str) -> Option<String> {
 /// a workflow (workflow_asked), else none ("").
 fn card_for(prompt: &str) -> &'static str {
     if workflow_asked(prompt) { crate::ondemand::WORKFLOW_AHEAD } else { "" }
+}
+
+/// The machine line (machine.rs) for a message whose jobs name a data, office or media file or a
+/// table (data_named): what python3 and the programs a data job asks for are on this machine, by
+/// looking only, in folders the session's Read rules let fewer read (one outside the project: a
+/// Read allow rule's, or any in bypassPermissions mode, where Claude Code asks nothing). "" for
+/// any other message, with
+/// `machine_line = off` in Fewer's config, or when fewer is not sure of PATH's folders.
+fn machine_for(a: &Asked) -> String {
+    if !data_named(&a.jobs, &a.cwd, &a.rules) || crate::config::off("machine_line") {
+        return String::new();
+    }
+    let may = |p: &Path| match a.rules.read(p, &a.cwd) {
+        crate::perms::Verdict::Free => true,
+        crate::perms::Verdict::Outside(_) => a.mode == "bypassPermissions",
+        _ => false,
+    };
+    crate::machine::lines(&crate::machine::Seen::here(&a.cwd), &may)
+}
+
+/// Whether `jobs` name a CSV or TSV read-ahead tables, or a file that is data, office or media by
+/// its first bytes (machine::data_file), each one the Read rules let fewer read; MAX_FILES files
+/// looked at at most.
+fn data_named(jobs: &[Job], cwd: &Path, rules: &crate::perms::Rules) -> bool {
+    let ok = |f: &str| crate::perms::refused_read(f, &rules.read(Path::new(f), cwd)).is_none() && cwd.join(f).is_file();
+    let mut looked = 0;
+    for job in jobs {
+        let files: Vec<&String> = match job {
+            Job::Table(f) => {
+                let e = Path::new(f).extension().and_then(|e| e.to_str()).unwrap_or("").to_lowercase();
+                if (e == "csv" || e == "tsv") && ok(f) {
+                    return true;
+                }
+                vec![f]
+            }
+            Job::Files(fs) => fs.iter().collect(),
+            _ => Vec::new(),
+        };
+        for f in files {
+            looked += 1;
+            if looked > MAX_FILES {
+                return false;
+            }
+            if ok(f) && crate::machine::data_file(&cwd.join(f)) {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 /// The room a card takes in the first hook's ROOM: its characters and a line end, or none.
@@ -931,7 +984,7 @@ fn helper_jobs(jobs: Vec<Job>, cwd: &Path) -> Vec<Job> {
 pub fn ahead_more(j: &Json, k: usize) -> Option<String> {
     let a = asked(j)?;
     let me = crate::savers::me();
-    let (_, label, pieces) = long_file_with(&a, &me, card_on(&a.prompt))?;
+    let (_, label, pieces) = long_file_with(&a, &me, card_on(&a.prompt), machine_for(&a).len())?;
     let piece = pieces.get(k.checked_sub(2)?)?;
     let n = pieces.len();
     let which = if n > 1 { format!(", piece {} of {n}", k - 1) } else { String::new() };
@@ -944,13 +997,14 @@ pub fn ahead_more(j: &Json, k: usize) -> Option<String> {
 /// another.
 #[cfg(test)]
 fn long_file(a: &Asked, me: &str) -> Option<(usize, String, Vec<String>)> {
-    long_file_with(a, me, card_for(&a.prompt))
+    long_file_with(a, me, card_for(&a.prompt), machine_for(a).len())
 }
 
-/// long_file, where the first hook gives the card `card` ("": none; card_on).
-fn long_file_with(a: &Asked, me: &str, card: &str) -> Option<(usize, String, Vec<String>)> {
-    // (a workflow's card takes its room in the first hook: context)
-    let first = ROOM.saturating_sub(HEAD.len() + 1 + 200 + card_room(card));
+/// long_file, where the first hook gives the card `card` ("": none; card_on) and a machine line
+/// of `machine` characters (machine_for).
+fn long_file_with(a: &Asked, me: &str, card: &str, machine: usize) -> Option<(usize, String, Vec<String>)> {
+    // (a workflow's card and the machine line take their room in the first hook: context)
+    let first = ROOM.saturating_sub(HEAD.len() + 1 + 200 + card_room(card) + machine);
     a.jobs.iter().enumerate().find_map(|(i, job)| {
         let Job::Files(files) = job else { return None };
         if files.is_empty() || files.len() > MORE_FILES || !files.iter().all(|f| a.cwd.join(f).is_file()) {
@@ -3933,6 +3987,51 @@ mod tests {
             }
             assert_eq!(give_with(&p, &a, &d, &rules, "default", None, ROOM, true, true), give_with(&p, &a, &d, &rules, "default", None, ROOM, true, false), "{p}");
         }
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn the_machine_line_comes_after_what_a_data_message_names_and_never_with_code_alone() {
+        // (machine.rs, on a made-up machine: a PDF, a picture or a table named gets its two
+        // lines at the end; a message naming only code and text files gets what it got)
+        use std::os::unix::fs::PermissionsExt;
+        let d = project("machine");
+        std::fs::write(d.join("data/report.pdf"), "%PDF-1.7\n\0x").unwrap();
+        std::fs::write(d.join("data/pic.png"), b"\x89PNG\r\n\x1a\n\0").unwrap();
+        let m = d.join("machine");
+        std::fs::create_dir_all(m.join("bin")).unwrap();
+        std::fs::write(m.join("bin/ffmpeg"), "").unwrap();
+        std::fs::set_permissions(m.join("bin/ffmpeg"), std::fs::Permissions::from_mode(0o755)).unwrap();
+        let seen = crate::machine::Seen { path: Some(m.join("bin").into_os_string()), home: Some(m.join("home")), vars: Vec::new(), etc: m.join("etc"), cwd: d.clone(), linux: true };
+        let line = crate::machine::lines(&seen, &|_| true);
+        assert!(line.contains("no python3 on the hook's PATH\nprograms on the hook's PATH: ffmpeg; not on it: pdftotext"), "{line}");
+        let asked = |p: &str| Asked { prompt: p.into(), cwd: d.clone(), mode: "default".into(), jobs: jobs_of(p, &d, &d, "default"), rules: crate::perms::Rules::default() };
+        // (no table run here: a unit test's own program is not fewer)
+        let code = ["What does calc/pricing.py set TAX to? See tests/test_pricing.py", "Read calc/ and notes.md"];
+        let data = ["Summarize data/report.pdf", "What is in data/pic.png and notes.md?"];
+        let before: Vec<Option<String>> = code.iter().chain(&data).map(|p| context(p, Some(&asked(p)))).collect();
+        crate::machine::TEST_SEEN.with(|t| *t.borrow_mut() = Some(seen.clone()));
+        for (k, p) in code.iter().chain(&data).enumerate() {
+            assert!(asked(p).jobs.iter().all(|j| matches!(j, Job::Files(_))), "{p}");
+            let got = context(p, Some(&asked(p)));
+            if k < code.len() {
+                assert_eq!(got, before[k], "{p}");
+            } else {
+                let was = before[k].clone().expect("read ahead");
+                assert_eq!(got.expect("read ahead"), format!("{}{line}", with_end(was)), "{p}");
+            }
+        }
+        crate::machine::TEST_SEEN.with(|t| *t.borrow_mut() = None);
+        // (a CSV or TSV tabled is data; a log, or a CSV the Read rules deny, is not)
+        let rules = crate::perms::Rules::default();
+        let table = |f: &str| vec![Job::Table(f.into())];
+        assert!(data_named(&table("data/sales.csv"), &d, &rules));
+        std::fs::write(d.join("data/app.log"), "a=1\n").unwrap();
+        assert!(!data_named(&table("data/app.log"), &d, &rules));
+        assert!(!data_named(&table("data/sales.csv"), &d, &crate::perms::Rules::of(&["Read(./data/sales.csv)"], &[], &d)));
+        assert!(!data_named(&[Job::Files(vec!["notes.md".into(), "calc/pricing.py".into()])], &d, &rules));
+        assert!(data_named(&[Job::Files(vec!["notes.md".into(), "data/report.pdf".into()])], &d, &rules));
         let _ = std::fs::remove_dir_all(d);
     }
 }

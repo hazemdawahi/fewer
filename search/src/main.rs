@@ -140,6 +140,7 @@ mod handoff; // the chat before a compaction or a /clear carried over in the sta
 mod remember; // herd memory: a helper's notes on files, kept by each file's bytes and the job, for the same job again (1.3)
 mod learn; // learn once: the python3 program a helper ran with success, kept and offered to the next helper of the same kind of job (1.3, `learn = on`)
 mod ahead; // read-ahead: what a message names, read and run before Claude's first reply (2026-11-26)
+mod machine; // the machine line: python3, its packages and a data job's programs, by looking only (1.3)
 mod savers; // the token savers in Claude Code's settings.json, added and removed (2026-11-23)
 mod tokens; // how many tokens Claude Code spent, from the saved sessions (2026-11-23)
 mod analyze; // `analyze`: the Fewer map, where a person's tokens go and what saves more (2026-12-01)
