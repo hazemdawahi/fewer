@@ -150,17 +150,13 @@ setup starts that way, nothing else differs. Its runs need a folder of their own
 To measure Fewer's helpers and workflow agents on a cheaper model than the chat's, add the setup
 `fewer-helpers-haiku` beside `fewer-plugin`: the same with `helper_model = haiku` in Fewer's config.
 
-To measure Fewer's helpers and workflow agents compacted at a point of their own (Claude Code's
-`autoCompactWindow` in fewer-worker's and fewer-flow's files), add `fewer-window` beside `fewer-plugin` on M2, A1
-and A2: the same with `helper_window = 100000` in Fewer's config (it stops where the install does
-not write that line).
-
-A Workflow script's agents get Claude Code's own compaction at 200,000 by default (1.3: Fewer's
-rules give them the type `fewer-flow`, whose file has that line). To measure it, run the job A2W
-(A2's 40-file review done by ONE agent of a workflow, where Fewer's handoff never reaches; scored
-as A2) with `claude`, `fewer-plugin` and `fewer-nowindow` (the same with `helper_window = off`: no
-`fewer-flow`, the agents' files as before). Each setup stops where the install does not write what
-it says. In the many-helpers table, look first for "agents ended thrashing" (an agent Claude Code's
+To measure a Workflow script's agents compacted at a point of their own (1.3, off unless set:
+`helper_window = N` gives them Fewer's type `fewer-flow`, whose file has Claude Code's
+`autoCompactWindow: N`; fewer-worker's file never gets the line), add `fewer-window` beside
+`fewer-plugin`: the same with `helper_window = 200000` in Fewer's config. Run the job A2W (A2's
+40-file review done by ONE agent of a workflow, where Fewer's handoff never reaches; scored as A2)
+and M2 with `claude`, `fewer-plugin` and `fewer-window`: that run decides whether the point may be
+a default. Each setup stops where the install does not write what it says. In the many-helpers table, look first for "agents ended thrashing" (an agent Claude Code's
 breaker ended unfinished: its workflow's result is null) and "ran no workflow"; then the right
 answers, the agents' compactions, tokens and dollars.
 

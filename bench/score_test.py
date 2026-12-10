@@ -57,9 +57,12 @@ class WorkflowAgentType(unittest.TestCase):
             self.assertEqual(got["flow_types"], ["fewer-flow", "none", "workflow-subagent"])
         finally:
             shutil.rmtree(config)
-        self.assertEqual([bench.flow_type_of(s) for s in ("claude", "fewer-plugin", "fewer-window", "fewer-nowindow")], [None, "fewer-flow", "fewer-flow", "fewer-worker"])
+        # (1.3: fewer-flow only where the setup gives helper_window a number, fewer-window; Fewer's
+        # default and every other setup name fewer-worker)
+        self.assertEqual([bench.flow_type_of(s) for s in ("claude", "fewer-plugin", "fewer-window", "fewer-cli")], [None, "fewer-worker", "fewer-flow", "fewer-worker"])
+        self.assertEqual((bench.HELPER_WINDOW, "fewer-nowindow" in bench.ALL_SETUPS), (dict([("fewer-window", 200000)]), False))
         ags = [dict(flow_types=["fewer-flow"]), dict(flow_types=["workflow-subagent"]), dict(flow_types=[]), dict(flow_types=["fewer-worker"])]
-        self.assertEqual([bench.runs_off_type(s, ags) for s in ("fewer-plugin", "fewer-nowindow", "claude")], [2, 2, 0])
+        self.assertEqual([bench.runs_off_type(s, ags) for s in ("fewer-plugin", "fewer-window", "claude")], [2, 2, 0])
 
 
 class Score(unittest.TestCase):

@@ -113,12 +113,13 @@ benchmark's agents has grown past 60,000 tokens yet, so none of them has used it
 alone. Nothing is added where an organization's settings or a data rule apply, and if the API
 refuses it once, the plugin sends requests as Claude Code made them for the rest of the session.
 
-A workflow's agents get one more: an agent type of Fewer's own, `fewer-flow` (Fewer's rules name it
-in every Workflow script), with Claude Code's own compaction at 200,000 tokens, so a long workflow
-agent's chat is summarized near 167,000 instead of growing on. Helpers started with the Agent tool
-keep `fewer-worker`, without it: Fewer's handoff makes them small first. `helper_window = off` in
-Fewer's config turns it off (the agents' files as before), from your next `fewer on`;
-`helper_window = 150000` (100000 or more) sets the point, for every helper too.
+A workflow's agents can get one more, off unless set: `helper_window = 200000` in Fewer's config
+(100000 or more) gives them an agent type of Fewer's own, `fewer-flow` (Fewer's rules then name it
+in every Workflow script), with Claude Code's own compaction at that many tokens, so a long
+workflow agent's chat is summarized (near 167,000 at 200000) instead of growing on, from your next
+`fewer on`. Helpers started with the Agent tool keep `fewer-worker`, without it: Fewer's handoff
+makes them small first. It is not yet measured with a real model; take the line out (then
+`fewer on`) to go back.
 
 Explore and Plan helpers, which never edit, read files with `fewer read` (one call for every
 file, nothing lost) instead of reading them whole with Read, and a helper whose job names files

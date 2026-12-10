@@ -175,7 +175,7 @@ fn card_on(prompt: &str) -> &'static str {
     let off = crate::store::home().ok().is_some_and(|home| crate::config::get(&crate::config::read(&home), "workflow_card") == Some("off"));
     let card = if off { "" } else { card_for(prompt) };
     // (1.3: the card names the type the config gives a Workflow script's agents, savers::Window)
-    let window = if card.is_empty() { crate::savers::Window::Default } else { crate::store::home().ok().and_then(|h| crate::savers::helper_window(&crate::config::text(&h)).ok()).unwrap_or_default() };
+    let window = if card.is_empty() { crate::savers::Window::Default } else { crate::ondemand::card_window() };
     crate::ondemand::flow_ahead(card, window)
 }
 

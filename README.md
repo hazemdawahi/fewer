@@ -190,7 +190,7 @@ Each one is a line you add to Fewer's config, `~/.fewer/config`.
 | `compact_tools = on` | Claude Code's own tool descriptions go in shorter at a chat's start: the same tools (Fewer's plugin) | Off |
 | `helper_model = haiku` | Fewer's helpers and workflow agents run on the model you name (an alias, or a model's id), from your next `fewer on` | Off |
 | `handoff_at = off` | A long helper hands its job to a fresh one at 60K tokens, or 40K past its own start where that is more. `off` stops that; a number (30000 or more) sets the point for every helper | On, at that point |
-| `helper_window = off` | A workflow's agents (Fewer's type for them, `fewer-flow`) get Claude Code's own compaction at 200K tokens, from your next `fewer on`. `off` stops that (the agents' files as before); a number (100000 or more) sets the point for them and for every helper | On, at 200K |
+| `helper_window = 200000` | A workflow's agents get a type of Fewer's own, `fewer-flow`, with Claude Code's own compaction at that many tokens (100000 or more), from your next `fewer on`. Helpers started with the Agent tool keep Fewer's handoff and no compaction point. Not yet measured with a real model, so not a default | Off |
 
 </details>
 

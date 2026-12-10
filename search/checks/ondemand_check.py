@@ -299,7 +299,7 @@ lean = open(claude_dir + "/agents/fewer-lean.md").read()
 ok("its tools, as usual (ToolSearch loads them)" in lean and ("`%s web \"question, or a page's address and question\"`" % SEARCH) in lean and "mcp list" not in lean and "mcp ask" not in lean, "the lean agent names fewer by its path (not on the safe PATH), and no add-on command")
 worker = open(claude_dir + "/agents/fewer-worker.md").read()
 ok(("`%s changes [REV]`" % SEARCH) in worker and "mcp list" not in worker and "helper \"" not in worker, "the worker: the lean rules for one job, without the features: %r" % worker[-400:])
-ok("agentType: 'fewer-flow'" in open(claude_dir + "/agents/fewer-lean-workflow.md").read() and os.path.exists(claude_dir + "/agents/fewer-flow.md"), "the workflow agent gives its agents fewer-flow's type (1.3: the worker's with its own compaction point)")
+ok("agentType: 'fewer-worker'" in open(claude_dir + "/agents/fewer-lean-workflow.md").read() and not os.path.exists(claude_dir + "/agents/fewer-flow.md"), "the workflow agent gives its agents the worker's type (1.3: fewer-flow only with helper_window = N)")
 os.remove(proj + "/.claude/agents/fewer-worker.md")
 code, out, err = run(["helper", "find the retry limit"], e=henv)
 helper = [json.loads(l) for l in open(stub_log)][-1]

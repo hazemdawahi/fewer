@@ -1363,8 +1363,9 @@ pub struct Saved {
     pub autoclear_off: bool,
     pub busy_on: bool,
     pub config: String,
-    /// (1.3) `helper_window = off`: no compaction of a Workflow script's agents (savers::Window)
-    pub window_off: bool,
+    /// (1.3) the compaction point the config gives a Workflow script's agents (`helper_window = N`,
+    /// savers::Window::flow); None: no line, a refused value or off, Fewer's default (none)
+    pub window: Option<u64>,
 }
 
 /// How many agents run for the price of one: what the tokens would have been without Fewer for
@@ -1505,15 +1506,15 @@ fn would_lines(m: &Saved) -> Vec<String> {
                 if m.autoclear_off { "turn it on: fewer autoclear on".to_string() } else { "it comes with this version".to_string() },
             ),
             Way::Compact => (format!("Claude Code's own compaction once a chat re-reads {}, also while work runs,", human(COMPACT_AT)), "your main chats'", format!("add the line busy = compact to {config}")),
-            // (1.3: a Workflow script's agents get Claude Code's own compaction, savers::FLOW_AGENT;
+            // (1.3: a Workflow script's agents can get Claude Code's own compaction, savers::FLOW_AGENT,
+            // off unless set: the person's own number, or how to set one;
             // the Agent tool's helpers have Fewer's handoff, and then no line)
             Way::Agents => (
                 format!("a fresh helper or workflow agent once its own chat re-reads {}", human(AGENT_AT)),
                 "your helpers' and workflow agents'",
-                if m.window_off {
-                    format!("for a workflow's agents this version brings a smaller form of it, Claude Code's own compaction at {}, off in your config: to turn it on, take the line helper_window = off out of {config}", human(crate::savers::FLOW_WINDOW))
-                } else {
-                    format!("for a workflow's agents this version brings a smaller form of it: Claude Code's own compaction at {} (to turn it off: add the line helper_window = off to {config})", human(crate::savers::FLOW_WINDOW))
+                match m.window {
+                    Some(n) => format!("for a workflow's agents your config turns on a smaller form of it: Claude Code's own compaction at {} (helper_window in {config}, from your next fewer on)", human(n)),
+                    None => format!("for a workflow's agents this version brings a smaller form of it, Claude Code's own compaction, off unless set: to try it, add the line helper_window = {} to {config}, then fewer on", crate::savers::FLOW_WINDOW),
                 },
             ),
         };
@@ -2519,8 +2520,8 @@ fn saved_now(home: &Path, kept_ok: bool) -> Option<Saved> {
 fn as_set(home: &Path, s: Saved) -> Saved {
     let cfg = config::read(home);
     let word = |k: &str| config::get(&cfg, k).map(|v| v.split('#').next().unwrap_or_default().trim().to_ascii_lowercase()).unwrap_or_default();
-    let window_off = crate::savers::helper_window(&config::text(home)) == Ok(crate::savers::Window::Off);
-    Saved { autoclear_off: word("autoclear") == "off", busy_on: matches!(word("busy").as_str(), "compact" | "fresh"), config: crate::perms::tilde(&config::path(home)), window_off, ..s }
+    let window = crate::savers::helper_window(&config::text(home)).ok().and_then(crate::savers::Window::flow);
+    Saved { autoclear_off: word("autoclear") == "off", busy_on: matches!(word("busy").as_str(), "compact" | "fresh"), config: crate::perms::tilde(&config::path(home)), window, ..s }
 }
 
 /// saved.json: `{"v":2,"at":SECS,"saved":null}` or with `{"days","used","saved","more":[[name,tokens]],
@@ -3214,7 +3215,7 @@ mod tests {
         };
         let c = card_with("all projects", &on, &before, &after, true, Some(&m));
         let want = [
-            "  a fresh helper or workflow agent once its own chat re-reads 100K would have saved about 76% of your helpers' and workflow agents' tokens (38% of all your tokens) on your own last 7 days: for a workflow's agents this version brings a smaller form of it: Claude Code's own compaction at 200K (to turn it off: add the line helper_window = off to ~/.fewer/config)",
+            "  a fresh helper or workflow agent once its own chat re-reads 100K would have saved about 76% of your helpers' and workflow agents' tokens (38% of all your tokens) on your own last 7 days: for a workflow's agents this version brings a smaller form of it, Claude Code's own compaction, off unless set: to try it, add the line helper_window = 200000 to ~/.fewer/config, then fewer on",
             "  Claude Code's own compaction once a chat re-reads 150K, also while work runs, would have saved about 75% of your main chats' tokens (38% of all your tokens) on your own last 7 days: add the line busy = compact to ~/.fewer/config",
             "  a fresh chat at your next message once a chat re-reads 80K and no work runs in the background would have saved about 30% of your main chats' tokens (15% of all your tokens) on your own last 7 days: it comes with this version",
         ];
@@ -3231,8 +3232,10 @@ mod tests {
         assert!(has(&Saved { autoclear_off: true, ..m.clone() }).contains("(15% of all your tokens) on your own last 7 days: turn it on: fewer autoclear on\n"));
         // (on 14 days where 7 held too few replies; under 1% of all their tokens, or a cost: no line)
         assert!(has(&Saved { would_days: 14, ..m.clone() }).contains(" on your own last 14 days: for a workflow's agents this version brings"));
-        // (`helper_window = off`: how to turn it on)
-        assert!(has(&Saved { window_off: true, ..m.clone() }).contains("(38% of all your tokens) on your own last 7 days: for a workflow's agents this version brings a smaller form of it, Claude Code's own compaction at 200K, off in your config: to turn it on, take the line helper_window = off out of ~/.fewer/config\n"));
+        // (a person's own `helper_window = N`: their number, never the default's, and no advice
+        // to add a line that the config's first line would hide)
+        let own = has(&Saved { window: Some(150_000), ..m.clone() });
+        assert!(own.contains("(38% of all your tokens) on your own last 7 days: for a workflow's agents your config turns on a smaller form of it: Claude Code's own compaction at 150K (helper_window in ~/.fewer/config, from your next fewer on)\n") && !own.contains("200K") && !own.contains("add the line helper_window"), "{own}");
         let small = Saved { would: vec![(Way::Fresh, w(1_000_000, 980_001)), (Way::Compact, w(1_000_000, 1_100_000))], ..m.clone() };
         assert!(!has(&small).contains(" would have saved "));
         // (a saving that is large already: none)

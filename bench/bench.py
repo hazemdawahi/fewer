@@ -248,11 +248,12 @@ TASKS["A2"] = ("Use one helper (a subagent) for this whole job, wait for it, the
 NAMES["A2"] = "One helper reads 40 files whole, one a step, then answers about early ones (an agent that grows)"
 TURNS["A2"] = "60"
 # (not in the main page's numbers) A2W, fixed 2026-12-09 before any run of it: A2's job done by ONE
-# agent of a workflow (Claude Code's Workflow tool), where Fewer's handoff never reaches: Fewer
-# 1.3 gives a Workflow script's agents a type of their own, fewer-flow, with Claude Code's own
-# compaction at 200,000 (savers.rs FLOW_WINDOW: near 167K on 2.1.332). fewer-plugin runs it with
-# that default, fewer-nowindow (`helper_window = off`: fewer-worker, no compaction, the agents'
-# files as before) beside it, claude alone too. Scored as A2. An agent that ends unfinished
+# agent of a workflow (Claude Code's Workflow tool), where Fewer's handoff never reaches: with
+# `helper_window = N` Fewer 1.3 gives a Workflow script's agents a type of their own, fewer-flow,
+# with Claude Code's own compaction at N (off unless set). fewer-window runs it at 200,000
+# (savers.rs FLOW_WINDOW: near 167K on 2.1.332), fewer-plugin (no line: fewer-worker, no
+# compaction, the agents' files as before) beside it, claude alone too: the run that decides
+# whether the point can be a default. Scored as A2. An agent that ends unfinished
 # (Claude Code's breaker, "Autocompact is thrashing") gives the workflow a null result: the answer
 # then misses facts (scored wrong), and the many-helpers table says "N agents ended thrashing".
 TASKS["A2W"] = ("Run one workflow (Claude Code's Workflow tool) of ONE agent for this whole job, wait for it, then pass on the agent's final report in full. The agent's job: "
@@ -701,16 +702,17 @@ BUSY_SETUPS = tuple(BUSY)
 BUSY_LINE = "setting(cfg, 'busy')"
 BUSY_AT_LINE = "setting(cfg, 'busy_at')"
 PLUGIN_SETUPS, ALL_SETUPS = PLUGIN_SETUPS + BUSY_SETUPS, ALL_SETUPS + BUSY_SETUPS
-# "fewer-window": the plugin's defaults with Fewer's helpers and workflow agents compacted at a
-# point of their own: `helper_window = 100000` in Fewer's config, so the install writes
-# `autoCompactWindow: 100000` into fewer-worker's file (and fewer-flow's: 1.3's default there is
-# 200000; "fewer-nowindow", `helper_window = off`, has no fewer-flow and no line). Claude Code (2.1.332,
-# against a made-up API) compacts such an agent's chat near that point (N less 33,000: near 67K):
-# the Agent tool's helpers of that type and a workflow's agents started with agentType
-# 'fewer-worker'; never a workflow's agent with no type. For M2, A1 and A2 against fewer-plugin in
-# the same hour. Made as fewer-helpers-haiku is: prepare_fewer stops unless fewer-worker's front
-# matter holds exactly the setup's line, and none for every other setup.
-HELPER_WINDOW = {"fewer-window": 100000, "fewer-nowindow": "off"}
+# "fewer-window": the plugin's defaults with a Workflow script's agents compacted at a point of
+# their own: `helper_window = 200000` in Fewer's config (off unless set), so the install writes
+# fewer-flow's file with `autoCompactWindow: 200000` and the rules name fewer-flow for a Workflow
+# script's agents; fewer-worker's file (the Agent tool's helpers) never gets the line. Claude Code
+# (2.1.332, against a made-up API) compacts such an agent's chat near that point (N less 33,000:
+# near 167K); never a workflow's agent with no type. For A2W and M2 against fewer-plugin in the
+# same hour: the run that decides whether 1.3 may make the point a default. (Before 2026-12-10 the
+# setup wrote 100000 into fewer-worker's file: the window-linux-* results of A2.) Made as
+# fewer-helpers-haiku is: prepare_fewer stops unless fewer-flow's front matter holds exactly the
+# setup's line (none for every other setup) and fewer-worker's none.
+HELPER_WINDOW = {"fewer-window": 200000}
 PLUGIN_SETUPS, ALL_SETUPS = PLUGIN_SETUPS + tuple(HELPER_WINDOW), ALL_SETUPS + tuple(HELPER_WINDOW)
 # "fewer-norules": the plugin's defaults with `claude_md = off` in Fewer's config (on by default
 # since 1.3), so Fewer's own agents start without the project's CLAUDE.md, as they did by default
@@ -1467,12 +1469,12 @@ def agent_type(fn):
 
 
 def flow_type_of(setup):
-    """The type Fewer's rules name for a Workflow script's agents in `setup`: fewer-worker with
-    `helper_window = off` (HELPER_WINDOW), fewer-flow in every other Fewer setup; None for a setup
-    without Fewer (no type asked for)."""
+    """The type Fewer's rules name for a Workflow script's agents in `setup`: fewer-flow with a
+    number of its own (HELPER_WINDOW: `helper_window = N`), fewer-worker in every other Fewer
+    setup; None for a setup without Fewer (no type asked for)."""
     if not setup.startswith("fewer"):
         return None
-    return "fewer-worker" if HELPER_WINDOW.get(setup) == "off" else "fewer-flow"
+    return "fewer-flow" if isinstance(HELPER_WINDOW.get(setup), int) else "fewer-worker"
 
 
 def runs_off_type(setup, ags):
@@ -1804,9 +1806,9 @@ def prepare_fewer(dest, store, fewer, claude, web, window=None, allow=(), rules=
     `nosub`: Fewer's SubagentStart hook taken out of the installed settings (fewer-nosub);
     `helper_model`: the model Fewer's helpers and workflow agents run on (HELPER_MODEL: the config
     line `helper_model = <model>`, so the install writes fewer-worker with that `model:` line; with
-    None no line, and the file names no model); `helper_window`: the compaction point of Fewer's
-    helpers and workflow agents (HELPER_WINDOW: the config line `helper_window = N`, so the install
-    writes fewer-worker with an `autoCompactWindow: N` line; with None no line)."""
+    None no line, and the file names no model); `helper_window`: the compaction point of a Workflow
+    script's agents (HELPER_WINDOW: the config line `helper_window = N`, so the install writes
+    fewer-flow with an `autoCompactWindow: N` line and the rules name it; with None no fewer-flow)."""
     os.makedirs(store, exist_ok=True)
     with open(os.path.join(store, "config"), "w") as f:
         f.write("dna = off\nsessions = off\n" + ("" if rules is None else "claude_md = %s\n" % ("on" if rules else "off")) + ("helper_model = %s\n" % helper_model if helper_model else "")
@@ -1826,18 +1828,18 @@ def prepare_fewer(dest, store, fewer, claude, web, window=None, allow=(), rules=
     models = re.findall(r"(?m)^model: (.*)$", open(worker).read().split("---\n")[1]) if os.path.exists(worker) else []
     if models != ([helper_model] if helper_model else []):
         die("Fewer's install into %s wrote fewer-worker with the model %s, not %s: the setup would not measure what it says" % (dest, ", ".join(models) or "none", helper_model or "none"))
-    # (the worker's compaction point: its front matter's `autoCompactWindow:` lines, the setup's one
-    # and no other, none unless the setup sets one)
+    # (the worker's compaction point: none, whatever the setup (1.3: the Agent tool's helpers keep
+    # Fewer's handoff alone))
     own = isinstance(helper_window, int)
     windows = re.findall(r"(?m)^autoCompactWindow: (.*)$", open(worker).read().split("---\n")[1]) if os.path.exists(worker) else []
-    if windows != (["%d" % helper_window] if own else []):
-        die("Fewer's install into %s wrote fewer-worker with the compaction point %s, not %s: the setup would not measure what it says" % (dest, ", ".join(windows) or "none", helper_window if own else "none"))
-    # (a Workflow script's agents' type, fewer-flow, 1.3: 200000 by default, the setup's number,
-    # or no file with `helper_window = off`; the lean rules name it, or fewer-worker with off)
+    if windows:
+        die("Fewer's install into %s wrote fewer-worker with the compaction point %s, not none: the setup would not measure what it says" % (dest, ", ".join(windows)))
+    # (a Workflow script's agents' type, fewer-flow, 1.3: only with the setup's number, its file at
+    # it; the lean rules name it then, else fewer-worker)
     flow = os.path.join(claude_dir, "agents", "fewer-flow.md")
     flows = re.findall(r"(?m)^autoCompactWindow: (.*)$", open(flow).read().split("---\n")[1]) if os.path.exists(flow) else None
-    want = None if helper_window == "off" else ["%d" % (helper_window if own else 200000)]
-    named = "agentType: '%s'" % ("fewer-worker" if helper_window == "off" else "fewer-flow")
+    want = ["%d" % helper_window] if own else None
+    named = "agentType: '%s' for every" % ("fewer-flow" if own else "fewer-worker")
     if flows != want or named not in open(os.path.join(claude_dir, "agents", "fewer-lean.md")).read():
         die("Fewer's install into %s wrote fewer-flow with the compaction point %s, not %s (or its rules do not say %s): the setup would not measure what it says" % (dest, flows, want, named))
     if nosub:
