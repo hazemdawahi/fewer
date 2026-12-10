@@ -3,7 +3,8 @@
 (bench.tokens and bench.cost), the ratios rounded down, --fast showing both totals, "same answer"
 only when both runs were checked right, the same frames for the same input, the job's rule under
 its name (T9's, none for a task without one) with the rest of the frames as before, an answer shown
-from its first finding, and a tape (bench/race/race.tape) that runs nothing but race.py."""
+from its first finding (only for a job in RULES; another job's answer from its start), and a tape
+(bench/race/race.tape) that runs nothing but race.py."""
 
 import json
 import os
@@ -43,6 +44,11 @@ RUNS = {
     "T9-even-1": dict(modelUsage=dict(m=usage(20, 0, 0)), total_cost_usd=0.2, _seconds=2.0, _calls=[], _score="right", result="e1"),
     "T9-even-2": dict(modelUsage=dict(m=usage(10, 0, 0)), total_cost_usd=0.1, _seconds=2.0, _calls=[], _score="right", result="e2"),
     "T1-claude-1": dict(modelUsage=dict(m=usage(1, 1, 1)), total_cost_usd=0.1, _seconds=1.0, _calls=[], _score="right", result="other task"),
+    # (a job with no rule, whose opening paragraph is the answer itself, as the recorded T3 runs')
+    "T3-claude-1": dict(modelUsage=dict(m=usage(100, 900, 0)), total_cost_usd=0.5, _seconds=8.0, _calls=[], _score="right",
+                        result="Out of 20,000 requests in logs/app.log, 1,592 returned a 5xx status.\n\n**By status:**\n- 500: 800"),
+    "T3-fewer-1": dict(modelUsage=dict(m=usage(10, 90, 0)), total_cost_usd=0.05, _seconds=4.0, _calls=[], _score="right",
+                       result="1,592 requests returned a 5xx status.\n- 500: 800"),
 }
 
 
@@ -121,21 +127,37 @@ class RaceTest(unittest.TestCase):
 
     def test_answer_begins_at_its_first_finding(self):
         said = "I read all 20 modules in full, in order, without grep.\n\n## Functions that divide\n\n| Module | Function |\n|---|---|\n| `calc/n02.py` | `share_n02` |"
-        self.assertEqual(race.answer_lines(said, 38, 8), ["Functions that divide", "| Module | Function |", "| calc/n02.py | share_n02 |"])
+        self.assertEqual(race.answer_lines(said, 38, 8, True), ["Functions that divide", "| Module | Function |", "| calc/n02.py | share_n02 |"])
         said = "I read all 20 modules whole. Each one is a helper.\n**Functions that divide** (each returns `total / parts`):\n- `share_n02` in calc/n02.py"
-        self.assertEqual(race.answer_lines(said, 80, 8), ["Functions that divide (each returns total / parts):", "- share_n02 in calc/n02.py"])
+        self.assertEqual(race.answer_lines(said, 80, 8, True), ["Functions that divide (each returns total / parts):", "- share_n02 in calc/n02.py"])
         for first in ("- `share_n02` in calc/n02.py", "* share_n02", "1. share_n02", "| n02 | share_n02 |"):
-            self.assertEqual(race.answer_lines("I read them all.\n" + first, 80, 8)[0], first.replace("`", ""))
+            self.assertEqual(race.answer_lines("I read them all.\n" + first, 80, 8, True)[0], first.replace("`", ""))
 
     def test_answer_with_no_heading_or_list_from_its_start(self):
         said = "I read all 20 modules in order. share_n02 divides by parts.\nThe other 19 check parts first."
-        self.assertEqual(race.answer_lines(said, 80, 8), said.splitlines())
+        self.assertEqual(race.answer_lines(said, 80, 8, True), said.splitlines())
         # (an opening that leads into what follows, ending in ':', is kept; so is an answer that
         # begins with a heading; only one opening paragraph is ever left out)
-        self.assertEqual(race.answer_lines("These divide without a check:\n- share_n02", 80, 8), ["These divide without a check:", "- share_n02"])
-        self.assertEqual(race.answer_lines("## Five functions\nI read them all.\n- share_n02", 80, 8), ["Five functions", "I read them all.", "- share_n02"])
-        self.assertEqual(race.answer_lines("One.\nTwo.\n- three", 80, 8), ["One.", "Two.", "- three"])
-        self.assertEqual(race.answer_lines("only one line", 80, 8), ["only one line"])
+        self.assertEqual(race.answer_lines("These divide without a check:\n- share_n02", 80, 8, True), ["These divide without a check:", "- share_n02"])
+        self.assertEqual(race.answer_lines("## Five functions\nI read them all.\n- share_n02", 80, 8, True), ["Five functions", "I read them all.", "- share_n02"])
+        self.assertEqual(race.answer_lines("One.\nTwo.\n- three", 80, 8, True), ["One.", "Two.", "- three"])
+        self.assertEqual(race.answer_lines("only one line", 80, 8, True), ["only one line"])
+
+    def test_a_job_without_a_rule_shows_its_answer_from_its_start(self):
+        # (the review's finding: the opening is left out only for a job in RULES; on another job
+        # it is often the answer itself, as the recorded T1, T3 and T6 runs' openings are)
+        self.assertNotIn("T3", race.RULES)
+        for said in ("163 tests ran: 161 passed, 1 failed and 1 errored.\n- test_total failed",
+                     "Out of 20,000 requests in logs/app.log, 1,592 returned a 5xx status.\n\n**By status:**\n- 500: 800",
+                     "I fixed calc/pricing.py; test_discount_rounding now passes.\n## The fix\n- round half up"):
+            whole = [re.sub(r"^#+\s*", "", x).replace("**", "") for x in said.splitlines() if x]
+            self.assertEqual(race.answer_lines(said, 80, 8), whole)
+        code, out, err = fast(self.work, "--task", "T3")
+        self.assertEqual(code, 0, err)
+        for said in ("Out of 20,000 requests in", "logs/app.log, 1,592 returned a 5xx", "1,592 requests returned a 5xx status.",
+                     "By status:", "- 500: 800"):
+            self.assertIn(said, out)
+        self.assertEqual(out.splitlines()[1], " " * 80)
 
     def test_middle_frames_as_before_but_the_new_line(self):
         r = race.Race(self.work)
@@ -143,7 +165,9 @@ class RaceTest(unittest.TestCase):
         for v in (0.0, 3.7, r.end / 2, 9.69, r.end - 0.1):
             now = race.frame(r, v, 80, 22)
             try:
-                race.RULES = {}
+                # (T9 still in RULES, so its answers are left from their first finding as now:
+                # only the rule's line is taken away)
+                race.RULES = dict(T9="")
                 before = race.frame(r, v, 80, 22)
             finally:
                 race.RULES = rules

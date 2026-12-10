@@ -20,8 +20,9 @@ so that the slower run takes at most --seconds), shown on screen. The records ho
 reply: each counter climbs evenly over its run's seconds, and the run's calls come evenly spaced
 in it. Under the job's name, the job's own rule when RULES holds one (T9: each file read whole),
 so that what an answer says of it stands with the job that asked it. At the end: each answer's
-first lines from its first finding (the record's result, without its markdown marks and without an
-opening paragraph that only says how the job was done: answer_lines), "same answer" only when both
+first lines (the record's result, without its markdown marks: answer_lines; for a job with a rule
+in RULES, from its first finding, without an opening paragraph that only says how the job was
+done; any other job's answer from its start, as its opening often is the answer), "same answer" only when both
 runs were checked right (_score), and one line with the ratios of the two runs' tokens and dollars,
 rounded down.
 
@@ -48,7 +49,8 @@ DEFAULT = os.path.join(ROOT, "bench", "results", "main-linux-1")
 SMALL = "a replay of two measured benchmark runs: the totals, the seconds and the tool calls are the runs' own"
 TITLES = {"claude": "Claude Code", "fewer": "Claude Code + Fewer"}
 # (a job's own rule, one line under its name: the job's words hold it, and an answer may say it
-# kept it; a task with no entry gets no such line, its row left blank)
+# kept it; a task with no entry gets no such line, its row left blank, and its answers are shown
+# from their start: answer_lines leaves an opening out only for a job in RULES)
 RULES = {"T9": "each file read whole"}
 # (an answer's first finding, where its shown part begins: a heading, a list item, a table row or
 # a line that begins in bold)
@@ -202,18 +204,20 @@ def paint(segs, width, color):
     return out + " " * (width - used)
 
 
-def answer_lines(text, width, n):
-    """The first N lines of an answer wrapped to WIDTH, without markdown's marks, from its first
-    finding: when its first line is a paragraph that leads into nothing (it does not end in ':')
-    and its second is a FINDING, the first is left out (as 'I read all 20 modules in full, in
-    order, without grep.': how the job was done, not what it found). Else from its start."""
+def answer_lines(text, width, n, from_finding=False):
+    """The first N lines of an answer wrapped to WIDTH, without markdown's marks. With
+    FROM_FINDING (only a job with a rule in RULES: its opening repeats the job's rule), from its
+    first finding: when its first line is a paragraph that leads into nothing (it does not end in
+    ':') and its second is a FINDING, the first is left out (as 'I read all 20 modules in full, in
+    order, without grep.': how the job was done, not what it found). Else from its start (another
+    job's opening is often the answer itself: '163 tests ran: 161 passed, ...')."""
     kept = []
     for raw in text.splitlines():
         raw = raw.strip()
         line = re.sub(r"^#+\s*", "", raw).replace("**", "").replace("`", "")
         if line and not set(line) <= set("|-: "):
             kept.append((raw, line))
-    if len(kept) > 1 and not FINDING.match(kept[0][0]) and not kept[0][1].endswith(":") and FINDING.match(kept[1][0]):
+    if from_finding and len(kept) > 1 and not FINDING.match(kept[0][0]) and not kept[0][1].endswith(":") and FINDING.match(kept[1][0]):
         kept = kept[1:]
     out = []
     for raw, line in kept:
@@ -225,8 +229,9 @@ def answer_lines(text, width, n):
     return out
 
 
-def pane(run, r, p, rows, side, setup):
-    """One side's rows (lists of segments) at the records' second R, P columns wide."""
+def pane(run, r, p, rows, side, setup, from_finding=False):
+    """One side's rows (lists of segments) at the records' second R, P columns wide (FROM_FINDING:
+    answer_lines's)."""
     done = r >= run.seconds
     f = 1.0 if done or run.seconds <= 0 else r / run.seconds
     n = len(run.calls)
@@ -242,7 +247,7 @@ def pane(run, r, p, rows, side, setup):
     if done:
         label = "answer, checked right" if run.right else "answer, not right"
         out.append([("── " + label + " ", "ok" if run.right else "bad"), ("─" * p, "rule")])
-        out += [[(x, "fg")] for x in answer_lines(run.answer, p, area)]
+        out += [[(x, "fg")] for x in answer_lines(run.answer, p, area, from_finding)]
     else:
         out.append([("─" * p, "rule")])
         for tool, inp in run.calls[max(0, k - area):k]:
@@ -263,8 +268,8 @@ def frame(race, v, cols, rows, color=True):
     rule = RULES.get(race.task)
     # (the job's rule under its name, in the row that is blank without one: no row taken)
     lines.append(paint([(" " * len("the same job: "), None), (rule, "dim")], cols, color) if rule else " " * cols)
-    a = pane(race.left, r, p, rows, "left", race.setups[0])
-    b = pane(race.right, r, p, rows, "right", race.setups[1])
+    a = pane(race.left, r, p, rows, "left", race.setups[0], race.task in RULES)
+    b = pane(race.right, r, p, rows, "right", race.setups[1], race.task in RULES)
     for x, y in zip(a, b):
         lines.append(paint(x, p, color) + paint([(" │ ", "rule")], 3, color) + paint(y, cols - p - 3, color))
     same = end and race.left.right and race.right.right
