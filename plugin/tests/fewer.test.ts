@@ -1975,6 +1975,70 @@ test("by default the message stays while work runs that its fresh chat could not
   expect(b.commands).toEqual([])
 })
 
+test("by default a workflow's agents keep no message, also ones started after the last reply's end: Claude Code 2.1.332 raises each in the foreground with its workflow's run, lists the workflow alone and raises no report for them, and the workflow's task carries them into each fresh chat; a monitor asked for as persistent gets a time limit from it, and is told with it", async ($, on) => {
+  const clock = mock.clock(on)
+  machine(on, { '/home/u/.fewer': '', '/home/u/.fewer/config': 'savers.on = 2026-12-04\n' }, { HOME: '/home/u' })
+  chat(on)
+  // (the Workflow tool's answer, and a monitor's asked for as persistent: 2.1.332 bounds it, its
+  // default time limit given; as plugin_check.py's real session gave them)
+  on('classic.Stop', () => ({}))
+  on('tool.call', ($x: unknown, e: any) => {
+    if (e.tool === 'Workflow') return { result: { status: 'async_launched', taskId: 'wedeljnu2', taskType: 'local_workflow', workflowName: 'wfbusy', runId: 'wf_f7ac60e6-616', summary: 'three agents wait for their gates' } }
+    if (e.tool === 'Monitor') return { result: { taskId: e.description, timeoutMs: 300000, persistent: false } }
+    return { result: {} }
+  })
+  on('agent.spawn', ($x: unknown, e: any) => ({ model: 'claude-opus-5-5', agentId: `a-wf-${e.workflow?.agentIndex}` }))
+  const b = busy(on, $, clock)
+  const moved = async (k: number) => {
+    for (let i = 0; i < 4 && b.commands.length < k; i++) await clock.advance(250)
+    expect(b.commands.length).toBe(k)
+    await b.clearing()
+  }
+  // (a workflow's agent as Claude Code 2.1.332 raises agent.spawn for it: in the foreground, with
+  // its workflow's run and its index, the Workflow call's id; no name, no parent agent)
+  const wfAgent = (n: number) => ({
+    tool_use_id: 'toolu_01WfBusyWorkflowCall0000001', description: ['one', 'two', 'three'][n - 1], subagentType: 'workflow-subagent', provider: { plugin: 'engine', tier: 'core' },
+    parentModel: 'claude-opus-5-5', permissionMode: 'default', background: false, fork: false, workflow: { runId: 'wf_f7ac60e6-616', agentIndex: n }, prompt: `WFBUSY-AGENT-JOB WAIT-FOR=gate-wf-${n}: wait for the gate, then report`,
+  })
+  // (Claude Code's list at a reply's end while they run: the monitors and the workflow alone,
+  // never its agents)
+  const monitor = (n: number) => ({ id: `m${n}`, type: 'monitor', status: 'running', description: `watch the deploy log ${n}`, command: `tail -f deploy-${n}.log` })
+  const workflow = { id: 'wedeljnu2', type: 'workflow', status: 'running', description: 'three agents wait for their gates', name: 'wfbusy' }
+  const listed = { stop_hook_active: false, background_tasks: [monitor(1), monitor(2), workflow], session_crons: [] }
+  const monitors = `- monitor m1: watch the deploy log 1${TIMED(0, 300000)}\n- monitor m2: watch the deploy log 2${TIMED(0, 300000)}`
+  const told = `${BUSY_HEAD}\n${monitors}\n- workflow wedeljnu2: wfbusy: three agents wait for their gates`
+  await start($)
+  await $.tool.call({ tool: 'Monitor', description: 'm1', persistent: true, command: 'tail -f deploy-1.log' } as any)
+  await $.tool.call({ tool: 'Monitor', description: 'm2', persistent: true, command: 'tail -f deploy-2.log' } as any)
+  await $.tool.call({ tool: 'Workflow', script: "export const meta = { name: 'wfbusy', description: 'three agents wait for their gates' }" } as any)
+  await $.classic.Stop(listed)
+  await longChat($, 90000)
+  // (its first agent starts after the reply's end, and runs: the message goes to a fresh chat)
+  await $.agent.spawn(wfAgent(1) as any)
+  expect((await $.prompt.submit({ text: LONG_ASK, ...TYPED })).drop).toBe('Fewer: this chat re-reads 90K tokens a reply, so your message goes to a fresh chat; where you were is carried over')
+  await moved(1)
+  expect(b.told[0]).toEqual([CARRIED, told])
+  // (in the fresh chat: Claude Code lists the same; a reply read 90K, then the first agent's end
+  // starts two at once, after that reply's end: the next message goes to a second fresh chat)
+  await $.classic.Stop(listed)
+  await longChat($, 20000)
+  await $.classic.Stop(listed)
+  await longChat($, 90000)
+  await $.agent.spawn(wfAgent(2) as any)
+  await $.agent.spawn(wfAgent(3) as any)
+  expect((await $.prompt.submit({ text: LONG_ASK, ...TYPED })).drop).toContain('Fewer:')
+  await moved(2)
+  expect(b.told[1]).toEqual([CARRIED, told])
+  expect(b.log()).toEqual(['busy fresh: 90000 tokens a reply before, 20000 after'])
+  // (the workflow's end comes there, its agents' reports in its result: the monitors alone are told next)
+  await $.prompt.submit({ text: NOTICE('wedeljnu2', 'completed'), ...NOTIFIED } as any)
+  await $.classic.Stop({ ...listed, background_tasks: [monitor(1), monitor(2)] })
+  await longChat($, 90000)
+  expect((await $.prompt.submit({ text: LONG_ASK, ...TYPED })).drop).toContain('Fewer:')
+  await moved(3)
+  expect(b.told[2]).toEqual([CARRIED, `${BUSY_HEAD}\n${monitors}`])
+})
+
 test('the default while work runs: busy = off, autoclear = off and Fewer off turn it off; busy_at = N sets its point; busy = fresh written alone starts at 150K, and busy = compact makes no fresh chat while work runs, as before', async ($, on) => {
   const clock = mock.clock(on)
   const files: Files = { '/home/u/.fewer': '', '/home/u/.fewer/config': '' }
@@ -3519,6 +3583,65 @@ test('the start: refused (400) with its start compact, the request as Claude Cod
   expect(await run(() => 400)).toEqual({ status: 400, bodies: ['compact', 'own'], refused: 0, notes: 0, said: '' })
   // (a request not sent compact: once, as it came)
   expect(await run(() => 400, e)).toEqual({ status: 400, bodies: ['own'], refused: 0, notes: 0, said: '' })
+})
+
+import { BODY_REFUSED, guarded } from '../hooks/fewer.mjs'
+
+test('the start: refused for its own body by a gateway too (413, 422), the request as Claude Code made it once more; a status not about the body (401, 403, 404, 408, 409, 429, 5xx) is sent once, and the start stays on; 400 as before', async () => {
+  const e = { url: 'https://gateway.example/v1/messages', init: { method: 'POST', body: 'own' } }
+  const compact = { ...e, init: { ...e.init, body: 'compact' } }
+  const run = async (status: (body: string) => number) => {
+    const bodies: string[] = []
+    const notes: string[] = []
+    let refused = 0
+    const r = await passCompact(e, compact, async (x: any) => {
+      bodies.push(x.init.body)
+      return { value: { status: status(x.init.body), text: 'tools: not allowed' } }
+    }, { refuse: () => refused++, notes })
+    return { status: r.value.status, bodies, refused, said: notes.join('|') }
+  }
+  const said = (s: number) => `the start: the API refused the compact tool descriptions (${s}), none sent compact again this session: tools: not allowed`
+  expect(BODY_REFUSED).toEqual([400, 413, 422])
+  for (const s of [413, 422]) {
+    expect(await run((body) => (body === 'compact' ? s : 200))).toEqual({ status: 200, bodies: ['compact', 'own'], refused: 1, said: said(s) })
+    // (refused as Claude Code made it too: not the compact start's doing, which stays on)
+    expect(await run(() => s)).toEqual({ status: s, bodies: ['compact', 'own'], refused: 0, said: '' })
+  }
+  for (const s of [401, 403, 404, 408, 409, 429, 500, 502, 503, 504, 529]) {
+    expect(await run((body) => (body === 'compact' ? s : 200))).toEqual({ status: s, bodies: ['compact'], refused: 0, said: '' })
+  }
+  // (400, byte for byte as before: its note's words; refused as Claude Code made it with another
+  // status, still the compact start's doing)
+  expect(await run((body) => (body === 'compact' ? 400 : 200))).toEqual({ status: 200, bodies: ['compact', 'own'], refused: 1, said: said(400) })
+  expect(await run((body) => (body === 'compact' ? 400 : 422))).toEqual({ status: 422, bodies: ['compact', 'own'], refused: 1, said: said(400) })
+  expect(await run(() => 400)).toEqual({ status: 400, bodies: ['compact', 'own'], refused: 0, said: '' })
+})
+
+test("guarded: the system not known (session.info failed or named none), a managed MCP file in any system's folder is the guard, the Mac's too; the system known, only its own folder, as before", async () => {
+  // (a made-up machine of the mod's own: the kit's test `$` has no fs, settings or env, and its
+  // engine raises no http.fetch; the paths each look asked for, in order)
+  const files: Files = {}
+  const asked: string[] = []
+  const $ = {
+    settings: { read: async () => ({}) },
+    fs: { exists: async (p: string) => (asked.push(p), p in files) },
+    env: { get: async () => '' },
+  }
+  const mac = '/Library/Application Support/ClaudeCode/managed-mcp.json'
+  const windows = 'C:\\Program Files\\ClaudeCode\\managed-mcp.json'
+  const linux = '/etc/claude-code/managed-mcp.json'
+  const each = async () => [await guarded($, ''), await guarded($, undefined), await guarded($, 'macos'), await guarded($, 'windows'), await guarded($, 'linux')]
+  expect(await each()).toEqual([false, false, false, false, false])
+  // (the system known: today's one look, in its own folder; not known: every folder)
+  expect(asked).toEqual([mac, windows, linux, mac, windows, linux, mac, windows, linux])
+  files[mac] = '{}'
+  expect(await each()).toEqual([true, true, true, false, false])
+  delete files[mac]
+  files[windows] = '{}'
+  expect(await each()).toEqual([true, true, false, true, false])
+  delete files[windows]
+  files[linux] = '{}'
+  expect(await each()).toEqual([true, true, false, false, true])
 })
 
 test("the start: only a description's own text is written anew, so nothing a chat holds decides how its tools are sent: a long fraction, a number JavaScript cannot hold, the body's own spacing and escapes", async () => {

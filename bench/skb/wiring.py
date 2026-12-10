@@ -9,7 +9,13 @@ model, nothing spent. It shows
   3. that the trial's JSON line (record.json, collect.py) holds every value stats.py reads,
   4. that a helper's tokens are counted: the made-up model has the main chat start one helper, and
      the record's tokens are exactly the made-up replies' usage, the helper's in, and Claude Code's
-     own dollar total holds the helper's.
+     own dollar total holds the helper's,
+  5. that the task's skills reach the Fewer side as the plain side gets them (run.sh with the
+     skills on): each is in the main chat's first request's skill list with its description; the
+     record says skills on, names them, counts them listed and holds the Fewer side's skills check;
+     and `fewer skill NAME`, which the made-up model calls in the main chat after the helper, finds
+     the task's first skill in Claude Code's folder in the container (and the record counts it).
+It also prints what Fewer's start says about skills (its rules and its SessionStart context).
     FEWER_BIN=DIR python3 bench/skb/wiring.py [TASK]
 TASK: a task of tasks.txt (citation-check unless given; the task's own tests then score the
 made-up model's empty work 0). Needs what run.sh needs; SKB_WIRING_HOST: the address the task's
@@ -20,6 +26,7 @@ Exit 0 when every check holds."""
 import http.server
 import json
 import os
+import re
 import socket
 import subprocess
 import sys
@@ -36,6 +43,11 @@ JOB = "SKBWIRING-JOB say ok."
 LEAN = "<!-- fewer's lean mode: written by fewer install; uninstall removes it -->"
 START_HOOK = "SessionStart hook additional context: "
 RECIPE = "fewer's recipe for fewer steps"
+# Claude Code's skill list in a request (a system reminder of the first user message)
+LISTING = "The following skills are available for use with the Skill tool:"
+AGENT_CALL = "toolu_01SkbWiringMainAgentCall0001"
+SKILL_CALL = "toolu_01SkbWiringFewerSkillCall01"
+ASKED = []
 # (the made-up usage of each reply, by whose request it answers: a helper's much bigger than the
 # main chat's, so a total with or without it tells; any other request (none expected) costs 0)
 USE = dict(
@@ -52,9 +64,29 @@ SENT = dict(main=[], helper=[], other=[])
 STARTED = []
 
 
+def task_skills():
+    """The task's skills as run.sh gives them (the fetched task's environment/skills/: each folder
+    that holds a SKILL.md, by name)."""
+    d = os.path.join(WORK, "skillsbench", "tasks", TASK, "environment", "skills")
+    return sorted(n for n in os.listdir(d) if os.path.isfile(os.path.join(d, n, "SKILL.md"))) if os.path.isdir(d) else []
+
+
+def results(msgs, call):
+    """The tool_result blocks that answer the tool call CALL, in any of the messages (Claude Code
+    may send a message of its own after the one that carries them)."""
+    return [b for m in msgs if isinstance(m, dict) and isinstance(m.get("content"), list)
+            for b in m["content"] if isinstance(b, dict) and b.get("type") == "tool_result" and b.get("tool_use_id") == call]
+
+
+def answers(msgs, call):
+    """Whether the messages answer the tool call CALL (its tool_result)."""
+    return bool(results(msgs, call))
+
+
 def reply_to(req):
     """Whose request it is and the made-up model's reply: the main chat's first request starts one
-    helper (Claude Code's own Agent tool, the job JOB); the rest are answered "ok"."""
+    helper (Claude Code's own Agent tool, the job JOB); the helper's result is answered with a Bash
+    call of `fewer skill` on the task's first skill; the rest are answered "ok"."""
     msgs = req.get("messages") or []
     said = json.dumps(msgs)
     names = [t.get("name") for t in req.get("tools") or []]
@@ -62,7 +94,11 @@ def reply_to(req):
         return "helper", dict(type="text", text="ok"), "end_turn"
     if "Agent" in names and not STARTED and "tool_result" not in said:
         STARTED.append(1)
-        return "main", dict(type="tool_use", id="toolu_01SkbWiringMainAgentCall0001", name="Agent", input=dict(description="say ok", prompt=JOB, subagent_type="general-purpose")), "tool_use"
+        return "main", dict(type="tool_use", id=AGENT_CALL, name="Agent", input=dict(description="say ok", prompt=JOB, subagent_type="general-purpose")), "tool_use"
+    if "Agent" in names and not ASKED and answers(msgs, AGENT_CALL) and task_skills():
+        ASKED.append(1)
+        command = 'fewer skill %s "what the task asks"' % task_skills()[0]
+        return "main", dict(type="tool_use", id=SKILL_CALL, name="Bash", input=dict(command=command, description="the task's skill")), "tool_use"
     return ("main" if "Agent" in names else "other"), dict(type="text", text="ok"), "end_turn"
 
 
@@ -137,11 +173,45 @@ def text(x):
     return ""
 
 
+def listing(t):
+    """The skills of the first skill list in a request's text: name -> description."""
+    at = t.find(LISTING)
+    if at < 0:
+        return dict()
+    block = t[at + len(LISTING):]
+    block = block[: block.find("</system-reminder>")] if "</system-reminder>" in block else block
+    out = dict()
+    for line in block.splitlines():
+        if line.startswith("- "):
+            name, _, about = line[2:].partition(":")
+            out[name.strip()] = about.strip()
+    return out
+
+
+def about_skills(t, most=4):
+    """What a text says about skills: up to MOST pieces around the word, on one line each."""
+    out, end = [], -1
+    for m in re.finditer(r"(?i)skill", t):
+        if m.start() < end:
+            continue
+        a, end = max(0, m.start() - 160), m.end() + 160
+        out.append(" ".join(t[a:end].split()))
+        if len(out) == most:
+            break
+    return out
+
+
+def result_of(msgs, call):
+    """The text of the tool_result that answers CALL, or None."""
+    found = results(msgs, call)
+    return "\n".join(text(b) for b in found) if found else None
+
+
 def main():
     srv = http.server.ThreadingHTTPServer(("0.0.0.0", 0), Api)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     host = os.environ.get("SKB_WIRING_HOST") or outward()
-    env = dict(os.environ, ANTHROPIC_API_KEY="sk-ant-api03-skb-wiring-not-a-key", ANTHROPIC_BASE_URL="http://%s:%d" % (host, srv.server_address[1]), SKB_STEP="ten", WORK=WORK)
+    env = dict(os.environ, ANTHROPIC_API_KEY="sk-ant-api03-skb-wiring-not-a-key", ANTHROPIC_BASE_URL="http://%s:%d" % (host, srv.server_address[1]), SKB_STEP="ten", SKB_SKILLS="on", WORK=WORK)
     env.pop("CLAUDE_CODE_OAUTH_TOKEN", None)
     code = subprocess.run(["bash", os.path.join(HERE, "run.sh"), "fewer", TASK, "1"], env=env).returncode
     srv.shutdown()
@@ -175,6 +245,22 @@ def main():
     main_only, both = price(SENT["main"]), price(SENT["main"] + SENT["helper"])
     d = rec.get("dollars")
     ok(isinstance(d, (int, float)) and abs(d - both) < abs(d - main_only), "4. Claude Code's own dollar total holds the helper's: $%s; at Sonnet 5's prices the main chat alone $%.6f, with the helper $%.6f" % (d, main_only, both))
+    skills = task_skills()
+    listed = listing(text(first.get("messages")))
+    ok(bool(skills) and all(listed.get(n) for n in skills), "5. the task's skills (%s) are in the main chat's first request's skill list, each with its description (%d listed there: %s)" % (
+        ", ".join(skills) or "none found", len(listed), ", ".join(sorted(listed))))
+    ok(rec.get("skills") == "on" and rec.get("skills_given") == skills and rec.get("skills_listed") == len(skills) and str(rec.get("skills_check") or "").startswith("ok "),
+       "5. the record: skills %r, given %r, listed %r; the Fewer side's skills check: %r" % (rec.get("skills"), rec.get("skills_given"), rec.get("skills_listed"), rec.get("skills_check")))
+    found = next((r for r in (result_of(q["body"].get("messages") or [], SKILL_CALL) for q in REQS if q["who"] == "main") if r is not None), None)
+    name = skills[0] if skills else "-"
+    ok(found is not None and ("skill %s: " % name) in found and ("/skills/%s/SKILL.md" % name) in found,
+       "5. `fewer skill %s` in the container finds the task's skill in Claude Code's folder: %r" % (name, (found or "no result").strip().splitlines()[0][:300] if (found or "").strip() else found))
+    ok(rec.get("fewer_skill_calls") == 1 and rec.get("skill_calls") == 0, "5. the record counts that call: `fewer skill` %r, the Skill tool %r" % (rec.get("fewer_skill_calls"), rec.get("skill_calls")))
+    said = text(first.get("messages"))
+    at = said.find(START_HOOK)
+    context = said[at: said.find("</system-reminder>", at) if "</system-reminder>" in said[at:] else len(said)] if at >= 0 else ""
+    lines.append("info Fewer's start about skills, its rules: %s" % (" | ".join(about_skills(text(system[-1]) if system else "")) or "nothing"))
+    lines.append("info Fewer's start about skills, its SessionStart context: %s" % (" | ".join(about_skills(context)) or "nothing"))
     h = rec.get("harbor") or dict()
     lines.append("info Harbor's own count: input %r, cache %r, output %r, dollars %r (%r); differs from the record's: %r; project folders %r" % (h.get("n_input"), h.get("n_cache"), h.get("n_output"), h.get("dollars"), h.get("cost_source"), rec.get("tokens_differ"), rec.get("project_folders")))
     report = "\n".join(lines) + "\n"

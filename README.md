@@ -131,7 +131,7 @@ the most tokens, but little in dollars.
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/cartoon/hero-dark.svg">
-    <img src="assets/cartoon/hero-light.svg" alt="Claude Code, drawn as a small terminal, is buried in chat papers beside a goldfish in its bowl, while the elephant, Fewer, holds out the one exact page it needs." width="880">
+    <img src="assets/cartoon/hero-light.svg" alt="Claude Code, drawn as a small terminal whose head is a glass dome shaped like a brain with a goldfish swimming in it, is buried in chat papers under a name tag that says Claude Code, while the elephant, Fewer, holds out the one exact page it needs." width="880">
   </picture>
 </p>
 
@@ -220,6 +220,12 @@ Each one is a line you add to Fewer's config, `~/.fewer/config`.
     <img src="assets/bench-tasks-light.svg" alt="Each task, Claude Code alone then with Fewer (each round's saving): review 20 files one by one (a long chat) 1,116,262 then 18,708 (97–99% fewer); find two status codes in a web page 299,202 then 17,041 (93–95%); fix a bug, then run its test 100,094 then 34,960 (39–70%); read 13 files and answer 5 questions 79,453 then 19,950 (69–77%); a web search: when Rust 1.0 came out 78,897 then 17,218 (77–80%); count the errors in a log 75,171 then 17,415 (79–80%); explain the last commit 63,895 then 16,645 (73–75%); add up the totals in a CSV file 63,452 then 16,952 (73–84%); find why the tests fail 46,780 then 16,845 (62–66%). All 9 tasks: 1,923,207 then 175,735 (89–94%). Every answer was right both ways." width="880">
   </picture>
 </p>
+
+The two web rows stand for a person whose settings allow Claude Code's WebFetch for every site.
+Their rounds ran before Fewer's web gate: Claude Code alone had its web tools allowed for every
+site (`--allowedTools`), Fewer's side had no WebFetch rule, and Fewer then read pages without one.
+The benchmark now gives both sides those rules; with no WebFetch rule for a site, Fewer reads
+nothing ahead and Claude Code asks first.
 
 </details>
 
@@ -339,8 +345,9 @@ it re-reads 80K tokens a reply, your next message goes to a fresh chat (`fewer a
 stop). It does so while a command, a workflow, a helper or a monitor still runs in the
 background too: the work reports into the fresh chat, which is told of each task (of a monitor,
 the latest its time limit stops it; a helper that hands off there brings the job it was given).
-The message stays in the chat while a helper runs whose job Fewer did not note (a named helper, a
-fork, a helper's own, a workflow's agent), a monitor whose time limit it was not given, a helper's
+A workflow's agents report to their workflow, which carries them. The message stays in the chat
+while a helper runs whose job Fewer did not note (a named helper, a fork, a helper's own), a
+monitor whose time limit it was not given, a helper's
 handoff held for the helpers started with it, or work started with no task named, and until
 Claude Code's list of the work still running names each task ([the plugin's README](plugin/README.md));
 `busy = off` in Fewer's config waits for all work.
@@ -369,3 +376,5 @@ Free and open source, Apache 2.0: see [LICENSE](LICENSE).
 ---
 
 <p align="center">If Fewer saved you tokens, a ⭐ helps others find it.</p>
+
+Fewer is an independent project, not affiliated with or endorsed by Anthropic. Claude and Claude Code are trademarks of Anthropic, PBC.

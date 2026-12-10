@@ -2731,8 +2731,10 @@ mod tests {
             .collect()
     }
 
-    /// The commands of whole_line's line, `got`'s last: the files each reads, in order. Each is
-    /// `fewer read`, with --max 28000 when it reads several.
+    /// The commands of whole_line's line, `got`'s last: the files each reads, in order, as a shell
+    /// reads them back (hook::pipelines: read::quote's quotes taken off; on Windows a path's `\` is
+    /// quoted, for Git Bash). Each is `fewer read`, with --max 28000 when it reads several, and
+    /// names each file as read::quote writes it.
     fn whole_commands(got: &str) -> Vec<Vec<String>> {
         let me = crate::savers::me();
         let last = got.lines().last().unwrap_or_default();
@@ -2743,8 +2745,13 @@ mod tests {
             .map(|c| {
                 let rest = c.strip_prefix(&format!("{me} read ")).unwrap_or_else(|| panic!("{c}"));
                 let several = rest.starts_with("--max 28000 ");
-                let files: Vec<String> = rest.trim_start_matches("--max 28000 ").split(' ').map(str::to_string).collect();
+                let named = rest.trim_start_matches("--max 28000 ");
+                let files: Vec<String> = match &crate::hook::pipelines(named)[..] {
+                    [pipe] if pipe.len() == 1 => pipe[0].clone(),
+                    _ => panic!("{c}"),
+                };
                 assert_eq!(files.len() > 1, several, "{c}");
+                assert_eq!(files.iter().map(|f| crate::read::quote(f)).collect::<Vec<_>>().join(" "), named, "{c}");
                 files
             })
             .collect()
