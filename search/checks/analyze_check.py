@@ -769,8 +769,10 @@ ok(est_ids == {"test", "read", "web"} and set(short) == {"test"} and sum(x["save
 code, out, err = run("--days", "7", "--json")
 week = json.loads(out) if code == 0 else {}
 used, saved7 = week.get("tokens", 0), sum(x["saved"] for x in week.get("activities", []))
-r = subprocess.run([SEARCH, "tokens"], cwd=PROJ, env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL)
+# (1.3: the plain card says it first; --why holds the full card's line)
+r = subprocess.run([SEARCH, "tokens", "--why"], cwd=PROJ, env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL)
 m = re.search(r"\n  fewer saved you \S+ tokens in the last 7 days: (\d+)% of what your chats would have re-read without it\n", r.stdout)
+ok(m is not None and re.search(r"^fewer: your Claude Code tokens, all projects\n\n  Saved: %s%% fewer tokens in the last 7 days than without Fewer \(\S+ tokens\)\n" % m.group(1), r.stdout) is not None, "the plain card says it first:\n%s" % r.stdout[:600])
 ok(m is not None and saved7 > 0, "the token card says what Fewer saved:\n%s%s" % (r.stdout, r.stderr[-300:]))
 CARD_PCT = int(m.group(1)) if m else -1
 ok(CARD_PCT == (saved7 * 100 + (used + saved7) // 2) // max(used + saved7, 1), "the card's percent is of the map's two numbers: %d%%, %d saved, %d used" % (CARD_PCT, saved7, used))

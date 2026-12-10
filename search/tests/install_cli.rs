@@ -835,7 +835,17 @@ fn badge_by_its_command() {
             fs::write(chats.join(format!("{id}.jsonl")), lines).unwrap();
         }
     }
+    // (1.3's plain card says it first and in its row; --why holds the full card's words)
     let card = ok(&c.cmd(&["tokens"]).env("FEWER_CLAUDE_DIR", &claude).env("FEWER_TEST_NO_PACK", "1").current_dir(&repo).output().unwrap());
+    assert!(
+        card.contains("\n  Saved: nothing per message since ")
+            && card.contains(": 50% more tokens for each message\n")
+            && card.contains("\n  tokens for one message                  20,000       30,000   50% more\n")
+            && !card.contains("about 0")
+            && !card.contains("tokens saved"),
+        "{card}"
+    );
+    let card = ok(&c.cmd(&["tokens", "--why"]).env("FEWER_CLAUDE_DIR", &claude).env("FEWER_TEST_NO_PACK", "1").current_dir(&repo).output().unwrap());
     assert!(
         card.contains("\n  50% more tokens per message you send since ") && card.contains(": 30,000 now, 20,000 before\n") && card.contains("\n  no saving shows in this comparison, of 40 messages\n") && !card.contains("about 0") && !card.contains("tokens saved"),
         "{card}"

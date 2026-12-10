@@ -461,9 +461,24 @@ for label, marks in (("with the plugin's mark", MARKS), ("a store from before 1.
     s = j.get("saved") or {}
     ok(s.get("saved") == max(0, want["saved"]) and s.get("lost") == max(0, -want["saved"]) and s.get("used") == MAP_TOKENS, "%s: fewer tokens --json: saved %s lost %s used %s, this program %d of %d" % (label, s.get("saved"), s.get("lost"), s.get("used"), want["saved"], MAP_TOKENS))
     ok((s.get("fresh_chats"), s.get("made_small"), s.get("fresh_helpers"), s.get("outputs_short")) == (want["fresh"], want["compact"], want["handoff"], want["short"]), "%s: what it is counted from: %s" % (label, (s.get("fresh_chats"), s.get("made_small"), s.get("fresh_helpers"), s.get("outputs_short"))))
+    # (1.3: the plain card's first line says it, as saved.rs counts it; --why holds the full
+    # card's lines, under "All the details:")
     code, out, err = run("tokens")
-    lines = out.splitlines()
-    first = "  fewer saved you %s tokens in the last 7 days: %s of what your chats would have re-read without it" % (human(max(0, want["saved"])), s.get("part"))
+    plain = out.splitlines()
+    kept, lost = max(0, want["saved"]), max(0, -want["saved"])
+    if s.get("part") == "less than 0.1%":
+        saying = "  Saved: no difference you can measure in the last 7 days" + (": no chat moved to a fresh one" if want["fresh"] == 0 and want["handoff"] == 0 else " (within 0.1%)")
+    elif lost:
+        saying = "  Saved: none in the last 7 days: your chats re-read %s more than without Fewer (%s)" % (human(lost), s.get("part"))
+    elif kept == 0:
+        saying = "  Saved: none in the last 7 days: your chats re-read the same as without Fewer"
+    else:
+        saying = "  Saved: %s fewer tokens in the last 7 days than without Fewer (%s tokens)" % (s.get("part"), human(kept))
+    ok(len(plain) > 2 and plain[1] == "" and plain[2] == saying and all(len(x) <= 100 or x.endswith("/config") for x in plain) and plain[-3] == "  More: fewer tokens --why", "%s: the plain card: %r (want %r)" % (label, out[:900], saying))
+    code, out, err = run("tokens", "--why")
+    lines = out.split("\nAll the details:\n", 1)[-1].splitlines()
+    lines.insert(0, "fewer: your Claude Code tokens, all projects")
+    first ="  fewer saved you %s tokens in the last 7 days: %s of what your chats would have re-read without it" % (human(max(0, want["saved"])), s.get("part"))
     ok(len(lines) > 2 and lines[1] == first, "%s: the card's first line: %r (want %r)" % (label, lines[1] if len(lines) > 1 else out, first))
     words = lambda n, one, many: "%d %s" % (n, one if n == 1 else many)
     second = "  counted from your chats' own records: %s, %s, %s, %s" % (words(want["fresh"], "fresh chat", "fresh chats"), words(want["compact"], "chat made small", "chats made small"), words(want["handoff"], "fresh helper", "fresh helpers"), words(want["short"], "output given short", "outputs given short"))
