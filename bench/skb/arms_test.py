@@ -1,7 +1,9 @@
 """The arms of the SkillsBench runner: plan.py's sides and dollars with and without arms, the arm's
-file refused before anything else, and arm-check.sh on made-up Fewer configs.
+file refused before anything else, arm-check.sh on made-up Fewer configs, and fewer_agent.py's
+command that puts an arm's lines in Fewer's config and checks them.
     python3 bench/skb/arms_test.py      (or, in bench/skb: python3 -m unittest arms_test)"""
 
+import ast
 import json
 import os
 import shutil
@@ -134,6 +136,57 @@ class ArmCheck(unittest.TestCase):
         for arm in ["", "defer_tools = $(id)\n", "Defer = on\n"]:
             code, verdict = self.check("defer_tools = on\n", arm=arm)
             self.assertTrue(code != 0 and verdict.startswith("FAIL "), (arm, verdict))
+
+
+def agent_command(name):
+    """fewer_agent.py's command NAME (a string the module builds from literals), read from its
+    file: the module itself needs Harbor."""
+    with open(os.path.join(HERE, "fewer_agent.py"), encoding="utf-8") as f:
+        tree = ast.parse(f.read())
+    return next(ast.literal_eval(n.value) for n in tree.body if isinstance(n, ast.Assign) and [t.id for t in n.targets if isinstance(t, ast.Name)] == [name])
+
+
+class Put(unittest.TestCase):
+    """The arm's lines added after `fewer install --yes` (a made-up config as the install leaves
+    it), then their check: as fewer_agent.py runs it in the container, with /bin/sh."""
+
+    def put(self, config, home_config=True, fewer_home=False):
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp)
+        tree = os.path.join(tmp, "tree")
+        os.makedirs(tree)
+        shutil.copy(os.path.join(HERE, "arm-check.sh"), tree)
+        with open(os.path.join(tree, "arm.conf"), "w") as f:
+            f.write("\n".join(plan.arm_lines("sure")) + "\n")
+        store = os.path.join(tmp, "store" if fewer_home else "home/.fewer")
+        if home_config:
+            os.makedirs(store)
+            with open(os.path.join(store, "config"), "w") as f:
+                f.write(config)
+        env = dict(PATH="/usr/bin:/bin", HOME=os.path.join(tmp, "home"))
+        if fewer_home:
+            env.update(FEWER_HOME=store)
+        out = os.path.join(tmp, "arm-check.txt")
+        o = subprocess.run(["/bin/sh", "-c", agent_command("ARM").format(tree=tree, out=out)], env=env, capture_output=True, text=True)
+        with open(os.path.join(store, "config")) as f:
+            after = f.read()
+        with open(out) as f:
+            return o.returncode, after, f.read()
+
+    def test_the_lines_go_in_after_the_install_and_are_checked(self):
+        lines = "defer_tools = on\nshared_start = on\n"
+        # the install's config, its last line ended or not; none at all; FEWER_HOME's
+        for config, after in [("savers.on = 1\n", "savers.on = 1\n" + lines), ("savers.on = 1", "savers.on = 1\n" + lines), ("", lines)]:
+            code, got, verdict = self.put(config)
+            self.assertEqual((code, got), (0, after))
+            self.assertTrue(verdict.startswith("ok 2 lines of the arm in "), verdict)
+        code, got, verdict = self.put("", home_config=False)
+        self.assertEqual((code, got), (0, lines))
+        code, got, verdict = self.put("x = 1\n", fewer_home=True)
+        self.assertEqual((code, got), (0, "x = 1\n" + lines))
+        # a config that already sets one of the arm's keys: the check fails (so the setup does)
+        code, got, verdict = self.put("defer_tools = off\n")
+        self.assertTrue(code != 0 and verdict.startswith("FAIL defer_tools is set 2 times"), verdict)
 
 
 if __name__ == "__main__":

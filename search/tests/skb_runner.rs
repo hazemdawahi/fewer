@@ -379,6 +379,86 @@ fn with_skills_off_harbor_is_started_as_before_the_skills() {
 }
 
 #[test]
+fn an_arm_is_the_fewer_side_with_its_lines_and_a_bad_one_is_refused_first() {
+    // run.sh with SKB_ARMS (the made-up git, uv and Harbor above): an arm's side fewer+NAME starts
+    // Harbor exactly as the Fewer side does but for the job's name, with the arm's lines and their
+    // check in the tree fewer_agent.py uploads; run.txt and the record name the run's arms and the
+    // trial's arm; plain and Fewer in that run start Harbor as without arms. A bad arm, an arm not
+    // asked for or one named twice is refused before anything is removed or fetched.
+    let Some(_) = python3() else { return };
+    let base = scratch("arms");
+    let (bin, made_up, fewer_bin, work, record) = (base.join("bin"), base.join("made-up"), base.join("fewer-bin"), base.join("work"), base.join("harbor.txt"));
+    put(&bin.join("git"), MADE_UP_GIT.as_bytes(), 0o755);
+    put(&bin.join("uv"), b"#!/bin/sh\nexit 0\n", 0o755);
+    put(&made_up.join("harbor").join(".venv").join("bin").join("harbor"), MADE_UP_HARBOR.as_bytes(), 0o755);
+    put(&made_up.join("skillsbench").join("tasks").join("edit-pdf").join("instruction.md"), b"x", 0o644);
+    for name in ["fewer", "fewer-pack"] {
+        put(&fewer_bin.join(name), b"x", 0o755);
+    }
+    let path = format!("{}:{SYSTEM_PATH}", bin.display());
+    let run = |side: &str, arms: Option<&str>| -> Output {
+        let _ = fs::remove_file(&record);
+        let mut c = Command::new("/bin/bash");
+        c.arg(repo(RUN_SH)).args([side, "edit-pdf", "2"]).env_clear().env("PATH", &path).env("HOME", base.join("home")).env("WORK", &work);
+        c.env("MADE_UP", &made_up).env("RECORD", &record).env("FEWER_BIN", &fewer_bin).env("SKB_SKILLS", "off").env("ANTHROPIC_API_KEY", KEY).stdin(Stdio::null());
+        if let Some(a) = arms {
+            c.env("SKB_ARMS", a);
+        }
+        c.output().unwrap()
+    };
+    let harbor = || fs::read_to_string(&record).unwrap_or_default();
+    let w = work.display().to_string();
+    run("fewer", None);
+    let fewer = harbor();
+    assert!(fewer.contains("\n--job-name\nedit-pdf-fewer-2\n--agent\nfewer_agent:FewerClaudeCode\n"), "{fewer}");
+    run("plain", None);
+    let (plain, plain_txt) = (harbor(), fs::read_to_string(work.join("out").join("run.txt")).unwrap());
+    // plain and Fewer in a run with arms: Harbor as without; run.txt and the record say the arms
+    let o = run("plain", Some(" defer  sure "));
+    assert!(o.status.success() || !harbor().is_empty(), "{}", text(&o.stderr));
+    assert_eq!(harbor(), plain);
+    let run_txt = fs::read_to_string(work.join("out").join("run.txt")).unwrap();
+    assert!(run_txt.contains("\narms: defer sure\narm: none\nskills: off\n") && run_txt.replace("arms: defer sure\narm: none\n", "") == plain_txt, "{run_txt}");
+    let rec = fs::read_to_string(work.join("out").join("record.json")).unwrap();
+    assert!(rec.contains("\"arms\": \"defer sure\"") && rec.contains("\"arm\": \"\"") && rec.contains("\"arm_check\": null"), "{rec}");
+    run("fewer", Some("defer sure"));
+    assert_eq!(harbor(), fewer);
+    assert!(!work.join("fewer-src").join("arm.conf").exists());
+    // the arm's side
+    let o = run("fewer+sure", Some("defer sure"));
+    let said = harbor();
+    assert_eq!(said, fewer.replace("edit-pdf-fewer-2", "edit-pdf-fewer+sure-2"), "{}", text(&o.stderr));
+    assert!(said.contains(&format!("SKB_FEWER_SRC={w}/fewer-src\n")));
+    assert_eq!(fs::read_to_string(work.join("fewer-src").join("arm.conf")).unwrap(), "defer_tools = on\nshared_start = on\n");
+    assert_eq!(fs::read(work.join("fewer-src").join("arm-check.sh")).unwrap(), fs::read(repo("bench/skb/arm-check.sh")).unwrap());
+    assert!(work.join("fewer-src").join("install-fewer.sh").exists() && work.join("fewer-src").join("bin").join("fewer").exists());
+    let run_txt = fs::read_to_string(work.join("out").join("run.txt")).unwrap();
+    assert!(run_txt.contains("\nside: fewer+sure\n") && run_txt.contains("\narms: defer sure\narm: sure\narm line: defer_tools = on\narm line: shared_start = on\nskills: off\n"), "{run_txt}");
+    let rec = fs::read_to_string(work.join("out").join("record.json")).unwrap();
+    assert!(rec.contains("\"arm\": \"sure\"") && rec.contains("\"arm_lines\": [\"defer_tools = on\", \"shared_start = on\"]") && rec.contains("\"clean\": false"), "{rec}");
+    // refused before anything is removed or fetched
+    let _ = fs::remove_dir_all(&work);
+    put(&work.join("stays"), b"x", 0o644);
+    let _ = fs::remove_file(&record);
+    for (side, arms, said) in [
+        ("fewer+sure", None, "its arm is not one of SKB_ARMS (none)"),
+        ("fewer+defer", Some("sure"), "its arm is not one of SKB_ARMS (sure)"),
+        ("fewer+", Some("sure"), "side: plain, fewer or oracle"),
+        ("fewer+Sure", Some("sure"), "its arm is not one of SKB_ARMS"),
+        ("plain", Some("no-such-arm"), "no file bench/skb/arms/no-such-arm.conf"),
+        ("plain", Some("sure Sure"), "arms (SKB_ARMS): names of small letters, digits, - and _"),
+        ("plain", Some("sure;id"), "arms (SKB_ARMS): names of small letters"),
+        ("plain", Some("$(id)"), "arms (SKB_ARMS): names of small letters"),
+        ("plain", Some("*"), "arms (SKB_ARMS): names of small letters"),
+        ("plain", Some("sure defer sure"), "arms (SKB_ARMS): sure is named twice"),
+    ] {
+        let o = run(side, arms);
+        assert!(!o.status.success() && text(&o.stderr).contains(said) && names(&work) == ["stays"] && harbor().is_empty(), "{side} {arms:?}: {}", text(&o.stderr));
+    }
+    let _ = fs::remove_dir_all(&base);
+}
+
+#[test]
 fn the_warm_up_is_the_trials_start_with_a_one_line_task() {
     // run.sh SIDE TASK warmup, with the made-up git, uv and Harbor of the test above: Harbor gets
     // the trial's very arguments and environment (the same agent, model, effort, flags and
@@ -512,7 +592,17 @@ fn the_workflow_runs_by_hand_and_the_files_agree() {
     assert_eq!(on, ["  workflow_dispatch:"]);
     let head = flow.split("\npermissions:\n").next().unwrap();
     let inputs: Vec<&str> = head.lines().filter(|l| l.starts_with("      ") && !l.starts_with("       ") && l.ends_with(':')).map(str::trim).collect();
-    assert_eq!(inputs, ["step:", "effort:", "model:", "tasks:", "login:", "warmup:", "skills:"]);
+    assert_eq!(inputs, ["step:", "effort:", "model:", "tasks:", "login:", "arms:", "warmup:", "skills:"]);
+    // the arms: blank unless given, handed to the plan and the trial's run only (never the
+    // warm-up's), each arm's trial with Fewer's build; the arm's side Harbor's Fewer agent
+    assert!(flow.contains("\n      arms:\n        description: \"blank (plain and Fewer only) or arms, names of bench/skb/arms/ split by spaces") && flow.contains("\n        default: \"\"\n      warmup:\n"));
+    assert_eq!(flow.matches("SKB_ARMS").count(), 2);
+    assert_eq!(flow.matches("inputs.arms").count(), 2);
+    assert!(flow.contains("\n          SKB_LOGIN: ${{ inputs.login }}\n          SKB_ARMS: ${{ inputs.arms }}\n        run: python3 bench/skb/plan.py >>\"$GITHUB_OUTPUT\"\n"));
+    assert!(flow.contains("\n          SKB_MODEL: ${{ inputs.model }}\n          SKB_ARMS: ${{ inputs.arms }}\n          SKB_SKILLS: ${{ inputs.skills }}\n        run: bash bench/skb/run.sh \"$SKB_SIDE\" \"$SKB_TASK\" \"$SKB_RUN\"\n"));
+    assert!(flow.contains("\n      - uses: actions/download-artifact@v4\n        if: startsWith(matrix.side, 'fewer')\n"));
+    assert!(run_sh.contains("\nfewer+*) args+=(--agent fewer_agent:FewerClaudeCode) ;;\n") && run_sh.contains("${arms:+arms=\"$arms\"} ${arm:+arm=\"$arm\"}"));
+    assert!(agent.contains("sh {tree}/arm-check.sh {tree}/arm.conf {out}") && agent.find("install-fewer.sh {TREE}") < agent.find("command=ARM.format(tree=TREE, out=out)"));
     // the warm-up: off unless said (it warms plain's start in one working folder only, so on it
     // leaves the start's cost on plain's side alone: bench/README.md), its switch the warm-up
     // job's condition only

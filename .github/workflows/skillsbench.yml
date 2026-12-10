@@ -12,9 +12,13 @@ name: skillsbench
 # off: none, as the first look of 2026-12-10 ran). With warmup=on (off unless asked), one warm-up
 # a side before the trials (one request in the first trial's task, in no pair, its dollars
 # apart): it warms Fewer's start for every task but plain's only for the tasks in that task's
-# working folder (bench/README.md), so it is off by default. It runs only by hand:
+# working folder (bench/README.md), so it is off by default. With arms (blank unless given: names
+# of bench/skb/arms/, split by spaces), each task and run also gets one trial a side fewer+NAME, the
+# Fewer side with the arm's lines in its config, checked before Claude Code starts; the plan's log
+# says the trials and dollars by side. It runs only by hand:
 # gh workflow run skillsbench -f step=oracle
 # gh workflow run skillsbench -f step=ten [-f effort=low] [-f model=claude-sonnet-5] [-f login=key] [-f warmup=off] [-f skills=on]
+# gh workflow run skillsbench -f step=ten3 -f arms=sure
 on:
   workflow_dispatch:
     inputs:
@@ -48,6 +52,9 @@ on:
           - key
           - token
         default: key
+      arms:
+        description: "blank (plain and Fewer only) or arms, names of bench/skb/arms/ split by spaces: each one more side, Fewer with that file's lines in its config (each trial about $0.44 at low effort)"
+        default: ""
       warmup:
         description: "off (none, as the runs of 2026-12-10) or on (one request a side before the trials in the first trial's task, in no pair: it warms Fewer's start for every task, plain's only for the tasks in that task's working folder)"
         type: choice
@@ -80,6 +87,7 @@ jobs:
           SKB_MODEL: ${{ inputs.model }}
           SKB_TASKS: ${{ inputs.tasks }}
           SKB_LOGIN: ${{ inputs.login }}
+          SKB_ARMS: ${{ inputs.arms }}
         run: python3 bench/skb/plan.py >>"$GITHUB_OUTPUT"
       - name: Build Fewer (Linux, static, as the release builds it)
         if: inputs.step != 'oracle'
@@ -152,7 +160,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
-        if: matrix.side == 'fewer'
+        if: startsWith(matrix.side, 'fewer')
         with:
           name: fewer-bin
           path: ${{ runner.temp }}/fewer-bin
@@ -173,6 +181,7 @@ jobs:
           SKB_STEP: ${{ inputs.step }}
           SKB_EFFORT: ${{ inputs.effort }}
           SKB_MODEL: ${{ inputs.model }}
+          SKB_ARMS: ${{ inputs.arms }}
           SKB_SKILLS: ${{ inputs.skills }}
         run: bash bench/skb/run.sh "$SKB_SIDE" "$SKB_TASK" "$SKB_RUN"
       - name: The results without the login

@@ -15,7 +15,14 @@ off, as run.sh gives it: the names Harbor was given, how many of them the main c
 list names, the calls of the Skill tool and of `fewer skill`, the Fewer side's skills check); and
 whether the trial ran clean, and if not, why (`why`). A warm-up's record (run=warmup, run.sh)
 keeps the values given and the numbers only, nothing the container wrote: it is uploaded with no
-clean step. Python 3.9 and the standard library only."""
+clean step. In a run with arms (run.sh gives `arms=NAMES`, and `arm=NAME` on an arm's side
+fewer+NAME), and only then, every record also holds `arm` (its name, or empty), `arm_lines` (the
+arm's file's lines), `arm_check` (the check's verdict, agent/arm-check.txt: an arm's trial is clean
+only when it starts with "ok") and the sizes stats.py compares: request 1's cache write
+(`start_write`), the ToolSearch calls and the tools they loaded (`toolsearch_calls`,
+`toolsearch_loaded`), the notes of the plugin's log that say the API refused a request
+(`api_refused`) and the final message's output tokens (`final_output`). Without arms the record is
+what it was before arms, byte for byte. Python 3.9 and the standard library only."""
 
 import datetime
 import json
@@ -36,6 +43,12 @@ SCORED_ENDS = ("NonZeroAgentExitCodeError", "AgentTimeoutError", "ContextWindowE
 VERIFIER_ERRORS = ("VerifierTimeoutError", "RewardFileNotFoundError", "RewardFileEmptyError", "VerifierOutputParseError", "AddTestsDirError", "DownloadVerifierDirError")
 # a Bash call of Fewer's skill command (the command's start)
 FEWER_SKILL = re.compile(r"fewer\s+skill(\s|$)")
+# the arms' files (run.sh copies the arm's into the Fewer side's tree from here) and an arm's name
+ARMS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "arms")
+ARM_NAME = re.compile(r"[a-z0-9_-]+")
+# a note of the plugin's log (plugin-log.json) that says the API refused a request (a routine
+# note says `refused: false`, and is not one)
+REFUSED = "the API refused"
 
 
 def read_json(path):
@@ -213,6 +226,65 @@ def skill_use(agent):
     return listed or [], kinds.count("skill"), kinds.count("fewer")
 
 
+def fewer_side(side):
+    """Whether SIDE is a Fewer side: fewer, or an arm's (fewer+NAME: Fewer with the arm's lines)."""
+    return side == "fewer" or str(side or "").startswith("fewer+")
+
+
+def arm_file(name):
+    """The lines of the arm NAME's file in this checkout (bench/skb/arms/NAME.conf, the file run.sh
+    put in the trial's tree); [] for no arm, a bad name or no file."""
+    if not ARM_NAME.fullmatch(name or ""):
+        return []
+    try:
+        with open(os.path.join(ARMS, name + ".conf"), encoding="ascii") as f:
+            return [line for line in f.read().split("\n") if line]
+    except (OSError, ValueError):
+        return []
+
+
+def sizes(agent):
+    """From the same files as the tokens: the ToolSearch calls (each once, by its id) and the tools
+    their results loaded (their `tool_reference` entries' `tool_name`, by name); the output tokens
+    of the main chat's final message (the transcript's last message's last usage, a helper's
+    never); and the notes of the plugin's log (agent/fewer/plugin-log.json) that say the API refused
+    a request (None without the log)."""
+    root = os.path.join(agent, "sessions", "projects")
+    chats = sorted(os.path.join(folder, n) for folder, _, names in os.walk(root) for n in names if n.endswith(".jsonl"))
+    told = os.path.join(agent, "claude-code.txt")
+    # (the final message: the transcript's, else the main chat's file's when the transcript has none)
+    calls, loaded, final = set(), set(), dict()
+    for path in [told] + chats:
+        main = path == told or "subagents" not in os.path.dirname(path).split(os.sep)
+        for e in events(path):
+            m = e.get("message")
+            if not isinstance(m, dict):
+                continue
+            if main and e.get("type") == "assistant" and not e.get("parent_tool_use_id") and isinstance(m.get("usage"), dict):
+                final[path == told] = m["usage"].get("output_tokens")
+            for b in m.get("content") if isinstance(m.get("content"), list) else []:
+                if not isinstance(b, dict):
+                    continue
+                if b.get("type") == "tool_use" and b.get("name") == "ToolSearch":
+                    calls.add(b.get("id") or "%s %d" % (path, len(calls)))
+                elif b.get("type") == "tool_result" and b.get("tool_use_id") in calls and isinstance(b.get("content"), list):
+                    loaded.update(str(x.get("tool_name")) for x in b["content"] if isinstance(x, dict) and x.get("type") == "tool_reference" and x.get("tool_name"))
+    log = read_json(os.path.join(agent, "fewer", "plugin-log.json"))
+    refused = sum(1 for n in log if isinstance(n, dict) and REFUSED in str(n.get("what"))) if isinstance(log, list) else None
+    final = final.get(True, final.get(False))
+    return dict(toolsearch_calls=len(calls), toolsearch_loaded=sorted(loaded), final_output=final if isinstance(final, int) and not isinstance(final, bool) else None, api_refused=refused)
+
+
+def arm_fields(rec, agent, start):
+    """A run with arms only: the record's arm, its lines, its check's verdict (an arm's side only)
+    and the sizes (AGENT None: the trial's folder not found, no sizes)."""
+    arm = rec.get("arm") or ""
+    rec.update(arm=arm, arm_lines=arm_file(arm), arm_check=first_line(os.path.join(agent, "arm-check.txt")) if arm and agent else None)
+    if agent:
+        write = start.get(USAGE["cache_write"]) if start else None
+        rec.update(sizes(agent), start_write=write if isinstance(write, int) else None)
+
+
 def trials(jobs):
     """The trials' results where Harbor writes them, JOBS/<job>/<trial>/result.json, and nowhere
     deeper: the container writes below a trial's folder (agent/, verifier/), and a file it leaves
@@ -231,6 +303,8 @@ def record(jobs, given):
     rec = dict(given)
     found = trials(jobs)
     if len(found) != 1:
+        if "arms" in rec:
+            arm_fields(rec, None, None)
         rec.update(clean=False, why="the harness left %d trial results, not one" % len(found))
         return rec
     folder, r = found[0]
@@ -290,14 +364,21 @@ def record(jobs, given):
         fewer_version=first_line(version_file),
         fewer_plugin_log=os.path.isfile(os.path.join(agent, "fewer", "plugin-log.json")),
     )
+    if "arms" in rec:
+        arm_fields(rec, agent, start)
     side = rec.get("side")
+    arm_side = str(side or "").startswith("fewer+")
     skills_on = rec.get("skills") == "on"
     # (a trial that ended in one of Harbor's scored ends, with a score, is clean: `ended` names
     # it, and without Claude Code's dollar total only the cost row lacks it; with the tasks'
     # skills, a trial is clean only with them: given, checked on the Fewer side, and every one of
     # them listed, on both sides: a side that lacked one of the task's skills is never counted)
     unlisted = [n for n in given if n not in listed]
-    if exc and (not scored_end or score is None):
+    # (an arm's trial counts only with its check's good verdict: without it, it is a trial that did
+    # not run, never one of the arm or of Fewer)
+    if arm_side and (rec.get("arm") != side[len("fewer+"):] or not str(rec.get("arm_check") or "").startswith("ok ")):
+        why = ("the arm check failed: %s" % rec["arm_check"]) if rec.get("arm_check") else "the arm check did not run (side %s, arm %r)" % (side, rec.get("arm"))
+    elif exc and (not scored_end or score is None):
         why = ended
     elif score is None:
         why = "no score from the task's tests"
@@ -305,13 +386,13 @@ def record(jobs, given):
         why = None
     elif skills_on and not given:
         why = "skills on, but the harness was given none"
-    elif skills_on and side == "fewer" and not (rec["skills_check"] or "").startswith("ok "):
+    elif skills_on and fewer_side(side) and not (rec["skills_check"] or "").startswith("ok "):
         why = ("the skills check failed: %s" % rec["skills_check"]) if rec["skills_check"] else "the skills check did not run"
     elif skills_on and unlisted:
         why = "the task's skills not listed" if len(unlisted) == len(given) else "the task's skills not all listed (not listed: %s)" % " ".join(unlisted)
     elif rec["dollars"] is None and not exc:
         why = "no dollar total from Claude Code"
-    elif side == "fewer" and not fewer:
+    elif fewer_side(side) and not fewer:
         why = "Fewer was not installed"
     elif side == "plain" and fewer:
         why = "Fewer was installed on the plain side"

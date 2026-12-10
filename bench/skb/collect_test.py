@@ -38,7 +38,7 @@ class Collect(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(self.base)
 
-    def trial(self, exception=None, reward=1.0, fewer=True, result=True, graded=False, total=True, side="fewer", skills=None, given=(), listed=None, check=None):
+    def trial(self, exception=None, reward=1.0, fewer=True, result=True, graded=False, total=True, side="fewer", skills=None, given=(), listed=None, check=None, more=None, extra=None):
         trial = os.path.join(self.base, "jobs", "t-fewer-1", "t__abc1234")
         agent = os.path.join(trial, "agent")
         r = dict(task_name="t", trial_name="t__abc1234", started_at="2026-12-09T10:00:00Z", finished_at="2026-12-09T10:05:30.5Z",
@@ -88,10 +88,63 @@ class Collect(unittest.TestCase):
                 f.write(lines(dict(type="assistant", message=dict(id="msg_t1", content=[dict(type="tool_use", id="tu_1", name="Skill", input=dict(skill="pdf"))]))))
         if check is not None:
             put(os.path.join(agent, "skills-check.txt"), check + "\n")
+        # (more files under agent/, by their path there; more values given)
+        for rel, content in (extra or dict()).items():
+            put(os.path.join(agent, rel), content)
         given = dict(side=side, task="t", run="1")
         if skills:
             given.update(skills=skills)
+        given.update(more or dict())
         return collect.record(os.path.join(self.base, "jobs"), given)
+
+    def test_a_run_with_arms(self):
+        new = set(["arm", "arm_lines", "arm_check", "start_write", "toolsearch_calls", "toolsearch_loaded", "api_refused", "final_output"])
+        # no arms given: none of the arms' fields, the record as before arms
+        self.assertFalse(new & set(self.trial()))
+        # the plugin's log: a routine note (refused: false) and one refusal; a chat that calls
+        # ToolSearch twice (Agent loaded, then Agent and Workflow), and a tool_result of another call
+        log = json.dumps([dict(at=1, what="elephant memory: Claude Code's requests are seen (on: true, guarded: true, refused: false)"),
+                          dict(at=2, what="the start: the API refused the compact tool descriptions (400), none sent compact again this session: x")])
+        ref = lambda *names: [dict(type="tool_reference", tool_name=n) for n in names]  # noqa: E731
+        chat = lines(dict(type="assistant", message=dict(id="msg_s1", content=[dict(type="tool_use", id="ts_1", name="ToolSearch", input=dict(query="select:Agent"))])),
+                     dict(type="user", message=dict(content=[dict(type="tool_result", tool_use_id="ts_1", content=ref("Agent"))])),
+                     dict(type="assistant", message=dict(id="msg_s2", content=[dict(type="tool_use", id="ts_2", name="ToolSearch", input=dict(query="agent"))])),
+                     dict(type="user", message=dict(content=[dict(type="tool_result", tool_use_id="ts_2", content=ref("Agent", "Workflow"))])),
+                     dict(type="user", message=dict(content=[dict(type="tool_result", tool_use_id="tu_9", content=ref("Read"))])))
+        files = {"fewer/plugin-log.json": log, "sessions/projects/-app/t.jsonl": chat, "arm-check.txt": "ok 2 lines of the arm in /h/.fewer/config, each once\n"}
+        arms = dict(arms="defer sure", arm="sure")
+        r = self.trial(side="fewer+sure", more=arms, extra=files)
+        self.assertEqual((r["clean"], r["why"], r["arm"], r["arms"], r["arm_lines"]), (True, None, "sure", "defer sure", ["defer_tools = on", "shared_start = on"]))
+        self.assertTrue(r["arm_check"].startswith("ok 2 lines"))
+        # the sizes: msg_1's cache write; two ToolSearch calls, the tools they loaded; one refusal;
+        # the final message (the transcript's last, msg_2) 50 output tokens
+        self.assertEqual((r["start_write"], r["toolsearch_calls"], r["toolsearch_loaded"], r["api_refused"], r["final_output"]), (200, 2, ["Agent", "Workflow"], 1, 50))
+        json.dumps(r)
+        # the check failed, or did not run, or names another arm: never clean
+        files["arm-check.txt"] = "FAIL the line \"shared_start = on\" is in /h/.fewer/config 0 times, not once\n"
+        r = self.trial(side="fewer+sure", more=arms, extra=files)
+        self.assertEqual((r["clean"], r["why"]), (False, "the arm check failed: FAIL the line \"shared_start = on\" is in /h/.fewer/config 0 times, not once"))
+        os.remove(os.path.join(self.base, "jobs", "t-fewer-1", "t__abc1234", "agent", "arm-check.txt"))
+        del files["arm-check.txt"]
+        r = self.trial(side="fewer+sure", more=arms, extra=files)
+        self.assertEqual((r["clean"], r["arm_check"]), (False, None))
+        self.assertTrue(r["why"].startswith("the arm check did not run"))
+        files["arm-check.txt"] = "ok 1 lines\n"
+        r = self.trial(side="fewer+defer", more=arms, extra=files)
+        self.assertEqual(r["clean"], False)
+        # an arm's side without arms given (no check in its record): not clean
+        r = self.trial(side="fewer+sure", extra=files)
+        self.assertEqual((r["clean"], "arm_check" in r), (False, False))
+        # plain and Fewer in a run with arms: no arm, no lines, no check; the sizes (plain: no log)
+        shutil.rmtree(os.path.join(self.base, "jobs"))
+        r = self.trial(side="plain", fewer=False, more=dict(arms="defer sure"), extra={"sessions/projects/-app/t.jsonl": chat})
+        self.assertEqual((r["clean"], r["arm"], r["arm_lines"], r["arm_check"], r["api_refused"], r["toolsearch_calls"]), (True, "", [], None, None, 2))
+        r = self.trial(side="fewer", more=dict(arms="defer sure"))
+        self.assertEqual((r["clean"], r["arm"], r["arm_check"]), (True, "", None))
+        # no trial found: the arms' fields still said
+        shutil.rmtree(os.path.join(self.base, "jobs"))
+        r = collect.record(os.path.join(self.base, "jobs"), dict(side="fewer+sure", task="t", run="1", **arms))
+        self.assertEqual((r["clean"], r["arm"], r["arm_check"], r["arm_lines"]), (False, "sure", None, ["defer_tools = on", "shared_start = on"]))
 
     def test_a_clean_trial(self):
         r = self.trial()
