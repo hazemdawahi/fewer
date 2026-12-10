@@ -19,7 +19,13 @@
 # by name; off: none, the run as it was before 2026-12-10; on unless given; the oracle gets none,
 # as Harbor gives skills to an agent only), FEWER_BIN (the Fewer side: a folder with Fewer's two programs,
 # Linux's: they run in the container) and the login (plain and fewer): ANTHROPIC_API_KEY or
-# CLAUDE_CODE_OAUTH_TOKEN, as Harbor takes them (with both, the key).
+# CLAUDE_CODE_OAUTH_TOKEN, as Harbor takes them (with both, the key). SKB_ARMS (blank unless given:
+# the run's arms, names split by spaces, each a file bench/skb/arms/NAME.conf, plan.py): then SIDE
+# may be fewer+NAME, an arm of SKB_ARMS (the Fewer side with the arm's lines put in Fewer's config
+# after its install and checked before Claude Code starts: fewer_agent.py, arm-check.sh), run.txt
+# names the run's arms and the trial's arm with its lines, and every record of the run says them
+# (collect.py); a bad name, a name with no file or a bad line is refused before anything is
+# removed or fetched. With SKB_ARMS blank, everything is as before arms.
 # Needs Docker, uv, git, python3. Both sides: Claude Code 2.1.332, the same model, effort and flags.
 # The harness and the tasks are fetched at pinned commits; the tasks are never kept in this
 # repository. Results in $WORK/out: what was run (run.txt), the end of the harness's log
@@ -34,7 +40,23 @@ effort=${SKB_EFFORT:-low}
 step=${SKB_STEP:-pass}
 skills=${SKB_SKILLS:-on}
 here=$(cd "$(dirname "$0")" && pwd)
-case "$side" in plain | fewer | oracle) ;; *) echo "side: plain, fewer or oracle" >&2; exit 2 ;; esac
+arms=${SKB_ARMS:-}
+arm=
+case "$side" in plain | fewer | oracle) ;; fewer+?*) arm=${side#fewer+} ;; *) echo "side: plain, fewer or oracle (or fewer+NAME, an arm of SKB_ARMS)" >&2; exit 2 ;; esac
+# the arms: names of small letters, digits, - and _ split by spaces (so nothing below reads a
+# pattern), each with its file of good lines (plan.py's own check), none twice; an arm's side one
+# of them
+case "$arms" in *[!a-z0-9_\ -]*) echo "arms (SKB_ARMS): names of small letters, digits, - and _, split by spaces" >&2; exit 2 ;; esac
+said=
+for name in $arms; do
+  case " $said " in *" $name "*) echo "arms (SKB_ARMS): $name is named twice" >&2; exit 2 ;; esac
+  python3 "$here/plan.py" arm "$name" >/dev/null || { python3 "$here/plan.py" arm "$name" >&2 || true; exit 2; }
+  said="${said:+$said }$name"
+done
+arms=$said
+if [ -n "$arm" ]; then
+  case " $arms " in *" $arm "*) ;; *) echo "side $side: its arm is not one of SKB_ARMS (${arms:-none})" >&2; exit 2 ;; esac
+fi
 case "$task" in "" | \#*) echo "task: one of the 87 names in bench/skb/tasks.txt" >&2; exit 2 ;; esac
 grep -qxF -- "$task" "$here/tasks.txt" || { echo "task: one of the 87 names in bench/skb/tasks.txt" >&2; exit 2; }
 case "$run" in [1-9] | warmup) ;; *) echo "run: 1 to 9, or warmup" >&2; exit 2 ;; esac
@@ -52,7 +74,7 @@ work=${WORK:-${RUNNER_TEMP:-/tmp}/skb}
 harbor_commit=5e117052dfa4a6262c93fc5d5655473b0ce38969
 tasks_commit=14f3396760786d4ec9ea28e7b865f2ce4d199fdf
 claude_code=2.1.332
-if [ "$side" = fewer ]; then
+if [ "$side" = fewer ] || [ -n "$arm" ]; then
   : "${FEWER_BIN:?the folder that holds fewer and fewer-pack, built for Linux}"
   [ -f "$FEWER_BIN/fewer" ] && [ -f "$FEWER_BIN/fewer-pack" ] || { echo "FEWER_BIN: no fewer and fewer-pack in $FEWER_BIN" >&2; exit 2; }
 fi
@@ -74,6 +96,11 @@ rm -rf "$work" && mkdir -p "$work/out" && cd "$work"
 commit=$(git -C "$here" rev-parse HEAD 2>/dev/null || echo unknown)
 printf 'task: %s\nside: %s\nrun: %s\nstep: %s\nmodel: %s\neffort: %s\nClaude Code: %s\nharness: %s\ntasks: %s\nthis repository: %s\n' \
   "$task" "$side" "$run" "$step" "$model" "$effort" "$claude_code" "$harbor_commit" "$tasks_commit" "$commit" >out/run.txt
+if [ -n "$arms" ]; then
+  echo "arms: $arms" >>out/run.txt
+  echo "arm: ${arm:-none}" >>out/run.txt
+  [ -z "$arm" ] || python3 "$here/plan.py" arm "$arm" | sed 's/^/arm line: /' >>out/run.txt
+fi
 
 # a repository at one commit, never a branch that moves
 fetch() {
@@ -104,12 +131,17 @@ fi
 
 # the Fewer side's tree, as fewer_agent.py uploads it: Fewer's programs, its marketplace file and
 # plugin from this checkout, and the script that installs them
-if [ "$side" = fewer ]; then
+if [ "$side" = fewer ] || [ -n "$arm" ]; then
   mkdir -p fewer-src/bin
   cp "$FEWER_BIN/fewer" "$FEWER_BIN/fewer-pack" fewer-src/bin/
   cp -R "$here/../../.claude-plugin" "$here/../../plugin" fewer-src/
   cp "$here/install-fewer.sh" fewer-src/
   cp "$here/skills-check.sh" fewer-src/
+fi
+# (an arm's side: its lines as plan.py read and checked them, one a line, and their check)
+if [ -n "$arm" ]; then
+  python3 "$here/plan.py" arm "$arm" >fewer-src/arm.conf
+  cp "$here/arm-check.sh" fewer-src/
 fi
 
 # the warm-up: a copy of the task with one line for its instruction (Claude Code reads it on its
@@ -129,6 +161,7 @@ case "$side" in
 oracle) args+=(--agent oracle) ;;
 plain) args+=(--agent claude-code) ;;
 fewer) args+=(--agent fewer_agent:FewerClaudeCode) ;;
+fewer+*) args+=(--agent fewer_agent:FewerClaudeCode) ;;
 esac
 [ "$side" = oracle ] || args+=(--model "anthropic/$model" --effort "$effort" --ak "version=$claude_code")
 for name in $given; do args+=(--skill "$work/skillsbench/tasks/$task/environment/skills/$name"); done
@@ -139,6 +172,6 @@ PYTHONPATH="$here" SKB_FEWER_SRC="$work/fewer-src" "$work/harbor/.venv/bin/harbo
 # (what the harness wrote is kept when it stopped early too)
 cp -R "$work/jobs" "$work/out/" 2>/dev/null || true
 python3 "$here/collect.py" "$work/out/jobs" task="$task" side="$side" run="$run" step="$step" skills="$skills" model="$model" effort="$effort" \
-  claude_code="$claude_code" harness="$harbor_commit" tasks="$tasks_commit" commit="$commit" ${login:+login="$login"} >"$work/out/record.json" || status=$?
+  claude_code="$claude_code" harness="$harbor_commit" tasks="$tasks_commit" commit="$commit" ${login:+login="$login"} ${arms:+arms="$arms"} ${arm:+arm="$arm"} >"$work/out/record.json" || status=$?
 cat "$work/out/record.json"
 exit "$status"
