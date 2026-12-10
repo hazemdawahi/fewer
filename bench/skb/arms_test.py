@@ -142,10 +142,10 @@ class Plan(unittest.TestCase):
         # its lines, and the run of both
         with open(os.path.join(HERE, "..", "README.md"), encoding="utf-8") as f:
             readme = " ".join(f.read().split())
-        told = readme[readme.index("- **Arms** (none unless asked)"):readme.index("- **What it costs**")]
+        told = readme[readme.index("- **Arms** (none unless asked)"):readme.index("## Our runs")]
         self.assertEqual(sorted(set(re.findall(r"`([a-z0-9_-]+\.conf)`", told))), ["defer-nolist.conf", "defer.conf"])
         for said in ["`defer.conf` is the one line `defer_tools = on`", "`defer-nolist.conf` is that line and `defer_list = off`",
-                     "The plugin reads both arms' keys, `defer_tools` and `defer_list`", "40 trials, about $17.60: `gh workflow run skillsbench -f step=ten -f effort=low -f arms='defer defer-nolist'`"]:
+                     "The plugin reads both arms' keys, `defer_tools` and `defer_list`", "40 trials: `gh workflow run skillsbench -f step=ten -f effort=low -f arms='defer defer-nolist'`"]:
             self.assertIn(said, told)
         self.assertNotIn("shared_start", readme)
 

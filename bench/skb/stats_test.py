@@ -321,15 +321,13 @@ class OwnRuns(unittest.TestCase):
             readme = f.read()
         flat = lambda a, b: " ".join(readme[readme.index(a):readme.index(b)].split())  # noqa: E731
         told = flat("- **The report** (`stats.py`", "The tests are written out and checked")
-        for said in ["**Fewer's own runs**: with a paid key `fewer look`, `fewer web`, `fewer helper` and `fewer workflow` each start a Claude Code of their own, whose cost is in no total of the trial's own Claude Code",
-                     "collect.py adds every such run that wrote its line, from that line (the store's helpers.jsonl; `fewer_runs` in the record), to the trial's dollars",
-                     "Not every run writes a line: one that ended without a result (stopped at its 300 seconds, by the Bash tool's time limit, or a helper that gave none) writes none",
-                     "what such a run spent is in no number", "its record says how many more (`no_line`) and that line of the report names the trial; it stays in its pair",
-                     "Under the totals a line a side says how many such runs, in how many trials, their dollars, and that the numbers above count them"]:
+        for said in ["**Fewer's own runs**: with an API key `fewer look`, `fewer web`, `fewer helper` and `fewer workflow` each start a Claude Code of their own, which is in no total of the trial's own Claude Code",
+                     "collect.py adds every such run that wrote its line, from that line (the store's helpers.jsonl; `fewer_runs` in the record), to the trial's tokens and requests",
+                     "Under the totals a line a side says how many such runs, in how many trials, and that the numbers above count them"]:
             self.assertIn(said, told)
         choose = flat("`login` (`key`", "One trial a job.")
-        for said in ["With `key`, Fewer's own commands can start a Claude Code of their own on the Fewer side", "and their cost is counted in that trial's dollars, tokens and requests",
-                     "With `token`, Claude Code 2.1.332 keeps the login from the commands it runs: such a run cannot log in, spends nothing and is not counted"]:
+        for said in ["With `key`, Fewer's own commands can start a Claude Code of their own on the Fewer side", "and they are counted in that trial's tokens and requests",
+                     "With `token`, Claude Code 2.1.332 keeps the login from the commands it runs: such a run cannot log in and is not counted"]:
             self.assertIn(said, choose)
 
     def test_under_an_arms_totals(self):

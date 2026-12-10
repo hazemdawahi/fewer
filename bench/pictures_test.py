@@ -516,6 +516,28 @@ class Pictures(unittest.TestCase):
         self.assertIn(head + "\n".join([first] + rows) + "\n\n<!--/n-->", self.read("README.md"))
         self.assertNotIn("busy = fresh", self.read("README.md"))
 
+    def test_the_rounds_table(self):
+        # the main rounds' table (n:rounds): one row a round, the tokens of the jobs added with and without Fewer,
+        # the percent, the answers right (round b's T1 with Fewer is wrong), then the line over all the runs
+        folder(self.res, "main-windows-2", ROUNDS["a"])
+        self.readme(README + "<!--n:rounds-->x<!--/n-->\n")
+        code, said = run(self.res, self.work)
+        self.assertEqual(code, 0, said)
+        head = "| Round | Claude Code alone | With Fewer | Fewer tokens | Answers right |\n|---|---|---|---|---|\n"
+        rows = ["| a | 1,500 | 350 | 77% | 2 of 2 both ways |",
+                "| b | 2,500 | 650 | 74% | 2 of 2 alone, 1 of 2 with Fewer |",
+                "| Windows, round 2 | 1,500 | 350 | 77% | 2 of 2 both ways |"]
+        line = "All rounds: 12 runs, 6 of 6 answers right alone, 5 of 6 with Fewer."
+        self.assertIn("<!--n:rounds-->\n\n" + head + "\n".join(rows) + "\n\n" + line + "\n\n<!--/n-->", self.read("README.md"))
+        # --check: green as written, red once a number in the block is changed by hand
+        self.assertEqual(run(self.res, self.work, "--check")[0], 0)
+        self.readme(self.read("README.md").replace("| 2,500 |", "| 2,600 |"))
+        code, said = run(self.res, self.work, "--check")
+        self.assertEqual(code, 1)
+        self.assertIn("differs from the results: README.md", said)
+        self.readme(self.read("README.md").replace("| 2,600 |", "| 2,500 |").replace("5 of 6 with Fewer", "6 of 6 with Fewer"))
+        self.assertEqual(run(self.res, self.work, "--check")[0], 1)
+
     def test_a_job_from_folders_of_its_own(self):
         # (m) M2 measured again in folders of its own, the helpers' folders holding none: each job from its own
         # rounds, the output says which; the website's helper jobs still measured, from each job's rounds
@@ -816,7 +838,7 @@ class TheRealReadme(unittest.TestCase):
         # a key's page: the one piece, in the sentence that names the model, and nothing else changed
         key, refused = pictures.login_words(text, "key", [])
         self.assertEqual(refused, [])
-        self.assertIn("with <!--n:model-name-->Opus 5.5<!--/n-->." + KEY_PIECE + " We checked each answer.", key)
+        self.assertIn("with <!--n:model-name-->Opus 5.5<!--/n-->." + KEY_PIECE + " <!--n:main-right-->", key)
         self.assertEqual(key.replace(KEY_PIECE, ""), text)
     def test_the_before_and_after_picture_and_the_race_show_the_same_two_runs(self):
         # (the picture's two runs as pictures.py draws them from the committed results, and the race's when it is

@@ -62,28 +62,27 @@ chats when one grows long; `--no-plugin` skips it).
 
 ## Benchmark
 
-The number in the first line is a total of tokens over the <!--n:tasks-count-->9<!--/n--> jobs, so a job that reads more counts for more. The jobs: find why tests fail, count the errors in a log, add up a CSV file, explain a commit, two web lookups, fix a bug, read 13 files, and review 20 files in one long chat.
+The benchmark is <!--n:tasks-count-->9<!--/n--> everyday jobs on a made-up project, fixed in the script. Each one runs with Claude Code alone and with Fewer, on GitHub's clean Linux and Windows machines. Every answer is checked automatically against facts written in the script beforehand.
+<!--n:rounds-->
 
-Each job ran <!--n:runs-each-->12<!--/n--> times with and without Fewer, on GitHub's clean Linux and Windows machines, in Claude Code <!--n:claude-code-version-->2.1.332<!--/n--> with <!--n:model-name-->Opus 5.5<!--/n-->. We checked each answer. <!--n:main-right-->Every answer was right both ways<!--/n-->.
+| Round | Claude Code alone | With Fewer | Fewer tokens | Answers right |
+|---|---|---|---|---|
+| Linux, round 1 | 1,828,490 | 148,146 | 92% | 27 of 27 both ways |
+| Linux, round 2 | 1,371,792 | 148,124 | 89% | 27 of 27 both ways |
+| Windows, round 1 | 3,613,318 | 223,779 | 94% | 27 of 27 both ways |
+| Windows, round 2 | 3,761,073 | 224,008 | 94% | 27 of 27 both ways |
 
-**Check it:** [round 1](https://github.com/hazemdawahi/fewer/actions/runs/48390968201) · [round 2](https://github.com/hazemdawahi/fewer/actions/runs/48390974180) · [raw results](bench/results) · [rerun it yourself](bench/README.md)
+All rounds: 216 runs, 108 of 108 answers right alone, 108 of 108 with Fewer.
+
+<!--/n-->
+The <!--n:rounds-tokens-->89–94%<!--/n--> in the first line is the "Fewer tokens" column: tokens added over all the jobs, so a job that reads more counts for more. The jobs: find why tests fail, count the errors in a log, add up a CSV file, explain a commit, two web lookups, fix a bug, read 13 files, and review 20 files in one long chat.
+
+Each job ran <!--n:runs-each-->12<!--/n--> times with and without Fewer, in Claude Code <!--n:claude-code-version-->2.1.332<!--/n--> with <!--n:model-name-->Opus 5.5<!--/n-->. <!--n:main-right-->Every answer was right both ways<!--/n-->.
+
+**Check it:** run it yourself with one command, `python3 bench/bench.py run ~/fewer-bench` · the runs on GitHub, each on Linux and Windows: [round 1](https://github.com/hazemdawahi/fewer/actions/runs/48390968201) · [round 2](https://github.com/hazemdawahi/fewer/actions/runs/48390974180) · [raw results](bench/results) · [how it is measured](bench/README.md)
 
 <details>
-<summary>More: the tokens, one job before and after, Sonnet, and the plugin</summary>
-
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/benchmark-dark.svg">
-    <img src="assets/benchmark-light.svg" alt="Tokens used on the same tasks. Code tasks: Fewer 141,476 tokens against 1,545,108 alone (each round 88–94% fewer); web tasks: Fewer 34,259 against 378,099 (each round 89–93% fewer)." width="880">
-  </picture>
-</p>
-
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/before-after-dark.svg">
-    <img src="assets/before-after-light.svg" alt="One job, before and after: review 20 files one by one (a long chat). Claude Code alone: 1,116,089 tokens, 24.1 s, 39 tool calls; With Fewer: 15,948 tokens, 5.1 s, 0 tool calls. Same answer under both." width="880">
-  </picture>
-</p>
+<summary>More: Sonnet, and the plugin</summary>
 
 Fewer with its plugin, installed as you install it, used the same tokens within <!--n:plugin-within-->1%<!--/n-->, with <!--n:plugin-right-->every answer right<!--/n-->.
 

@@ -14,7 +14,7 @@ a folder's name. The Fewer commits a group's folders name are said in the output
 pictures' small line names Fewer's version where every folder names the same one). A folder that holds
 another tool's setup (bench.OTHERS) is the tools' batch: its runs are drawn in the tools' picture only.
 A folder of runs made as the VS Code extension makes them (setup.json: sdk) is in no picture: it gives
-the README's VS Code table only (VSCODE, n:vscode). A folder with no claude runs is a control: it gives
+the README's VS Code table only (VSCODE, n:vscode). The main rounds' table is n:rounds (rounds_table). A folder with no claude runs is a control: it gives
 the controls' README numbers only (CONTROLS). A
 folder with a run that ended in an error is left out of every number, and the output says why.
 SlopCodeBench is not bench.py's format: bench/scb/count.py's summaries of its runs sit beside the
@@ -854,7 +854,7 @@ MAIN_STYLE = ("main",)
 
 # every number README.md may mark; one the results do not give is left as it is
 NUMBER_NAMES = ("t9-tokens", "t9-sessions", "tasks-count", "runs-each", "rounds-tokens", "dollars-less", "main-right", "t6-tokens", "t1-tokens",
-                "claude-code-version", "model-name", "plugin-within", "plugin-right", "models-dollars", "tools-runs") + tuple(
+                "claude-code-version", "model-name", "rounds", "plugin-within", "plugin-right", "models-dollars", "tools-runs") + tuple(
     "%s-%s" % (m, k) for m in ("opus", "sonnet", "haiku", "fable") for k in ("tokens", "right", "rounds")) + tuple(
     "%s-%s" % (c["name"], k) for c in CONTROLS for k in tuple(s.replace("fewer-", "") for s in c["setups"]) + ("tokens", "dollars", "right")) + ("vscode",) + (
     "scb-5-tokens", "scb-5-dollars", "scb-8-tokens", "scb-8-dollars", "scb-tests") + (
@@ -864,6 +864,28 @@ NUMBER_NAMES = ("t9-tokens", "t9-sessions", "tasks-count", "runs-each", "rounds-
 
 def right_words(ok, n):
     return "every answer right" if ok == n else "%d of %d answers right" % (ok, n)
+
+
+def round_label(r):
+    """main-linux-1 -> "Linux, round 1": the system and the number as the folder's name has them (else its name)."""
+    m = re.search(r"-([a-z]+)-(\d+)$", r.name)
+    return "%s, round %s" % (m.group(1).capitalize(), m.group(2)) if m else r.name
+
+
+def rounds_table(g, e):
+    """README's n:rounds block: one row a main round (tokens of the 9 tasks added, each task's middle run, with
+    and without Fewer, the percent, the answers right), then one line over all the rounds' runs."""
+    rows = ["| Round | Claude Code alone | With Fewer | Fewer tokens | Answers right |", "|---|---|---|---|---|"]
+    for r in g.of_rounds(e["tasks"], e["setups"]):
+        a, m = bench.summed(r.got, e["tasks"], "claude"), bench.summed(r.got, e["tasks"], "fewer")
+        ok = [sum(x[1] for t in e["tasks"] for x in r.got[(t, s)]) for s in ("claude", "fewer")]
+        n = [sum(len(r.got[(t, s)]) for t in e["tasks"]) for s in ("claude", "fewer")]
+        right = "%d of %d both ways" % (ok[0], n[0]) if (ok[0], n[0]) == (ok[1], n[1]) else "%d of %d alone, %d of %d with Fewer" % (ok[0], n[0], ok[1], n[1])
+        rows.append("| %s | %s | %s | %d%% | %s |" % (round_label(r), comma(a), comma(m), pct(a, m), right))
+    ok_a, n_a = g.right(e["tasks"], ("claude",))
+    ok_m, n_m = g.right(e["tasks"], ("fewer",))
+    rows += ["", "All rounds: %d runs, %d of %d answers right alone, %d of %d with Fewer." % (g.runs(e["tasks"], e["setups"]), ok_a, n_a, ok_m, n_m)]
+    return "\n\n" + "\n".join(rows) + "\n\n"
 
 
 def numbers(used, controls):
@@ -884,7 +906,7 @@ def numbers(used, controls):
                     "tasks-count": "%d" % len(e["tasks"]), "runs-each": "%d" % each.pop() if len(each) == 1 else None,
                     "rounds-tokens": rng(f["tokens"]), "dollars-less": rng(f["dollars"]), "t6-tokens": t("T6"), "t1-tokens": t("T1"),
                     "main-right": "Every answer was right both ways" if (ok_a, ok_m) == (n_a, n_m) else "Right answers: %d of %d alone, %d of %d with Fewer" % (ok_a, n_a, ok_m, n_m),
-                    "claude-code-version": g.version, "model-name": short_name(g.model)})
+                    "claude-code-version": g.version, "model-name": short_name(g.model), "rounds": rounds_table(g, e)})
         # Fewer with its plugin (installed as a person installs it), in the same rounds: how near Fewer's tokens, each round
         pr = g.of_rounds(e["tasks"], ("fewer", "fewer-plugin"))
         if pr:

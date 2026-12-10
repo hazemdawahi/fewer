@@ -585,7 +585,7 @@ class RenderTest(unittest.TestCase):
             self.assertIn("bench/results/main-*", text, path)
             # (and the rule, said where the command is)
             self.assertIn("median_run", text, path)
-            self.assertRegex(" ".join(text.replace("#", " ").split()), r"by tokens, then by dollars, then by (their work )?folder(['’]s name)?, then by (their own|run) name", path)
+            self.assertRegex(" ".join(text.replace("#", " ").split()), r"by tokens, then by (dollars|the next number), then by (their work )?folder(['’]s name)?, then by (their own|run) name", path)
 
     def pooled(self):
         """Two made-up work folders, main-a (RUNS) and main-b (OTHER). Pooled, Claude Code alone's median run

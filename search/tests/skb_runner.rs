@@ -283,12 +283,11 @@ fn both_sides_get_the_tasks_skills_and_the_fewer_side_checks_them() {
     assert!(!o.status.success() && verdict.contains("(compared with cksum)"), "{verdict}");
     let (o, verdict) = check("small-script", &|d| fs::write(d.join("skills").join("pdf").join("scripts").join("run.py"), "changed\n").unwrap(), &small_path);
     assert!(!o.status.success() && verdict.contains("scripts/run.py is not the run.py Harbor was given (compared with cksum)"), "{verdict}");
-    // what the README says the check holds, the rule for a clean trial, and what is not measured
+    // what the README says the check holds and the rule for a clean trial
     let readme = read("bench/README.md").split_whitespace().collect::<Vec<_>>().join(" ");
     for said in [
         "every file of each skill byte for byte, its scripts and references too",
         "first skill list lacks any of its skills is not clean, on either side",
-        "**Not measured: Fewer's listing of skills by name only.** `fewer install` lists by name only the skills already in Claude Code's folder, but in a trial it runs before Harbor copies the task's skills in",
     ] {
         assert!(readme.contains(said), "bench/README.md: {said}");
     }
@@ -664,7 +663,7 @@ fn the_workflow_runs_by_hand_and_the_files_agree() {
     let choose = choose[..choose.find("One trial a job.").unwrap()].split_whitespace().collect::<Vec<_>>().join(" ");
     // (every run step that gets the login named, the warm-up's too, and the upload it has with no
     // clean step)
-    for said in ["in the environment of every process in the task's container", "a task's own files can ask for it by name", "the same secret benchmark.yml and scbench.yml use, with no spend stop",
+    for said in ["in the environment of every process in the task's container", "a task's own files can ask for it by name", "the same secret benchmark.yml and scbench.yml use, with no usage stop",
                  "The login reaches only the step that runs the trial, the step that cuts it out of the results and, with `warmup` on, the warm-up's run step; inside each run step",
                  "The warm-up has no clean step: it uploads its record.json alone, which collect.py writes with the values given and the numbers only"] {
         assert!(choose.contains(said), "bench/README.md, where the login is chosen: {said}");
