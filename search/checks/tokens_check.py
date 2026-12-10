@@ -334,6 +334,25 @@ def count(sessions, split=None, periods=None, here=False, by_mode=False, RUNS=RU
     return sides
 
 
+def full_card(out):
+    """(1.3) `fewer tokens --why`: the plain card, then under "All the details:" every line the card
+    said before it, word for word: those, under the card's first line, as `fewer tokens` printed
+    them before the plain card (a text without that head, as it is). The plain card first: what was
+    saved first ("Saved ..."), no line over 100 characters; and never a per-message number, nor a
+    per-message saving, where the full card holds it back or shows none."""
+    head, sep, rest = out.partition("\nAll the details:\n")
+    if not sep:
+        return out
+    plain = head.split("\n")
+    ok(len(plain) > 2 and plain[1] == "" and plain[2].startswith("  Saved") and all(len(l) <= 100 for l in plain), "the plain card: %r" % head[:900])
+    held = " tokens per message you send since " not in rest
+    ok(not held or ("for each message since" not in head and "tokens Claude reads to answer one message" not in head),
+       "the plain card holds back the per-message number as the full card does: %r" % head[:900])
+    ok("\n  no saving shows in this comparison" not in rest or re.search(r"\n  Saved: \S+ fewer tokens for each message", head) is None,
+       "the plain card claims no per-message saving where the full card shows none: %r" % head[:900])
+    return plain[0] + "\n" + rest
+
+
 def table(text):
     """The table's rows: {row name: [cells]}: the lines after its header (the line naming the
     columns), up to the empty line under it."""
@@ -395,8 +414,10 @@ def rround(x):
 
 every = main + helper + flow
 for args, split, label in ((["tokens", "--here"], "2026-11-23T18:00:00", "split at savers.on"), (["tokens", "--here", "--split", "2026-11-22 10:00:35"], "2026-11-22T10:00:35", "split given"), (["tokens"], "2026-11-23T18:00:00", "everything")):
-    r = subprocess.run([SEARCH] + args, cwd=PROJ, env=env, capture_output=True, text=True)
+    # (the full card's lines, with --why under the plain card)
+    r = subprocess.run([SEARCH] + args + ["--why"], cwd=PROJ, env=env, capture_output=True, text=True)
     print(r.stdout)
+    r.stdout = full_card(r.stdout)
     ok(r.returncode == 0, "%s: exit %d %r" % (label, r.returncode, r.stderr[:200]))
     given = "--split" in args
     want = count([every, HELPER], split=split if given else None, periods=None if given else [(split, None)], here="--here" in args, by_mode=not given)
@@ -456,8 +477,8 @@ BEFORE = HOME + "/tokens-before.jsonl"
 
 
 def card_now(args=("tokens",)):
-    r = subprocess.run([SEARCH] + list(args), cwd=PROJ, env=env, capture_output=True, text=True)
-    return r.returncode, r.stdout
+    r = subprocess.run([SEARCH] + list(args) + ["--why"], cwd=PROJ, env=env, capture_output=True, text=True)
+    return r.returncode, full_card(r.stdout)
 
 
 def from_nothing(args=("tokens",)):
@@ -697,8 +718,8 @@ def put(folder, sid, lines, helpers=()):
 
 
 def card_of(e, args=("tokens",)):
-    r = subprocess.run([SEARCH] + list(args), cwd=PROJ, env=e, capture_output=True, text=True)
-    return r.returncode, r.stdout
+    r = subprocess.run([SEARCH] + list(args) + ["--why"], cwd=PROJ, env=e, capture_output=True, text=True)
+    return r.returncode, full_card(r.stdout)
 
 
 def kept_of(home, name="tokens-chats.jsonl"):

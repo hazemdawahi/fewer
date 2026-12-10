@@ -682,7 +682,7 @@ def drawing(name, theme, x, y, size, logo=True):
     if os.path.exists(path):
         return inline(path, x, y, size)
     if name == "elephant" and logo:
-        # the logo's mark, the elephant holding up the goldfish's bowl (from the comment 'the mark' to the one for 'the name'), until the cartoon's elephant is there
+        # the logo's mark, the elephant holding up the one page (from the comment 'the mark' to the one for 'the name'), until the cartoon's elephant is there
         t = slurp(os.path.join(ROOT, "assets", "logo-%s.svg" % theme))
         mark = t.split("<!-- the mark", 1)[1].split("-->", 1)[1].split("<!-- the name", 1)[0]
         return '<g transform="translate(%s %s) scale(%.4f)">%s</g>' % (x, y, size / 160.0, mark.strip()), size
@@ -799,7 +799,8 @@ def draw_before_after(e, groups, pal):
             for d in (term, fig):
                 if d:
                     sv.raw(d[0])
-            tx = x0 + (170 if term or fig else 0)
+            # the words start just past the figures: past the terminal alone on the left, past the terminal and the elephant on the right
+            tx = x0 + (170 if fig else 100 if term else 0)
             sv.text(tx, 104, heads[i], 18, p["ink"] if i == 0 else p["teal"], 700)
             sv.text(tx, 124, "%s tokens" % comma(x["tok"]), 13, p["mute"])
             for j, (label, fn) in enumerate(rows):
