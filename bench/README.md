@@ -164,8 +164,10 @@ tokens while background work still runs), add `fewer-busy` beside `fewer-plugin`
 is the other way: `busy = fresh` with `busy_at = 80000`, so from a chat of 80K tokens the next message
 goes to a fresh chat while background work still runs too (for W1, whose chat stays under 150K).
 
-To measure Claude Code's own tool descriptions sent compact (the same tools, a shorter start), add
-`fewer-compact` beside `fewer-plugin`: the same with `compact_tools = on` (it stops where a start was not sent so).
+Claude Code's own tool descriptions go compact with the plugin by default since 1.3.0 (the same
+tools, a shorter start), so `fewer-plugin` and every other plugin setup measure them; `fewer` runs
+without the plugin and never shows them. `fewer-compact` is `fewer-plugin` with `compact_tools = on`
+written in Fewer's config (it stops where a start was not sent so).
 
 If it hits your usage limit, it stops. Run the same command later and it picks up where it left off.
 

@@ -154,14 +154,21 @@
   "Make no changes.") counts as one that only reads, so it gets the parts of its files its job
   asks about. Before, any word of change made the job one that changes files, and it got Fewer's
   recipe alone. Where Fewer cannot tell, the job stays one that changes files.
-- New, off unless set (`compact_tools = on`), with Fewer's plugin: Claude Code's own tool
-  descriptions go in shorter. The lines Fewer knows of 6 tools (Agent, Bash, ReportFindings,
-  ScheduleWakeup, Skill, ToolSearch; Claude Code 2.1.332) are sent shorter or left out. Every
-  tool stays, with its name and its inputs; what asks for your yes and what guards your files,
-  account and secrets stays word for word; MCP tools, and any line Fewer does not know, go as
-  they came. Checked on Claude Code 2.1.332's own requests against a made-up API
-  (`plugin_check.py`, five runs): from one request of a chat to the next the tool list stays the
-  same, character for character. Not measured on Anthropic's API.
+- New, on with Fewer's plugin (`compact_tools = off` in Fewer's config turns it off): a smaller
+  start. Every reply sends Claude Code's own tool descriptions again; the plugin sends five of
+  them shorter (Agent, Skill, ToolSearch and Workflow, and ScheduleWakeup where a chat has it;
+  Claude Code 2.1.332), the same in every request of a chat, a helper's and a workflow agent's
+  too. Every tool stays, with its name and its inputs as Claude Code wrote them; what asks for
+  your yes, what guards your files, account and secrets, destructive commands, git, limits and
+  what a tool returns stay word for word; MCP and plugin tools, and any description that is not
+  exactly one Fewer knows (another Claude Code version, your own setup), go as they came, whole.
+  It does nothing with Fewer off or under an organization's managed settings. A request the API
+  refuses is sent again as Claude Code wrote it, and nothing is shortened for the rest of that
+  session. Turned off during a session (`fewer off`, or `compact_tools = off`), the next request
+  goes as Claude Code wrote it; turned on again, it starts with the next session. Checked on
+  Claude Code 2.1.332's own requests against a made-up API (`plugin_check.py`): from one request
+  of a chat to the next the tool list stays the same, character for character.
+  <!-- LEAD: the smaller start on Anthropic's API, from the final benchmark -->
 - New, off unless set (`helper_model = haiku`, or another model's name): the model for Fewer's
   helpers and workflow agents. Fewer writes it into its helper's file at your next `fewer on`,
   install or update. The main chat stays on its own model, and Fewer names no model by itself.
@@ -221,7 +228,7 @@
     run to run (an earlier run, of 1.2.x: 62.5% fewer tokens); output tokens and cache writes are
     most of its dollars, and Fewer does not change them. <!-- LEAD: SCBench 8 checkpoints -->
   - Not measured: the switches that are off unless set (`remember`, `short_report`, `learn`,
-    `pick`, `review_jobs`, `compact_tools`, `helper_model`, `main_memory`, `busy = compact`) and
+    `pick`, `review_jobs`, `helper_model`, `main_memory`, `busy = compact`) and
     `fewer threads off`.
 - Fixed: the parts of files Fewer gives a helper that only reads now follow your Read rules. In
   1.2.20 a file that a Read rule of yours denies, or asks about, could reach such a helper's job
