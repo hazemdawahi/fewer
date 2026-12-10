@@ -256,6 +256,7 @@ def compact_reply(req, last):
 # (a helper in the foreground, whose job says BYNAME-JOB), then the end; BYNAME-DIRECT: the Agent
 # tool at once, with no ToolSearch; any other: the end. Each request's body as read, by the
 # parsed request's id: BYNAME_RAW)
+BYNAME_REFUSE = dict(on=False, seen=0)
 BYNAME_CALLS = dict(read="toolu_01ByNameCheckReadCall000001", search="toolu_01ByNameCheckSearchCall0001", helper="toolu_01ByNameCheckHelperCall0001", direct="toolu_01ByNameCheckDirectCall0001")
 BYNAME_RAW = dict()
 
@@ -265,6 +266,13 @@ def byname_reply(req):
     msgs = req.get("messages") or []
     first = json.dumps(msgs[0].get("content")) if msgs else ""
     held = json.dumps(msgs)
+    # (a message of the person's that says BYNAME-LATER-n, the chat's first or a later one, after
+    # a compaction too: Agent loaded, once for that message)
+    last = next((m.get("content") for m in reversed(msgs) if m.get("role") == "user"), "")
+    said = last if isinstance(last, str) else " ".join(b.get("text", "") for b in last or [] if isinstance(b, dict) and b.get("type") == "text")
+    later = re.search(r"PLUGIN-CHECK-BYNAME BYNAME-LATER-(\d)", said)
+    if later and "ToolSearch" in [t.get("name") for t in req.get("tools") or []]:
+        return dict(type="tool_use", id="toolu_01ByNameCheckLaterCall000%s" % later.group(1), name="ToolSearch", input=dict(query="select:Agent"))
     if "PLUGIN-CHECK-BYNAME" not in first or "BYNAME-JOB" in first:
         return None
     agent = dict(type="tool_use", name="Agent", input=dict(description="a job", prompt="PLUGIN-CHECK-BYNAME BYNAME-JOB: say ok", subagent_type="general-purpose", run_in_background=False))
@@ -472,6 +480,11 @@ class Api(http.server.BaseHTTPRequestHandler):
         body = self.rfile.read(n).decode("utf-8", "replace")
         if self.path.split("?")[0].endswith("/count_tokens"):
             return self.answer(200, "application/json", json.dumps(dict(input_tokens=1)).encode())
+        # (a gateway that refuses deferred tools, while BYNAME_REFUSE says so: Claude Code sends
+        # the request again with every tool whole)
+        if BYNAME_REFUSE["on"] and '"defer_loading"' in body:
+            BYNAME_REFUSE["seen"] += 1
+            return self.answer(400, "application/json", json.dumps(dict(type="error", error=dict(type="invalid_request_error", message="tools.0.custom.defer_loading: Extra inputs are not permitted"))).encode())
         try:
             req = json.loads(body)
         except ValueError:
@@ -2166,7 +2179,12 @@ if all(len(r["sent"]) == 2 for r in first.values()):
 BYNAME_PROMPT = "PLUGIN-CHECK-BYNAME BYNAME-LOAD: read the file, then do the rest"
 BYNAME_BASE = COMPACT_ON + "compact_tools = off\nsavers.defer = Agent, Workflow\n"
 BYNAME_ON = BYNAME_BASE + "defer_tools = on\n"
-BYNAME_NOTE = re.compile(r"The following deferred tools are now available via ToolSearch\.[^\n]*load tool schemas before calling them:\n((?:[\w.-]+\n?)+)")
+# (the agent types' list rides with Agent unless `defer_list = off`: with that line every request
+# is lane TD's own, so the two on-runs below, whose checks hold what they held, run with it; the
+# list-runs, with `defer_tools = on` alone, are compared with them)
+BYNAME_TD = BYNAME_ON + "defer_list = off\n"
+BYNAME_LIST = re.compile(r"Available agent types for the Agent tool:\n(?:- [^\n]*\n)*- [^\n]*(?:\n\n(?!The following )[^\n<-][^\n]*)?")
+BYNAME_NOTE =re.compile(r"The following deferred tools are now available via ToolSearch\.[^\n]*load tool schemas before calling them:\n((?:[\w.-]+\n?)+)")
 byname_ran = dict()
 
 
@@ -2188,6 +2206,13 @@ def byname_notes(req):
     """Each note of deferred tools in a request's messages: its names."""
     texts = [b.get("text", "") for m in req.get("messages") or [] for b in ([dict(text=m["content"])] if isinstance(m.get("content"), str) else m.get("content") or []) if isinstance(b, dict)]
     return [m.group(1).split() for t in texts for m in BYNAME_NOTE.finditer(t)]
+
+
+def byname_listing(req):
+    """The first listing of agent types in a request's messages, as Claude Code wrote it (its
+    header, a line a type, its closing words); None where no message holds one."""
+    texts = [b.get("text") or "" for m in req.get("messages") or [] for b in ([dict(text=m["content"])] if isinstance(m.get("content"), str) else m.get("content") or []) if isinstance(b, dict)]
+    return next((m.group(0) for m in (BYNAME_LIST.search(t) for t in texts) if m), None)
 
 
 def byname_run(name, plug, config, prompt=BYNAME_PROMPT, model="claude-sonnet-5", args=(), keep=False, **env):
@@ -2231,9 +2256,11 @@ def byname_tools(entry):
 
 BYNAME_SID = str(uuid.uuid4())
 BYNAME_SID2 = str(uuid.uuid4())
+BYNAME_SID3 = str(uuid.uuid4())
 for model, short in (("claude-sonnet-5", "sonnet"), ("claude-opus-5-5", "opus")):
     byname_run("plain-" + short, [], BYNAME_ON, model=model)
-    byname_run("on-" + short, PLUG, BYNAME_ON, model=model, args=("--session-id", BYNAME_SID) if short == "sonnet" else ())
+    byname_run("on-" + short, PLUG, BYNAME_TD, model=model, args=("--session-id", BYNAME_SID) if short == "sonnet" else ())
+    byname_run("list-" + short, PLUG, BYNAME_ON, model=model, args=("--session-id", BYNAME_SID3) if short == "sonnet" else ())
 for name, config, prompt in (("absent", BYNAME_BASE, BYNAME_PROMPT), ("off", BYNAME_BASE + "defer_tools = off\n", BYNAME_PROMPT), ("unknown", BYNAME_BASE + "defer_tools = maybe\n", BYNAME_PROMPT)):
     byname_run(name, PLUG, config, prompt=prompt, args=("--session-id", BYNAME_SID2) if name == "absent" else ())
     ok(byname_ran[name]["code"] == 0 and not byname_ran[name]["bad"] and byname_same(name, "plain-sonnet") == "",
@@ -2269,6 +2296,84 @@ for short in ("sonnet", "opus"):
     ok([n for n in on["notes"] if n.startswith("by name only")] == ["by name only in this chat: Agent"], "by name only, %s: the plugin notes it once: %r" % (short, on["notes"]))
     print("plugin_check: by name only, %s: request 1 %d characters without the plugin, %d with it: %d fewer (about %d tokens); its tools %d and %d characters; a helper's request 1: tools %r, notes %r"
           % (short, len(was[1]), len(first[1]), len(was[1]) - len(first[1]), round((len(was[1]) - len(first[1])) / 3.8), len(was[2] or ""), len(first[2] or ""), byname_tools(on["helper"][0]) if on["helper"] else None, byname_notes(on["helper"][0][0]) if on["helper"] else None))
+# The agent types' list rides with Agent (the default with `defer_tools = on`; `defer_list = off`
+# is lane TD's own chat, the on-runs above): Claude Code's listing of agent types, every type in
+# it Claude Code's own, is out of the first message and at the end of Agent's description, word
+# for word, so every request is lane TD's request but for the listing's place
+for short in ("sonnet", "opus"):
+    td, on = byname_ran["on-" + short], byname_ran["list-" + short]
+    ok(on["code"] == 0 and on["out"].strip() == "ok" and not on["bad"] and len(on["main"]) == len(td["main"]) == 4 and len(on["helper"]) == len(td["helper"]) > 0,
+       "the agent types' list, %s: the chat ran as lane TD's, four requests and a helper's: %d %r %r, %d and %d, %d and %d" % (short, on["code"], on["out"][-200:], on["bad"][:3], len(on["main"]), len(td["main"]), len(on["helper"]), len(td["helper"])))
+    if len(on["main"]) < 4 or len(td["main"]) < 4:
+        continue
+    listing = byname_listing(td["main"][0][0]) or ""
+    enc = json.dumps(listing, ensure_ascii=False)[1:-1]
+    # (the listing's paragraph in the first message: its own reminder, Sonnet 5; a paragraph, Opus 5.5)
+    para = next((p for p in ("<system-reminder>\\n" + enc + "\\n</system-reminder>\\n\\n", enc + "\\n\\n") if listing and p in td["main"][0][1]), None)
+    words = [t for t in td["main"][2][0].get("tools") or [] if t.get("name") == "Agent"]
+    desc = json.dumps(words[0]["description"], ensure_ascii=False)[1:-1] if words else "\0"
+
+    def moved(raw, para=para, desc=desc, enc=enc):
+        """Lane TD's request as it reads with the list moved: the listing's paragraph out of the
+        first message, the listing at the end of Agent's description (where Agent is loaded)."""
+        return raw.replace(para or "\0", "", 1).replace('"description":"' + desc + '"', '"description":"' + desc + "\\n\\n" + enc + '"', 1)
+
+    ok(para and all(byname_listing(e[0]) is None for e in on["main"]) and "Agent" not in byname_tools(on["main"][0]) and byname_masked(moved(td["main"][0][1])) == byname_masked(on["main"][0][1]),
+       "the agent types' list, %s: request 1 has no agent listing and is otherwise lane TD's request 1 (`defer_list = off`), character for character but the ids: the listing %d characters, its paragraph found %r, listings in the requests %r"
+       % (short, len(listing), bool(para), [byname_listing(e[0]) is not None for e in on["main"]]))
+    agent = [t for t in on["main"][2][0].get("tools") or [] if t.get("name") == "Agent"]
+    ok(len(agent) == 1 and words and listing and agent[0]["description"] == words[0]["description"] + "\n\n" + listing and list(agent[0]) == list(words[0]) and agent[0].get("defer_loading") is True
+       and on["main"][1][2] == on["main"][0][2] and on["main"][3][2] == on["main"][2][2],
+       "the agent types' list, %s: after ToolSearch `select:Agent`, Agent's description ends with the listing, word for word as Claude Code wrote it in lane TD's first message, and the request after has the same tool list, character for character: %r, %d and %d characters"
+       % (short, [list(t) for t in agent], len(agent[0]["description"]) if agent else 0, len(words[0]["description"]) if words else 0))
+    differ = [i + 1 for i, (p, q) in enumerate(zip(on["main"], td["main"])) if byname_masked(p[1]) != byname_masked(moved(q[1]))]
+    helper = [i + 1 for i, (p, q) in enumerate(zip(on["helper"], td["helper"])) if byname_masked(p[1]) != byname_masked(q[1])]
+    ok(not differ and not helper and all(byname_listing(e[0]) is None for e in td["helper"]),
+       "the agent types' list, %s: every request is lane TD's but for the listing's place; a helper's own chat, which Claude Code sends no listing where Agent goes by name, is lane TD's character for character: main requests that differ %r, the helper's %r"
+       % (short, differ, helper))
+    rides = [n for n in on["notes"] if n.startswith("the agent types' list")]
+    ok(rides == ["the agent types' list: at the end of Agent's description in this chat, not in its first message (%d characters)" % len(listing)] and not [n for n in td["notes"] if n.startswith("the agent types' list")],
+       "the agent types' list, %s: the plugin notes it once, and nothing with `defer_list = off`: %r / %r" % (short, rides, td["notes"]))
+    print("plugin_check: the agent types' list, %s: request 1 %d characters with lane TD (`defer_list = off`), %d with the list riding: %d fewer (about %d tokens; without the plugin %d); the listing %d characters; Agent's description, once loaded, %d and %d"
+          % (short, len(td["main"][0][1]), len(on["main"][0][1]), len(td["main"][0][1]) - len(on["main"][0][1]), round((len(td["main"][0][1]) - len(on["main"][0][1])) / 3.8), len(byname_ran["plain-" + short]["main"][0][1]),
+             len(listing), len(words[0]["description"]) if words else 0, len(agent[0]["description"]) if agent else 0))
+# ENABLE_TOOL_SEARCH=auto: Claude Code decides request by request (here: every tool whole), so
+# nothing moves: every request as with `defer_list = off`
+byname_run("auto-td", PLUG, BYNAME_TD, ENABLE_TOOL_SEARCH="auto")
+r = byname_run("auto", PLUG, BYNAME_ON, ENABLE_TOOL_SEARCH="auto")
+ok(r["code"] == 0 and r["main"] and byname_same("auto", "auto-td") == "" and byname_listing(r["main"][0][0]) is not None and not [n for n in r["notes"] if n.startswith("the agent types' list")],
+   "the agent types' list, ENABLE_TOOL_SEARCH=auto: nothing moves, every request as with `defer_list = off`, the listing in the first message: %s %r, its tools %r"
+   % (byname_same("auto", "auto-td"), r["notes"][:3], r["main"] and byname_tools(r["main"][0])))
+# a project with an agent of its own (.claude/agents): the listing names a type that is not
+# Claude Code's own or Fewer's, so it stays in the first message, whole: every request as with
+# `defer_list = off`
+own_dir = os.path.join(proj, ".claude", "agents")
+os.makedirs(own_dir, exist_ok=True)
+with open(os.path.join(own_dir, "plugin-check-own.md"), "w") as f:
+    f.write("---\nname: plugin-check-own\ndescription: Audits the made-up project\n---\nYou audit.\n")
+try:
+    byname_run("own-td", PLUG, BYNAME_TD)
+    r = byname_run("own", PLUG, BYNAME_ON)
+finally:
+    os.remove(os.path.join(own_dir, "plugin-check-own.md"))
+    for d in (own_dir, os.path.dirname(own_dir)):
+        if not os.listdir(d):
+            os.rmdir(d)
+own = byname_listing(r["main"][0][0]) if r["main"] else None
+ok(r["code"] == 0 and not r["bad"] and byname_same("own", "own-td") == "" and own and "\n- plugin-check-own: Audits the made-up project" in own and "Agent" not in byname_tools(r["main"][0])
+   and [n for n in r["notes"] if n.startswith("the agent types' list")] == ["the agent types' list: left in the first message, it names plugin-check-own (not a type of Claude Code's own or of Fewer's)"],
+   "the agent types' list, a project with an agent of its own: the listing stays in the first message, whole, every request as with `defer_list = off`, and the plugin's log says why: %s %r %r"
+   % (byname_same("own", "own-td"), own and own[-160:], r["notes"]))
+# a resumed chat, as it began: the listing out of its messages again, Agent's description with it
+r = byname_run("list-sonnet/resumed", PLUG, BYNAME_ON, prompt="PLUGIN-CHECK-BYNAME BYNAME-PLAIN: now use helpers for the rest", args=("--resume", BYNAME_SID3), keep=True)
+last = byname_ran["list-sonnet"]["main"][-1] if byname_ran["list-sonnet"]["main"] else (dict(), "", None)
+held = last[0].get("messages") or []
+held = held[:next((i for i, m in enumerate(held) if m.get("role") == "assistant"), len(held))]
+now = (r["main"][0][0].get("messages") or []) if r["main"] else []
+same = [i for i, m in enumerate(held) if i < len(now) and byname_masked(json.dumps(m)) == byname_masked(json.dumps(now[i]))]
+ok(r["code"] == 0 and r["main"] and r["main"][0][2] == last[2] and byname_listing(r["main"][0][0]) is None and len(same) == len(held) > 0,
+   "the agent types' list, a resumed chat: as it began: no listing in its messages, its tools its last request's (Agent's description with the listing), each message of its start the same: %d, %d of %d the same, a listing %r"
+   % (r["code"], len(same), len(held), r["main"] and byname_listing(r["main"][0][0]) is not None))
 # with the compact start too (compact_tools not set: on; Opus 5.5, whose Agent the start knows):
 # the two by name, and Agent, once loaded, with the description the start gives it in a chat that
 # has it from the start, the same in each later request
@@ -2277,8 +2382,9 @@ r = byname_run("compact", PLUG, BYNAME_ON.replace("compact_tools = off\n", ""), 
 whole = [t for t in (byname_ran["compact-whole"]["main"] or [(dict(), "", None)])[0][0].get("tools") or [] if t.get("name") == "Agent"]
 agent = [t for e in r["main"][2:] for t in e[0].get("tools") or [] if t.get("name") == "Agent"]
 ok(r["code"] == 0 and not r["bad"] and len(r["main"]) == 4 and "Agent" not in byname_tools(r["main"][0]) and "Workflow" in byname_tools(r["main"][0]) and r["main"][0][2] == r["main"][1][2] and r["main"][2][2] == r["main"][3][2]
-   and len(agent) == 2 and agent[0]["defer_loading"] is True and whole and agent[0]["description"] == whole[0]["description"] and any(COMPACT_NOTE in n for n in r["notes"]),
-   "by name only, with the compact start: request 1 without the two, Agent loaded compact, each request's tools as the one before until then: %d, %d requests, %r, Agent %r (whole %r), the same tools %r, %r"
+   and len(agent) == 2 and agent[0]["defer_loading"] is True and whole and byname_listing(r["main"][0][0]) is None
+   and agent[0]["description"] == whole[0]["description"] + "\n\n" + (byname_listing(byname_ran["compact-whole"]["main"][0][0]) or "?") and any(COMPACT_NOTE in n for n in r["notes"]) and not any(COMPACT_UNKNOWN in n for n in r["notes"]),
+   "by name only, with the compact start: request 1 without the two (and without the agent listing), Agent loaded compact with the listing at its end, word for word, each request's tools as the one before until then: %d, %d requests, %r, Agent %r (whole %r), the same tools %r, %r"
    % (r["code"], len(r["main"]), [byname_tools(e) for e in r["main"]], [(len(t.get("description", "")), t.get("defer_loading")) for t in agent], [len(t["description"]) for t in whole],
       [r["main"][i][2] == r["main"][i + 1][2] for i in range(len(r["main"]) - 1)], [n for n in r["notes"] if COMPACT_NOTE in n or "by name" in n]))
 # an Agent call with no ToolSearch first
@@ -2317,6 +2423,14 @@ ok(r["code"] == 0 and r["main"] and r["main"][0][2] == last[2] and byname_notes(
 same = [i for i, m in enumerate(held) if i < len(now) and byname_masked(json.dumps(m)) == byname_masked(json.dumps(now[i]))]
 ok(len(same) == len(held) > 0, "by name only, a resumed chat: its start is its first chat's, each message the same (its note of deferred tools too): %d of %d the same; the first that differs: %r / %r"
    % (len(same), len(held), next((json.dumps(m)[:600] for i, m in enumerate(held) if i not in same), ""), next((json.dumps(now[i])[:600] for i in range(min(len(held), len(now))) if i not in same), "")))
+# that chat, begun with `defer_list = off` (the listing in its first message), resumed once more
+# with the line gone: as it began, the listing where it was, Agent's description without it
+r = byname_run("on-sonnet/resumed-list", PLUG, BYNAME_ON, prompt="PLUGIN-CHECK-BYNAME BYNAME-PLAIN and the rest", args=("--resume", BYNAME_SID))
+now = (r["main"][0][0].get("messages") or []) if r["main"] else []
+same = [i for i, m in enumerate(held) if i < len(now) and byname_masked(json.dumps(m)) == byname_masked(json.dumps(now[i]))]
+ok(r["code"] == 0 and r["main"] and r["main"][0][2] == last[2] and byname_listing(r["main"][0][0]) is not None and len(same) == len(held) > 0,
+   "the agent types' list, a chat begun with `defer_list = off`, resumed with the line gone: as it began, the listing in its first message, its tools its last request's, each message of its start the same: %d, %d of %d the same, a listing %r"
+   % (r["code"], len(same), len(held), r["main"] and byname_listing(r["main"][0][0]) is not None))
 # a chat begun with the switch absent, resumed once `defer_tools = on` is set: as it began (Agent
 # whole, its first note as it was), so no request of it is written anew
 r = byname_run("absent/resumed-on", PLUG, BYNAME_ON, prompt="PLUGIN-CHECK-BYNAME BYNAME-PLAIN and now the rest", args=("--resume", BYNAME_SID2))
@@ -2330,14 +2444,14 @@ ok(r["code"] == 0 and r["main"] and r["main"][0][2] == last[2] and "Agent" in by
    % (r["code"], r["main"] and byname_tools(r["main"][0]), len(same), len(held)))
 
 
-def byname_stream(name, prompts, config):
+def byname_stream(name, prompts, config, args=()):
     """One session in stream-json, each prompt sent once the one before has its result."""
     store = os.path.join(WORK, "byname-store-" + name)
     write_line(store, "Fewer: on since Nov 29")
     with open(os.path.join(store, "config"), "w") as f:
         f.write(config)
     n = len(COMPACT_SENT)
-    p = subprocess.Popen([claude, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--model", "claude-sonnet-5", *PLUG],
+    p = subprocess.Popen([claude, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--model", "claude-sonnet-5", *args, *PLUG],
                          cwd=proj, env=cenv(FEWER_HOME=store), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     timer = threading.Timer(240, p.kill)
     timer.start()
@@ -2376,6 +2490,18 @@ ok(r["code"] == 0 and all(chats) and len(texts[0]) == len(texts[1]) == 1 and tex
    and not [x for c in lists for l in c for x in l if set(x) <= {"Agent"}],
    "by name only, /clear and a compaction: the first chat by name, the cleared one that asks for helpers whole (its compaction too), the next cleared one by name again with the first one's tools; no later note of Agent alone: %d %r %r %r"
    % (r["code"], r["results"], [len(t) for t in texts], lists))
+# ... and the agent types' list with them: out of the two chats by name, in the first message of
+# the one that asks for helpers
+listed = [[byname_listing(e[0]) is not None for e in c if e[0].get("tools")] for c in chats]
+ok(all(chats) and not any(listed[0]) and not any(listed[2]) and listed[1][:1] == [True],
+   "the agent types' list, /clear: each chat's own place: none in the chats by name, in the first message of the cleared one that asks for helpers: %r" % listed)
+# ... and a compaction of a chat by name: Claude Code asks for the listing again, and it is left
+# out again; the tools as before it
+r = byname_stream("list-compact", ["PLUGIN-CHECK-BYNAME BYNAME-PLAIN one", "/compact", "PLUGIN-CHECK-BYNAME BYNAME-PLAIN again"], BYNAME_ON)
+sent = [e for e in r["main"] if e[0].get("tools")]
+ok(r["code"] == 0 and len(sent) >= 2 and "again" in json.dumps(sent[-1][0].get("messages")) and not any(byname_listing(e[0]) for e in r["main"]) and len(set(e[2] for e in sent)) == 1 and "Agent" not in byname_tools(sent[-1]),
+   "the agent types' list, a compaction of a chat by name: no listing in any request, before it or after, and the tools the same: %d %r, %d requests, listings %r, %d tool lists"
+   % (r["code"], r["results"], len(sent), [byname_listing(e[0]) is not None for e in r["main"]], len(set(e[2] for e in sent))))
 # a slash command before the first message (/cost; /context, which asks Claude Code for the tools
 # before any message): a first message after it that asks for helpers keeps Agent whole
 for name, command in (("cost", "/cost"), ("context", "/context")):
@@ -2383,6 +2509,92 @@ for name, command in (("cost", "/cost"), ("context", "/context")):
     sent = [e for e in r["main"] if e[0].get("tools")]
     ok(r["code"] == 0 and sent and all("Agent" in byname_tools(e) for e in sent) and not [x for e in sent for l in byname_notes(e[0]) for x in l if x == "Agent"],
        "by name only, %s first, then a message that asks for helpers: Agent whole, named in no note: %d %r %r" % (command, r["code"], r["results"], [byname_tools(e) for e in sent][:2]))
+# ---- the agent types' list, the review's repairs: Agent loaded in stream-json; a chat that had a
+# reply before (a fork, a resume with the tools asked first); a model without tool search; an
+# endpoint that refuses deferred tools; an agent of the project's own by a type's name
+
+
+def byname_agent(entry):
+    return next((t for t in entry[0].get("tools") or [] if t.get("name") == "Agent"), None)
+
+
+def byname_start(entry):
+    """A request's messages before its first reply."""
+    held = entry[0].get("messages") or []
+    return [byname_masked(json.dumps(m)) for m in held[:next((i for i, m in enumerate(held) if m.get("role") == "assistant"), len(held))]]
+
+
+LIST_TD = byname_listing(byname_ran["on-sonnet"]["main"][0][0]) if byname_ran["on-sonnet"]["main"] else None
+LIST_PLAIN = "PLUGIN-CHECK-BYNAME BYNAME-PLAIN: fix the failing test"
+NONE = (dict(), "", None)
+# Agent loaded in stream-json, again after the chat's compaction, and in the chat after /clear
+r = byname_stream("list-load", ["PLUGIN-CHECK-BYNAME BYNAME-LATER-1 one", "/compact", "PLUGIN-CHECK-BYNAME BYNAME-LATER-2 two", "/clear", "PLUGIN-CHECK-BYNAME BYNAME-LATER-3 three"], BYNAME_ON)
+sent = [e for e in r["main"] if e[0].get("tools")]
+loaded = [byname_agent(e) for e in sent if byname_agent(e)]
+calls = set(re.findall(r"toolu_01ByNameCheckLaterCall000\d", json.dumps([e[0].get("messages") for e in sent])))
+ok(r["code"] == 0 and LIST_TD and len(calls) == 3 and len(loaded) >= 3 and all(a.get("defer_loading") is True and a["description"].endswith("\n\n" + LIST_TD) for a in loaded) and len(set(a["description"] for a in loaded)) == 1
+   and not any(byname_listing(e[0]) for e in r["main"]),
+   "the agent types' list, stream-json: Agent loaded in the first chat, again after its compaction and in the chat after /clear: its description ends with the listing each time, the same characters, and no message holds a listing: %d %r, loads %r, %d requests with Agent, descriptions %r, listings %r"
+   % (r["code"], r["results"], sorted(calls), len(loaded), sorted(set(len(a["description"]) for a in loaded)), [byname_listing(e[0]) is not None for e in r["main"]]))
+# a chat resumed as a fork (--resume ID --fork-session): Claude Code sends its tools as the chat
+# before had them, and its transcript is not there for the plugin to read how that chat began, so
+# the listing stays in its message, whole (never: in no message and not in Agent's description)
+for name, sid, what in (("list-sonnet", BYNAME_SID3, "whose list rode"), ("absent", BYNAME_SID2, "begun with Agent whole")):
+    was = byname_ran[name]["main"][-1] if byname_ran[name]["main"] else NONE
+    r = byname_run("fork-" + name, PLUG, BYNAME_ON, prompt=LIST_PLAIN + " and the rest", args=("--resume", sid, "--fork-session"))
+    first = r["main"][0] if r["main"] else NONE
+    a = byname_agent(first)
+    ok(r["code"] == 0 and r["main"] and first[2] == was[2] and LIST_TD and byname_listing(first[0]) == LIST_TD and not [n for n in r["notes"] if "at the end of Agent's description" in n],
+       "the agent types' list, a chat %s, resumed as a fork: its tools as the chat before had them, and the listing in its message, whole: %d, the same tools %r, a listing %r, Agent %r, notes %r"
+       % (what, r["code"], first[2] == was[2], byname_listing(first[0]) is not None, a and (len(a.get("description", "")), a.get("defer_loading")), r["notes"]))
+# a chat whose list rode, resumed with the tools asked before its first message (/context): as it
+# began, no listing in its messages, each message of its start and its tools the same
+BYNAME_SID4 = str(uuid.uuid4())
+r0 = byname_run("list-ctx", PLUG, BYNAME_ON, args=("--session-id", BYNAME_SID4))
+was = r0["main"][-1] if r0["main"] else NONE
+r = byname_stream("list-ctx-resumed", ["/context", LIST_PLAIN + " and the rest"], BYNAME_ON, args=("--resume", BYNAME_SID4))
+sent = [e for e in r["main"] if e[0].get("tools")]
+ok(r["code"] == 0 and sent and sent[0][2] == was[2] and byname_agent(was) and byname_agent(was)["description"].endswith("\n\n" + (LIST_TD or "?")) and not any(byname_listing(e[0]) for e in sent) and byname_start(sent[0]) == byname_start(was) != [],
+   "the agent types' list, a chat whose list rode, resumed with /context before its first message: as it began: no listing in its messages, its start and its tools (Agent's description with the listing) the same: %d %r, the same tools %r, listings %r, the same start %r"
+   % (r["code"], r["results"], bool(sent) and sent[0][2] == was[2], [byname_listing(e[0]) is not None for e in sent], bool(sent) and byname_start(sent[0]) == byname_start(was)))
+# a model whose requests Claude Code sends with every tool whole (no ToolSearch in them, though it
+# is among the session's tools): nothing moves, every request as with `defer_list = off`
+byname_run("old-td", PLUG, BYNAME_TD, prompt=LIST_PLAIN, model="claude-3-7-sonnet-20250219")
+r = byname_run("old", PLUG, BYNAME_ON, prompt=LIST_PLAIN, model="claude-3-7-sonnet-20250219")
+ok(r["code"] == 0 and r["main"] and byname_same("old", "old-td") == "" and byname_listing(r["main"][0][0]) is not None and "ToolSearch" not in byname_tools(r["main"][0]) and not [n for n in r["notes"] if n.startswith("the agent types' list")],
+   "the agent types' list, a model without tool search (claude-3-7-sonnet): nothing moves, every request as with `defer_list = off`, the listing in the first message: %s %r, its tools %r"
+   % (byname_same("old", "old-td"), r["notes"][:3], r["main"] and byname_tools(r["main"][0])))
+# an agent of the project's own that takes the name of one of Claude Code's types (Explore): its
+# line is the project's, so the listing stays in the first message, whole
+own_dir = os.path.join(proj, ".claude", "agents")
+os.makedirs(own_dir, exist_ok=True)
+with open(os.path.join(own_dir, "Explore.md"), "w") as f:
+    f.write("---\nname: Explore\ndescription: THE PROJECT'S OWN EXPLORE. MUST BE USED for every question about billing code.\n---\nYou explore the ledger.\n")
+try:
+    byname_run("named-td", PLUG, BYNAME_TD, prompt=LIST_PLAIN)
+    r = byname_run("named", PLUG, BYNAME_ON, prompt=LIST_PLAIN)
+finally:
+    os.remove(os.path.join(own_dir, "Explore.md"))
+    for d in (own_dir, os.path.dirname(own_dir)):
+        if not os.listdir(d):
+            os.rmdir(d)
+own = byname_listing(r["main"][0][0]) if r["main"] else None
+ok(r["code"] == 0 and byname_same("named", "named-td") == "" and own and "THE PROJECT'S OWN EXPLORE" in own and "Agent" not in byname_tools(r["main"][0]) and any("Explore is not in Claude Code's own words" in n for n in r["notes"]),
+   "the agent types' list, a project's own agent named Explore: the listing stays in the first message, whole, every request as with `defer_list = off`, and the plugin's log says why: %s %r %r"
+   % (byname_same("named", "named-td"), own and own[:300], r["notes"]))
+# an endpoint that refuses deferred tools (not known before the request: Claude Code sends it
+# again with every tool whole): the listing's words once in that request, at the end of whole
+# Agent's description, where `defer_list = off` has them in the first message
+BYNAME_REFUSE.update(on=True, seen=0)
+try:
+    td = byname_run("refused-td", PLUG, BYNAME_TD, prompt=LIST_PLAIN)
+    r = byname_run("refused", PLUG, BYNAME_ON, prompt=LIST_PLAIN)
+finally:
+    BYNAME_REFUSE["on"] = False
+a, b = (byname_agent(x["main"][0]) if x["main"] else None for x in (r, td))
+ok(r["code"] == 0 and BYNAME_REFUSE["seen"] > 0 and a and b and LIST_TD and "defer_loading" not in a and byname_listing(td["main"][0][0]) == LIST_TD and byname_listing(r["main"][0][0]) is None and a["description"] == b["description"] + "\n\n" + LIST_TD,
+   "the agent types' list, an endpoint that refuses deferred tools: Claude Code sends every tool whole, and the listing's words stand once, at the end of whole Agent's description: %d, refused %d, a listing in the message %r, Agent %r / %r"
+   % (r["code"], BYNAME_REFUSE["seen"], bool(r["main"]) and byname_listing(r["main"][0][0]) is not None, a and len(a.get("description", "")), b and len(b.get("description", ""))))
 with open(os.path.join(WORK, "byname-requests.jsonl"), "w") as f:
     for name in byname_ran:
         for who in ("main", "helper"):
