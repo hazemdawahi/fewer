@@ -275,21 +275,25 @@ fn data_project(base: &std::path::Path) -> PathBuf {
 }
 
 #[test]
-fn a_small_named_table_comes_whole_before_a_big_ones_table_unless_the_switch_is_off() {
+fn a_small_named_table_comes_whole_before_a_big_ones_table_only_with_the_switch_on() {
     // (SkillsBench lab-unit-harmonization, 2026-12-09: the table of a 1.2 MB CSV took the room and
-    // the 5.9 KB file of its column names was left out with no line)
+    // the 5.9 KB file of its column names was left out with no line; off by default since the
+    // review of 2026-12-09: its second pass pushed out the code and the test run a reply needs)
     let base = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("read-{}-small-first", std::process::id()));
     let _ = fs::remove_dir_all(&base);
     let store = base.join("store");
     fs::create_dir_all(&store).unwrap();
     let proj = data_project(&base);
     let p = "Harmonize the units in `big.csv`; its columns are described in `desc.csv`.";
-    let on = ahead_text(&base, &proj, &store, p);
     let last = "M62,Measure cj,What the lab reports as cj of the panel";
+    for config in ["", "ahead_small_first = off\n"] {
+        fs::write(store.join("config"), config).unwrap();
+        let off = ahead_text(&base, &proj, &store, p);
+        assert!(off.contains(&format!("$ {BIN} table desc.csv\n")) && !off.contains(last), "{config}{off}");
+    }
+    fs::write(store.join("config"), "ahead_small_first = on\n").unwrap();
+    let on = ahead_text(&base, &proj, &store, p);
     assert!(on.contains(&format!("$ {BIN} read desc.csv\n")) && on.contains(last) && on.contains(&format!("$ {BIN} table big.csv: left out, ")), "{on}");
-    fs::write(store.join("config"), "ahead_small_first = off\n").unwrap();
-    let off = ahead_text(&base, &proj, &store, p);
-    assert!(off.contains(&format!("$ {BIN} table desc.csv\n")) && !off.contains(last), "{off}");
     let _ = fs::remove_dir_all(&base);
 }
 
@@ -303,17 +307,21 @@ fn every_named_file_is_given_or_said_left_out() {
     let store = base.join("store");
     fs::create_dir_all(&store).unwrap();
     let proj = data_project(&base);
+    // (a message whose named files are all refused gets no read-ahead, as before 1.3: the review
+    // of 2026-12-09)
+    let none = ahead_text(&base, &proj, &store, "Read hidden/a.md and hidden/b.md.");
+    assert!(!none.starts_with("fewer, before your first reply"), "{none}");
     let cases: [(&str, &[&str]); 8] = [
         ("Harmonize big.csv; see desc.csv and notes.md.", &["big.csv", "desc.csv", "notes.md"]),
         ("Read big.txt, then load t1.csv and t2.csv.", &["big.txt", "t1.csv", "t2.csv"]),
         ("Compare t1.csv, t2.csv, t3.csv, t4.csv, t5.csv and t6.csv.", &["t1.csv", "t2.csv", "t3.csv", "t4.csv", "t5.csv", "t6.csv"]),
         ("Load big.csv then t1.csv t2.csv t3.csv t4.csv t5.csv t6.csv", &["big.csv", "t1.csv", "t2.csv", "t3.csv", "t4.csv", "t5.csv", "t6.csv"]),
         ("Check secret.csv against notes.md.", &["secret.csv", "notes.md"]),
-        ("Read hidden/a.md and hidden/b.md.", &["hidden/a.md", "hidden/b.md"]),
+        ("Read hidden/a.md and hidden/b.md, then notes.md.", &["hidden/a.md", "hidden/b.md", "notes.md"]),
         ("Load data.csv and big.txt.", &["data.csv", "big.txt"]),
         ("Anonymize `paper{1-3}.pdf` into redacted/.", &["paper1.pdf", "paper2.pdf", "paper3.pdf"]),
     ];
-    for config in ["", "ahead_small_first = off\n"] {
+    for config in ["", "ahead_small_first = on\n"] {
         fs::write(store.join("config"), config).unwrap();
         for (p, named) in &cases {
             let got = ahead_text(&base, &proj, &store, p);
@@ -352,6 +360,21 @@ fn a_table_that_is_not_text_is_refused_in_one_line() {
             // (the code of fewer table's other refusals)
             assert_eq!((o.status.code(), out), (Some(1), format!("== {name}: {line}\n")));
         }
+    }
+    // (the review of 2026-12-09: one stray NUL in a CSV of 51 rows, or a log's leading NULs left
+    // by log rotation, is tabled as before)
+    let mut stray = b"a,b\n".to_vec();
+    for k in 0..51 {
+        stray.extend_from_slice(format!("{k},row {k}\n").as_bytes());
+    }
+    stray.insert(300, 0);
+    let mut rotated = vec![0u8; 4096];
+    rotated.extend_from_slice(b"2026-12-09 10:00:00 INFO started\n2026-12-09 10:00:01 ERROR db down\n");
+    for (name, bytes) in [("stray.csv", stray), ("rotated.log", rotated)] {
+        fs::write(base.join(name), bytes).unwrap();
+        let o = Command::new(BIN).env_clear().envs(windows_keep()).env("FEWER_DEV", "1").env("HOME", base.join("home")).env("FEWER_HOME", base.join("store")).env("PATH", sys_path()).current_dir(&base).args(["table", name]).output().unwrap();
+        let out = String::from_utf8_lossy(&o.stdout).into_owned();
+        assert!(o.status.success() && !out.contains("not text"), "{name}: {out}");
     }
     let _ = fs::remove_dir_all(&base);
 }

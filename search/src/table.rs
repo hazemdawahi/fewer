@@ -807,12 +807,20 @@ pub(crate) fn not_text(p: &Path) -> Option<String> {
         ("a gzip file by its first bytes".into(), "unpack it first (gunzip -k FILE), then fewer table what it holds")
     } else if (b.starts_with(&[0xff, 0xfe]) && !b.starts_with(&[0xff, 0xfe, 0, 0]) || b.starts_with(&[0xfe, 0xff])) && b.contains(&0) {
         ("UTF-16 text by its first bytes (a byte-order mark and NUL bytes)".into(), "fewer table reads UTF-8: convert it first (iconv -f UTF-16 -t UTF-8 FILE)")
-    } else if b.contains(&0) {
+    } else if nul_heavy(&b) {
         (format!("not text: a NUL byte in its first {} bytes", grouped(&b.len().to_string())), "read it with python3")
     } else {
         return None;
     };
     Some(format!("{what}: it holds no table fewer table can read; {how}"))
+}
+
+/// Whether first bytes are binary by their NUL bytes: more than 1 in 10 of them past a leading
+/// run of NULs (log rotation that truncates in place leaves one). A stray NUL in a CSV, or a
+/// log's leading NULs, is text as before.
+fn nul_heavy(b: &[u8]) -> bool {
+    let rest = &b[b.iter().take_while(|&&c| c == 0).count()..];
+    rest.iter().filter(|&&c| c == 0).count() * 10 > rest.len()
 }
 
 /// The summary of one table file.
