@@ -49,6 +49,39 @@ python3 bench/bench.py run ~/fewer-bench-2.1.340 --claude-code 2.1.340
 On GitHub, the benchmark workflow takes the version too (`-f claude_code=2.1.340`), and names its
 results for it.
 
+The login on GitHub: the benchmark workflow and SCBench's take `-f login=token` or `-f login=key`,
+and start by hand only. `token`, unless you say, is the repository's secret
+`CLAUDE_CODE_OAUTH_TOKEN` (`claude setup-token`): the run draws on that plan's usage, and the main
+page's numbers are made this way. `key` is an API key, the repository's secret
+`SKB_ANTHROPIC_API_KEY`, given as `ANTHROPIC_API_KEY`: the same tokens, paid in real dollars on the
+key's account (set a spend limit on it), with nothing of the plan used. A run has one login, never
+both, and a `key` run whose secret is not set stops in its first step. The login reaches only the
+step that starts Claude Code and the step that cuts it out of the results. Before the upload, every
+file is read and the login is cut out: as it is, in base64, and any piece of 16 characters or
+more. A file that cannot be read, a compressed one, one named with the login and a link that
+points outside the results are not uploaded. `-f login=key` is not for the setup `headroom`, which
+is not checked with a key: the run stops in its first step.
+
+What a key costs against the plan: the tokens are the same; the dollars are not. Claude Code keeps
+its cached start an hour with a plan's login and five minutes with a key, so with a key each cache
+write is priced at the five-minute price (1.25 times the input price) and with the plan at the
+one-hour price (2 times). A key's cache is gone after five minutes without a request, so a run
+that waits longer than that writes it again. Each run's record names its login by name only: `"login"` in `setup.json` (`key`, `token`,
+or `own` when neither was set; a folder that names none is the plan's token, as every folder in
+[results](results) is) and `login:` in SCBench's `run.txt`, which [scb/count.py](scb/count.py)
+carries into its table and summary. A key's runs and the plan's are never put together: `bench.py`
+does not add one to the other's folder or report, `scb/count.py` does not count two sides of
+different logins, and [pictures.py](pictures.py) and `site/build.py` refuse, changing nothing,
+when the rounds of one picture or number were made with both (keep one login's rounds in
+`bench/results`, and the other's in a folder of their own, `--results`). The report and
+`pictures.py` say so when the rounds are a key's.
+
+Before the first paid run with a new login, the free check: `python3 bench/login_wiring.py` runs
+the benchmark workflow's own two steps (the run and the cut) with a made-up login, Claude Code
+pointed at a made-up API on this machine, once for each login. It shows that Claude Code got the
+login asked for and not the other, that `setup.json` names it, and that the cut took a planted
+login out of the folder the upload takes. It needs `claude` and `fewer` on PATH, and no login.
+
 To measure a chat that began before Fewer was on and is reopened with it, use a new folder and
 add `--setups claude,fewer-old`.
 
@@ -322,6 +355,7 @@ gh workflow run scbench                      # all 8 checkpoints, Fewer as `fewe
 gh workflow run scbench -f checkpoints=3     # the first 3 only
 gh workflow run scbench -f setup=deep        # deep mode
 gh workflow run scbench -f setup=deep-thinking   # deep mode, the old thinking cleared too
+gh workflow run scbench -f login=key         # paid with an API key, not the plan's usage
 ```
 
 | Input | |
@@ -334,9 +368,11 @@ gh workflow run scbench -f setup=deep-thinking   # deep mode, the old thinking c
 `main_thinking = 1` for `deep-thinking`). The starter ([scb/base/claude-fewer](scb/base/claude-fewer))
 does the same in the container: message threads off, then those lines.
 | `checkpoints` | The first 1 to 8 checkpoints, the same on both sides. 8 unless you say. |
+| `login` | `token`, unless you say: the plan's token. `key`: an API key, the secret `SKB_ANTHROPIC_API_KEY` (the login on GitHub, above). |
 
 It needs the repository's secret `CLAUDE_CODE_OAUTH_TOKEN` (`claude setup-token`) and uses that
-login's Claude usage. At Claude API list prices, the two sides together took $13.79 and $13.84
+login's Claude usage; with `-f login=key` it needs `SKB_ANTHROPIC_API_KEY` instead and is paid in
+real dollars on that key's account (the login on GitHub: above). At Claude API list prices, the two sides together took $13.79 and $13.84
 for all 8 checkpoints (our two runs of 2026-12-06), about $4.50 for the first 5 and about $2.30
 for the first 3. A side starts no further checkpoint once it has spent $7 (`net_cost_limit` in
 [scb/agents](scb/agents)): the harness looks after each checkpoint, so the one that passes $7
@@ -355,7 +391,7 @@ thinking turns it cleared is not seen (Claude Code streams the answer, a plugin 
 answer without its body, and Claude Code keeps the API's own count of what it cleared only for an
 edit Claude Code made itself), so a `deep-thinking` run that goes through does not show that any
 old thinking was cleared, and its log says so. The run's log says how many requests carried the edit. Before the upload, every file
-is read and the login token is cut out of any that holds it.
+is read and the login (the token or the key) is cut out of any that holds it.
 
 The harness and the problems are fetched at pinned commits ([scb/run.sh](scb/run.sh)). The
 problems are never kept in this repository: each carries a canary string that says benchmark

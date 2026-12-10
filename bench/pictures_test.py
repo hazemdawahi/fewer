@@ -473,6 +473,92 @@ class Pictures(unittest.TestCase):
         self.assertEqual((k["rounds"], k["runs_each"], k["runs"]), (["helpers-1", "helpers-2", "m2-1", "m2-2"], 2, 12))
 
 
+class Logins(unittest.TestCase):
+    """The login a round was made with, by name (setup.json's login): an API key's rounds and the plan's are
+    priced apart (a key's cache writes at the five-minute price, the plan's at the one-hour price), so no
+    picture and no number is made from both. (Pictures' own setUp: rounds a and b, which name no login.)"""
+    setUp, tearDown, read, readme = Pictures.setUp, Pictures.tearDown, Pictures.read, Pictures.readme
+
+    def test_a_keys_round_and_the_plans_are_never_in_one_picture(self):
+        # a folder that names no login is the plan's token, as one that names "token" or "own" is: pooled as ever
+        folder(self.res, "c", ROUNDS["a"], login="token")
+        folder(self.res, "d", ROUNDS["b"], login="own")
+        code, said = run(self.res, self.work)
+        self.assertEqual(code, 0)
+        self.assertNotIn("refused", said)
+        self.assertNotIn("API key", said)
+        self.assertIn("bench-tasks: drawn from Opus 5.5 (4 rounds, 16 runs: a, b, c, d; Fewer not named in setup.json)\n", said)
+        drawn, readme = self.read("assets/bench-tasks-light.svg"), self.read("README.md")
+        # a round made with an API key beside them: refused, nothing rewritten, exit 1 (with --check too)
+        folder(self.res, "k", scale(ROUNDS["a"], 0.5), login="key")
+        for flags, end in (((), "rewritten"), (("--check",), "checked")):
+            code, said = run(self.res, self.work, *flags)
+            self.assertEqual(code, 1)
+            self.assertIn("refused: bench-tasks: not drawn again: its rounds were made with different logins, an API key (k) and the plan's (a, b, c, d): "
+                          "a key's cache writes are priced at the five-minute price and the plan's at the one-hour price, so the two are never in one picture or number", said)
+            self.assertIn("refused: headline: not drawn again", said)
+            self.assertNotIn("bench-tasks: drawn from", said)
+            self.assertNotIn("green:", said)
+            self.assertTrue(said.endswith("refused (an API key's rounds and the plan's are never in one picture or number): nothing is %s\n" % end), said[-200:])
+            self.assertEqual((self.read("assets/bench-tasks-light.svg"), self.read("README.md")), (drawn, readme))
+        # the website's numbers come from the same rounds: refused as well
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("site_build", os.path.join(REPO, "site", "build.py"))
+        site = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(site)
+        with self.assertRaises(SystemExit) as stop:
+            site.build_data(self.res, self.work)
+        self.assertIn("refused: the rounds of Opus 5.5 were made with different logins, an API key (k) and the plan's (a, b, c, d)", str(stop.exception))
+
+    def test_a_keys_rounds_alone_are_drawn_and_said(self):
+        res = os.path.join(self.tmp, "key-results")
+        for n in ("a", "b"):
+            folder(res, n, ROUNDS[n], login="key")
+        code, said = run(res, self.work)
+        self.assertEqual(code, 0)
+        self.assertNotIn("refused", said)
+        self.assertIn("bench-tasks: drawn from Opus 5.5 (2 rounds, 8 runs: a, b; Fewer not named in setup.json); made with an API key: "
+                      "the dollars are at the key's prices (cache writes at the five-minute price), not the plan's\n", said)
+        # the same runs in folders that name no login: the same picture, and no word of a login
+        key = self.read("assets/bench-tasks-light.svg")
+        code, said = run(self.res, self.work)
+        self.assertEqual((code, self.read("assets/bench-tasks-light.svg")), (0, key))
+        self.assertNotIn("API key", said)
+
+    def test_the_controls_the_vs_code_table_and_scbench_are_of_one_login_too(self):
+        for n, login in (("k1", dict()), ("k2", dict(login="key"))):
+            folder(self.res, n, {("A1", "fewer-plugin"): [(300000, 1.0, 60, "", "right")], ("A1", "fewer-handoff100"): [(400000, 1.0, 60, "", "right")]}, facts=False, **login)
+        v = pictures.VSCODE[0][0]
+        for n, login in (("1", dict(login="token")), ("2", dict(login="key"))):
+            folder(self.res, v["prefix"] + n, {(v["task"], "claude"): (1000, 1.0, 60, "", "right"), (v["task"], v["setup"]): (500, 0.5, 60, "", "right")}, facts=False, sdk=True, **login)
+        scb = os.path.join(self.tmp, "results-scb")
+        os.makedirs(scb)
+        side = dict(tokens=[1000] * 5, usd=[1.0] * 5, passed=[9] * 5, total=[10] * 5)
+        for name, login in (("1", dict()), ("2", dict(login="key"))):
+            with open(os.path.join(scb, "scbench-%s.json" % name), "w") as fh:
+                json.dump(dict(dict(run=name, checkpoints=5, alone=side, fewer=side), **login), fh)
+        marks = "A1: <!--n:a1-plugin-->x<!--/n-->; the table: <!--n:vscode-->x<!--/n-->; scb: <!--n:scb-5-tokens-->x<!--/n-->\n"
+        self.readme(README + marks)
+        code, said = run(self.res, self.work)
+        self.assertEqual(code, 1)
+        self.assertIn("refused: controls a1: its rounds were made with different logins, an API key (k2) and the plan's (k1): ", said)
+        self.assertIn("refused: vscode: the table's rounds were made with different logins, an API key (%s2) and the plan's (%s1): " % (v["prefix"], v["prefix"]), said)
+        self.assertIn("refused: scb: the runs' summaries were made with different logins, an API key (run 2) and the plan's (run 1): ", said)
+        self.assertIn(marks, self.read("README.md"))
+        # each of one login: made, and a key's said in its line (the pictures' own rounds, a and b, are the plan's still)
+        for d in ("k1", v["prefix"] + "1"):
+            shutil.rmtree(os.path.join(self.res, d))
+        os.remove(os.path.join(scb, "scbench-1.json"))
+        code, said = run(self.res, self.work)
+        self.assertEqual(code, 0)
+        self.assertNotIn("refused", said)
+        self.assertNotIn(marks, self.read("README.md"))
+        self.assertIn("scb: from bench/scb/count.py's summaries (run 2, 5 checkpoints, an API key)", said)
+        self.assertRegex(said, r"controls a1: from Opus 5\.5 \(one round, 2 runs: k2;[^\n]*; made with an API key: the dollars are at the key's prices")
+        self.assertRegex(said, r"vscode: the table from [^\n]*; made with an API key: the dollars are at the key's prices")
+        self.assertIn("bench-tasks: drawn from Opus 5.5 (2 rounds, 8 runs: a, b; Fewer not named in setup.json)\n", said)
+
+
 class TheRealReadme(unittest.TestCase):
     def test_no_sentence_line_begins_with_a_number_mark(self):
         # (GitHub ends a paragraph at a line that begins with an HTML comment: on 2026-12-09 a

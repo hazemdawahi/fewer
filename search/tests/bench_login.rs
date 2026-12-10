@@ -219,6 +219,37 @@ fn the_benchmarks_upload_is_gathered_and_cut() {
 }
 
 #[test]
+fn the_readme_says_the_login_what_a_key_costs_and_the_free_check() {
+    let readme = read("bench/README.md").split_whitespace().collect::<Vec<_>>().join(" ");
+    for said in [
+        "take `-f login=token` or `-f login=key`, and start by hand only",
+        "`SKB_ANTHROPIC_API_KEY`, given as `ANTHROPIC_API_KEY`",
+        "A run has one login, never both, and a `key` run whose secret is not set stops in its first step",
+        "The login reaches only the step that starts Claude Code and the step that cuts it out of the results",
+        "the tokens are the same; the dollars are not",
+        "priced at the five-minute price (1.25 times the input price) and with the plan at the one-hour price (2 times)",
+        "a folder that names none is the plan's token",
+        "refuse, changing nothing, when the rounds of one picture or number were made with both",
+        "`python3 bench/login_wiring.py`",
+    ] {
+        assert!(readme.contains(said), "bench/README.md: {said}");
+    }
+    // the free check takes the workflow's own two steps, points Claude Code at a made-up API, and
+    // its logins are made up; what a request carried is kept as yes or no, never the header's text
+    let check = read("bench/login_wiring.py");
+    for said in [
+        "step(\"Run the benchmark\")",
+        "step(\"The results without the login\")",
+        "ANTHROPIC_BASE_URL=base",
+        "bench-wiring-not-a-key",
+        "bench-wiring-not-a-token",
+        "has_key=key is not None",
+    ] {
+        assert!(check.contains(said), "bench/login_wiring.py: {said}");
+    }
+}
+
+#[test]
 fn bench_py_names_the_login_and_never_mixes_a_keys_runs() {
     let Some(py) = ["/usr/bin/python3", "/bin/python3"].into_iter().find(|p| Path::new(p).exists()) else {
         eprintln!("no python3 in /usr/bin or /bin: bench/login_test.py not run");

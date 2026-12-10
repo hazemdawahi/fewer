@@ -86,5 +86,30 @@ class Login(unittest.TestCase):
                 self.assertIn("report them apart", said)
 
 
+class Wiring(unittest.TestCase):
+    """bench/login_wiring.py, the free check: it takes the workflow's own two steps, whole, and its
+    logins are made up. (The check itself starts the real Claude Code: not run here.)"""
+
+    def test_the_free_check_takes_the_workflows_own_steps(self):
+        import login_wiring
+        run = login_wiring.step("Run the benchmark")
+        self.assertTrue(run.startswith("# (every input as an environment variable"), run[:80])
+        self.assertIn('set -- run "$RUNNER_TEMP/bench" --runs "${BENCH_RUNS:-3}"', run)
+        self.assertTrue(run.rstrip().endswith('python3 bench/bench.py "$@"'), run[-80:])
+        cut = login_wiring.step("The results without the login")
+        self.assertIn('out="$RUNNER_TEMP/bench-out"\n', cut)
+        self.assertIn("python3 - \"$out\" <<'EOF'\nimport base64, os, shutil, sys\n", cut)
+        self.assertTrue(cut.rstrip().endswith("\nEOF"), cut[-80:])
+        # (each step's lines are the file's own, without the ten spaces the workflow file sets them in by)
+        flow = open(login_wiring.FLOW, encoding="utf-8").read()
+        for script in (run, cut):
+            for line in script.splitlines():
+                if line:
+                    self.assertIn("\n          " + line + "\n", flow)
+        for name, (var, value) in login_wiring.MADE_UP.items():
+            self.assertIn(var, bench.LOGINS)
+            self.assertIn("bench-wiring-not-a-" + name, value)
+
+
 if __name__ == "__main__":
     unittest.main()

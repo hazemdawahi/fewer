@@ -107,7 +107,11 @@ def kind_row(g, kid, label, about, tasks, setup):
 def build_data(results, root):
     rounds, notes = pictures.scan(results)
     g = pictures.Group(pictures.OPUS, rounds, [])
-    headline, install, alts = readme_bits(pictures.slurp(os.path.join(root, "README.md")))
+    # (rounds made with an API key and rounds made on the plan are priced apart: never one page's numbers)
+    differ = pictures.logins_differ(pictures.of_rounds(g.rounds))
+    if differ:
+        raise SystemExit("site/build.py: %sthe rounds of %s were %s" % (pictures.REFUSED, pictures.short_name(g.model), differ))
+    headline, install, alts =readme_bits(pictures.slurp(os.path.join(root, "README.md")))
     rows = []
     for t in sorted(set(k[0] for k in g.got)):
         setup = "fewer" if g.has((t,), ("claude", "fewer")) else "fewer-plugin" if g.has((t,), ("claude", "fewer-plugin")) else None

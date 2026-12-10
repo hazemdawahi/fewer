@@ -86,6 +86,38 @@ class Count(unittest.TestCase):
         self.assertEqual((s["run"], s["checkpoints"], s["alone"]["tokens"], s["fewer"]["totals"]["tokens"]), ("42", 2, [1000, 6000], 1100))
         self.assertEqual(s["alone"]["harness_tokens"], [1000, 1000])
 
+    def test_the_login_by_name_from_each_sides_run_txt(self):
+        def say(sub, text):
+            with open(os.path.join(self.run, sub, "run.txt"), "w") as fh:
+                fh.write(text)
+        # none named (a run from before run.sh named it): the plan's token, and nothing is said, as before
+        c = count.count(self.run, "42")
+        self.assertNotIn("login", c)
+        self.assertIn("dollars and tests from the harness.\n\n|", count.table(c))
+        self.assertNotIn("Login", count.table(c))
+        for sub in ("scb-alone", "scb-fewer"):
+            say(sub, "side: x\ncheckpoints: 2\nlogin: key\n")
+        c = count.count(self.run, "42")
+        self.assertEqual(c["login"], "key")
+        self.assertIn("from the harness. Login: an API key (ANTHROPIC_API_KEY): real dollars on the key's account, cache writes at the five-minute price.\n\n|", count.table(c))
+        # the two sides of different logins: no table at all
+        say("scb-fewer", "login: token\n")
+        with self.assertRaises(SystemExit) as stop:
+            count.count(self.run, "42")
+        self.assertIn("the two sides were logged in differently (alone: key, with Fewer: token)", str(stop.exception))
+        # a side that names none counts as the plan's token
+        say("scb-alone", "side: alone\n")
+        c = count.count(self.run, "42")
+        self.assertEqual(c["login"], "token")
+        self.assertIn("from the harness. Login: the plan's token (CLAUDE_CODE_OAUTH_TOKEN).\n\n|", count.table(c))
+        # anything but one of the two names is no name, and is not said back
+        for text in ("login: sk-ant-made-up-not-a-name\n", "login: key\nlogin: key\n"):
+            say("scb-alone", text)
+            with self.assertRaises(SystemExit) as stop:
+                count.count(self.run, "42")
+            self.assertIn("its login line must name key or token, once", str(stop.exception))
+            self.assertNotIn("sk-ant", str(stop.exception))
+
     def test_more_dollars_is_said_as_more(self):
         self.assertEqual(count.less_say(count.less(2.26, 2.32), "dollars"), "2.7% MORE in dollars")
         self.assertEqual(count.less_say(count.less(100, 120), "tokens"), "20.0% MORE tokens")
