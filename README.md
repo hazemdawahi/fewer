@@ -570,7 +570,7 @@ defaults, in the same runs as Claude Code alone and Fewer:
 
 ## Questions and contributing
 
-Found a bug, or something unclear? [Open an issue](https://github.com/hazemdawahi/fewer/issues). To change Fewer itself, start with [CONTRIBUTING.md](CONTRIBUTING.md) and the [code of conduct](CODE_OF_CONDUCT.md). A security problem goes [privately](SECURITY.md), not in an issue.
+Found a bug, or something unclear? [Open an issue](https://github.com/hazemdawahi/fewer/issues). To change Fewer itself, start with [CONTRIBUTING.md](CONTRIBUTING.md) and the [code of conduct](CODE_OF_CONDUCT.md). Found a security problem? Please [report it privately](SECURITY.md), not in a public issue, so it can be fixed before anyone can misuse it.
 
 ## License
 
