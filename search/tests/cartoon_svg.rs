@@ -118,6 +118,25 @@ fn svgs_under(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
+/// The name tag's pill leaves clear space past its words, as the mark has before them: "Claude Code" in
+/// bold is 6.112 em wide in Arial's metrics (Helvetica's and Liberation Sans' are the same, San Francisco's
+/// a little narrower), so the pill ends at least 12 units past the words, where 188 left about 2.
+#[test]
+fn name_tag_pill_has_room_past_its_words() {
+    let num = |s: &str, attr: &str| -> f64 {
+        let k = format!(" {attr}=\"");
+        let i = s.find(&k).unwrap_or_else(|| panic!("no {attr}")) + k.len();
+        s[i..i + s[i..].find('"').expect("a closing quote")].parse().expect("a number")
+    };
+    for f in ["assets/cartoon/hero-light.svg", "assets/cartoon/hero-dark.svg"] {
+        let svg = fs::read_to_string(root().join(f)).unwrap_or_else(|e| panic!("{f}: {e}"));
+        let tag = &svg[svg.find("<g id=\"name-tag\">").unwrap_or_else(|| panic!("{f}: no name tag"))..];
+        let (rect, text) = (&tag[tag.find("<rect").expect("the pill")..], &tag[tag.find("<text").expect("the words")..]);
+        let clear = num(rect, "x") + num(rect, "width") - (num(text, "x") + 6.112 * num(text, "font-size"));
+        assert!(clear >= 12.0, "{f}: the name tag's pill ends {clear:.1} units past its words, not 12 or more");
+    }
+}
+
 fn is_number(s: &str) -> bool {
     !s.is_empty() && s.chars().all(|c| c.is_ascii_digit() || c == '.' || c == '-') && s.parse::<f64>().is_ok()
 }

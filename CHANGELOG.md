@@ -7,6 +7,15 @@
   then `claude plugin update --scope user fewer@fewer`. Where it cannot, it says so and gives the
   two commands to type in a Claude Code chat; `fewer update --no-plugin` leaves the plugin as it
   is.
+- `fewer tokens` says plainly what Fewer saved. Each "Saved" line says what it covers ("Saved: 30%
+  fewer tokens for each message since Nov 26 (about 3.8 billion tokens)", or "Saved in the last 7
+  days: …"). Under it a small table, one thing a row, before Fewer and with it, and the change in
+  words ("30% fewer", "12% more", "same"): the tokens Claude reads to answer one message, the
+  steps it takes for one message, the tokens a new chat starts with. One sentence says what was
+  compared ("Counted from 48 of your chats before Fewer and 73 since Nov 26 (8,807 and 1,382
+  messages)."), and the card ends with what to do next. Every other line of the old card is
+  behind `fewer tokens --why` (typed in a terminal), word for word. No number and no way of
+  counting changed.
 - The token card counts right. A setting line with no time switches a chat only from its own
   file's next timed line (a chat that never ran with Fewer was counted on Fewer's side). Sessions a
   program ran (`claude -p`) are apart from your chats: "and N sessions that programs ran". The
@@ -127,7 +136,11 @@
   It searches the web only where a WebSearch rule allows it. It holds to `--setting-sources`,
   `--tools`, the folder after `/cd` and your organization's policy (its MDM profile and
   server-managed settings), and it leaves the read to Claude Code's WebFetch when a skill, an
-  agent or a command brings hooks in its own file. Otherwise nothing is read ahead: the
+  agent or a command brings hooks in its own file, or when Fewer cannot be sure that none does:
+  a plugin's list of them it cannot follow, a nested .claude folder or repository it cannot look
+  into, a file's first lines in a form it does not read. Your organization's `disableAllHooks`
+  never makes Fewer read more: set to false it keeps your hooks counted, set to true it turns
+  none off for Fewer. Otherwise nothing is read ahead: the
   read-ahead tells Claude at once that `fewer web` cannot read the site there (`web_note = off`
   turns that line off), Claude uses Claude Code's own WebFetch, and you get one question, as
   without Fewer. What this costs: in a terminal with no WebFetch rule for a site, the web
@@ -135,7 +148,7 @@
   until you allow the site. `fewer web` typed by hand in your own shell reads as before, but
   that your organization's policy now holds there too. No switch turns this off: the way to
   widen it is a WebFetch allow rule of your own.
-  <!-- LEAD: the terminal web rows measured again, the web tools allowed on both sides; lane V2's last findings -->
+  <!-- LEAD: the terminal web rows measured again, the web tools allowed on both sides -->
 - Not built, on purpose: Fewer's own page reading in a session a program drives (the VS Code
   extension, the Agent SDK). Every way of handing Claude Fewer's reading there either skipped
   Claude Code's permission check or read the page a second time without saving anything, so
@@ -182,16 +195,31 @@
   a small picture made on your computer, and prints the line of Markdown that shows it; the file
   is yours to commit. No badge service is asked and nothing is sent anywhere. Where the card has
   no saving to say, it says so and makes no badge. Fewer never runs it by itself.
-- The new logo: the elephant holding up the goldfish in its bowl, in the README, the plugin's
-  icon, the Fewer map and the headline picture, with a small form for 32 px and under.
-- A website with a savings calculator, from the benchmark's measured rows only (`site/`, GitHub
-  Pages; the page's workflow fails when its numbers differ from `bench/results`).
+- The new logo: the elephant holds up one page, one line on it lit: the exact piece it
+  remembered. In the README, the plugin's icon and the website; the small form, for 32 px and
+  under and for a browser's tab, is the elephant's face alone. (The Fewer map's pictures are
+  screenshots of 1.2.20 and still show the logo before it.)
+- A website, from the benchmark's measured rows only (`site/`, GitHub Pages; the page's
+  workflow fails when its numbers differ from `bench/results`). Its first screen is one cartoon
+  scene that plays the story within about five seconds and then rests: chat papers bury Claude
+  Code, the elephant vacuums them up and hands back the one page, with the long review's two
+  measured prices under it, the headline number and the install command. Below: one slider
+  (what you spend a month, what it would be with Fewer, on an even mix of the measured kinds of
+  work or your own mix), how it works in three cards, and all 13 measured jobs, the weak ones
+  too, one click away. Nothing moves for a reader who asked for reduced motion, and the page
+  works with scripts off; it loads nothing from another site.
 - The README and the website wear the cartoon: Claude Code is a small terminal with a goldfish
   for a brain (its glass head, shaped like a brain, holds it), buried in chat papers, and the
   elephant (Fewer) hands back the one exact page. The top picture carries a Claude Code name
   tag with Anthropic's logo as they made it, and the README's last line says that Fewer is an
   independent project, not affiliated with or endorsed by Anthropic.
-  <!-- LEAD: the story GIF, the logo mark (still the elephant with the bowl) and the website follow the new cast: lanes G4 and S3 -->
+  <!-- LEAD: the story GIF (assets/cartoon.gif and README.md line 16's alt text still show the goldfish in a bowl) follows the new cast: lane G4 -->
+- The README answers "Can a run with no person in it make its cache writes cheaper?": with a plan's
+  login Claude Code gives the main chat's cache a one-hour life, which costs more to write than
+  the five-minute one; Claude Code has its own switch for the messages' cache life, worth about
+  11% in Claude Code's own cost estimate on the JetBrains-style test's records, and the answer
+  says when it costs more instead (any wait past five minutes) and which switch not to use.
+  Fewer sets no such switch, and a run billed by the token already pays the five-minute price.
 - CONTRIBUTING.md: how to build and test Fewer, the rules a change keeps, and how to report a
   problem.
 - New, off unless set (`remember = on` in Fewer's config): a helper's notes are kept. A helper
@@ -229,9 +257,12 @@
   your yes, what guards your files, account and secrets, destructive commands, git, limits and
   what a tool returns stay word for word; MCP and plugin tools, and any description that is not
   exactly one Fewer knows (another Claude Code version, your own setup), go as they came, whole.
-  It does nothing with Fewer off or under an organization's managed settings. A request the API
-  refuses is sent again as Claude Code wrote it, and nothing is shortened for the rest of that
-  session. Turned off during a session (`fewer off`, or `compact_tools = off`), the next request
+  It does nothing with Fewer off or under an organization's managed settings (its managed MCP
+  file too, also where the plugin cannot tell which system it runs on). A shortened request that
+  the API or a gateway refuses for what it holds (400, 413 or 422) is sent once more as Claude
+  Code wrote it, and unless that one is refused the same way, nothing is shortened for the rest
+  of that session; any other error goes back to Claude Code as it came, never sent twice by the
+  plugin. Turned off during a session (`fewer off`, or `compact_tools = off`), the next request
   goes as Claude Code wrote it; turned on again, it starts with the next session. Checked on
   Claude Code 2.1.332's own requests against a made-up API (`plugin_check.py`): from one request
   of a chat to the next the tool list stays the same, character for character.
@@ -348,6 +379,19 @@
 - Checked, nothing to fix: on a real Claude Code's requests against a made-up API, the tools and
   the system prompt are the same bytes in every chat with Fewer and name no folder; what is a
   chat's own comes after them (`checks/start_check.py`).
+- Four small things found in the JetBrains-style test's records (below), each with its switch in
+  Fewer's config. When `fewer look` cannot answer, as in a session whose only login is
+  CLAUDE_CODE_OAUTH_TOKEN (Claude Code keeps it from the commands its Bash tool runs), its error
+  ends by telling Claude to read the file with Claude Code's own Read tool (`look_hint = off`).
+  `fewer read` and the read-ahead show several files that are not text, such as a folder's
+  pictures, in one line with their count, kinds, size and names, in place of a line each
+  (`fold_not_text = off`). `fewer table` says in one line which columns hold numbers written with
+  a decimal comma (18,6) or in e-notation (1.2110e+02) and are shown as text, so it is plain that
+  their sums and ranges are not worked out; never for 1,234 or a code such as 12e4
+  (`number_forms = off`). And when the files a message names do not all fit in what Fewer reads
+  ahead for the first reply, those that fit whole come whole, the smallest first, within the same
+  limit, in place of their first lines (`ahead_fit_whole = off`); the benchmark's own 81 messages
+  get byte for byte what they got.
 - The benchmark (`bench/`). The report says tokens, dollars and time in every row, each beside
   Claude Code alone's, and first the Fewer it measured: each run's `setup.json` names its version,
   the commit and whether the tree was clean. Five other tools run as setups of their own, each on
@@ -366,7 +410,22 @@
   (`gh workflow run scbench`). And setups that measure 1.3's switches beside the defaults:
   `fewer-handoff100`, `fewer-nosplit`, `fewer-nothreads`, `fewer-deep`, `fewer-remember`,
   `fewer-report`, `fewer-learn`, `fewer-pick`, `fewer-compact`, `fewer-helpers-haiku`,
-  `fewer-window`, `fewer-busy`, `fewer-busy-fresh`.
+  `fewer-window`, `fewer-busy`, `fewer-busy-fresh`. The race (`bench/race/race.py`) replays two
+  measured runs of one job side by side in a terminal: the README's moving picture
+  (`assets/race.gif`). Under the job's name it says the job's own rule (the long review: each
+  file read whole), and for that job each answer is shown from its first finding; an opening
+  that warns of something is always shown.
+- A second benchmark that is not ours: the JetBrains-style test (`bench/skb`, the workflow
+  `skillsbench`, run by hand). In July 2026 JetBrains tested three token savers for Claude Code
+  on SkillsBench's 87 public tasks in the Harbor harness; this runs the same test on Fewer:
+  each task once in its own container, Claude Code headless on claude-sonnet-5, plain and with
+  Fewer installed as shipped, compared task by task as they did (medians, a Wilcoxon signed-rank
+  test, a sign test on the scores; "no difference shows" where the test cannot tell). Each
+  task's own skills are given to both sides, and a trial counts only when Claude Code listed
+  every one of them; the Fewer side must hold the same skill files, byte for byte. The steps
+  are `oracle` (free), `ten`, `ten3` and `pass`; what it costs and what cannot be the same as
+  JetBrains' own runs is in bench/README.md.
+  <!-- LEAD: the measured result of the JetBrains-style test, from the runs kept in the notes: the first look without skills, the ten with skills, ten3, the pass -->
 
 ## 1.2.20 (2026-12-04)
 

@@ -5,7 +5,9 @@
 //! the uploaded tree first, then `fewer install --yes`, and each check that fails the install);
 //! the gathering, the plan and the statistics on made-up results (their own Python tests, on the
 //! system's python3); the workflow's step that cuts the login out of the results, as text and as
-//! bytes; the workflow started by hand only; and what the files say to each other.
+//! bytes; the workflow started by hand only; the task's skills (the list run.sh gives both sides,
+//! the Fewer side's check that its Claude Code folder holds them as the plain side's does); and
+//! what the files say to each other.
 //!
 //! Everything is made in the target folder's tmp/ (CARGO_TARGET_TMPDIR); each program gets an
 //! environment built from nothing. (Mac and Linux: shell scripts, which GitHub's Linux machines run.)
@@ -21,6 +23,7 @@ const WORKFLOW: &str = ".github/workflows/skillsbench.yml";
 const RUN_SH: &str = "bench/skb/run.sh";
 const INSTALL: &str = "bench/skb/install-fewer.sh";
 const AGENT: &str = "bench/skb/fewer_agent.py";
+const SKILLS_CHECK: &str = "bench/skb/skills-check.sh";
 /// A made-up key and a made-up token (no login of anyone's).
 const KEY: &str = "made-up-key-of-this-test-0123";
 const TOKEN: &str = "made-up-token-of-this-test-4567";
@@ -77,7 +80,7 @@ fn run_sh_refuses_before_it_removes_or_fetches_anything() {
     };
     let refused = |o: &Output, said: &str| !o.status.success() && o.stdout.is_empty() && text(&o.stderr).contains(said) && names(&work) == ["stays"];
     let login = [("ANTHROPIC_API_KEY", KEY)];
-    let cases: [(&[&str], &[(&str, &str)], &str); 15] = [
+    let cases: [(&[&str], &[(&str, &str)], &str); 17] = [
         (&[], &login, "side: plain, fewer or oracle"),
         (&["alone", "edit-pdf"], &login, "side: plain, fewer or oracle"),
         (&["plain"], &login, "task: one of the 87"),
@@ -91,6 +94,8 @@ fn run_sh_refuses_before_it_removes_or_fetches_anything() {
         (&["plain", "edit-pdf"], &[("ANTHROPIC_API_KEY", KEY), ("SKB_STEP", "wiring")], "step: oracle, ten, ten3 or pass"),
         (&["oracle", "edit-pdf"], &[("SKB_STEP", "pass")], "step oracle and side oracle go together"),
         (&["plain", "edit-pdf"], &[("ANTHROPIC_API_KEY", KEY), ("SKB_STEP", "oracle")], "step oracle and side oracle go together"),
+        (&["plain", "edit-pdf"], &[("ANTHROPIC_API_KEY", KEY), ("SKB_SKILLS", "yes")], "skills: on or off"),
+        (&["oracle", "edit-pdf"], &[("SKB_STEP", "oracle"), ("SKB_SKILLS", "ON")], "skills: on or off"),
         // what it could run, but for Fewer's programs, then for the login (an empty one is none)
         (&["fewer", "edit-pdf"], &login, "FEWER_BIN"),
         (&["plain", "edit-pdf"], &[("ANTHROPIC_API_KEY", ""), ("CLAUDE_CODE_OAUTH_TOKEN", "")], "the login: ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN"),
@@ -184,6 +189,196 @@ fn the_install_adds_the_tree_then_installs_fewer_and_checks_it() {
 }
 
 #[test]
+fn both_sides_get_the_tasks_skills_and_the_fewer_side_checks_them() {
+    let base = scratch("skills");
+    // the list run.sh gives Harbor (its own function, as run.sh has it): each folder of the
+    // task's environment/skills/ that holds a SKILL.md, by name in C order; a folder without one
+    // and a file are no skills
+    let run_sh = read(RUN_SH);
+    let at = run_sh.find("\nskills_of() {\n").unwrap() + 1;
+    let function = &run_sh[at..at + run_sh[at..].find("\n}\n").unwrap() + 3];
+    let task = base.join("task");
+    for name in ["pdf", "academic-pdf-redaction", "B-upper", "xlsx"] {
+        put(&task.join("environment").join("skills").join(name).join("SKILL.md"), format!("---\nname: {name}\n---\n").as_bytes(), 0o644);
+    }
+    put(&task.join("environment").join("skills").join("licenses").join("LICENSE"), b"x", 0o644);
+    put(&task.join("environment").join("skills").join("README.md"), b"x", 0o644);
+    let listed = |dir: &Path| {
+        let o = Command::new("/bin/bash").arg("-c").arg(format!("set -euo pipefail\n{function}skills_of \"$1\"\n")).arg("bash").arg(dir).env_clear().env("PATH", SYSTEM_PATH).output().unwrap();
+        assert!(o.status.success(), "{}", text(&o.stderr));
+        text(&o.stdout)
+    };
+    assert_eq!(listed(&task), "B-upper\nacademic-pdf-redaction\npdf\nxlsx\n");
+    assert_eq!(listed(&base.join("no-task")), "");
+    // the same flags on both sides (oracle: none, as Harbor's oracle agent takes none), none
+    // with SKB_SKILLS=off, and the record told which
+    assert!(run_sh.contains("\nskills=${SKB_SKILLS:-on}\n") && run_sh.contains("\n[ \"$side\" != oracle ] || skills=off\n"));
+    assert!(run_sh.contains("\nif [ \"$skills\" = on ]; then\n  given=$(skills_of \"$work/skillsbench/tasks/$task\")\n"));
+    assert!(run_sh.contains("\nfor name in $given; do args+=(--skill \"$work/skillsbench/tasks/$task/environment/skills/$name\"); done\n"));
+    assert!(run_sh.contains(" skills=\"$skills\" ") && run_sh.contains("echo \"skills: on, given:\" $given >>out/run.txt") && run_sh.contains("echo \"skills: off\" >>out/run.txt"));
+    // the Fewer side: Harbor's own copy, then the check (fewer_agent.py), from the uploaded tree
+    let agent = read(AGENT);
+    assert!(agent.contains("copy = super()._build_register_skills_command()\n") && agent.contains("return f\"{copy} && sh {TREE}/skills-check.sh {shlex.quote(self.skills_dir)} {out}\"\n"));
+    assert!(run_sh.contains("\n  cp \"$here/skills-check.sh\" fewer-src/\n"));
+    // the check: Harbor's skills in Claude Code's folder byte for byte, nothing added but the
+    // image's own, none named in skillOverrides; each failure says why and fails
+    let given = base.join("runtime").join("skills");
+    // (each skill's every file is compared, its scripts and a hidden one too: the review of
+    // rel13-j2 found only SKILL.md compared)
+    let files = ["SKILL.md", "scripts/run.py", "assets/.gitkeep"];
+    for name in ["academic-pdf-redaction", "pdf"] {
+        put(&given.join(name).join("SKILL.md"), format!("---\nname: {name}\n---\nthe {name} skill\n").as_bytes(), 0o644);
+        put(&given.join(name).join("scripts").join("run.py"), format!("print('{name}')\n").as_bytes(), 0o644);
+        put(&given.join(name).join("assets").join(".gitkeep"), b"", 0o644);
+    }
+    let home = base.join("home");
+    put(&home.join(".claude").join("skills").join("image-own").join("SKILL.md"), b"the image's\n", 0o644);
+    put(&home.join(".claude").join("skills").join("pdf").join("notes").join("image.txt"), b"the image's copy of pdf\n", 0o644);
+    let check = |name: &str, change: &dyn Fn(&Path), path: &str| -> (Output, String) {
+        let dir = base.join(format!("claude-{name}"));
+        for skill in ["academic-pdf-redaction", "pdf"] {
+            for file in files {
+                put(&dir.join("skills").join(skill).join(file), &fs::read(given.join(skill).join(file)).unwrap(), 0o644);
+            }
+        }
+        put(&dir.join("skills").join("image-own").join("SKILL.md"), b"the image's\n", 0o644);
+        put(&dir.join("settings.json"), b"{\n  \"enabledPlugins\": {\n    \"fewer@fewer\": true\n  },\n  \"skillOverrides\": {\n    \"dataviz\": \"name-only\"\n  }\n}\n", 0o644);
+        change(&dir);
+        let out = base.join(format!("verdict-{name}.txt"));
+        let o = Command::new("/bin/sh").arg(repo(SKILLS_CHECK)).arg(&given).arg(&out).env_clear().env("PATH", path).env("HOME", &home).env("CLAUDE_CONFIG_DIR", &dir).stdin(Stdio::null()).output().unwrap();
+        (o, fs::read_to_string(&out).unwrap_or_default())
+    };
+    let (o, verdict) = check("ok", &|_| {}, SYSTEM_PATH);
+    assert!(o.status.success(), "{}", text(&o.stderr));
+    assert!(verdict.starts_with("ok 2 skills in ") && verdict.ends_with(" as Harbor gave them, none in skillOverrides: academic-pdf-redaction pdf\n"), "{verdict}");
+    // (the image's own copy of a skill Harbor was given may add its files: Harbor copies it first)
+    let (o, verdict) = check("image-adds", &|d| put(&d.join("skills").join("pdf").join("notes").join("image.txt"), b"the image's copy of pdf\n", 0o644), SYSTEM_PATH);
+    assert!(o.status.success() && verdict.starts_with("ok 2 skills"), "{verdict} {}", text(&o.stderr));
+    let fails: [(&str, &dyn Fn(&Path), &str); 9] = [
+        ("script-changed", &|d| fs::write(d.join("skills").join("pdf").join("scripts").join("run.py"), "changed\n").unwrap(), "skills/pdf/scripts/run.py is not the run.py Harbor was given"),
+        ("script-missing", &|d| fs::remove_file(d.join("skills").join("pdf").join("scripts").join("run.py")).unwrap(), "skills/pdf/scripts/run.py is missing (Harbor was given it)"),
+        ("hidden-missing", &|d| fs::remove_file(d.join("skills").join("academic-pdf-redaction").join("assets").join(".gitkeep")).unwrap(), "skills/academic-pdf-redaction/assets/.gitkeep is missing (Harbor was given it)"),
+        ("file-added", &|d| put(&d.join("skills").join("pdf").join("scripts").join(".more.py"), b"x", 0o644), "skills/pdf/scripts/.more.py is neither a file of the skill Harbor was given nor one of the image's own"),
+        ("missing", &|d| fs::remove_dir_all(d.join("skills").join("pdf")).unwrap(), "the skill pdf is not in "),
+        ("changed", &|d| fs::write(d.join("skills").join("pdf").join("SKILL.md"), "changed\n").unwrap(), "pdf/SKILL.md is not the SKILL.md Harbor was given"),
+        ("added", &|d| put(&d.join("skills").join("other").join("SKILL.md"), b"x", 0o644), "skills/other is neither a skill Harbor was given nor one of the image's own"),
+        ("hidden", &|d| fs::write(d.join("settings.json"), "{\"skillOverrides\":{\"dataviz\":\"off\",\"pdf\":\"name-only\"},\"enabledPlugins\":{\"fewer@fewer\":true}}\n").unwrap(), "settings.json names the skill pdf in skillOverrides"),
+        ("none", &|d| fs::remove_dir_all(d.join("skills")).unwrap(), "the skill academic-pdf-redaction is not in "),
+    ];
+    for (name, change, said) in fails {
+        let (o, verdict) = check(name, change, SYSTEM_PATH);
+        assert!(!o.status.success() && verdict.starts_with("FAIL ") && verdict.contains(said) && text(&o.stderr).contains(said), "{name}: {verdict} {}", text(&o.stderr));
+    }
+    // a small image, with no find and no cmp: compared by a checksum, and still told apart
+    let small = base.join("small-bin");
+    fs::create_dir_all(&small).unwrap();
+    for name in ["sed", "cksum"] {
+        let from = ["/usr/bin", "/bin"].iter().map(|d| Path::new(d).join(name)).find(|p| p.exists()).unwrap_or_else(|| panic!("no {name} in /usr/bin or /bin"));
+        std::os::unix::fs::symlink(&from, small.join(name)).unwrap();
+    }
+    let small_path = small.display().to_string();
+    let (o, verdict) = check("small", &|_| {}, &small_path);
+    assert!(o.status.success() && verdict.starts_with("ok 2 skills"), "{verdict} {}", text(&o.stderr));
+    let (o, verdict) = check("small-changed", &|d| fs::write(d.join("skills").join("pdf").join("SKILL.md"), "changed\n").unwrap(), &small_path);
+    assert!(!o.status.success() && verdict.contains("(compared with cksum)"), "{verdict}");
+    let (o, verdict) = check("small-script", &|d| fs::write(d.join("skills").join("pdf").join("scripts").join("run.py"), "changed\n").unwrap(), &small_path);
+    assert!(!o.status.success() && verdict.contains("scripts/run.py is not the run.py Harbor was given (compared with cksum)"), "{verdict}");
+    // what the README says the check holds, the rule for a clean trial, and what is not measured
+    let readme = read("bench/README.md").split_whitespace().collect::<Vec<_>>().join(" ");
+    for said in [
+        "every file of each skill byte for byte, its scripts and references too",
+        "first skill list lacks any of its skills is not clean, on either side",
+        "**Not measured: Fewer's listing of skills by name only.** `fewer install` lists by name only the skills already in Claude Code's folder, but in a trial it runs before Harbor copies the task's skills in",
+    ] {
+        assert!(readme.contains(said), "bench/README.md: {said}");
+    }
+    let _ = fs::remove_dir_all(&base);
+}
+
+/// A made-up git, with no network: `init` makes the folder, `fetch` notes the commit asked for,
+/// `checkout` lays out the made-up tree of the folder's name (from MADE_UP), `rev-parse HEAD`
+/// says the commit fetched.
+const MADE_UP_GIT: &str = r#"#!/bin/sh
+if [ "$1" = init ]; then mkdir -p "$3"; exit 0; fi
+[ "$1" = -C ] || exit 1
+d=$2
+case $3 in
+fetch) echo "$8" >"$d/.made-up-head" ;;
+checkout) cp -R "$MADE_UP/${d##*/}/." "$d/" ;;
+rev-parse) cat "$d/.made-up-head" 2>/dev/null || echo made-up ;;
+*) exit 1 ;;
+esac
+"#;
+/// A made-up Harbor: notes the two values run.sh sets in its environment, then its arguments, one
+/// a line.
+const MADE_UP_HARBOR: &str = "#!/bin/sh\n{ echo \"PYTHONPATH=$PYTHONPATH\"; echo \"SKB_FEWER_SRC=$SKB_FEWER_SRC\"; printf '%s\\n' \"$@\"; } >\"$RECORD\"\n";
+
+#[test]
+fn with_skills_off_harbor_is_started_as_before_the_skills() {
+    // run.sh run through with a made-up git, uv and Harbor (no network, no Docker, no model, a
+    // made-up key): with SKB_SKILLS=off Harbor gets, on each side, the very arguments and
+    // environment run.sh gave it before the tasks' skills (75106fe^, run the same way: the review
+    // of rel13-j2); with them on, those and one --skill a skill folder, in C order (the oracle:
+    // none, on or off)
+    let base = scratch("harbor-arguments");
+    let (bin, made_up, fewer_bin, work, record) = (base.join("bin"), base.join("made-up"), base.join("fewer-bin"), base.join("work"), base.join("harbor.txt"));
+    put(&bin.join("git"), MADE_UP_GIT.as_bytes(), 0o755);
+    put(&bin.join("uv"), b"#!/bin/sh\nexit 0\n", 0o755);
+    put(&made_up.join("harbor").join(".venv").join("bin").join("harbor"), MADE_UP_HARBOR.as_bytes(), 0o755);
+    let skills = made_up.join("skillsbench").join("tasks").join("edit-pdf").join("environment").join("skills");
+    for name in ["pdf", "B-upper"] {
+        put(&skills.join(name).join("SKILL.md"), b"x", 0o644);
+    }
+    put(&skills.join("licenses").join("LICENSE"), b"x", 0o644);
+    for name in ["fewer", "fewer-pack"] {
+        put(&fewer_bin.join(name), b"x", 0o755);
+    }
+    let path = format!("{}:{SYSTEM_PATH}", bin.display());
+    let run = |side: &str, skills: &str| -> (Vec<String>, String) {
+        let _ = fs::remove_file(&record);
+        let mut c = Command::new("/bin/bash");
+        c.arg(repo(RUN_SH)).args([side, "edit-pdf", "2"]).env_clear().env("PATH", &path).env("HOME", base.join("home")).env("WORK", &work);
+        c.env("MADE_UP", &made_up).env("RECORD", &record).env("FEWER_BIN", &fewer_bin).env("SKB_SKILLS", skills).stdin(Stdio::null());
+        if side == "oracle" {
+            c.env("SKB_STEP", "oracle");
+        } else {
+            c.env("ANTHROPIC_API_KEY", KEY);
+        }
+        let o = c.output().unwrap();
+        let said = fs::read_to_string(&record).unwrap_or_else(|_| panic!("{side} {skills}: Harbor was not started: {}", text(&o.stderr)));
+        (said.lines().map(str::to_string).collect(), fs::read_to_string(work.join("out").join("run.txt")).unwrap_or_default())
+    };
+    let w = work.display().to_string();
+    let here = fs::canonicalize(repo("bench/skb")).unwrap();
+    for side in ["plain", "fewer", "oracle"] {
+        let agent = match side {
+            "plain" => "claude-code",
+            "fewer" => "fewer_agent:FewerClaudeCode",
+            _ => "oracle",
+        };
+        let mut before = vec![format!("SKB_FEWER_SRC={w}/fewer-src"), "run".into(), "--path".into(), format!("{w}/skillsbench/tasks"), "--include-task-name".into(), "edit-pdf".into()];
+        before.extend(["--n-concurrent".into(), "1".into(), "--jobs-dir".into(), format!("{w}/jobs"), "--job-name".into(), format!("edit-pdf-{side}-2"), "--agent".into(), agent.into()]);
+        if side != "oracle" {
+            before.extend(["--model", "anthropic/claude-sonnet-5", "--effort", "low", "--ak", "version=2.1.332"].map(String::from));
+        }
+        let (said, run_txt) = run(side, "off");
+        assert!(said[0].strip_prefix("PYTHONPATH=").is_some_and(|p| fs::canonicalize(p).ok().as_ref() == Some(&here)), "{side}: {}", said[0]);
+        assert_eq!(&said[1..], &before[..], "{side}, skills off");
+        assert!(run_txt.ends_with("\nskills: off\n"), "{side}: {run_txt}");
+        let mut after = before.clone();
+        if side != "oracle" {
+            for name in ["B-upper", "pdf"] {
+                after.extend(["--skill".to_string(), format!("{w}/skillsbench/tasks/edit-pdf/environment/skills/{name}")]);
+            }
+        }
+        let (said, run_txt) = run(side, "on");
+        assert_eq!(&said[1..], &after[..], "{side}, skills on");
+        assert!(run_txt.ends_with(if side == "oracle" { "\nskills: off\n" } else { "\nskills: on, given: B-upper pdf\n" }), "{side}: {run_txt}");
+    }
+    let _ = fs::remove_dir_all(&base);
+}
+
+#[test]
 fn the_python_parts_gather_plan_count_and_clean() {
     let Some(py) = python3() else {
         eprintln!("no python3 in /usr/bin or /bin: the SkillsBench runner's Python parts not run");
@@ -267,7 +462,11 @@ fn the_workflow_runs_by_hand_and_the_files_agree() {
     assert_eq!(on, ["  workflow_dispatch:"]);
     let head = flow.split("\npermissions:\n").next().unwrap();
     let inputs: Vec<&str> = head.lines().filter(|l| l.starts_with("      ") && !l.starts_with("       ") && l.ends_with(':')).map(str::trim).collect();
-    assert_eq!(inputs, ["step:", "effort:", "model:", "tasks:", "login:"]);
+    assert_eq!(inputs, ["step:", "effort:", "model:", "tasks:", "login:", "skills:"]);
+    // the tasks' skills: on unless said, and handed to the trial's run only
+    assert!(flow.contains("\n      skills:\n") && flow.contains("\n          - \"on\"\n          - \"off\"\n        default: \"on\"\npermissions:\n"));
+    assert_eq!(flow.matches("SKB_SKILLS").count(), 1);
+    assert!(flow.contains("\n          SKB_SKILLS: ${{ inputs.skills }}\n        run: bash bench/skb/run.sh \"$SKB_SIDE\" \"$SKB_TASK\" \"$SKB_RUN\"\n"));
     // what a task's own files can do with the login, said where the login is chosen
     let readme = read("bench/README.md");
     let choose = &readme[readme.find("`login` (`key`").unwrap()..];

@@ -241,6 +241,82 @@ fn in_a_session_fewer_reads_a_site_only_when_a_loaded_rule_allows_it() {
     // words, and Claude Code's own WebSearch asks
     let s = web_in(&["--allowedTools", "WebFetch"], &proj, &[], "search the web: zqxj plover");
     assert!(s.contains("Claude Code would ask before searching the web"), "{s}");
+    // --safe-mode: no rule counts
+    assert!(web(&["--safe-mode", allowed[0], allowed[1]]).contains(ASKS));
+    // plugins Claude Code loads that fewer cannot list (prependPlugins in the managed settings)
+    fs::write(base.join("managed").join("managed-settings.json"), r#"{"prependPlugins":["x"]}"#).unwrap();
+    assert!(web(&allowed).contains("prependPlugins"));
+    fs::remove_file(base.join("managed").join("managed-settings.json")).unwrap();
+    // own hooks in an --add-dir folder's .claude, in the organization's folder, in a plugin turned on
+    const HOOKED: &str = "---\nname: a\nhooks: {}\n---\n";
+    let added = base.join("added").join(".claude").join("commands");
+    fs::create_dir_all(&added).unwrap();
+    fs::write(added.join("c.md"), HOOKED).unwrap();
+    assert!(web(&[allowed[0], allowed[1], "--add-dir", base.join("added").to_str().unwrap()]).contains(OWN));
+    assert!(web(&allowed).contains(PAST));
+    fs::create_dir_all(base.join("managed").join(".claude").join("agents")).unwrap();
+    fs::write(base.join("managed").join(".claude").join("agents").join("a.md"), HOOKED).unwrap();
+    assert!(web(&allowed).contains(OWN));
+    fs::remove_dir_all(base.join("managed").join(".claude")).unwrap();
+    let plug = base.join("plug");
+    fs::create_dir_all(plug.join(".claude-plugin")).unwrap();
+    fs::create_dir_all(claude.join("plugins")).unwrap();
+    fs::write(claude.join("plugins").join("installed_plugins.json"), format!(r#"{{"version":2,"plugins":{{"p@m":[{{"installPath":"{}"}}]}}}}"#, q(plug.to_str().unwrap()))).unwrap();
+    // (the session's own Claude Code folder fewer's, whose list says where the plugin is)
+    let on = || web_in(&[allowed[0], allowed[1], "--settings", r#"{"enabledPlugins":{"p@m":true}}"#], &proj, &[("CLAUDE_CONFIG_DIR", claude.as_path())], QUESTION);
+    fs::write(plug.join(".claude-plugin").join("plugin.json"), r#"{"name":"p"}"#).unwrap();
+    let s = on();
+    assert!(s.contains(PAST), "{s}");
+    fs::create_dir_all(plug.join("agents")).unwrap();
+    fs::write(plug.join("agents").join("a.md"), HOOKED).unwrap();
+    assert!(on().contains(OWN));
+    fs::remove_dir_all(plug.join("agents")).unwrap();
+    // the files its plugin.json names for its agents, commands and skills; a list fewer cannot follow
+    fs::create_dir_all(plug.join("more")).unwrap();
+    fs::write(plug.join("more").join("a.md"), HOOKED).unwrap();
+    fs::write(plug.join(".claude-plugin").join("plugin.json"), r#"{"name":"p","agents":["./more/a.md"]}"#).unwrap();
+    assert!(on().contains(OWN));
+    fs::write(plug.join("more").join("a.md"), "---\nname: a\n---\n").unwrap();
+    assert!(on().contains(PAST));
+    fs::write(plug.join(".claude-plugin").join("plugin.json"), r#"{"name":"p","commands":"./more/*.md"}"#).unwrap();
+    assert!(on().contains(OWN));
+    // the files its marketplace entry lists (Claude Code adds them to plugin.json's)
+    fs::write(plug.join(".claude-plugin").join("plugin.json"), r#"{"name":"p"}"#).unwrap();
+    fs::write(plug.join("more").join("a.md"), HOOKED).unwrap();
+    let market = base.join("market");
+    fs::create_dir_all(market.join(".claude-plugin")).unwrap();
+    fs::write(claude.join("plugins").join("known_marketplaces.json"), format!(r#"{{"m":{{"installLocation":"{}"}}}}"#, q(market.to_str().unwrap()))).unwrap();
+    let entry = |e: &str| fs::write(market.join(".claude-plugin").join("marketplace.json"), format!(r#"{{"name":"m","plugins":[{e}]}}"#)).unwrap();
+    entry(r#"{"name":"p","source":"./p"}"#);
+    assert!(on().contains(PAST));
+    entry(r#"{"name":"p","source":"./p","agents":["./more/a.md"]}"#);
+    assert!(on().contains(OWN));
+    fs::remove_dir_all(claude.join("plugins")).unwrap();
+    // a nested .claude folder: outside git, found by a walk of the project; in git, one git does
+    // not track
+    let nested = proj.join("sub").join(".claude").join("agents");
+    fs::create_dir_all(&nested).unwrap();
+    fs::write(nested.join("a.md"), HOOKED).unwrap();
+    assert!(web(&allowed).contains(OWN));
+    assert!(Command::new("git").arg("-C").arg(&proj).args(["init", "-q"]).stdout(Stdio::null()).status().unwrap().success());
+    assert!(web(&allowed).contains(OWN));
+    fs::remove_dir_all(proj.join("sub")).unwrap();
+    assert!(web(&allowed).contains(PAST));
+    // a repository nested in it, which git does not look into: one of its own, untracked; a
+    // submodule (a link in the index)
+    let run_git = |dir: &Path, args: &[&str]| assert!(Command::new("git").arg("-C").arg(dir).args(args).stdout(Stdio::null()).status().unwrap().success());
+    for (inner, link) in [("inner", false), ("sub", true)] {
+        let agents = proj.join(inner).join(".claude").join("agents");
+        fs::create_dir_all(&agents).unwrap();
+        fs::write(agents.join("a.md"), HOOKED).unwrap();
+        run_git(&proj.join(inner), &["init", "-q"]);
+        if link {
+            run_git(&proj, &["update-index", "--add", "--cacheinfo", "160000,1111111111111111111111111111111111111111,sub"]);
+        }
+        assert!(web(&allowed).contains(OWN), "{inner}");
+        fs::write(agents.join("a.md"), "---\nname: a\n---\n").unwrap();
+        assert!(web(&allowed).contains(PAST), "{inner}");
+    }
     let _ = fs::remove_dir_all(&base);
 }
 
