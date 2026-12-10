@@ -67,8 +67,8 @@
       <path id="term-mouth" d="M-18 28Q0 44 18 28" fill="none" stroke-width="5"/>
     </g>
   </g></g>
-<text x="190" y="104" font-size="18" font-weight="700" fill="#E6EDF3">Claude Code alone</text>
-<text x="190" y="124" font-size="13" fill="#9CA3AF">1,116,089 tokens</text>
+<text x="120" y="104" font-size="18" font-weight="700" fill="#E6EDF3">Claude Code alone</text>
+<text x="120" y="124" font-size="13" fill="#9CA3AF">1,116,089 tokens</text>
 <text x="20" y="178" font-size="13" font-weight="400" fill="#E6EDF3">Input tokens</text>
 <text x="420" y="178" font-size="13" font-weight="400" text-anchor="end" fill="#E6EDF3">18</text>
 <line x1="20" y1="186" x2="420" y2="186" stroke="#30363D" stroke-width="1"/>
@@ -165,7 +165,19 @@
       <path id="term-mouth" d="M-18 28Q0 44 18 28" fill="none" stroke-width="5"/>
     </g>
   </g></g>
-<g transform="translate(546 78) scale(0.2917) translate(-0.0 -0.0)"><g id="elephant" transform="translate(120 70) scale(1.45)" stroke="#1E1B4B" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round">
+<g transform="translate(546 78) scale(0.2917) translate(-0.0 -0.0)"><!-- a light edge around the whole figure: unseen on a light page, it keeps the outline on a dark one -->
+  <g id="elephant-edge" transform="translate(120 70) scale(1.45)" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="9" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="-46" y="70" width="19" height="34" rx="8"/>
+    <rect x="27" y="70" width="19" height="34" rx="8"/>
+    <rect x="-27" y="66" width="21" height="42" rx="9"/>
+    <rect x="6" y="66" width="21" height="42" rx="9"/>
+    <path d="M-38 16C-54 40 -54 84 -34 88H34C54 84 54 40 38 16Z"/>
+    <path d="M-23 -20C-37 -40 -65 -32 -65 -4C-65 20 -45 31 -25 18Z"/>
+    <path d="M23 -20C37 -40 65 -32 65 -4C65 20 45 31 25 18Z"/>
+    <ellipse rx="34" ry="29.5"/>
+    <path d="M-13 6C-13 8.7 -13 17 -13 22.4C-13.1 27.7 -13.5 32.9 -13.5 38C-13.4 43.1 -13.5 48.2 -12.8 53C-12 57.8 -10.8 62.6 -8.8 66.8C-6.8 71 -4 75.2 -0.8 78.2C2.4 81.3 6.5 83.7 10.5 85.3C14.6 86.8 19.1 87.5 23.5 87.4C27.8 87.3 34.5 85 36.7 84.5A8 8 0 0 1 31.3 69.5C30.1 69.6 26.1 70.3 23.8 70.1C21.5 69.9 19.5 69.2 17.7 68.2C16 67.3 14.6 66 13.4 64.5C12.2 63 11.5 61.5 10.8 59.2C10.1 57 9.5 54.3 9.4 51C9.3 47.6 9.6 43.7 10 39.2C10.4 34.7 11.2 29.6 11.7 24.1C12.2 18.5 12.8 9 13 6Z"/>
+  </g>
+  <g id="elephant" transform="translate(120 70) scale(1.45)" stroke="#1E1B4B" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round">
     <g id="legs">
       <rect x="-46" y="70" width="19" height="34" rx="8" fill="#A5B4FC"/>
       <rect x="27" y="70" width="19" height="34" rx="8" fill="#A5B4FC"/>
