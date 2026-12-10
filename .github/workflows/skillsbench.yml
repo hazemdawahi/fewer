@@ -18,7 +18,7 @@ name: skillsbench
 # says the trials and dollars by side. It runs only by hand:
 # gh workflow run skillsbench -f step=oracle
 # gh workflow run skillsbench -f step=ten [-f effort=low] [-f model=claude-sonnet-5] [-f login=key] [-f warmup=off] [-f skills=on]
-# gh workflow run skillsbench -f step=ten3 -f arms=sure   (once the plugin reads its keys: plan.py refuses an arm of a key it does not read)
+# gh workflow run skillsbench -f step=ten3 -f arms=defer   (plan.py refuses an arm of a key the plugin under test does not read)
 on:
   workflow_dispatch:
     inputs:

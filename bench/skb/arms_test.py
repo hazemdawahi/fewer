@@ -101,7 +101,10 @@ class Plan(unittest.TestCase):
             install = f.read().split("#[cfg(test)]")[0]
         named = set(k for k in plan.plugin_keys() if '"%s"' % k in install)
         self.assertTrue(set(["helper_model", "helper_window", "tools", "claude_md", "subagents_claude_md"]) <= switches and "autoclear" in named, (switches, named))
-        self.assertLessEqual(switches | named | set(["sessions"]), set(plan.INSTALL_KEYS))
+        # (defer_tools is the one key install.rs names that an arm may set after the install:
+        # plan.AFTER_INSTALL says why; a key is in one list or the other, never in both)
+        self.assertLessEqual(switches | named | set(["sessions"]), set(plan.INSTALL_KEYS) | set(plan.AFTER_INSTALL))
+        self.assertEqual((set(plan.INSTALL_KEYS) & set(plan.AFTER_INSTALL), plan.AFTER_INSTALL), (set(), ("defer_tools",)))
         reads(self, READS + "".join("setting(cfg, '%s')\n" % k for k in plan.INSTALL_KEYS))
         tmp = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, tmp)

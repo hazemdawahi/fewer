@@ -35,6 +35,12 @@ ARM_LINE = re.compile(r"[a-z0-9_]+ = [A-Za-z0-9_,](?:[A-Za-z0-9_, ]*[A-Za-z0-9_,
 # helper_window, tools, one_message, one_copy, skills): an arm's lines go in after the install, so
 # an arm of these would not be what it says
 INSTALL_KEYS = ("sessions", "claude_md", "subagents_claude_md", "helper_model", "helper_window", "tools", "one_message", "one_copy", "skills", "autoclear")
+# keys `fewer install` names but that an arm may still set after the install: defer_tools.
+# install.rs's defer_for writes the line the plugin needs beside it (savers.defer: the tools the
+# person's chats never called) at a FIRST install whatever the switch says, and every trial is a
+# first install in a fresh container; the switch itself is read by the plugin as each chat starts.
+# (On a machine installed before the switch was set, `fewer on` writes that line: not a trial's case.)
+AFTER_INSTALL = ("defer_tools",)
 # the plugin of this checkout, the one run.sh copies into the Fewer side's tree (the build under
 # test), and how it reads a key of Fewer's config as a session runs: setting(cfg, 'KEY'). An arm
 # may set only a key it reads: else the arm's trials would be Fewer as shipped, counted as the arm.
