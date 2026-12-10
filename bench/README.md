@@ -29,6 +29,9 @@ Fewer. To try it small first:
 python3 bench/bench.py run ~/fewer-bench --tasks T1,T7 --runs 1
 ```
 
+<details>
+<summary>More ways to run it: another model or Claude Code version, the logins, and every option</summary>
+
 To measure another Claude model, use a new folder and add `--model`:
 
 ```sh
@@ -274,7 +277,14 @@ If it hits your usage limit, it stops. Run the same command later and it picks u
 
 Claude answers a little differently every time, so expect numbers close to ours, not the same.
 
+</details>
+
 ## What the report says
+
+What the report shows for each setup, how to read its figures and compare them fairly, and how the race video on the main page is made.
+
+<details>
+<summary>The details</summary>
 
 `run` ends with the report, and `report` prints it again. Every row says three numbers, beside
 Claude Code alone's on the same tasks:
@@ -337,7 +347,14 @@ They stand still from the first frame to the last and cover no number of the rep
 recording alone, without the band: `RACE_RESULTS=bench/results/NAME vhs bench/race/race.tape -o race.mp4`
 (several folders: one space between, no space inside a path; not set: the main page's folders).
 
+</details>
+
 ## Other tools
+
+How to run the same tasks with other token-saving tools, and how each one is fetched and set up for the test.
+
+<details>
+<summary>The details</summary>
 
 The same tasks can be run with five other tools, each on its defaults, in its latest release of
 2026-12-09 (not the main page's numbers). None is tuned for or against. Fetch them first, then
@@ -397,6 +414,8 @@ On GitHub, the benchmark workflow fetches them itself (and sets up Python 3.13 f
 the benchmark's own Python). They were checked on a Mac only so far, so
 run them on Linux alone: `-f systems=linux -f setups=claude,fewer,concise,rtk,caveman,headroom,context-mode`.
 
+</details>
+
 ## The tasks
 
 | | Task |
@@ -420,6 +439,11 @@ before this: Fewer's side had no WebFetch rule then, and Fewer, which had no web
 pages without one.
 
 ## SCBench: a coding benchmark that is not ours
+
+How to run an outside coding benchmark alone and with Fewer, what each run leaves behind, and how Fewer's own runs were counted.
+
+<details>
+<summary>The details</summary>
 
 [SlopCodeBench](https://github.com/SprocketLab/slop-code-bench) (SCBench) has a coding agent
 write a program, then changes what the program must do, checkpoint by checkpoint: the agent goes
@@ -525,7 +549,14 @@ Run 48407563040, 8 checkpoints (its first five are a second round of the 5-check
 Checkpoints 1 to 5: 64.8% fewer tokens, 28.5% less in dollars; output tokens apart: 53,252 alone, 46,011 with Fewer; tests at checkpoint 5: 404 of 457 alone, 457 of 457 with Fewer.
 Checkpoints 1 to 8: 53.7% fewer tokens, 21.6% less in dollars; output tokens apart: 147,193 alone, 132,705 with Fewer; tests at checkpoint 8: 511 of 566 alone, 564 of 566 with Fewer.
 
+</details>
+
 ## SkillsBench, the JetBrains-style test
+
+What this outside test is, how both sides are set up, how it is run and reported, and what it costs and cannot match.
+
+<details>
+<summary>The details</summary>
 
 In July 2026 JetBrains tested three token savers for Claude Code (Caveman, rtk, ponytail) the same
 way, and this is that test on Fewer, to be published whatever it shows: SkillsBench's 87 public
@@ -728,6 +759,8 @@ are fetched at pinned commits and never kept here.
   16 GB, 14 GB of disk) cannot run fix-druid-loophole-cve and run ten tasks smaller than they ask,
   the same on both sides; Fewer is installed as shipped, not forced on; with about 80 pairs only a
   change of about 8-10% or more shows.
+
+</details>
 
 ## Our runs
 

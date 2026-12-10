@@ -507,7 +507,7 @@ read), and Headroom's long review had a wrong fact in round 1.
 
 ## Questions and contributing
 
-Found a bug, or something unclear? [Open an issue](https://github.com/hazemdawahi/fewer/issues). To change Fewer itself, start with [CONTRIBUTING.md](CONTRIBUTING.md).
+Found a bug, or something unclear? [Open an issue](https://github.com/hazemdawahi/fewer/issues). To change Fewer itself, start with [CONTRIBUTING.md](CONTRIBUTING.md) and the [code of conduct](CODE_OF_CONDUCT.md). A security problem goes [privately](SECURITY.md), not in an issue.
 
 ## License
 

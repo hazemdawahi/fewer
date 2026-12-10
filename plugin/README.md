@@ -21,6 +21,11 @@ Claude Code's own commands, and `fewer uninstall` takes back only what it added.
 
 ## What it shows
 
+How to read the one line above the prompt, what its messages mean, and what shows when a chat grows long or Fewer is off.
+
+<details>
+<summary>The details</summary>
+
 One line above the prompt, in the terminal, the VS Code extension and the Desktop app (dim, but
 for the /clear advice below). It
 says what `fewer tokens` says, for example:
@@ -44,7 +49,14 @@ again at once, after a compaction within 30 seconds, until the chat is long agai
 
 When Fewer is off, there is no line.
 
+</details>
+
 ## Fresh chats by themselves (on unless you turn it off)
+
+How the plugin moves your next message to a fresh chat once a chat grows long, what it leaves alone, how to turn it off, and what happens while work still runs in the background.
+
+<details>
+<summary>The details</summary>
 
 The plugin does the `/clear` for you: once a chat re-reads 80,000
 tokens a reply, your next message goes to a fresh chat. Claude Code shows the message held back
@@ -115,7 +127,14 @@ without the notes Fewer kept on each file it read: `fewer notes KEY` prints them
 With `remember = on` or `learn = on` (off by default), a background helper's notes or programs
 are kept as a foreground helper's are, and its report comes as its helper wrote it.
 
+</details>
+
 ## Elephant memory for agents (on unless you turn it off)
+
+Why long helpers and workflow agents are kept small, how old tool output is left out, and how to turn it off.
+
+<details>
+<summary>The details</summary>
 
 An elephant remembers where the water is; it does not carry it. A helper or a workflow's agent
 re-reads its whole chat at every step, and most of what it re-reads is old tool output. Claude
@@ -178,7 +197,14 @@ Explore and Plan helpers, which never edit, read files with `fewer read` (one ca
 file, nothing lost) instead of reading them whole with Read, and a helper whose job names files
 gets the parts of them its job asks about first.
 
+</details>
+
 ## Fewer's slash commands with no reply of Claude's
+
+Why Fewer's own slash commands answer by themselves, without a reply from Claude, and what happens where the program is not found.
+
+<details>
+<summary>The details</summary>
 
 `/fewer-tokens`, `/fewer-analyze`, `/fewer-memory`, `/fewer-on`, `/fewer-off` and
 `/fewer-claude-md` (with its `-on` and `-off`: helpers and workflow agents read your CLAUDE.md
@@ -189,7 +215,14 @@ printed is shown to you alone, no request goes to the model and no turn starts. 
 after the command's name run nothing. Where Fewer's program or its folder is not found, the
 command runs as before.
 
+</details>
+
 ## Web pages and searches in short (on unless you turn it off)
+
+How Claude gets web pages and searches in a shorter form, when that is allowed, and how your own rules and your organization's policy apply.
+
+<details>
+<summary>The details</summary>
 
 In a terminal, Claude reads the web with `fewer web`, which shows the part of a page that
 answers and keeps the whole. Inside a session Fewer reads a site by itself (`fewer web`, and the
@@ -228,7 +261,14 @@ or failed, a short answer, an answer in a form the plugin does not know, and a h
 calls are left as Claude Code gave them. `web_short = off` in Fewer's config turns it off; with
 Fewer off it does nothing.
 
+</details>
+
 ## A smaller start
+
+Why some of Claude Code's tool descriptions are sent shorter, what stays word for word, and when this stops or can be turned off.
+
+<details>
+<summary>The details</summary>
 
 Every reply sends Claude Code's own tool descriptions again. The plugin sends some of them
 shorter (Agent, Skill, ToolSearch and Workflow, and ScheduleWakeup where a chat has them), the
@@ -302,7 +342,14 @@ in another shape can be left out. Claude Code's Skill tool stays, and loads any 
 `safe_skills = off` cuts a skill as before (past 6,000 bytes: its start and the sections that
 share the most words with the job).
 
+</details>
+
 ## The first request's cache mark
+
+Why the plugin adds one extra cache mark to a chat's first request in some setups, when it does so, and how to turn it off.
+
+<details>
+<summary>The details</summary>
 
 With its experimental betas off (`CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS=1`, as SlopCodeBench's
 harness and some gateways and providers' setups set it), Claude Code marks only the message for
@@ -322,7 +369,14 @@ organization's managed settings apply. A request refused with the mark goes once
 Code wrote it, and none is marked again that session; the smaller start is not turned off for
 it.
 
+</details>
+
 ## What `/fewer-install` runs
+
+What the install command shows and asks before it runs, what it downloads, and what it sets up in Claude Code afterwards.
+
+<details>
+<summary>The details</summary>
 
 It shows the command first, asks yes or no, and runs it only after your yes. On Mac and Linux:
 
@@ -364,7 +418,14 @@ When Fewer is installed already, `/fewer-install` asks nothing and installs noth
 and names `fewer update`, or `fewer on` when Fewer is off, or `fewer install` when its program is
 there but it is not set up in Claude Code yet.
 
+</details>
+
 ## What it reads, runs and sends
+
+What the plugin reads, runs and sends, feature by feature, for anyone checking what it does on their computer.
+
+<details>
+<summary>The details</summary>
 
 For the line, the plugin reads one small file that Fewer writes: `line.json` in Fewer's folder
 (`~/.fewer`, or the folder `FEWER_HOME` names). It reads it when a chat starts, after each reply
@@ -404,6 +465,8 @@ The plugin sends nothing anywhere: it makes no network call and collects nothing
 `/fewer-install`, after your yes, downloads Fewer from GitHub. The plugin itself changes none of
 Claude Code's settings; Fewer's install does, as above. Removing the plugin
 (`/plugin uninstall fewer@fewer`) leaves Fewer as it is.
+
+</details>
 
 ## What it needs
 
