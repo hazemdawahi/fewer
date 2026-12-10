@@ -266,6 +266,11 @@ class RenderTest(unittest.TestCase):
         self.assertIn("render.py: the tape types the work folder into a shell", p.stderr)
 
     def test_refuses_what_race_py_cannot_replay(self):
+        if os.name == "nt":
+            # (a Windows temp folder's own path, C:\Users\RUNNER~1\..., holds \ : and ~, so render.py
+            # refuses it as a path a shell would read before race.py is asked: the test above holds
+            # that refusal there; the tape and VHS are for macOS and Linux)
+            self.skipTest("render.py refuses every Windows temp path before race.py is asked")
         p = self.render(os.path.join(self.d, "nothing"))
         self.assertEqual(p.returncode, 2)
         self.assertIn("race.py: no results folder in", p.stderr)

@@ -570,8 +570,9 @@ def check_already(ctx):
         ok(c.calls()[n:] == [GET], "already (%s): calls %r" % (run, c.calls()[n:]))
     # (the store's config holds only when the token savers went on: tokens reports before and after
     # it; and, 1.2.16, the smaller start's tools as decided, written first; and, 1.3, the record
-    # that the default of claude_md came to it, savers.md_news, last)
-    ok(c.server()["command"] == "/elsewhere/fewer" and re.fullmatch(rb"savers\.tools = (?:none|[A-Za-z]+(?:, [A-Za-z]+)*)\nsavers\.on = \d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\n(savers\.off = \n)?(savers\.made = settings\.json\n)?(savers\.made_agents = agents\n)?savers\.start = (?:skill:[^,\n]+(?:,skill:[^,\n]+)*)?\nsavers\.lean = lean:agent(,lean:(?:[a-zA-Z_:-]+|allow:Bash\([^()\n]+\)))+\n(savers\.md_news = 1\.3\n)?", c.config() or b"") is not None, "already: something else changed: %r" % c.config())
+    # that the default of claude_md came to it, savers.md_news, last; and, 1.3, decided with the
+    # smaller start's tools, the ones Fewer's plugin may send by name only, savers.defer)
+    ok(c.server()["command"] == "/elsewhere/fewer" and re.fullmatch(rb"savers\.tools = (?:none|[A-Za-z]+(?:, [A-Za-z]+)*)\nsavers\.defer = (?:none|Agent|Workflow|Agent, Workflow)\nsavers\.on = \d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\n(savers\.off = \n)?(savers\.made = settings\.json\n)?(savers\.made_agents = agents\n)?savers\.start = (?:skill:[^,\n]+(?:,skill:[^,\n]+)*)?\nsavers\.lean = lean:agent(,lean:(?:[a-zA-Z_:-]+|allow:Bash\([^()\n]+\)))+\n(savers\.md_news = 1\.3\n)?", c.config() or b"") is not None, "already: something else changed: %r" % c.config())
     c.done()
 
 
@@ -879,6 +880,9 @@ def check_savers(ctx):
     # `fewer tools all` brings them back at once, `fewer tools lean` leaves them out again, and
     # `fewer tools` says which; Claude Code's settings.json stays as it is)
     ok(("`%s tools all` brings them back in a new chat." % shlex.quote(ctx.bin)) in lean and ("savers.tools = %s\n" % FRESH_TOOLS).encode() in (c.config() or b""), "savers: the tools left out: %r" % c.config())
+    # (1.3: the tools Fewer's plugin may send by name only with `defer_tools = on`, decided with
+    # them: no chats, so both)
+    ok(b"\nsavers.defer = Agent, Workflow\n" in (c.config() or b""), "savers: the tools that may go by name only: %r" % c.config())
     before = open(c.settings_file(), "rb").read()
     t_code, t_out, t_err = c.pipe(["tools", "all"])
     lean_all = open(os.path.join(c.agent_dir("FEWER_CLAUDE_DIR"), "agents", "fewer-lean.md")).read()
