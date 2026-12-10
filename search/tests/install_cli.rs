@@ -604,11 +604,12 @@ fn the_claude_md_switch_by_its_command() {
 
 #[test]
 fn the_helper_window_line_by_the_config() {
-    // `helper_window = N` in the store's config, end to end: install writes fewer-worker's file
-    // with `autoCompactWindow: N`, the last of its front matter (after helper_model's line), and
-    // nothing else changes; `fewer on` brings a worker's file written before the line to it; a
-    // value it does not take writes no line and is said once; with no line the three agents' files
-    // are byte for byte an install's without it; uninstall takes them out
+    // `helper_window = N` in the store's config, end to end (off unless set): install writes
+    // fewer-flow's file with `autoCompactWindow: N`, the last of its front matter (after
+    // helper_model's line), and the rules naming it for a Workflow script's agents; fewer-worker's
+    // file never gets the line; `fewer on` brings files written before the line to it; a value it
+    // does not take, or `off`, writes no fewer-flow and the three agents' files byte for byte an
+    // install's without the line, a refused value said once; uninstall takes them out
     let c = Case::new("helper-window");
     let claude = c.base.join("claude");
     let agents = claude.join("agents");
@@ -620,28 +621,40 @@ fn the_helper_window_line_by_the_config() {
     fs::write(&config, "dna = off\n").unwrap();
     ok(&cmd(&["install", "claude", "--yes"]));
     let plain = files();
-    assert!(plain.iter().all(|t| !t.contains("autoCompactWindow")), "{}", plain[2]);
+    let flow = || fs::read_to_string(agents.join("fewer-flow.md")).ok();
+    assert!(plain.iter().all(|t| !t.contains("autoCompactWindow") && !t.contains("fewer-flow")) && flow().is_none() && plain[0].contains("agentType: 'fewer-worker' for every agent() call"), "{}", plain[0]);
     ok(&cmd(&["uninstall", "claude", "--yes"]));
     assert!(!agents.join("fewer-worker.md").exists());
-    // set before the install, beside helper_model: the worker's file alone gains both lines
+    // set before the install, beside helper_model: fewer-flow's file with both lines, the
+    // worker's with the model's alone, the rules naming fewer-flow
     fs::write(&config, "dna = off\nhelper_model = haiku\nhelper_window = 150000\n").unwrap();
     ok(&cmd(&["install", "claude", "--yes"]));
     let with = files();
-    assert_eq!((&with[0], &with[1]), (&plain[0], &plain[1]));
-    assert!(with[2].contains("\ntools: Bash, Read, Edit, Write\nmodel: haiku\nautoCompactWindow: 150000\n---\n"), "{}", with[2]);
-    assert_eq!(with[2].replacen("model: haiku\nautoCompactWindow: 150000\n", "", 1), plain[2]);
-    // a worker's file as an install from before the line wrote it: `fewer on` brings it to the line
-    fs::write(agents.join("fewer-worker.md"), &plain[2]).unwrap();
+    let named = |t: &String| t.replace("agentType: 'fewer-worker'", "agentType: 'fewer-flow'");
+    assert_eq!((with[0].clone(), with[1].clone()), (named(&plain[0]), named(&plain[1])));
+    assert!(with[2].contains("\ntools: Bash, Read, Edit, Write\nmodel: haiku\n---\n") && !with[2].contains("autoCompactWindow"), "{}", with[2]);
+    assert_eq!(with[2].replacen("model: haiku\n", "", 1), plain[2]);
+    let with_flow = flow().unwrap();
+    assert!(with_flow.starts_with("---\nname: fewer-flow\ndescription: fewer: one job of a Workflow script\ntools: Bash, Read, Edit, Write\nmodel: haiku\nautoCompactWindow: 150000\n---\n") && with_flow.contains("whatever you need word for word"), "{with_flow}");
+    // files as an install from before the line wrote them: `fewer on` brings them to the line
+    fs::remove_file(agents.join("fewer-flow.md")).unwrap();
+    fs::write(agents.join("fewer-lean.md"), &plain[0]).unwrap();
     ok(&cmd(&["on"]));
-    assert_eq!(files(), with);
-    // a value it does not take: no line (the files as without the switch), said once
+    assert_eq!((files(), flow()), (with, Some(with_flow)));
+    // a value it does not take: no fewer-flow (the files as without the switch), said once
     let config_now = fs::read_to_string(&config).unwrap().replace("helper_model = haiku\n", "").replace("helper_window = 150000", "helper_window = 100k");
     fs::write(&config, config_now).unwrap();
     let out = ok(&cmd(&["on"]));
-    assert_eq!(flat(&out).matches("`helper_window = 100k` is not a whole number of tokens of 100000 or more, so fewer-worker's file gets no compaction point (autoCompactWindow) of its own.").count(), 1, "{out}");
+    assert_eq!(flat(&out).matches("`helper_window = 100k` is not a whole number of tokens of 100000 or more, so a Workflow script's agents get no compaction point (autoCompactWindow) of their own.").count(), 1, "{out}");
+    assert_eq!((files(), flow()), (plain.clone(), None));
+    // `helper_window = off`: the same files, said nothing
+    let config_now = fs::read_to_string(&config).unwrap().replace("helper_window = 100k", "helper_window = off");
+    fs::write(&config, config_now).unwrap();
+    let out = ok(&cmd(&["on"]));
+    assert!(!out.contains("helper_window") && flow().is_none(), "{out}");
     assert_eq!(files(), plain);
     ok(&cmd(&["uninstall", "claude", "--yes"]));
-    assert!(!agents.join("fewer-worker.md").exists());
+    assert!(!agents.join("fewer-worker.md").exists() && !agents.join("fewer-flow.md").exists());
     c.done();
 }
 

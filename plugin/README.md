@@ -54,32 +54,50 @@ word for word, into the new chat. Fewer keeps the chat before word for word: its
 search tools find anything in it.
 
 It leaves in the chat: a short reply (under 4 words, such as "yes", which answers the last
-reply), a slash command, a message with a picture or an `@file`, a message sent while Claude is
-working, and every message while work the chat started in the background still runs: a command,
-a monitor, a workflow or a helper. Once the last of it has ended and
-its result is in the chat, your next message goes to a fresh chat as any other. It hears every
-end: Claude Code's notice, a stop, and the ends no notice tells (a monitor at its time limit),
-from Claude Code's own list of the work still running at the end of each reply. If the message
+reply), a slash command, a message with a picture or an `@file`, and a message sent while Claude
+is working. A fresh chat whose very first request was already that long (a long carry-over, many
+tools) is not made fresh again until it has grown 30,000 tokens past that first request, with or
+without work running (before 1.3, each message there went to another fresh chat). If the message
 cannot be sent again, it goes back into the prompt box. `fewer autoclear off` turns it off; with
-Fewer off it does nothing.
+Fewer off it does nothing; either counts from your next message, as a `busy` line you add does.
 
-### A small chat while work runs (off unless you turn it on)
+### While work runs in the background
 
-If you keep commands, monitors, helpers or workflows running in the background most of the time,
-your chat is never cleared, and each of their notices re-reads it whole. One line in Fewer's
-config (`config` in Fewer's folder) makes it small while work runs:
+<!-- For the lead (measured: 64% fewer tokens on the benchmark's way-of-working job, against 42% before). -->
+Your next message goes to a fresh chat at 80,000 tokens also while work you started still runs:
+a command, a workflow, a helper or a monitor. The work goes on, and its results come into the
+fresh chat, which the plugin tells of each task still running, with its id and what it was
+started for, so Claude can still read or stop it; of a monitor also when it started and the
+latest its time limit stops it, since no notice comes then (nor for a task you stop yourself) and
+Claude Code gives Claude no tool that shows whether a task still runs. A helper that hands off
+in the fresh chat (its own chat grew long) brings the job it was given, whole, which was in the
+chat before alone, and Fewer reads that helper's chat in the parts each /clear splits it into.
+A helper resumed with SendMessage keeps the job it was first given, and one Claude Code moved to
+the background counts as running once its list names it. The message stays in the chat, until
+that work has ended, while a helper runs whose job the plugin did not note (a named helper, a
+fork, a helper's own helper, a workflow's agent) or a monitor whose time limit it was not given,
+while a helper's handoff is held until the other helpers started with it are done (Fewer's record
+of that helper is found only from the chat it ran in), and while work runs that was started with
+no task named. It also stays while Claude Code's list of
+the work still running, at the end of the last reply, does not name each task: before the first
+reply's end, or for a task started after it; the next reply's end lists it. It hears every end:
+Claude Code's notice, a stop, and the ends a notice may not tell (a monitor at its time limit), from
+Claude Code's own list of the work still running at the end of each reply.
+
+To keep every message in the chat while work runs, add `busy = off` to Fewer's config (`config`
+in Fewer's folder): then the next message goes to a fresh chat once the last of the work has ended
+and its result is in the chat. `fewer autoclear off` turns off every fresh chat, this one too.
+Other lines:
 
 - `busy = compact`: once a reply re-reads 150,000 tokens and work still runs, the plugin runs
-  Claude Code's own `/compact` right after that reply. The work goes on, its notices come into
-  the compacted chat, and Claude is told what still runs (Claude Code names the commands,
-  monitors and helpers; the plugin adds each workflow). The next one waits until the chat has
-  grown past that size again.
-- `busy = fresh`: from that size, your next message goes to a fresh chat even while work runs.
-  The work goes on and reports into the fresh chat, which the plugin tells of each task still
-  running, with its id, so Claude can still read or stop it.
+  Claude Code's own `/compact` right after that reply, and makes no fresh chat while work runs.
+  The work goes on, its notices come into the compacted chat, and Claude is told what still runs
+  (Claude Code names the commands, monitors and helpers; the plugin adds each workflow). The next
+  one waits until the chat has grown past that size again.
+- `busy = fresh`: the fresh chat while any work runs, from 150,000 tokens, also while a helper
+  whose job the plugin did not note or a monitor whose time limit it was not given runs.
 
-`busy_at = 200000` sets the size (a whole number from 50,000 to 900,000). Without the line nothing
-changes.
+`busy_at = 200000` sets the size for any of them (a whole number from 50,000 to 900,000).
 
 For helpers (subagents) the same can be turned on, with `fresh_helpers = on` in Fewer's config
 (off by default: on our long helper benchmark it cost more, as a fresh helper redoes work): once
@@ -101,17 +119,52 @@ are kept as a foreground helper's are, and its report comes as its helper wrote 
 
 An elephant remembers where the water is; it does not carry it. A helper or a workflow's agent
 re-reads its whole chat at every step, and most of what it re-reads is old tool output. Claude
-Code never shortens an agent's chat, so the plugin asks Anthropic's API to: once an agent's chat
+Code does not shorten an agent's chat unless its type sets a compaction point (below), so the plugin asks Anthropic's API to: once an agent's chat
 reads 60,000 tokens, its oldest tool outputs and the texts its tool calls wrote are left out of
 what Claude reads, the newest 3 kept, in batches so the prompt cache holds. Every tool call stays
 in the chat (what was run or read, and where), so the agent runs or reads again what it needs,
-and Claude Code's own copy of the chat stays whole. The main chat is never changed, and short
-helpers are left as they are. Its savings on long agents are being measured: none of our
+and Claude Code's own copy of the chat stays whole. The main chat is changed only in deep mode
+(below), and short helpers are left as they are. Its savings on long agents are being measured: none of our
 benchmark's agents has grown past 60,000 tokens yet, so none of them has used it so far.
 
 `fewer autoclear off` turns it off with fresh chats, or `agent_memory = off` in Fewer's config
 alone. Nothing is added where an organization's settings or a data rule apply, and if the API
 refuses it once, the plugin sends requests as Claude Code made them for the rest of the session.
+
+Deep mode, `main_memory = on` in Fewer's config (off unless you set it): in one long turn the
+main chat's old tool outputs are left out the same way, once its chat reads 40,000 tokens;
+`main_memory_at = N` sets that point (a whole number from 20000 to 900000; any other value:
+40,000, and one note in the plugin's log; the helpers' 60,000 stays). It works only where Claude Code sends the whole chat: `fewer threads off`, which Fewer
+never does by itself. And it clears only where Claude Code sends the context-management beta:
+where it sends none (you or your company turned Claude Code's experimental betas off,
+CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS=1), the main chat's requests go as Claude Code made them,
+and the plugin's log says once what to type (elsewhere than Anthropic's own API, that nothing can
+be added there). `main_memory_beta = on` in Fewer's config (off
+unless you set it) is that yes: the plugin then sends that one beta itself, with the main chat's
+requests that carry the edit, on Anthropic's own API (api.anthropic.com) alone: Bedrock, Vertex,
+a gateway or a proxy set as ANTHROPIC_BASE_URL get nothing added (behind a forward proxy,
+HTTPS_PROXY, the requests still go to api.anthropic.com, so it is added there). Where Claude Code
+sends the beta itself, the line changes nothing, and a helper's requests never get it;
+`main_memory_beta = off`, or no line, turns it off. If the API refuses the edit once, the main
+chat's requests go as Claude Code made them for the rest of the session, and the helpers' memory
+goes on. `main_memory = off`, or no line, turns deep mode off.
+
+Old thinking, `main_thinking = N` in Fewer's config (new, off unless set): with deep mode on, each
+request that leaves out the main chat's old tool outputs also asks the API to leave out its old
+thinking: the thinking of the steps whose tool outputs are left out, the N newest thinking turns
+kept at least (a whole number from 1; any other value: nothing, and one note in the plugin's
+log), so what is left out moves only when a batch of tool outputs does and the cache holds. Not proven yet: whether the API takes it in the middle of one
+long turn, and whether Claude's later work stays right without its earlier thinking. If the API
+refuses it, the thinking stays for the rest of the session and old tool outputs are still left
+out. No line turns it off.
+
+A workflow's agents can get one more, off unless set: `helper_window = 200000` in Fewer's config
+(100000 or more) gives them an agent type of Fewer's own, `fewer-flow` (Fewer's rules then name it
+in every Workflow script), with Claude Code's own compaction at that many tokens, so a long
+workflow agent's chat is summarized (near 167,000 at 200000) instead of growing on, from your next
+`fewer on`. Helpers started with the Agent tool keep `fewer-worker`, without it: Fewer's handoff
+makes them small first. It is not yet measured with a real model; take the line out (then
+`fewer on`) to go back.
 
 Explore and Plan helpers, which never edit, read files with `fewer read` (one call for every
 file, nothing lost) instead of reading them whole with Read, and a helper whose job names files
@@ -224,8 +277,8 @@ For fresh chats it reads the `autoclear` line of Fewer's settings file (`config`
 folder) after each reply, runs Claude Code's own `/clear`, and sends your message again through
 Claude Code; it notes the work a chat started in the background (the task each tool call's
 result names) and each task's end (Claude Code's notification of it, and Claude Code's own list
-of the work still running at the end of each reply). With `busy` it reads the `busy` and
-`busy_at` lines too, runs Claude Code's own `/compact` or `/clear`, and notes the chat's size
+of the work still running at the end of each reply). It reads the `busy` and `busy_at` lines
+too, runs Claude Code's own `/compact` or `/clear` while work runs, and notes the chat's size
 before and after each in its log (`plugin-log.json`: numbers only).
 
 For elephant memory it reads the same file's `agent_memory` line, and looks at the requests

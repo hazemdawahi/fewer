@@ -173,7 +173,10 @@ pub fn ahead(j: &Json) -> Option<String> {
 /// `workflow_card = off` in Fewer's config.
 fn card_on(prompt: &str) -> &'static str {
     let off = crate::store::home().ok().is_some_and(|home| crate::config::get(&crate::config::read(&home), "workflow_card") == Some("off"));
-    if off { "" } else { card_for(prompt) }
+    let card = if off { "" } else { card_for(prompt) };
+    // (1.3: the card names the type the config gives a Workflow script's agents, savers::Window)
+    let window = if card.is_empty() { crate::savers::Window::Default } else { crate::ondemand::card_window() };
+    crate::ondemand::flow_ahead(card, window)
 }
 
 /// ahead's context for the message's own words (`prompt`) and what they name (`a`; None:

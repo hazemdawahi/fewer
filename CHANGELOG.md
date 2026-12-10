@@ -28,22 +28,35 @@
   days", and no reason is given under it that reads as a cost. Before, a total that small on the
   losing side read "fewer saved you no tokens", as if Fewer had cost you. A real loss or a real
   saving (0.1% or more) keeps its own words.
-- Fresh chats for chats that ran work in the background. Until now a chat that had once started
-  a command, a monitor, a workflow or a helper in the background was never moved to a fresh
-  chat, however its work ended, so a long one re-read itself whole at every reply for good. Now
-  Fewer's plugin notes each task by the id Claude Code gives it, and its end by Claude Code's
-  notification and by Claude Code's own list of what ended, read at each reply's end: while any of
-  it still runs the chat stays, and once the last has ended, with its result in the chat, your
-  next message goes to a fresh chat as any other. A command you moved to the background yourself
-  counts too, and a task you stopped or a monitor at its time limit counts as ended; work whose
-  end Claude Code does not report keeps the chat where it is, as before. Measured on W1, below.
-  <!-- LEAD: lane Z (a fresh chat past 80K also while work runs, the default; busy = off) is not merged yet: when it is, this item says it; measured: W1 63.5% and 64.1% fewer tokens with it, 42% before -->
-- New, off unless set, with Fewer's plugin (`busy = compact` in Fewer's config): a chat that
-  re-reads 150,000 tokens while work runs in the background gets Claude Code's own `/compact`
-  right after that reply. The work goes on and Claude is told what still runs. `busy = fresh`:
-  from that size your next message goes to a fresh chat even while work runs, and the plugin
-  tells it of each task still running, with its id. `busy_at = N` sets the size (50,000 to
-  900,000). Without `busy` nothing changes.
+- Fresh chats for chats that run work in the background, with Fewer's plugin. Until now a chat
+  that had once started a command, a monitor, a workflow or a helper in the background was never
+  moved to a fresh chat, however its work ended, so a long one re-read itself whole at every
+  reply for good. Now the plugin notes each task by the id Claude Code gives it, and its end by
+  Claude Code's notification and by Claude Code's own list of the work still running, read at
+  each reply's end (a command you moved to the background yourself counts too, and a task you
+  stopped or a monitor at its time limit counts as ended). And from 80,000 tokens your next
+  message goes to a fresh chat also while that work still runs. The work goes on, its results
+  come into the fresh chat, and the plugin tells the fresh chat of each task still running, with
+  its id and what it was started for; of a monitor also when it started and the latest its time
+  limit stops it, since no notice may come then. A helper that hands its job off in the fresh
+  chat brings the job it was given, whole (also after SendMessage, and with `<`, `>` and `&` as
+  you wrote them), and Fewer reads that helper's chat in the parts a `/clear` splits it into.
+  The message stays in the chat, until that work has ended, while a helper runs whose job the
+  plugin did not note (a named helper, a fork, a helper's own helper, a workflow's agent), a
+  monitor whose time limit it was not given, a helper's handoff held for the helpers started
+  with it, or work started with no task named; and until Claude Code's list names each task. A
+  chat that starts past 80,000 tokens (a long carry-over, many tools) is not made fresh again
+  until it has grown 30,000 past its first request. `busy = off` in Fewer's config keeps every
+  message in the chat until all the work has ended; `fewer autoclear off` turns off every
+  fresh chat, this one too. Shown with the real Claude Code against a made-up API: a command,
+  a background helper and a monitor carried through two fresh chats in a row.
+  <!-- LEAD: W1 with this default, from the final benchmark (with busy = fresh at 150,000: 63.5% and 64.1% fewer tokens; 42% before); lane Z3: a workflow's agents, and monitors with no time limit -->
+- New, off unless set, with Fewer's plugin: two more forms of it. `busy = compact` in Fewer's
+  config: a chat that re-reads 150,000 tokens while work runs gets Claude Code's own `/compact`
+  right after that reply, and no fresh chat while work runs; the work goes on and Claude is told
+  what still runs. `busy = fresh`: from that size your next message goes to a fresh chat while
+  any work runs, also a helper whose job the plugin did not note or a monitor whose time limit
+  it was not given. `busy_at = N` sets the size for either (50,000 to 900,000).
 - A long helper hands its job to a fresh one sooner: at 60,000 tokens, or 40,000 past the size
   its chat started at where that is more (before: at 100,000 for every helper). A helper re-reads
   its whole chat at every step; one that starts big (many tools, a long job) still gets 40,000
@@ -71,12 +84,22 @@
   batch. `fewer read` stays the first way to read.
 - Fewer's helpers write nothing between their tool calls, and their report is only the facts the
   job asked for, one line each: no headings, no account of their steps.
-- New, off unless set (`helper_window = N` in Fewer's config): Claude Code's own compaction point
-  for Fewer's helpers and workflow agents (`autoCompactWindow` in fewer-worker's file, written by
-  Fewer's install and taken out again when the line goes). The one real measurement is against
-  it: on A2 (one helper reads 40 files whole, one a step), at 100,000 it used 3% and 4% more
-  tokens, 31% and 33% more dollars and was a third slower than without it, all answers right (one
-  run a round, two rounds on GitHub's machines). So it stays off unless you set it.
+- New, off unless set (`helper_window = 200000` in Fewer's config; 100000 or more): Claude
+  Code's own compaction point for a workflow's agents. Fewer's handoff reaches only helpers
+  started with the Agent tool; a workflow's agent has none, and its chat grows on. With the
+  line, a workflow's agents get an agent type of Fewer's own, `fewer-flow` (fewer-worker's
+  file under its own name, with `autoCompactWindow`), Fewer's rules name it in every Workflow
+  script, and such an agent is told to read again with `fewer read` what it needs word for
+  word after a compaction; from your next `fewer on`. Helpers started with the Agent tool keep
+  `fewer-worker` with no compaction point: on A2 (one such helper reads 40 files whole, one a
+  step) a point at 100,000 used 3% and 4% more tokens, 31% and 33% more dollars and was a third
+  slower, all answers right (one run a round, two rounds on GitHub's machines), since that
+  helper hands off first anyway. It is not a default: with a made-up model a workflow agent's
+  jobs all finished right from 150,000 up, and jobs that read several big files in one message
+  ended unfinished at 100,000 and 120,000 (Claude Code stops an agent that is compacted four
+  times in a row), but a made-up summary keeps every fact, and a real one does not.
+  <!-- LEAD: A2W and M2 with fewer-window = 200000 against fewer-plugin, from the final benchmark -->
+  Take the line out (then `fewer on`) to go back.
 - Web answers in short where `fewer web` cannot run, with Fewer's plugin. In the VS Code
   extension Claude uses its own WebFetch and WebSearch, and re-reads their whole answers at every
   later reply. Now a long answer (6,000 characters or more) to the main chat's call reaches
@@ -209,8 +232,28 @@
   install or update. The main chat stays on its own model, and Fewer names no model by itself.
 - New, off unless set (`main_memory = on`, and only after `fewer threads off`), with Fewer's
   plugin: deep mode. In one long chat Fewer asks the API to leave the main chat's old tool
-  outputs out of what Claude reads too, as it asks for a helper's. Every tool call stays in the
-  chat, and Claude Code's own copy stays whole.
+  outputs out of what Claude reads too, as it asks for a helper's, once the chat reads 40,000
+  tokens (`main_memory_at = N` sets the point: 20,000 to 900,000). Every tool call stays in the
+  chat, Claude Code's own copy stays whole, and the newest 3 tool results are never left out,
+  also after a rewind. It clears only where Claude Code sends the context-management beta.
+  Where Claude Code sends none (you or your company turned its experimental betas off:
+  CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS=1), the main chat's requests go as Claude Code made
+  them and the plugin's log says once what to type: `main_memory_beta = on` (off unless set)
+  has the plugin send that one beta itself, with the requests that carry the edit, on
+  Anthropic's own API alone; so Fewer never undoes a Claude Code switch without a yes of its
+  own. `main_thinking = N` (off unless set, not proven): those requests also ask the API to
+  leave out the old thinking of the steps whose tool outputs go, the N newest thinking turns
+  kept at least, so the cache holds between batches. If the API refuses an edit once, the main
+  chat's requests go as Claude Code made them for the rest of the session (a refused thinking
+  edit stops only itself), and the helpers' memory goes on. A request whose headers do not
+  come as a plain object goes as it came, with one note in the plugin's log.
+  <!-- LEAD: SlopCodeBench's deep and deep-thinking setups, from the final benchmark; the thinking probe -->
+- SlopCodeBench's runner (`bench/scb`) has the setups `deep` (deep mode as a person turns it
+  on: `fewer threads off`, `main_memory = on`, `main_memory_beta = on`, since that harness
+  turns Claude Code's experimental betas off) and `deep-thinking` (`main_thinking = 1` too). A
+  deep run fails when Fewer's log shows that no edit went out or that the API refused it; for
+  the thinking edit it says plainly that "taken" means not refused, not that thinking was
+  cleared: a plugin cannot see the API's answer to a streamed request.
 - What was measured, with `bench/bench.py` on GitHub's machines, Claude Opus 5.5 unless said, each
   row against Claude Code alone in the same run, two rounds unless said (each round's own number):
   - The 9 everyday jobs together, 3 runs a round: on Linux 91.9% and 89.2% fewer tokens, 84% and

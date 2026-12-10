@@ -201,6 +201,10 @@ Each one is a line you add to Fewer's config, `~/.fewer/config`.
 | `fold_not_text = off` | `fewer read` given two files or more that are not text (pictures, PDFs, archives) in one call, the read-ahead too, shows a line for each of them again, in place of one line with their count, kinds, size, first and last name | On |
 | `look_hint = off` | When `fewer look` cannot answer (not logged in, or another failure), its error no longer ends with the line that says to read the file with Claude Code's own Read tool | On |
 | `handoff_at = off` | A long helper hands its job to a fresh one at 60K tokens, or 40K past its own start where that is more. `off` stops that; a number (30000 or more) sets the point for every helper | On, at that point |
+| `helper_window = 200000` | A workflow's agents get a type of Fewer's own, `fewer-flow`, with Claude Code's own compaction at that many tokens (100000 or more), from your next `fewer on`. Helpers started with the Agent tool keep Fewer's handoff and no compaction point. Not yet measured with a real model, so not a default | Off |
+| `main_memory = on` | Deep mode (Fewer's plugin): in one long turn, the main chat's old tool outputs are left out of what Claude reads, as a helper's are, once its chat reads 40,000 tokens; `main_memory_at = N` sets that point (20000 to 900000; any other value: 40,000, with one note in the plugin's log). Only where Claude Code sends the whole chat (`fewer threads off`), and only where Claude Code sends the context-management beta: where it sends none (you or your company turned its experimental betas off, CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS=1), nothing is left out, and the plugin's log says so once, unless you add `main_memory_beta = on` (next row); if the API refuses the edit once, none in the main chat for the rest of the session (the helpers' memory goes on) | Off |
+| `main_memory_beta = on` | With deep mode on, where Claude Code sends no context-management beta (its experimental betas turned off, by you or your company), the plugin sends that one beta itself, with the main chat's requests that leave out old tool outputs: on Anthropic's own API (api.anthropic.com) alone (also behind a forward proxy, HTTPS_PROXY; Bedrock, Vertex, a gateway or a proxy set as ANTHROPIC_BASE_URL get none). Where Claude Code sends the beta itself, it changes nothing; a helper's requests never get it. `main_memory_beta = off`, or no line, turns it off | Off |
+| `main_thinking = N` | New, off unless set, and not proven yet: with deep mode on, each request that leaves out the main chat's old tool outputs also asks the API to leave out its old thinking: the thinking of the steps whose tool outputs are left out, the N newest thinking turns kept at least (a whole number from 1), so the cache holds between batches. Whether the API takes that in the middle of one long turn, and whether Claude's later work stays right without its earlier thinking, is not measured yet. If the API refuses it once, the thinking stays for the rest of the session (old tool outputs are still left out); no line, or any other value, turns it off | Off |
 
 </details>
 
@@ -331,7 +335,15 @@ measured the VS Code way ([its folders](bench/README.md#our-runs)).
 **Why not just `/clear`?** Do, when you switch tasks: Fewer carries over where you were, and the
 new chat costs far less than a long one. With Fewer's plugin, a long chat does it by itself: once
 it re-reads 80K tokens a reply, your next message goes to a fresh chat (`fewer autoclear off` to
-stop).
+stop). It does so while a command, a workflow, a helper or a monitor still runs in the
+background too: the work reports into the fresh chat, which is told of each task (of a monitor,
+the latest its time limit stops it; a helper that hands off there brings the job it was given).
+The message stays in the chat while a helper runs whose job Fewer did not note (a named helper, a
+fork, a helper's own, a workflow's agent), a monitor whose time limit it was not given, a helper's
+handoff held for the helpers started with it, or work started with no task named, and until
+Claude Code's list of the work still running names each task ([the plugin's README](plugin/README.md));
+`busy = off` in Fewer's config waits for all work.
+<!-- For the lead (measured: 64% fewer tokens on the benchmark's way-of-working job, against 42% before). -->
 
 **How is it different from Caveman or RTK?** Measured on the same 9 jobs, each tool on its own
 defaults, in the same runs as Claude Code alone and Fewer:
