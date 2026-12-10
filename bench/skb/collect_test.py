@@ -38,7 +38,7 @@ class Collect(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(self.base)
 
-    def trial(self, exception=None, reward=1.0, fewer=True, result=True, graded=False, total=True):
+    def trial(self, exception=None, reward=1.0, fewer=True, result=True, graded=False, total=True, side="fewer", skills=None, given=(), listed=None, check=None):
         trial = os.path.join(self.base, "jobs", "t-fewer-1", "t__abc1234")
         agent = os.path.join(trial, "agent")
         r = dict(task_name="t", trial_name="t__abc1234", started_at="2026-12-09T10:00:00Z", finished_at="2026-12-09T10:05:30.5Z",
@@ -66,7 +66,32 @@ class Collect(unittest.TestCase):
         if fewer:
             put(os.path.join(agent, "sessions", "agents", "fewer-lean.md"), "x")
             put(os.path.join(agent, "fewer", "version.txt"), "fewer 1.3.0\n")
-        return collect.record(os.path.join(self.base, "jobs"), dict(side="fewer", task="t", run="1"))
+        # the skills Harbor was given (the trial's config.json, as Harbor writes it), the main
+        # chat's skill lists (its first, then a later one), the helper's own list (never the
+        # main chat's), and the calls: the Skill tool once (in the transcript and the session
+        # file: one call), `fewer skill` twice (one a helper's), and a Bash call that only names it
+        put(os.path.join(trial, "config.json"), json.dumps(dict(agent=dict(name="x", skills=list(given)))))
+        if listed is not None:
+            first = dict(type="skill_listing", isInitial=True, names=listed, content="".join("- %s: d\n" % n for n in listed))
+            if listed == "text":
+                first = dict(type="skill_listing", content="- dataviz: charts\n- pdf: PDF files: read, fill\n")
+            put(os.path.join(agent, "sessions", "projects", "-app", "s.jsonl"), lines(
+                dict(type="attachment", attachment=first), dict(type="attachment", attachment=dict(type="skill_listing", names=["pdf", "academic-pdf-redaction"])),
+                said("msg_1", 10, 200, 0, 20), said("msg_2", 5, 0, 700, 50), dict(type="user"),
+                dict(type="assistant", message=dict(id="msg_t1", content=[dict(type="tool_use", id="tu_1", name="Skill", input=dict(skill="pdf"))])),
+                dict(type="assistant", message=dict(id="msg_t2", content=[dict(type="text", text="x"), dict(type="tool_use", id="tu_2", name="Bash", input=dict(command='fewer skill pdf "fill the form"'))])),
+                dict(type="assistant", message=dict(id="msg_t3", content=[dict(type="tool_use", id="tu_3", name="Bash", input=dict(command="echo fewer skill pdf"))]))))
+            put(os.path.join(agent, "sessions", "projects", "-app", "s", "subagents", "agent-1.jsonl"), lines(
+                dict(type="attachment", attachment=dict(type="skill_listing", names=["pdf", "academic-pdf-redaction"])), said("msg_h", 100, 0, 300, 55),
+                dict(type="assistant", message=dict(id="msg_t4", content=[dict(type="tool_use", id="tu_4", name="Bash", input=dict(command="  fewer skill academic-pdf-redaction"))]))))
+            with open(os.path.join(agent, "claude-code.txt"), "a", encoding="utf-8") as f:
+                f.write(lines(dict(type="assistant", message=dict(id="msg_t1", content=[dict(type="tool_use", id="tu_1", name="Skill", input=dict(skill="pdf"))]))))
+        if check is not None:
+            put(os.path.join(agent, "skills-check.txt"), check + "\n")
+        given = dict(side=side, task="t", run="1")
+        if skills:
+            given.update(skills=skills)
+        return collect.record(os.path.join(self.base, "jobs"), given)
 
     def test_a_clean_trial(self):
         r = self.trial()
@@ -116,6 +141,51 @@ class Collect(unittest.TestCase):
         self.assertEqual(self.trial(exception="AgentTimeoutError", graded=True, fewer=False)["why"], "Fewer was not installed")
         shutil.rmtree(self.base)
         self.assertEqual((self.trial(total=False)["why"], self.trial()["ended"]), ("no dollar total from Claude Code", None))
+
+    def test_the_tasks_skills(self):
+        task = ["/w/skillsbench/tasks/t/environment/skills/pdf", "/w/skillsbench/tasks/t/environment/skills/academic-pdf-redaction/"]
+        ok = "ok 2 skills in /logs/agent/sessions/skills as Harbor gave them, none in skillOverrides: academic-pdf-redaction pdf"
+        r = self.trial(skills="on", given=task, listed=["dataviz", "pdf", "academic-pdf-redaction"], check=ok)
+        self.assertEqual((r["skills"], r["skills_given"], r["skills_listed"], r["skill_calls"], r["fewer_skill_calls"]), ("on", ["academic-pdf-redaction", "pdf"], 2, 1, 2))
+        self.assertEqual((r["skills_check"], r["clean"], r["why"]), (ok, True, None))
+        # the tokens are as before: a tool call without usage counts nothing
+        self.assertEqual(r["tokens"], dict(input=115, cache_write=200, cache_read=1000, output=125))
+        # Claude Code's list as text only: its "- NAME:" lines
+        shutil.rmtree(self.base)
+        r = self.trial(skills="on", given=task, listed="text", check=ok)
+        self.assertEqual((r["skills_listed"], r["clean"], r["why"]), (1, False, "the task's skills not all listed (not listed: academic-pdf-redaction)"))
+        # with the skills on, a trial is clean only with them: every one listed (the first list of
+        # the main chat: a later list and a helper's do not count), given, and checked on the
+        # Fewer side; one of two listed is not clean (the review of rel13-j2: it was)
+        shutil.rmtree(self.base)
+        r = self.trial(skills="on", given=task, listed=["pdf"], check=ok)
+        self.assertEqual((r["skills_listed"], r["clean"], r["why"]), (1, False, "the task's skills not all listed (not listed: academic-pdf-redaction)"))
+        shutil.rmtree(self.base)
+        r = self.trial(skills="on", given=task, listed=["dataviz"], check=ok)
+        self.assertEqual((r["skills_listed"], r["clean"], r["why"]), (0, False, "the task's skills not listed"))
+        shutil.rmtree(self.base)
+        self.assertEqual(self.trial(skills="on", given=task, check=ok)["why"], "the task's skills not listed")
+        shutil.rmtree(self.base)
+        self.assertEqual(self.trial(skills="on", listed=["pdf"], check=ok)["why"], "skills on, but the harness was given none")
+        shutil.rmtree(self.base)
+        self.assertEqual(self.trial(skills="on", given=task, listed=["pdf"])["why"], "the skills check did not run")
+        shutil.rmtree(self.base)
+        r = self.trial(skills="on", given=task, listed=["pdf"], check="FAIL the skill pdf is not in /c/skills", exception="NonZeroAgentExitCodeError", graded=True, reward=0.0)
+        self.assertEqual((r["clean"], r["why"]), (False, "the skills check failed: FAIL the skill pdf is not in /c/skills"))
+        # the plain side has no check of its own (and Harbor's copy hides its errors): every one of
+        # its skills listed, it is clean; one missing from the list, it is not
+        shutil.rmtree(self.base)
+        r = self.trial(skills="on", given=task, listed=["pdf", "academic-pdf-redaction"], side="plain", fewer=False)
+        self.assertEqual((r["skills_listed"], r["skills_check"], r["clean"]), (2, None, True))
+        shutil.rmtree(self.base)
+        r = self.trial(skills="on", given=task, listed=["pdf"], side="plain", fewer=False)
+        self.assertEqual((r["skills_listed"], r["skills_check"], r["clean"], r["why"]), (1, None, False, "the task's skills not all listed (not listed: academic-pdf-redaction)"))
+        # skills off (and a record from before the skills): none given, none listed, clean
+        shutil.rmtree(self.base)
+        r = self.trial(skills="off")
+        self.assertEqual((r["skills"], r["skills_given"], r["skills_listed"], r["skill_calls"], r["fewer_skill_calls"], r["clean"]), ("off", [], 0, 0, 0, True))
+        shutil.rmtree(self.base)
+        self.assertEqual((self.trial()["clean"], "skills" in self.trial()), (True, False))
 
     def test_a_file_the_container_writes_is_never_a_trial(self):
         # the container writes below the trial's folder (agent/, verifier/): a result.json it
