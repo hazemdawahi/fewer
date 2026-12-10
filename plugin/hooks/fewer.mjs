@@ -59,9 +59,11 @@
 // /clear splits it into (helper_parts in search/src/hook.rs), a resumed one (SendMessage) with its
 // first job, one Claude Code moved to the background as running from its list; a monitor too, the
 // fresh chat told when it started and the latest its time limit stops it (a notification of its end
-// may not come). The message stays while a helper runs whose job is not noted here (a named one, a
-// fork, a helper's own, a workflow's agent), a monitor whose time limit its call's result did not
-// give, or a handoff is held for the helpers started with it (busyStays); and only where that list names each task
+// may not come). The message stays while a helper runs in the background whose job is not noted
+// here (a named one, a fork, a helper's own), a monitor whose time limit its call's result did not
+// give, or a handoff is held for the helpers started with it (busyStays); a workflow's agents keep
+// none: they report to their workflow, Claude Code 2.1.332 raises each in the foreground (with its
+// workflow's run) and lists the workflow alone, whose task carries them (plugin_check.py); and only where that list names each task
 // noted here, and no work was started with no task named: else the message stays too, as with
 // `busy = off`, which turns this off (a fresh chat once nothing runs); `fewer autoclear off` turns
 // it off with every fresh chat, and Fewer off with everything, each from the next message (the
@@ -770,7 +772,8 @@ async function freshHelpersOn($) {
 
 // Whether this message goes to a fresh chat (the header's rules; while work runs, only with `busy
 // = fresh`, the default, from busy_at, where the fresh chat can be told of all of it, and by
-// default with no helper or monitor running; one fresh chat after another, none, either way)
+// default while nothing runs that it cannot carry, busyStays; one fresh chat after another, none,
+// either way)
 function clearsFirst(e) {
   if (!auto || !watcher || held !== null || size < AUTO_AT) return false
   if (working() && !(busyMode === 'fresh' && size >= busyAt && busyTold() && !(busyUsual && busyStays()))) return false

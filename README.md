@@ -335,8 +335,9 @@ it re-reads 80K tokens a reply, your next message goes to a fresh chat (`fewer a
 stop). It does so while a command, a workflow, a helper or a monitor still runs in the
 background too: the work reports into the fresh chat, which is told of each task (of a monitor,
 the latest its time limit stops it; a helper that hands off there brings the job it was given).
-The message stays in the chat while a helper runs whose job Fewer did not note (a named helper, a
-fork, a helper's own, a workflow's agent), a monitor whose time limit it was not given, a helper's
+A workflow's agents report to their workflow, which carries them. The message stays in the chat
+while a helper runs whose job Fewer did not note (a named helper, a fork, a helper's own), a
+monitor whose time limit it was not given, a helper's
 handoff held for the helpers started with it, or work started with no task named, and until
 Claude Code's list of the work still running names each task ([the plugin's README](plugin/README.md));
 `busy = off` in Fewer's config waits for all work.
