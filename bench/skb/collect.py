@@ -4,8 +4,10 @@ The task's score; the dollars from Claude Code's own total (the last `result` ev
 transcript, agent/claude-code.txt: it counts helpers); the tokens by kind counted here from every
 .jsonl under the Claude Code folder's projects/ (helpers' too) and the transcript, each message
 once (by its id), beside Harbor's own count (which gives nothing when a trial leaves two project
-folders); the turns, the seconds; whether Fewer was installed; and whether the trial ran clean,
-and if not, why (`why`). Python 3.9 and the standard library only."""
+folders); the turns, the seconds; whether Fewer was installed; the task's skills (`skills`, on or
+off, as run.sh gives it: the names Harbor was given, how many of them the main chat's first skill
+list names, the calls of the Skill tool and of `fewer skill`, the Fewer side's skills check); and
+whether the trial ran clean, and if not, why (`why`). Python 3.9 and the standard library only."""
 
 import datetime
 import json
@@ -24,6 +26,8 @@ SCORED_ENDS = ("NonZeroAgentExitCodeError", "AgentTimeoutError", "ContextWindowE
 # the verifier's own errors (the same file); after any other error the verifier may still have
 # started (Harbor grades it), but the error was before it
 VERIFIER_ERRORS = ("VerifierTimeoutError", "RewardFileNotFoundError", "RewardFileEmptyError", "VerifierOutputParseError", "AddTestsDirError", "DownloadVerifierDirError")
+# a Bash call of Fewer's skill command (the command's start)
+FEWER_SKILL = re.compile(r"fewer\s+skill(\s|$)")
 
 
 def read_json(path):
@@ -124,6 +128,47 @@ def transcript(agent):
     return version, last
 
 
+def skills_given(folder):
+    """The skills Harbor was given for the trial (its config.json, agent.skills: each a folder,
+    named by its last part), by name."""
+    agent = (read_json(os.path.join(folder, "config.json")) or dict()).get("agent")
+    given = agent.get("skills") if isinstance(agent, dict) else None
+    return sorted(os.path.basename(s.rstrip("/")) for s in given if isinstance(s, str)) if isinstance(given, list) else []
+
+
+def skill_use(agent):
+    """The names in the main chat's first skill list (Claude Code's skill_listing attachment, which
+    its first user message carries: the names it holds, else the "- NAME:" lines of its text); the
+    calls of the Skill tool and the Bash calls that start with `fewer skill`, the helpers' too,
+    each call once (by its id)."""
+    root = os.path.join(agent, "sessions", "projects")
+    chats = sorted(os.path.join(folder, n) for folder, _, names in os.walk(root) for n in names if n.endswith(".jsonl"))
+    listed, calls = None, dict()
+    for path in [os.path.join(agent, "claude-code.txt")] + chats:
+        main = path in chats and "subagents" not in os.path.dirname(path).split(os.sep)
+        for e in events(path):
+            a = e.get("attachment")
+            if listed is None and main and isinstance(a, dict) and a.get("type") == "skill_listing":
+                names = a.get("names")
+                listed = [n for n in names if isinstance(n, str)] if isinstance(names, list) else re.findall(r"(?m)^- ([^:\n]+):", str(a.get("content") or ""))
+            m = e.get("message")
+            if e.get("type") != "assistant" or not isinstance(m, dict) or not isinstance(m.get("content"), list):
+                continue
+            for b in m["content"]:
+                if not isinstance(b, dict) or b.get("type") != "tool_use":
+                    continue
+                command = b["input"].get("command") if isinstance(b.get("input"), dict) else None
+                if b.get("name") == "Skill":
+                    kind = "skill"
+                elif b.get("name") == "Bash" and isinstance(command, str) and FEWER_SKILL.match(command.lstrip()):
+                    kind = "fewer"
+                else:
+                    continue
+                calls[b.get("id") or "%s %d" % (path, len(calls))] = kind
+    kinds = list(calls.values())
+    return listed or [], kinds.count("skill"), kinds.count("fewer")
+
+
 def trials(jobs):
     """The trials' results where Harbor writes them, JOBS/<job>/<trial>/result.json, and nowhere
     deeper: the container writes below a trial's folder (agent/, verifier/), and a file it leaves
@@ -163,6 +208,15 @@ def record(jobs, given):
     own_input = tokens["input"] + tokens["cache_read"] + tokens["cache_write"]
     fewer = os.path.isfile(os.path.join(agent, "sessions", "agents", "fewer-lean.md"))
     version_file = os.path.join(agent, "fewer", "version.txt")
+    given = skills_given(folder)
+    listed, skill_calls, fewer_skill_calls = skill_use(agent)
+    rec.update(
+        skills_given=given,
+        skills_listed=sum(1 for n in given if n in listed),
+        skill_calls=skill_calls,
+        fewer_skill_calls=fewer_skill_calls,
+        skills_check=first_line(os.path.join(agent, "skills-check.txt")),
+    )
     rec.update(
         trial=r.get("trial_name"),
         score=score,
@@ -186,14 +240,22 @@ def record(jobs, given):
         fewer_plugin_log=os.path.isfile(os.path.join(agent, "fewer", "plugin-log.json")),
     )
     side = rec.get("side")
+    skills_on = rec.get("skills") == "on"
     # (a trial that ended in one of Harbor's scored ends, with a score, is clean: `ended` names
-    # it, and without Claude Code's dollar total only the cost row lacks it)
+    # it, and without Claude Code's dollar total only the cost row lacks it; with the tasks'
+    # skills, a trial is clean only with them: given, checked on the Fewer side, and listed)
     if exc and (not scored_end or score is None):
         why = ended
     elif score is None:
         why = "no score from the task's tests"
     elif side == "oracle":
         why = None
+    elif skills_on and not given:
+        why = "skills on, but the harness was given none"
+    elif skills_on and side == "fewer" and not (rec["skills_check"] or "").startswith("ok "):
+        why = ("the skills check failed: %s" % rec["skills_check"]) if rec["skills_check"] else "the skills check did not run"
+    elif skills_on and rec["skills_listed"] == 0:
+        why = "the task's skills not listed"
     elif rec["dollars"] is None and not exc:
         why = "no dollar total from Claude Code"
     elif side == "fewer" and not fewer:
