@@ -2494,6 +2494,102 @@ test("deep mode's old thinking: a main_thinking that is not a whole number from 
   expect(said()).toEqual(["elephant memory: main_thinking in Fewer's config is not a whole number from 1, so the main chat's old thinking is not cleared"])
 })
 
+test('elephant memory: a rewind, or a side request that ends at the last tool use cleared, never clears the newest 3 tool uses', async () => {
+  const net = wire()
+  const at = held({ main: true })
+  await through(at, net, agentRequest(30), MAIN_NO_BETA)
+  expect(clearsOf(net.got.at(-1).init.body)[0].keep.value).toBe(3)
+  // (the main chat sent again at 29, 28 and 27 tool uses: a batch of its own, the newest 3 kept)
+  for (const n of [29, 28, 27]) {
+    await through(at, net, agentRequest(n), MAIN_NO_BETA)
+    expect(clearsOf(net.got.at(-1).init.body).map((x: any) => x.keep.value)).toEqual([3])
+  }
+  // (a helper's side request that ends one tool use after its batch: as it came)
+  const helper = held()
+  await through(helper, net, agentRequest(30), AGENT_HEADERS)
+  expect(clearsOf(net.got.at(-1).init.body)[0].keep.value).toBe(3)
+  const side: any = agentRequest(28)
+  delete side.messages.at(-1).content.at(-1).cache_control
+  const e = await through(helper, net, side, AGENT_HEADERS)
+  expect(net.got.at(-1)).toBe(e)
+})
+
+test("deep mode: the API refusing the main chat's edit stops it in the main chat alone; the agents' memory goes on", async () => {
+  // (the main chat's request with the edit refused; an agent's, with Claude Code's own thinking edit in it, taken)
+  const net = wire((body) => (body.includes(CLEAR_EDIT) && !body.includes('"keep":"all"') ? 400 : 200))
+  const notes: string[] = []
+  const at = held({ main: true, notes })
+  at.refuseMain = () => (at.mainRefused = true)
+  let e = await through(at, net, bareRequest(20), MAIN_NO_BETA)
+  expect(net.got).toHaveLength(2)
+  expect(net.got[1]).toBe(e)
+  expect([at.mainRefused, at.refused]).toEqual([true, false])
+  expect(notes.filter((n) => n.includes('refused'))).toEqual([expect.stringMatching(/^elephant memory: the API refused the edit \(400\) in the main chat, none added to it again this session \(the agents' as before\): /)])
+  e = await through(at, net, bareRequest(21), MAIN_NO_BETA)
+  expect(net.got.at(-1)).toBe(e)
+  await through(at, net, agentRequest(30), AGENT_HEADERS)
+  expect(clearsOf(net.got.at(-1).init.body)).toHaveLength(1)
+})
+
+// (the main chat's request with thinking in each of Claude's messages, as with adaptive thinking)
+function thoughtRequest(rounds: number) {
+  const body: any = bareRequest(rounds)
+  for (const m of body.messages) if (m.role === 'assistant') m.content.unshift({ type: 'thinking', thinking: 'why', signature: 'sig' })
+  return body
+}
+
+test("deep mode's old thinking: what is left out moves only with a batch (keep: the thinking turns after the batch line, N at least), so the cache holds between batches", async () => {
+  const net = wire()
+  const at = held({ main: true, thinking: 1 })
+  for (const [n, keep] of [[20, 3], [21, 4], [22, 5]]) {
+    await through(at, net, thoughtRequest(n), MAIN_NO_BETA)
+    const edits = editsOf(net.got.at(-1).init.body)
+    expect(edits[0]).toEqual({ type: THINK_EDIT, keep: { type: 'thinking_turns', value: keep } })
+    expect(edits[1].keep.value).toBe(keep)
+  }
+  // (fewer thinking turns after the line than N: N)
+  await through(held({ main: true, thinking: 9 }), net, thoughtRequest(20), MAIN_NO_BETA)
+  expect(editsOf(net.got.at(-1).init.body)[0].keep.value).toBe(9)
+})
+
+test("deep mode's old thinking: main_thinking with deep mode off: every request goes as it came", async () => {
+  const net = wire()
+  for (const over of [{ thinking: 1 }, { thinking: 2, main: false }])
+    for (const body of [bareRequest(20), bareRequest(30), thoughtRequest(30), agentRequest(30)]) {
+      const e = await through(held(over), net, body, MAIN_NO_BETA)
+      expect(net.got.at(-1)).toBe(e)
+    }
+})
+
+import { keepNote } from '../hooks/fewer.mjs'
+
+test("the plugin's log: deep mode's line on each request never pushes out a note said once; past 80 the oldest such line goes first", () => {
+  const list: any[] = []
+  keepNote(list, { what: "elephant memory: the API refused the old-thinking edit (400), the main chat's thinking kept from now on this session: x" })
+  for (let i = 1; i <= 100; i++) keepNote(list, { what: `elephant memory: the main chat: the edit added (~${i} tokens, point 40000, keep 3 of 20, beta added: yes)` })
+  expect(list).toHaveLength(80)
+  expect(list[0].what).toMatch(/refused the old-thinking edit/)
+  expect(list[1].what).toContain('(~22 tokens')
+  expect(list.at(-1).what).toContain('(~100 tokens')
+  // (other notes alone: the oldest goes, as before)
+  const other: any[] = []
+  for (let i = 1; i <= 81; i++) keepNote(other, { what: `note ${i}` })
+  expect(other.map((n) => n.what)).toEqual(Array.from({ length: 80 }, (_, i) => `note ${i + 2}`))
+})
+
+test("deep mode's point: a main_memory_at that is not a whole number from 20000 to 900000: 40000, and one plain note in the plugin's log", async ($, on) => {
+  mock.clock(on)
+  let log = '[]'
+  on('fs.write', ($x: unknown, e: { path: string; text: string }) => {
+    if (e.path === '/home/u/.fewer/plugin-log.json') log = e.text
+    return { value: undefined }
+  })
+  machine(on, { '/home/u/.fewer': '', '/home/u/.fewer/config': 'savers.on = 2026-12-09\nmain_memory = on\nmain_memory_at = 10000\n' }, { HOME: '/home/u' })
+  await start($)
+  const said = JSON.parse(log).map((n: { what: string }) => n.what).filter((w: string) => w.includes('main_memory_at'))
+  expect(said).toEqual(["elephant memory: main_memory_at in Fewer's config is not a whole number from 20000 to 900000, so the main chat's point stays 40000"])
+})
+
 test("elephant memory: the main chat's requests, an agent under 60K or with under 20K of old tool uses, and anything off or guarded go as they came", async () => {
   const net = network()
   // (the main chat: fresh chats and the history librarian keep it small)

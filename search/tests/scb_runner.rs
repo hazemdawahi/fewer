@@ -282,7 +282,7 @@ fn the_files_agree_with_each_other() {
         assert!(run_sh.contains(&format!("\"{said}\"")) && plugin.contains(said), "{said}");
     }
     assert!(ADDED.starts_with(NOTED[0]) && ADDED_THINKING.starts_with(NOTED[0]) && REFUSED.starts_with(NOTED[1]) && TOOK.starts_with(NOTED[2]) && THINKING_REFUSED.starts_with(NOTED[3]));
-    assert!(plugin.contains("thinking turns kept: ${thinking}") && plugin.contains("the API took the old-thinking edit (status ${status})"));
+    assert!(plugin.contains("thinking turns kept: ${plan.thinking}") &&plugin.contains("the API took the old-thinking edit (status ${status})"));
     // the two sides: one agent file each, alike but for the program that starts Claude Code
     let settings = |path: &str| -> Vec<String> { read(path).lines().filter(|l| !l.trim_start().starts_with('#') && !l.starts_with("binary: ")).map(str::to_string).collect() };
     assert_eq!(settings(AGENT_ALONE), settings(AGENT_FEWER));

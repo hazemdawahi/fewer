@@ -215,7 +215,8 @@ const AGENT_AT = 60000
 // from MAIN_MIN to MAIN_MAX, else MAIN_AT; AGENT_AT stays the helpers'), and the one host where
 // the plugin adds the context-management beta itself to the main chat's request that carries the
 // edit when Claude Code sends none (as with CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS=1): Anthropic's
-// own API, over https. Bedrock, Vertex, a gateway or a proxy: nothing added
+// own API, over https. Bedrock, Vertex, a gateway or a proxy set as ANTHROPIC_BASE_URL: nothing
+// added; a forward proxy (HTTPS_PROXY) leaves the URL api.anthropic.com's, so it is added there
 const MAIN_AT = 40000
 const MAIN_MIN = 20000
 const MAIN_MAX = 900000
@@ -297,6 +298,10 @@ let mainMemoryAt = MAIN_AT
 let mainThinking = 0
 let thinkingRefused = false
 let thinkingNoted = false
+// (whether the API refused the main chat's edit this session: the main chat's alone, the agents'
+// go on; whether a main_memory_at that is not a whole number from MAIN_MIN to MAIN_MAX was noted)
+let mainRefused = false
+let pointNoted = false
 
 // Fresh helpers: each helper's last step's size; each tracked helper's job ({ prompt, description,
 // subagentType, restarts }, the prompt the first helper's); the jobs a fresh helper is about to
@@ -1007,6 +1012,11 @@ async function mainSwitch($, otherwise) {
       thinkingNoted = true
       await logNote($, "elephant memory: main_thinking in Fewer's config is not a whole number from 1, so the main chat's old thinking is not cleared")
     }
+    const at = setting(cfg, 'main_memory_at').split('#')[0].trim()
+    if (at && Number(at) !== mainMemoryPoint(cfg) && !pointNoted) {
+      pointNoted = true
+      await logNote($, `elephant memory: main_memory_at in Fewer's config is not a whole number from ${MAIN_MIN} to ${MAIN_MAX}, so the main chat's point stays ${MAIN_AT}`)
+    }
     return { on: mainMemorySwitchOn(cfg), at: mainMemoryPoint(cfg), thinking: Math.max(0, thinking) }
   } catch {
     return otherwise
@@ -1369,6 +1379,8 @@ async function sendOn($, e, next) {
     info,
     chats: agentChats,
     refuse: () => (refused = true),
+    mainRefused,
+    refuseMain: () => (mainRefused = true),
     refuseThinking: () => (thinkingRefused = true),
     notes,
     seen: agentsSeen,
@@ -1396,6 +1408,10 @@ export async function passOn(e, next, at) {
       if (sent.thinking && at.refuseThinking) {
         at.refuseThinking()
         at.notes?.push(`elephant memory: the API refused the old-thinking edit (400), the main chat's thinking kept from now on this session: ${String(r?.value?.text ?? '').slice(0, 300)}`)
+      } else if (sent.main && at.refuseMain) {
+        // (the main chat's edit, deep mode's alone: the agents' go on as before)
+        at.refuseMain()
+        at.notes?.push(`elephant memory: the API refused the edit (400) in the main chat, none added to it again this session (the agents' as before): ${String(r?.value?.text ?? '').slice(0, 300)}`)
       } else {
         at.refuse()
         at.notes?.push(`elephant memory: the API refused the edit (400), none added again this session: ${String(r?.value?.text ?? '').slice(0, 300)}`)
@@ -1459,7 +1475,7 @@ function withClearing(e, at) {
   const agentId = headers['x-claude-code-agent-id']
   // (the main chat too in deep mode, `main_memory = on`: observation masking for one long
   // session, as JetBrains' "The Complexity Trap" (arXiv 2508.21433) measured on SWE-bench)
-  if (!agentId && !at.main) return
+  if (!agentId && (!at.main || at.mainRefused)) return
   const id = agentId ?? 'main'
   const size = Math.round(init.body.length / 4)
   // (noted once an agent: that it was seen, and why nothing is added when that is so)
@@ -1510,12 +1526,12 @@ function withClearing(e, at) {
     say('batch', `the API asked to clear old tool uses (keep ${edit?.keep?.value} of ${(edit?.trigger?.value ?? 0) + 1})`)
     if (thinking && !plan.thinking) say('thinking', `old thinking kept: its requests do not ask for thinking (${why.thinking})`)
     // (the main chat: one line each request the edit goes with, numbers only)
-    if (!agentId) at.notes?.push(`elephant memory: the main chat: the edit added (~${size} tokens, point ${point}, keep ${edit?.keep?.value} of ${(edit?.trigger?.value ?? 0) + 1}, beta added: ${addBeta ? 'yes' : 'no'}${plan.thinking ? `, thinking turns kept: ${thinking}` : ''})`)
+    if (!agentId) at.notes?.push(`elephant memory: the main chat: the edit added (~${size} tokens, point ${point}, keep ${edit?.keep?.value} of ${(edit?.trigger?.value ?? 0) + 1}, beta added: ${addBeta ? 'yes' : 'no'}${plan.thinking ? `, thinking turns kept: ${plan.thinking}` : ''})`)
   } else if (size >= point) say('none', `past ${point} tokens, no batch yet: ${why.reason ?? 'no tool uses yet'}`)
   if (!plan) return
   const sent = { ...init, body: JSON.stringify(plan.body) }
   if (addBeta) sent.headers = withBeta(init.headers)
-  return { e: { ...e, init: sent }, done: plan.done, thinking: plan.thinking }
+  return { e: { ...e, init: sent }, done: plan.done, thinking: plan.thinking, main: !agentId }
 }
 
 // Why `body` written again would not read back as what `text` says ('' when it would): other
@@ -1581,8 +1597,10 @@ function planClearing(body, size, chats, side, why, point = AGENT_AT, thinking =
   if (uses.length === 0) return
   const key = uses[0].id
   let chat = chats.get(key)
-  // (a conversation that no longer holds the last one cleared: as new)
-  if (!chat || chat.cleared > uses.length || (chat.cleared > 0 && uses[chat.cleared - 1].id !== chat.lastId)) {
+  // (a conversation that no longer holds the last one cleared, or holds fewer than AGENT_KEEP
+  // tool uses after it, as after a rewind or in a side request that ends there: as new, so the
+  // newest AGENT_KEEP are never cleared)
+  if (!chat || chat.cleared > uses.length - AGENT_KEEP || (chat.cleared > 0 && uses[chat.cleared - 1].id !== chat.lastId)) {
     chat = { cleared: 0, lastId: '', markAt: 0 }
   }
   const out = JSON.parse(JSON.stringify(body))
@@ -1619,9 +1637,17 @@ function planClearing(body, size, chats, side, why, point = AGENT_AT, thinking =
   // keep set, no second one)
   const think = thinking >= 1 && THINKING_ON.includes(body.thinking?.type)
   if (thinking >= 1 && !think && why) why.thinking = `thinking: ${body.thinking?.type ?? 'none'}`
+  // (keep: the thinking turns after the last tool use cleared, N at least, so the thinking left
+  // out moves only when a batch does, as the tool uses cleared do, and the cache holds between
+  // batches; a keep of N alone moved it on every request, and the cache was written again from
+  // the batch line each time)
+  let kept = 0
   if (think) {
+    const line = uses[cleared - 1].mi
+    const after = msgs.filter((m, mi) => mi > line && m?.role === 'assistant' && Array.isArray(m.content) && m.content.some((b) => b?.type === 'thinking' || b?.type === 'redacted_thinking')).length
+    kept = Math.max(thinking, after)
     const own = list.find((x) => x?.type === THINK)
-    list = [{ ...(own ?? { type: THINK }), keep: { type: 'thinking_turns', value: thinking } }, ...list.filter((x) => x?.type !== THINK)]
+    list = [{ ...(own ?? { type: THINK }), keep: { type: 'thinking_turns', value: kept } }, ...list.filter((x) => x?.type !== THINK)]
   }
   out.context_management = { ...(out.context_management ?? {}), edits: list }
   const done = () => {
@@ -1630,7 +1656,7 @@ function planClearing(body, size, chats, side, why, point = AGENT_AT, thinking =
     chats.set(key, { cleared, lastId, markAt: cleared })
     while (chats.size > AGENT_CHATS) chats.delete(chats.keys().next().value)
   }
-  return { body: out, done, thinking: think }
+  return { body: out, done, thinking: kept }
 }
 
 // The block the cache mark goes on: the last one before the first result of the tool uses from
@@ -1888,13 +1914,23 @@ async function workflowJob($, e) {
 // (plugin-log.json): for `fewer`'s own checks and the benchmark; nothing of a chat is in it
 const PLUGIN_LOG_MOST = 80
 const pluginLog = []
+// (deep mode's line on each main-chat request that carries the edit: past PLUGIN_LOG_MOST the
+// oldest such line goes first, so it never pushes out a note said once, as a refusal)
+const ROUTINE = 'elephant memory: the main chat: the edit added ('
+export function keepNote(list, note) {
+  list.push(note)
+  while (list.length > PLUGIN_LOG_MOST) {
+    const i = list.findIndex((n) => String(n?.what ?? '').startsWith(ROUTINE))
+    list.splice(Math.max(0, i), 1)
+  }
+  return list
+}
 async function logNote($, what) {
   try {
     const dir = await store($)
     if (!dir) return
     const at = await $.clock.now().catch(() => 0)
-    pluginLog.push({ at, what })
-    while (pluginLog.length > PLUGIN_LOG_MOST) pluginLog.shift()
+    keepNote(pluginLog, { at, what })
     await $.fs.write(join(dir, 'plugin-log.json'), JSON.stringify(pluginLog, null, 1))
   } catch {
     // (a note is never worth an error)

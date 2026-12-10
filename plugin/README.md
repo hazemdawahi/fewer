@@ -115,17 +115,21 @@ refuses it once, the plugin sends requests as Claude Code made them for the rest
 
 Deep mode, `main_memory = on` in Fewer's config (off unless you set it): in one long turn the
 main chat's old tool outputs are left out the same way, once its chat reads 40,000 tokens;
-`main_memory_at = N` sets that point (a whole number from 20000 to 900000; the helpers' 60,000
-stays). It works only where Claude Code sends the whole chat: `fewer threads off`, which Fewer
+`main_memory_at = N` sets that point (a whole number from 20000 to 900000; any other value:
+40,000, and one note in the plugin's log; the helpers' 60,000 stays). It works only where Claude Code sends the whole chat: `fewer threads off`, which Fewer
 never does by itself. Where Claude Code sends no context-management beta (as with
 CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS=1), the plugin adds it to the main chat's requests that
 carry the edit, on Anthropic's own API (api.anthropic.com) alone: Bedrock, Vertex, a gateway or
-a proxy get nothing added. `main_memory = off`, or no line, turns it off.
+a proxy set as ANTHROPIC_BASE_URL get nothing added (behind a forward proxy, HTTPS_PROXY, the
+requests still go to api.anthropic.com, so it is added there). If the API refuses it once, the
+main chat's requests go as Claude Code made them for the rest of the session, and the helpers'
+memory goes on. `main_memory = off`, or no line, turns it off.
 
 Old thinking, `main_thinking = N` in Fewer's config (new, off unless set): with deep mode on, each
 request that leaves out the main chat's old tool outputs also asks the API to leave out its old
-thinking, all but the N newest thinking turns (a whole number from 1; any other value: nothing,
-and one note in the plugin's log). Not proven yet: whether the API takes it in the middle of one
+thinking: the thinking of the steps whose tool outputs are left out, the N newest thinking turns
+kept at least (a whole number from 1; any other value: nothing, and one note in the plugin's
+log), so what is left out moves only when a batch of tool outputs does and the cache holds. Not proven yet: whether the API takes it in the middle of one
 long turn, and whether Claude's later work stays right without its earlier thinking. If the API
 refuses it, the thinking stays for the rest of the session and old tool outputs are still left
 out. No line turns it off.
