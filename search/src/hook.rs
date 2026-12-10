@@ -734,6 +734,52 @@ pub(crate) fn helper_chat(main: &str, id: &str) -> Option<std::path::PathBuf> {
     f.is_file().then_some(f)
 }
 
+/// The most parts of one helper's chat helper_parts follows (one a /clear of the main chat).
+const HELPER_PARTS: usize = 8;
+
+/// A helper's chat in its parts, the first to the last. A /clear of the main chat splits a
+/// background helper's chat that goes on through it (Claude Code 2.1.332, plugin_check.py's
+/// SPLIT-AGENT case): its job and the lines before the /clear stay under the chat it started in,
+/// every line after goes to the same file name under the fresh chat, whose first line names as
+/// its parent (parentUuid) the last line of the part before, and the helper's hooks are given the
+/// fresh chat's transcript_path. So from the part under `main` (helper_chat, the chat a hook is
+/// given): while the first part's first line names a parent, the part of the same helper under
+/// another chat of the same project folder that holds that line goes before it. A helper never
+/// split: its one file, as helper_chat finds it; none under `main`: none.
+pub(crate) fn helper_parts(main: &str, id: &str) -> Vec<std::path::PathBuf> {
+    let Some(last) = helper_chat(main, id) else { return Vec::new() };
+    let mut parts = vec![last];
+    let project = std::path::Path::new(main).parent();
+    while parts.len() < HELPER_PARTS {
+        let Some(parent) = first_parent(&parts[0]) else { break };
+        let line = format!("\"uuid\":\"{parent}\"");
+        let before = project
+            .and_then(|p| std::fs::read_dir(p).ok())
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|e| e.path().join("subagents").join(format!("agent-{id}.jsonl")))
+            .find(|f| !parts.contains(f) && f.is_file() && std::fs::read(f).is_ok_and(|b| b.windows(line.len()).any(|w| w == line.as_bytes())));
+        match before {
+            Some(f) => parts.insert(0, f),
+            None => break,
+        }
+    }
+    parts
+}
+
+/// The parent (parentUuid) the first line of a chat file names, from the line's head (Claude
+/// Code writes the key first); None for a line that names none (a chat's own start).
+fn first_parent(file: &std::path::Path) -> Option<String> {
+    let mut b = Vec::new();
+    std::fs::File::open(file).ok()?.take(4096).read_to_end(&mut b).ok()?;
+    let line = b.split(|&c| c == b'\n').next()?;
+    let key = b"\"parentUuid\":\"";
+    let at = line.windows(key.len()).position(|w| w == key)? + key.len();
+    let id = std::str::from_utf8(&line[at..at + line[at..].iter().position(|&c| c == b'"')?]).ok()?;
+    (!id.is_empty() && id.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-')).then(|| id.to_string())
+}
+
 /// The size of a chat (tokens) as its last reply read it: that reply's input, cache read and
 /// cache written tokens, from the file's end (read in growing tails, a long tool result being
 /// the line before it).
@@ -1021,7 +1067,7 @@ fn earlier_helper(j: &Json, job: &str, store: &std::path::Path) -> Option<String
         .flatten()
         .filter_map(|e| {
             let id = e.file_name().to_str()?.to_string();
-            let chat = helper_chat(main, &id)?;
+            let chat = Some(helper_parts(main, &id)).filter(|p| !p.is_empty())?;
             Some((e.metadata().ok()?.modified().ok()?, id, chat))
         })
         .collect();
@@ -1030,7 +1076,7 @@ fn earlier_helper(j: &Json, job: &str, store: &std::path::Path) -> Option<String
     let job = job.split_whitespace().collect::<Vec<_>>().join(" ");
     let (mut best, mut most, mut tie) = (None, 0, false);
     for (_, id, chat) in asked {
-        let Some(t) = crate::handoff::helper_tail(&chat) else { continue };
+        let Some(t) = crate::handoff::helper_tail_of(&chat) else { continue };
         let held = note_held(&t.reply, &job);
         if held > most {
             (best, most, tie) = (Some((id, chat, t)), held, false);
@@ -1127,16 +1173,18 @@ const MARKS_KEPT: u64 = 7 * 24 * 3600;
 fn handoff(b: &[u8], marks: &std::path::Path) -> Option<String> {
     let j = json::parse(b).ok()?;
     let id = j.get("agent_id").and_then(Json::str)?;
-    let file = helper_chat(j.get("transcript_path").and_then(Json::str)?, id)?;
+    // (a chat a /clear split: its size now from its last part, its start from its first)
+    let parts = helper_parts(j.get("transcript_path").and_then(Json::str)?, id);
+    let (start, file) = (parts.first()?, parts.last()?);
     let at = match marks.parent().map_or(HandoffAt::Rule, handoff_at) {
         HandoffAt::Off => return None,
         HandoffAt::Tokens(n) => Some(n),
         HandoffAt::Rule => None,
     };
-    let size = last_size(&file)?;
+    let size = last_size(file)?;
     // (by the rule no helper is due under HANDOFF_AT, whatever its start: the file's head is read
     // only past it)
-    if size < at.unwrap_or(HANDOFF_AT) || (at.is_none() && size < handoff_rule(first_size(&file).unwrap_or(0))) {
+    if size < at.unwrap_or(HANDOFF_AT) || (at.is_none() && size < handoff_rule(first_size(start).unwrap_or(0))) {
         return None;
     }
     let mark = marks.join(id);
@@ -1422,6 +1470,49 @@ mod tests {
         assert_eq!(h.step("new", &[user_line(500)]), None);
         assert_eq!((first_size(&h.chat("new")), last_size(&h.chat("new"))), (None, None));
         assert_eq!(first_size(&h.chat("none")), None);
+    }
+
+    #[test]
+    fn a_helpers_chat_split_by_a_clear_is_read_in_its_parts() {
+        let h = HandoffCase::new("split-parts");
+        let proj = h.0.join("proj");
+        std::fs::create_dir_all(proj.join("s2").join("subagents")).unwrap();
+        std::fs::write(proj.join("s2.jsonl"), "{}\n").unwrap();
+        // (a line of Claude Code's: its parent and its own id first)
+        let line = |l: String, parent: &str, uuid: &str| format!(r#"{{"parentUuid":{parent},"isSidechain":true,"uuid":"{uuid}",{}"#, &l[1..]);
+        let (old, new) = (h.chat("sp1"), proj.join("s2").join("subagents").join("agent-sp1.jsonl"));
+        let main = |s: &str| proj.join(format!("{s}.jsonl")).to_string_lossy().to_string();
+        std::fs::write(&old, format!("{}\n{}\n", line(user_line(500), "null", "a1"), line(reply_line(20_000), "\"a1\"", "a2"))).unwrap();
+        let after = |now: u64| std::fs::write(&new, format!("{}\n{}\n{}\n", line(user_line(300), "\"a2\"", "b1"), line(reply_line(now), "\"b1\"", "b2"), user_line(200_000))).unwrap();
+        after(59_999);
+        // from the fresh chat, where the helper's hooks are after the /clear: both parts, in order;
+        // from the chat it started in: that part alone (no caller asks there after a /clear)
+        assert_eq!(helper_parts(&main("s2"), "sp1"), vec![old.clone(), new.clone()]);
+        assert_eq!(helper_parts(&main("s1"), "sp1"), vec![old.clone()]);
+        // a helper never split: its one file, as helper_chat; none: none
+        std::fs::write(h.chat("one"), format!("{}\n", line(user_line(500), "null", "c1"))).unwrap();
+        assert_eq!(helper_parts(&main("s1"), "one"), vec![h.chat("one")]);
+        assert_eq!(helper_parts(&main("s2"), "one"), Vec::<std::path::PathBuf>::new());
+        // its handoff: its size from the last part, its start (20K) from the first, so asked at 60K
+        // (the fresh part alone would make 60K its start, and ask it at 100K)
+        let ask = || handoff(format!(r#"{{"agent_id":"sp1","agent_type":"Explore","tool_name":"Read","transcript_path":"{}"}}"#, main("s2").replace('\\', "\\\\")).as_bytes(), &h.0.join("store").join("handoffs"));
+        assert_eq!(ask(), None);
+        after(60_000);
+        assert!(ask().unwrap().contains("about 60K tokens"));
+        assert_eq!(first_size(&new), Some(60_000));
+        // the part before gone: the fresh part alone
+        std::fs::remove_file(&old).unwrap();
+        assert_eq!(helper_parts(&main("s2"), "sp1"), vec![new.clone()]);
+        // a helper's tail read across its parts, as one: what it read in the first, what it
+        // changed in the last, its size from the last reply; no part: none
+        let read = line(call_line("Read", "file_path", "/w/p/docs/limits.md"), "null", "a1");
+        std::fs::write(&old, format!("{read}\n{}\n", line(reply_line(20_000), "\"a1\"", "a2"))).unwrap();
+        std::fs::write(&new, format!("{}\n{}\n", line(call_line("Edit", "file_path", "/w/p/src/a.rs"), "\"a2\"", "b1"), line(reply_line(61_000), "\"b1\"", "b2"))).unwrap();
+        let t = crate::handoff::helper_tail_of(&helper_parts(&main("s2"), "sp1")).unwrap();
+        assert_eq!((t.reads, t.files, t.context), (vec!["/w/p/docs/limits.md".to_string()], vec!["/w/p/src/a.rs".to_string()], 61_000));
+        let t = crate::handoff::helper_tail_of(&[new.clone()]).unwrap();
+        assert_eq!((t.reads, t.files), (Vec::<String>::new(), vec!["/w/p/src/a.rs".to_string()]));
+        assert!(crate::handoff::helper_tail_of(&[]).is_none());
     }
 
     #[test]
@@ -1874,6 +1965,41 @@ mod tests {
         assert!(record.contains("Files it changed: …, ") && record.contains("changed-059.rs") && !record.contains("changed-049.rs"), "{record}");
         assert!(record.contains("Files it read: …, ") && record.contains("read-059.rs") && record.contains("Its last commands: …") && record.contains("`cargo test case_059 -- --nocapture"), "{record}");
         assert!(record.contains(&format!("Its whole chat, word for word: {}", h.chat("big").display())) && record.lines().count() == 5, "{record}");
+    }
+
+    #[test]
+    fn fewers_record_of_a_helper_split_by_a_clear_names_each_part() {
+        let h = HandoffCase::new("handoff-split");
+        let proj = h.0.join("proj");
+        std::fs::create_dir_all(proj.join("s2").join("subagents")).unwrap();
+        std::fs::write(proj.join("s2.jsonl"), "{}\n").unwrap();
+        let note = "HANDOFF: not finished. Do not send this helper more (its chat is full): start a new fewer-worker helper with the Agent tool, giving it the original job and this note.\nDONE: src/a.rs changed: parse() takes a limit now.\nOPEN: the three callers in src/b.rs still pass none.\nFACTS: the limit is 4096 bytes (docs/limits.md, line 12).\nNEXT: change the callers, then cargo test.";
+        // a background helper asked for its handoff (its mark in the store); then a /clear of the
+        // main chat: its first lines stay under s1, the rest goes under the fresh chat s2, whose
+        // first line names the last line of the part before (hook::helper_parts)
+        let before = [reply_line(1_000), call_line("Read", "file_path", "/w/p/docs/limits.md"), call_line("Edit", "file_path", "/w/p/src/a.rs")];
+        let after = [call_line("Bash", "command", "cargo test parse"), call_line("Edit", "file_path", "/w/p/src/b.rs"), reply_line(70_000), said_line(note)];
+        assert!(h.step("sp", &[before.to_vec(), vec![reply_line(70_000)]].concat()).is_some());
+        let line = |l: &String, parent: &str, uuid: String| format!(r#"{{"parentUuid":{parent},"uuid":"{uuid}",{}"#, &l[1..]);
+        let parent = |i: usize| if i == 0 { "null".to_string() } else { format!("\"u{i}\"") };
+        let lines: Vec<String> = before.iter().chain(&after).enumerate().map(|(i, l)| line(l, &parent(i), format!("u{}", i + 1))).collect();
+        let (old, new) = (h.chat("sp"), proj.join("s2").join("subagents").join("agent-sp.jsonl"));
+        std::fs::write(&old, lines[..3].join("\n") + "\n").unwrap();
+        std::fs::write(&new, lines[3..].join("\n") + "\n").unwrap();
+        // the fresh helper's job, given in the fresh chat, holds the note: the record shows what
+        // the helper did in both parts, and where each part is, the first to the last
+        let at = |chat: &str| Json::o(vec![("tool_name", "Agent".into()), ("transcript_path", proj.join(chat).to_string_lossy().as_ref().into()), ("cwd", "/w/p".into()), ("tool_input", Json::o(vec![("prompt", note.into())]))]);
+        let record = earlier_helper(&at("s2.jsonl"), note, &h.0.join("store")).unwrap();
+        assert_eq!(
+            record,
+            format!(
+                "fewer's record of the helper before you (it handed off; agent sp): go on from its note, and do not redo its work.\nFiles it changed: src/a.rs, src/b.rs\nFiles it read: docs/limits.md\nIts last commands: `cargo test parse`\nIts whole chat, word for word: {} then {} (one JSON line a step: before you redo a step of it, look there with grep -o '.\\{{0,200\\}}WORDS.\\{{0,200\\}}')",
+                old.display(),
+                new.display()
+            )
+        );
+        // from the chat it started in, its part there ends with no note: no record
+        assert_eq!(earlier_helper(&at("s1.jsonl"), note, &h.0.join("store")), None);
     }
 
     #[test]
