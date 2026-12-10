@@ -511,8 +511,11 @@ fn the_workflow_runs_by_hand_and_the_files_agree() {
     let head = flow.split("\npermissions:\n").next().unwrap();
     let inputs: Vec<&str> = head.lines().filter(|l| l.starts_with("      ") && !l.starts_with("       ") && l.ends_with(':')).map(str::trim).collect();
     assert_eq!(inputs, ["step:", "effort:", "model:", "tasks:", "login:", "warmup:", "skills:"]);
-    // the warm-up: on unless said, its switch the warm-up job's condition only
-    assert!(flow.contains("\n      warmup:\n        description: ") && flow.contains("\n          - \"on\"\n          - \"off\"\n        default: \"on\"\n      skills:\n"));
+    // the warm-up: off unless said (it warms plain's start in one working folder only, so on it
+    // leaves the start's cost on plain's side alone: bench/README.md), its switch the warm-up
+    // job's condition only
+    assert!(flow.contains("\n      warmup:\n        description: ") && flow.contains("\n          - \"on\"\n          - \"off\"\n        default: \"off\"\n      skills:\n"));
+    assert!(flow.contains("[-f warmup=off]") && flow.contains("plain's only for the tasks in that task's working folder") && !flow.contains("no side's first trial"));
     assert_eq!(flow.matches("inputs.warmup").count(), 1);
     // the tasks' skills: on unless said, and handed to the trial's run only
     assert!(flow.contains("\n      skills:\n") && flow.contains("\n          - \"on\"\n          - \"off\"\n        default: \"on\"\npermissions:\n"));
@@ -524,9 +527,19 @@ fn the_workflow_runs_by_hand_and_the_files_agree() {
     let readme = read("bench/README.md");
     let choose = &readme[readme.find("`login` (`key`").unwrap()..];
     let choose = choose[..choose.find("One trial a job.").unwrap()].split_whitespace().collect::<Vec<_>>().join(" ");
-    for said in ["in the environment of every process in the task's container", "a task's own files can ask for it by name", "the same secret benchmark.yml and scbench.yml use, with no spend stop"] {
+    // (every run step that gets the login named, the warm-up's too, and the upload it has with no
+    // clean step)
+    for said in ["in the environment of every process in the task's container", "a task's own files can ask for it by name", "the same secret benchmark.yml and scbench.yml use, with no spend stop",
+                 "The login reaches only the step that runs the trial, the step that cuts it out of the results and, with `warmup` on, the warm-up's run step; inside each run step",
+                 "The warm-up has no clean step: it uploads its record.json alone, which collect.py writes with the values given and the numbers only"] {
         assert!(choose.contains(said), "bench/README.md, where the login is chosen: {said}");
     }
+    // what the warm-up warms, and why it is off unless asked
+    let warm_said = &readme[readme.find("- **The warm-up** (off unless asked)").unwrap()..readme.find("- **Run it**").unwrap()].split_whitespace().collect::<Vec<_>>().join(" ");
+    for said in ["It warms Fewer's start for every task but plain's only for the tasks in that folder", "So `warmup` is `off` by default"] {
+        assert!(warm_said.contains(said), "bench/README.md, the warm-up: {said}");
+    }
+    assert!(readme.split_whitespace().collect::<Vec<_>>().join(" ").contains("`warmup` (`off`, the default: none; `on`:"));
     assert!(head.contains("\n          - oracle\n          - ten\n          - ten3\n          - pass\n        default: oracle\n") && head.contains("\n        default: claude-sonnet-5\n"));
     // the login: in the warm-up's run, the trial's run and its clean step only, the one asked
     // for, never the oracle's

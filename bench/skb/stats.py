@@ -281,7 +281,8 @@ def warmup_line(warm):
         n = [value(r, "requests") for r in rs]
         parts.append("%s %s (%s)" % (SIDE_NAMES[s], "$%.3f" % sum(x for x in d if x is not None) if any(x is not None for x in d) else "no dollar total",
                                      "%d requests" % sum(x for x in n if x is not None) if any(x is not None for x in n) else "not run" if not rs else "requests not counted"))
-    return "Warm-up, in no pair (one request a side before the trials, so that the order of the jobs leaves no side's first trial cold): %s." % ", ".join(parts)
+    return ("Warm-up, in no pair (one request a side before the trials, in the first trial's task: it warms Fewer's start for every task, plain's only for the tasks "
+            "in that task's working folder, so the starts above may still name plain trials partly cold): %s." % ", ".join(parts))
 
 
 def report(recs):

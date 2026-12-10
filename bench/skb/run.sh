@@ -8,8 +8,10 @@
 #   bash bench/skb/run.sh SIDE TASK warmup     (the side's warm-up: the trial's very start, but the
 #                                               task's instruction is one line that asks for one
 #                                               word, and no tests: one request that writes the
-#                                               side's start to the cache before the trials; its
-#                                               record keeps the numbers only: collect.py)
+#                                               side's start to the cache before the trials, all
+#                                               of Fewer's, plain's only for the tasks in this
+#                                               task's working folder; its record keeps the
+#                                               numbers only: collect.py)
 # From the environment: SKB_MODEL (claude-sonnet-5 unless given), SKB_EFFORT (low, medium or high;
 # low unless given), SKB_STEP (the step the trial is of, written into its record: oracle, ten,
 # ten3 or pass; pass unless given), SKB_SKILLS (on: the task's skills given to both sides alike,
@@ -111,8 +113,9 @@ if [ "$side" = fewer ]; then
 fi
 
 # the warm-up: a copy of the task with one line for its instruction (Claude Code reads it on its
-# standard input, after its start: the tools and the system prompt, the same in every task of a
-# side), the same container, agent, model, effort, flags, skills and, on the Fewer side, install
+# standard input, after its start: the tools and the system prompt, Fewer's the same in every
+# task, plain's with a part the task's working folder changes, bench/README.md), the same
+# container, agent, model, effort, flags, skills and, on the Fewer side, install
 tasks_dir="$work/skillsbench/tasks"
 if [ "$run" = warmup ]; then
   tasks_dir="$work/warmup-tasks"

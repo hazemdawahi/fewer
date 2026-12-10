@@ -123,7 +123,8 @@ class Report(unittest.TestCase):
                       "partly (read less than the side's most, 25,387 tokens) 1 (b).", text)
         self.assertIn("Starts, Fewer: the first request's share read from the cache, median 0.709; started cold (read nothing: its start written at the cache-write price) 1 of 3 (a); "
                       "partly (read less than the side's most, 14,893 tokens) 0.", text)
-        self.assertIn("Warm-up, in no pair (one request a side before the trials, so that the order of the jobs leaves no side's first trial cold): plain $0.110 (1 requests), Fewer $0.090 (1 requests).", text)
+        self.assertIn("Warm-up, in no pair (one request a side before the trials, in the first trial's task: it warms Fewer's start for every task, plain's only for the tasks "
+                      "in that task's working folder, so the starts above may still name plain trials partly cold): plain $0.110 (1 requests), Fewer $0.090 (1 requests).", text)
         # (the six trials only: 1.0 + 0.8 + 2.0 + 1.5 + 0.5 + 0.4)
         self.assertIn("$6.20 over 6 trials", text)
         self.assertEqual(stats.pairs(recs + warm), stats.pairs(recs))
