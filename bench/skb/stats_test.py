@@ -266,7 +266,11 @@ class Arms(unittest.TestCase):
         # plain against Fewer: the report of those two sides alone, as before arms, then the arms
         alone = [dict((k, v) for k, v in r.items() if k not in ("arms", "arm", "arm_lines", "arm_check")) for r in recs if r["side"] in ("plain", "fewer")]
         before = stats.report(alone)
-        self.assertTrue(text.startswith(before[:-1] + "\n\n## The arm defer: Fewer with `defer_tools = on` in its config\n"), text)
+        # (but for the bill line, which then says it counts plain and Fewer only)
+        said = before.replace("The bill, every trial of these records with a dollar total (the left-out ones too)",
+                              "The bill, every plain and Fewer trial of these records with a dollar total (the left-out ones too; each arm's bill in its own part)")
+        self.assertNotEqual(said, before)
+        self.assertTrue(text.startswith(said[:-1] + "\n\n## The arm defer: Fewer with `defer_tools = on` in its config\n"), text)
         for said in ["### Fewer+defer against Plain: 3 clean pairs, 0 left out", "### Fewer+defer against Fewer: 3 clean pairs, 0 left out",
                      "## The arm sure: Fewer with `defer_tools = on` and `shared_start = on` in its config",
                      "good in 2 of its 3 trials", "### Fewer+sure against Plain: 2 clean pairs, 1 left out", "- c (run 1): fewer+sure: the arm check failed: FAIL x",
@@ -279,6 +283,32 @@ class Arms(unittest.TestCase):
                      "Fewer -1.0% (-2,000 tokens a request, $-0.0040 a task); Fewer+defer -1.5% (-3,000 tokens a request, $-0.0060 a task); Fewer+sure -2.0% (-4,000"]:
             self.assertIn(said, text)
         self.assertNotIn("fewer+", before)
+
+    def test_the_main_part_counts_plain_and_fewer_only(self):
+        # records that do not name the login, with one-hour cache writes on every side: the main
+        # part's login line counts plain's and Fewer's six trials only, and its bill says it
+        # counts those two sides ($0.40 + $0.41 + $0.42 + $0.36 + $0.37 + $0.38)
+        recs = self.recs()
+        for r in recs:
+            r["cache_write_1h"] = 1000
+        text = stats.report(recs)
+        main = text[:text.index("## The arm defer")]
+        self.assertIn("its records do not name it, but 6,000 of their cache-write tokens had the one-hour life", main)
+        self.assertIn("\nThe bill, every plain and Fewer trial of these records with a dollar total (the left-out ones too; each arm's bill in its own part): $2.34 over 6 trials.\n", main)
+        self.assertIn("The arm's bill, every trial of it with a dollar total (the left-out ones too): $1.05 over 3 trials.", text)
+
+    def test_the_sure_part_is_the_same_however_warm_plains_start(self):
+        # plain's start partly warm (3,000 more tokens read, 3,000 fewer written, as 5 of plain's 10
+        # starts in the run of 2026-12-10 were): the start's size, read plus written, is the same,
+        # and so is the sure part
+        cold, warm = self.recs(), self.recs()
+        for r in warm:
+            if r["side"] == "plain":
+                r.update(start_read=r["start_read"] - 3000, start_write=r["start_write"] + 3000)
+        part = lambda t: t[t.index("The sure part"):]  # noqa: E731
+        self.assertEqual(part(stats.report(warm)), part(stats.report(cold)))
+        self.assertIn("each side's median request-1 start, its cache read plus its cache write (the same however warm the cache was), less plain's", part(stats.report(cold)))
+        self.assertIn("Fewer -1.0% (-2,000 tokens a request, $-0.0040 a task); Fewer+defer -1.5% (-3,000 tokens a request, $-0.0060 a task)", part(stats.report(cold)))
 
     def test_mixed_records_are_refused(self):
         recs = self.recs()

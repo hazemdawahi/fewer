@@ -252,8 +252,10 @@ def sizes(agent):
     root = os.path.join(agent, "sessions", "projects")
     chats = sorted(os.path.join(folder, n) for folder, _, names in os.walk(root) for n in names if n.endswith(".jsonl"))
     told = os.path.join(agent, "claude-code.txt")
-    # (the final message: the transcript's, else the main chat's file's when the transcript has none)
-    calls, loaded, final = set(), set(), dict()
+    # (the final message: the transcript's, else the main chat's file's when the transcript has none;
+    # its count as the main chat's file has it last, as read_usage takes it: the transcript's stream
+    # events hold the count of a message not yet finished)
+    calls, loaded, final, last, by_id = set(), set(), dict(), None, dict()
     for path in [told] + chats:
         main = path == told or "subagents" not in os.path.dirname(path).split(os.sep)
         for e in events(path):
@@ -262,6 +264,11 @@ def sizes(agent):
                 continue
             if main and e.get("type") == "assistant" and not e.get("parent_tool_use_id") and isinstance(m.get("usage"), dict):
                 final[path == told] = m["usage"].get("output_tokens")
+                mid = m.get("id") if isinstance(m.get("id"), str) else None
+                if path == told:
+                    last = mid
+                if mid:
+                    by_id[mid] = m["usage"].get("output_tokens")
             for b in m.get("content") if isinstance(m.get("content"), list) else []:
                 if not isinstance(b, dict):
                     continue
@@ -271,7 +278,7 @@ def sizes(agent):
                     loaded.update(str(x.get("tool_name")) for x in b["content"] if isinstance(x, dict) and x.get("type") == "tool_reference" and x.get("tool_name"))
     log = read_json(os.path.join(agent, "fewer", "plugin-log.json"))
     refused = sum(1 for n in log if isinstance(n, dict) and REFUSED in str(n.get("what"))) if isinstance(log, list) else None
-    final = final.get(True, final.get(False))
+    final = by_id[last] if last in by_id else final.get(True, final.get(False))
     return dict(toolsearch_calls=len(calls), toolsearch_loaded=sorted(loaded), final_output=final if isinstance(final, int) and not isinstance(final, bool) else None, api_refused=refused)
 
 

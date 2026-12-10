@@ -519,18 +519,25 @@ are fetched at pinned commits and never kept here.
   `sure.conf`, both). The input `arms` (names split by spaces) adds, next to plain and Fewer, a side
   `fewer+NAME` for each task and run: Fewer as shipped with the arm's lines added to its config
   after `fewer install --yes`. That is in time because the plugin reads its keys as each session
-  starts (as it reads `compact_tools`); a key that `fewer install` itself reads (`sessions`,
-  `claude_md`, `subagents_claude_md`) is refused, since it would need the line before the install.
+  starts (as it reads `compact_tools`). An arm may set only a key the plugin under test reads
+  (`setting(cfg, 'KEY')` in `plugin/hooks/fewer.mjs` of the checkout the run builds): any other key
+  is refused, since its trials would be Fewer as shipped counted as the arm. On this branch the
+  plugin reads neither `defer_tools` nor `shared_start`, so tonight's three arms are refused until
+  those switches are in it. A key that `fewer install` itself reads (`sessions`, `claude_md`,
+  `subagents_claude_md`, `helper_model`, `helper_window`, `tools`, `autoclear`) is refused too,
+  since it would need the line before the install.
   Before Claude Code starts, `arm-check.sh` checks that the config holds each line once and sets
   the arm's keys nowhere else; a failed check fails the trial, which then counts as no trial, never
   as the arm or as Fewer. A bad name, a name with no file or a bad line is refused before anything
   is fetched or paid. The report keeps plain against Fewer as before, then gives each arm's table
   against plain and against Fewer, the sizes a side (request 1's cache read and write, ToolSearch's
   calls and the tools it loaded, the API's refusals in the plugin's log, the final message's output
-  tokens) and the sure part: each side's median request-1 cache read less plain's, times plain's
-  median requests, at the cache-read price, as a share of plain's median dollars. That is arithmetic
-  on the recorded tokens, the part that does not move with how many requests the model makes. The
-  warm-up stays plain and Fewer only. Example (the plan's log says the trials and dollars by side
+  tokens) and the sure part: each side's median request-1 start (its cache read plus its cache
+  write, the same however warm the cache was) less plain's, times plain's median requests, at the
+  cache-read price, as a share of plain's median dollars. That is arithmetic on the recorded tokens,
+  the part that moves neither with how many requests the model makes nor with how warm the cache
+  was; what a switch moves from written to read, or within the start, is not in it. The
+  warm-up stays plain and Fewer only. Example, once the plugin reads both keys (the plan's log says the trials and dollars by side
   first: 90 trials, about $39.60): `gh workflow run skillsbench -f step=ten3 -f effort=low -f arms=sure`.
   With `arms` blank, the plan, every command, record and report are as before arms.
 - **What it costs** (JetBrains' own bills, at today's Sonnet 5 prices): `oracle` nothing, `ten` about

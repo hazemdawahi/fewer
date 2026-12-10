@@ -17,8 +17,8 @@ the five-minute price, from each trial's tokens by kind at its model's list pric
 a side for the starts (how many trials' first request read nothing from the cache, or less than the
 side's most) and one for the warm-up (run=warmup: one request a side before the trials, in no pair,
 its dollars apart). The report is Markdown, on the standard output. With arms in the records
-(sides fewer+NAME: Fewer with an arm's lines in its config, run.sh), after all of that and from
-those two sides only as before: for each arm the same table against plain and against Fewer (pairs
+(sides fewer+NAME: Fewer with an arm's lines in its config, run.sh), after all of that, from
+those two sides only as before (its bill line then says it counts plain and Fewer only): for each arm the same table against plain and against Fewer (pairs
 by task and run, both trials clean: an arm's trial is clean only with its check's good verdict);
 then the sizes, a line a side, and the sure part (arithmetic on the recorded tokens). Records that
 mix trials of a run with arms (collect.py's `arms`) and trials without, or an arm's trial without
@@ -334,7 +334,8 @@ def report(recs):
     paid = [(a, b) for a, b in paid if a is not None and b is not None]
     tp, tf = sum(a for a, _ in paid), sum(b for _, b in paid)
     lines += ["", "Totals over the %d clean pairs with a dollar total on both sides (a second line only: one runaway trial can flip a total): plain $%.2f, Fewer $%.2f (%s)." % (len(paid), tp, tf, "%+.1f%%" % change(tp, tf) if tp else "-")]
-    lines += ["", login_line(recs), "", at_key_price(kept)]
+    # (the login of plain's and Fewer's trials: an arm's trials are in their own part)
+    lines += ["", login_line([r for r in recs if not str(r.get("side") or "").startswith(ARM)]), "", at_key_price(kept)]
     # a side that ended early in a way Harbor still scores (collect.py's `ended`) counts as it
     # scored: named here, and where Claude Code gave no dollar total, out of the cost row only
     early = ["- %s (run %d): %s: %s%s" % (task, run, s, r["ended"], "" if value(r, "dollars") is not None else "; no dollar total from Claude Code, so out of the cost row and the totals only")
@@ -342,7 +343,8 @@ def report(recs):
     if early:
         lines += ["", "Kept, though a side ended early (Harbor still runs the task's tests and holds the score valid: it counts against that side):"] + early
     bill = [value(r, "dollars") for r in recs if r.get("side") in SIDES]
-    lines += ["", "The bill, every trial of these records with a dollar total (the left-out ones too): $%.2f over %d trials." % (sum(b for b in bill if b is not None), len(bill))]
+    lines += ["", "The bill, every %strial of these records with a dollar total (the left-out ones too%s): $%.2f over %d trials." % (
+        "plain and Fewer " if arms else "", "; each arm's bill in its own part" if arms else "", sum(b for b in bill if b is not None), len(bill))]
     lines += [""] + start_lines(kept) + ["", warmup_line(warm)]
     lines += ["", "Left out (a pair that did not run clean on either side is left out of both):" if dropped else "Left out: none."]
     lines += ["- %s (run %d): %s" % d for d in dropped]
@@ -431,8 +433,9 @@ def arm_section(recs, name):
 
 def size_lines(recs, sides, model):
     """SIZES, a line a side over its clean trials (collect.py's reading of the chat records and the
-    plugin's log); then the sure part: each side's median request-1 cache read less plain's, times
-    plain's median requests a task, at the cache-read price, as a percent of plain's median dollars."""
+    plugin's log); then the sure part: each side's median request-1 start (its cache read plus its
+    cache write, the same however warm the cache was) less plain's, times plain's median requests a
+    task, at the cache-read price, as a percent of plain's median dollars."""
     lines = ["", "## Sizes, a line a side (its clean trials; from the chat records and the plugin's log, as collect.py reads the tokens)", ""]
     med = dict()
     for s in sides:
@@ -442,7 +445,9 @@ def size_lines(recs, sides, model):
             got = [value(r, key) for r in rs]
             got = [v for v in got if v is not None]
             return statistics.median(got) if got else None
-        med[s] = (median("start_read"), median("requests"), median("dollars"))
+        starts = [(value(r, "start_read"), value(r, "start_write")) for r in rs]
+        starts = [a + b for a, b in starts if a is not None and b is not None]
+        med[s] = (statistics.median(starts) if starts else None, median("requests"), median("dollars"), median("start_read"))
         counted = [r for r in rs if isinstance(r.get("toolsearch_calls"), int)]
         loaded = dict()
         for r in counted:
@@ -450,10 +455,10 @@ def size_lines(recs, sides, model):
                 loaded[t] = loaded.get(t, 0) + 1
         refused = [r["api_refused"] for r in rs if isinstance(r.get("api_refused"), int)]
         lines.append("- %s, %d clean trials: request 1's cache read, median %s; its cache write, median %s; ToolSearch called in %s; the API refused %s; the final message's output tokens, median %s." % (
-            side_name(s), len(rs), number(med[s][0], "tokens"), number(median("start_write"), "tokens"),
+            side_name(s), len(rs), number(med[s][3], "tokens"), number(median("start_write"), "tokens"),
             ("%d of %d trials counted (loaded: %s)" % (sum(1 for r in counted if r["toolsearch_calls"] > 0), len(counted), ", ".join("%s in %d" % (t, n) for t, n in sorted(loaded.items())) or "nothing")) if counted else "- (not counted)",
             ("%d requests, by the plugin's log of %d trials" % (sum(refused), len(refused))) if refused else "- (no plugin log)", number(median("final_output"), "tokens")))
-    read, req, dollars = med.get("plain", (None, None, None))
+    read, req, dollars, _ = med.get("plain", (None, None, None, None))
     price = (PRICES.get(model) or dict()).get("read")
     parts = []
     for s in sides:
@@ -464,9 +469,11 @@ def size_lines(recs, sides, model):
             continue
         d = (med[s][0] - read) * req * price / 1e6
         parts.append("%s %+.1f%% (%s tokens a request, $%+.4f a task)" % (side_name(s), d / dollars * 100, "{:+,.0f}".format(med[s][0] - read), d))
-    lines += ["", "The sure part (arithmetic on the recorded tokens, not a measured difference: each side's median request-1 cache read less plain's, "
+    lines += ["", "The sure part (arithmetic on the recorded tokens, not a measured difference: each side's median request-1 start, its cache read plus its cache write "
+              "(the same however warm the cache was), less plain's, "
               "times plain's median requests a task (%s), at the cache-read price (%s a million tokens), as a percent of plain's median dollars (%s): "
-              "the part that does not move with how many requests the model happens to make): %s." % (
+              "the part that moves neither with how many requests the model happens to make nor with how warm the cache was; what a switch moves "
+              "from written to read, or within the start, is not in it): %s." % (
                   number(req, "requests"), "$%.2f" % price if price else "not known for %s" % model, "$%.3f" % dollars if dollars else "-", "; ".join(parts))]
     return lines
 

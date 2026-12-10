@@ -146,6 +146,22 @@ class Collect(unittest.TestCase):
         r = collect.record(os.path.join(self.base, "jobs"), dict(side="fewer+sure", task="t", run="1", **arms))
         self.assertEqual((r["clean"], r["arm"], r["arm_check"], r["arm_lines"]), (False, "sure", None, ["defer_tools = on", "shared_start = on"]))
 
+    def test_the_final_messages_count_is_the_chat_files(self):
+        # the transcript's stream events hold the count of a message not yet finished (1 token);
+        # the main chat's file holds it finished (371), as read_usage takes it: the file's count.
+        # A helper's message of the same id changes nothing
+        arms = dict(arms="defer sure", arm="sure")
+        done = lambda mid, n: dict(type="assistant", message=dict(id=mid, content=[], usage=dict(input_tokens=1, output_tokens=n)))  # noqa: E731
+        told = lines(dict(type="assistant", message=dict(id="msg_1", content=[], usage=dict(input_tokens=1, output_tokens=7))),
+                     dict(type="assistant", message=dict(id="msg_9", content=[], usage=dict(input_tokens=1, output_tokens=1))),
+                     dict(type="result", total_cost_usd=0.5, num_turns=2))
+        files = {"claude-code.txt": told, "sessions/projects/-app/t.jsonl": lines(done("msg_1", 90), done("msg_9", 371)),
+                 "sessions/projects/-app/t/subagents/h.jsonl": lines(done("msg_9", 5)), "arm-check.txt": "ok 2 lines\n"}
+        self.assertEqual(self.trial(side="fewer+sure", more=arms, extra=files)["final_output"], 371)
+        # the chat's file without that message: the transcript's count, as before
+        files["sessions/projects/-app/t.jsonl"] = lines(done("msg_1", 90))
+        self.assertEqual(self.trial(side="fewer+sure", more=arms, extra=files)["final_output"], 1)
+
     def test_a_clean_trial(self):
         r = self.trial()
         # tokens: msg_1 + msg_2 + the helper's, each once: input 115, cache writes 200, re-reads

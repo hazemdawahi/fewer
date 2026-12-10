@@ -388,6 +388,22 @@ fn an_arm_is_the_fewer_side_with_its_lines_and_a_bad_one_is_refused_first() {
     let Some(_) = python3() else { return };
     let base = scratch("arms");
     let (bin, made_up, fewer_bin, work, record) = (base.join("bin"), base.join("made-up"), base.join("fewer-bin"), base.join("work"), base.join("harbor.txt"));
+    // (a checkout of the runner whose plugin reads the arms' keys, as the switches' own work will:
+    // plan.py takes an arm only of keys the plugin under test reads, and this one reads neither yet)
+    let checkout = base.join("checkout");
+    let here = checkout.join("bench").join("skb");
+    for (from, to) in [(repo("bench/skb"), here.clone()), (repo("bench/skb/arms"), here.join("arms"))] {
+        fs::create_dir_all(&to).unwrap();
+        for e in fs::read_dir(&from).unwrap() {
+            let p = e.unwrap().path();
+            if p.is_file() {
+                fs::copy(&p, to.join(p.file_name().unwrap())).unwrap();
+            }
+        }
+    }
+    let hooks = checkout.join("plugin").join("hooks").join("fewer.mjs");
+    put(&hooks, b"const a = setting(cfg, 'defer_tools')\nconst b = setting(cfg, 'shared_start')\n", 0o644);
+    put(&checkout.join(".claude-plugin").join("marketplace.json"), b"{}\n", 0o644);
     put(&bin.join("git"), MADE_UP_GIT.as_bytes(), 0o755);
     put(&bin.join("uv"), b"#!/bin/sh\nexit 0\n", 0o755);
     put(&made_up.join("harbor").join(".venv").join("bin").join("harbor"), MADE_UP_HARBOR.as_bytes(), 0o755);
@@ -399,7 +415,7 @@ fn an_arm_is_the_fewer_side_with_its_lines_and_a_bad_one_is_refused_first() {
     let run = |side: &str, arms: Option<&str>| -> Output {
         let _ = fs::remove_file(&record);
         let mut c = Command::new("/bin/bash");
-        c.arg(repo(RUN_SH)).args([side, "edit-pdf", "2"]).env_clear().env("PATH", &path).env("HOME", base.join("home")).env("WORK", &work);
+        c.arg(here.join("run.sh")).args([side, "edit-pdf", "2"]).env_clear().env("PATH", &path).env("HOME", base.join("home")).env("WORK", &work);
         c.env("MADE_UP", &made_up).env("RECORD", &record).env("FEWER_BIN", &fewer_bin).env("SKB_SKILLS", "off").env("ANTHROPIC_API_KEY", KEY).stdin(Stdio::null());
         if let Some(a) = arms {
             c.env("SKB_ARMS", a);
@@ -454,6 +470,14 @@ fn an_arm_is_the_fewer_side_with_its_lines_and_a_bad_one_is_refused_first() {
     ] {
         let o = run(side, arms);
         assert!(!o.status.success() && text(&o.stderr).contains(said) && names(&work) == ["stays"] && harbor().is_empty(), "{side} {arms:?}: {}", text(&o.stderr));
+    }
+    // a plugin that reads defer_tools only: every trial of the run refused before anything, the
+    // arm sure's (it sets shared_start) and plain's alike, since its trials would be Fewer as shipped
+    put(&hooks, b"const a = setting(cfg, 'defer_tools')\n// shared_start, in a note: not read\n", 0o644);
+    for side in ["fewer+sure", "plain", "fewer+defer"] {
+        let o = run(side, Some("defer sure"));
+        let err = text(&o.stderr);
+        assert!(!o.status.success() && err.contains("arm sure, line 2: the plugin under test reads no shared_start") && names(&work) == ["stays"] && harbor().is_empty(), "{side}: {err}");
     }
     let _ = fs::remove_dir_all(&base);
 }

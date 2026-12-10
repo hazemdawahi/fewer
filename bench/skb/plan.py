@@ -8,10 +8,12 @@ The steps: oracle (each task's own solution, no model), ten (ten.txt once on eac
 tasks instead of the step's own list (names of tasks.txt, split by spaces). SKB_ARMS, when not
 blank: arms (names split by spaces, each a file bench/skb/arms/NAME.conf): one more side a task and
 run, `fewer+NAME` (the Fewer side with the file's lines in Fewer's config), next to plain and fewer;
-a bad name, a name with no file or a file with a line that is not `key = value` is refused before
-anything else. With SKB_ARMS blank the output is what it was before arms, byte for byte. The
-trials and their dollars (the measured $0.44 a trial at low effort on claude-sonnet-5), by side, go
-to the standard error (the run's log), never into $GITHUB_OUTPUT.
+a bad name, a name with no file, a file with a line that is not `key = value`, a key `fewer
+install` reads or a key the plugin under test does not read (plugin/hooks/fewer.mjs of this
+checkout) is refused before anything else. With SKB_ARMS blank the output is what it was before
+arms, byte for byte. The trials and their dollars ($0.44 a trial at low effort on claude-sonnet-5,
+JetBrains' bills: our own runs paid less), by side, go to the standard error (the run's log), never
+into $GITHUB_OUTPUT.
     python3 plan.py arm NAME      (the arm's lines, one a line, or `::error::` and exit 1)"""
 
 import json
@@ -28,11 +30,29 @@ ARM_NAME = re.compile(r"[a-z0-9_-]+")
 # a line of an arm: `key = value`, one space each side of the =, the value starting and ending with
 # no space (so the line is what every reader of the config reads), nothing that a shell reads
 ARM_LINE = re.compile(r"[a-z0-9_]+ = [A-Za-z0-9_,](?:[A-Za-z0-9_, ]*[A-Za-z0-9_,])?")
-# keys `fewer install` itself writes or reads to write its files: an arm's lines go in after the
-# install, so an arm of these would not be what it says (search/src/install.rs, savers.rs)
-INSTALL_KEYS = ("sessions", "claude_md", "subagents_claude_md")
-# dollars a trial, measured (the runs of 2026-12-10: low effort, claude-sonnet-5)
+# keys `fewer install` itself writes or reads to write its files (search/src/install.rs, and the
+# switches of savers.rs it reads to write the agents' files: helper_model, helper_window, tools):
+# an arm's lines go in after the install, so an arm of these would not be what it says
+INSTALL_KEYS = ("sessions", "claude_md", "subagents_claude_md", "helper_model", "helper_window", "tools", "autoclear")
+# the plugin of this checkout, the one run.sh copies into the Fewer side's tree (the build under
+# test), and how it reads a key of Fewer's config as a session runs: setting(cfg, 'KEY'). An arm
+# may set only a key it reads: else the arm's trials would be Fewer as shipped, counted as the arm.
+PLUGIN = os.path.join(HERE, "..", "..", "plugin", "hooks", "fewer.mjs")
+READ = re.compile(r"\bsetting\(\s*\w+\s*,\s*'([a-z0-9_]+)'\s*\)")
+# dollars a trial at low effort on claude-sonnet-5: JetBrains' bills ($26 over the 60 trials of
+# ten3, $76 over the 174 of pass, at today's Sonnet 5 prices), above our own runs of 2026-12-10
+# ($8.02 and $7.02 over 20 trials each: $0.40 and $0.35), so an estimate that errs high
 MEASURED = dict(effort="low", model="claude-sonnet-5", dollars=0.44)
+
+
+def plugin_keys():
+    """The keys of Fewer's config the plugin under test reads (`setting(cfg, 'KEY')` in its
+    hooks/fewer.mjs); none when the file cannot be read."""
+    try:
+        with open(PLUGIN, encoding="utf-8") as f:
+            return set(READ.findall(f.read()))
+    except (OSError, ValueError):
+        return set()
 
 
 def arm_lines(name):
@@ -53,13 +73,15 @@ def arm_lines(name):
         lines.pop()
     if not lines:
         raise ValueError("arm %s: its file has no line" % name)
-    keys = []
+    keys, read = [], plugin_keys()
     for i, line in enumerate(lines, 1):
         if not ARM_LINE.fullmatch(line):
             raise ValueError("arm %s, line %d: not `key = value` (a key of small letters, digits and _; a value of letters, digits, _, comma and space)" % (name, i))
         key = line.split(" = ", 1)[0]
         if key in INSTALL_KEYS:
             raise ValueError("arm %s, line %d: %s is a key `fewer install` writes or reads, and an arm's lines go in after it" % (name, i, key))
+        if key not in read:
+            raise ValueError("arm %s, line %d: the plugin under test reads no %s (no setting(cfg, '%s') in plugin/hooks/fewer.mjs): the arm would be Fewer as shipped" % (name, i, key, key))
         if key in keys:
             raise ValueError("arm %s: the key %s twice" % (name, key))
         keys.append(key)
@@ -73,7 +95,12 @@ def names(file):
 
 def plan(env):
     step, effort, model, login = (env.get(k, "") for k in ("SKB_STEP", "SKB_EFFORT", "SKB_MODEL", "SKB_LOGIN"))
-    arms = env.get("SKB_ARMS", "").split()
+    arms = env.get("SKB_ARMS", "")
+    # (as run.sh reads them: split by spaces only, so a tab or a line break between names is
+    # refused here as there, not taken as a split)
+    if re.search(r"\s", arms.replace(" ", "")):
+        raise ValueError("arms (SKB_ARMS): names split by spaces only (no tab or line break), as run.sh splits them")
+    arms = [a for a in arms.split(" ") if a]
     for name in arms:
         arm_lines(name)
     if len(set(arms)) != len(arms):
@@ -122,9 +149,9 @@ def dollars(matrix, env):
     if sides == ["oracle"]:
         return trials + "; no model: $0"
     if (env.get("SKB_EFFORT"), env.get("SKB_MODEL")) != (MEASURED["effort"], MEASURED["model"]):
-        return trials + "; dollars measured at low effort on claude-sonnet-5 only: not said for effort %s on %s" % (env.get("SKB_EFFORT"), env.get("SKB_MODEL"))
+        return trials + "; dollars known at low effort on claude-sonnet-5 only: not said for effort %s on %s" % (env.get("SKB_EFFORT"), env.get("SKB_MODEL"))
     a = MEASURED["dollars"]
-    return trials + "; at the measured $%.2f a trial (low effort, claude-sonnet-5): about $%.2f (%s)" % (
+    return trials + "; at $%.2f a trial (JetBrains' bills at low effort on claude-sonnet-5; our runs of 2026-12-10 paid $0.40 and $0.35): about $%.2f (%s)" % (
         a, a * len(matrix["include"]), ", ".join("%s $%.2f" % (s, a * n[s]) for s in sides))
 
 

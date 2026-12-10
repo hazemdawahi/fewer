@@ -6,6 +6,7 @@ command that puts an arm's lines in Fewer's config and checks them.
 import ast
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -19,14 +20,113 @@ import plan  # noqa: E402
 ENV = dict(SKB_STEP="ten3", SKB_EFFORT="low", SKB_MODEL="claude-sonnet-5", SKB_TASKS="edit-pdf citation-check", SKB_LOGIN="key")
 
 
-def run_plan(env):
+# a made-up plugin that reads tonight's arms' keys, as the switches' own work will (this checkout's
+# plugin reads neither yet, so plan.py refuses those arms on it)
+READS = "const a = setting(cfg, 'defer_tools')\nconst b = setting(cfg, 'shared_start')\n"
+
+
+def reads(test, text=READS):
+    """plan.py reads a made-up plugin's hooks file (TEXT) for the rest of TEST."""
+    tmp = tempfile.mkdtemp()
+    test.addCleanup(shutil.rmtree, tmp)
+    path = os.path.join(tmp, "fewer.mjs")
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(text)
+    old = plan.PLUGIN
+    plan.PLUGIN = path
+    test.addCleanup(setattr, plan, "PLUGIN", old)
+
+
+def tree(test, text=READS):
+    """A checkout of the runner's plan.py, its lists and arms, with a made-up plugin (TEXT) where
+    the plugin is: the folder of its plan.py."""
+    tmp = tempfile.mkdtemp()
+    test.addCleanup(shutil.rmtree, tmp)
+    here = os.path.join(tmp, "bench", "skb")
+    shutil.copytree(os.path.join(HERE, "arms"), os.path.join(here, "arms"))
+    for name in ["plan.py", "tasks.txt", "ten.txt"]:
+        shutil.copy(os.path.join(HERE, name), here)
+    os.makedirs(os.path.join(tmp, "plugin", "hooks"))
+    with open(os.path.join(tmp, "plugin", "hooks", "fewer.mjs"), "w", encoding="utf-8") as f:
+        f.write(text)
+    return here
+
+
+def run_plan(env, here=HERE):
     """plan.py as the workflow runs it: its standard output, its standard error, its exit code."""
-    o = subprocess.run([sys.executable, "-I", os.path.join(HERE, "plan.py")], env=dict(env, PATH="/usr/bin:/bin"), capture_output=True, text=True)
+    o = subprocess.run([sys.executable, "-I", os.path.join(here, "plan.py")], env=dict(env, PATH="/usr/bin:/bin"), capture_output=True, text=True)
     return o.stdout, o.stderr, o.returncode
 
 
+def plan_arm(here, name):
+    """run.sh's `plan.py arm NAME`: its exit code and standard output."""
+    o = subprocess.run([sys.executable, "-I", os.path.join(here, "plan.py"), "arm", name], capture_output=True, text=True)
+    return o.returncode, o.stdout
+
+
 class Plan(unittest.TestCase):
+    def test_an_arm_of_a_key_the_plugin_under_test_does_not_read_is_refused(self):
+        # this checkout's plugin: its keys are read (setting(cfg, 'KEY')); each of tonight's arms
+        # is taken only once it reads every key of it, else refused
+        got = plan.plugin_keys()
+        self.assertTrue(set(["compact_tools", "trim", "web_short", "autoclear"]) <= got, got)
+        for name, keys in [("defer", ["defer_tools"]), ("shared", ["shared_start"]), ("sure", ["defer_tools", "shared_start"])]:
+            missing = [k for k in keys if k not in got]
+            if missing:
+                with self.assertRaisesRegex(ValueError, "the plugin under test reads no %s \\(" % missing[0]):
+                    plan.arm_lines(name)
+            else:
+                self.assertEqual(plan.arm_lines(name), ["%s = on" % k for k in keys])
+        # a plugin that reads defer_tools only (shared_start in a note is not a read): a made-up
+        # key and shared_start refused, as the workflow's plan and run.sh's `plan.py arm` run it
+        here = tree(self, "const a = setting(cfg, 'defer_tools')\n// shared_start, said in a note\nsetting(cfg, key)\n")
+        with open(os.path.join(here, "arms", "made-up.conf"), "w") as f:
+            f.write("no_such_key = on\n")
+        out, err, code = run_plan(dict(ENV, SKB_ARMS="defer sure"), here)
+        self.assertEqual((code, out, err), (1, "::error::arm sure, line 2: the plugin under test reads no shared_start (no setting(cfg, 'shared_start') in plugin/hooks/fewer.mjs): the arm would be Fewer as shipped\n", ""))
+        self.assertEqual(plan_arm(here, "made-up"), (1, "::error::arm made-up, line 1: the plugin under test reads no no_such_key (no setting(cfg, 'no_such_key') in plugin/hooks/fewer.mjs): the arm would be Fewer as shipped\n"))
+        self.assertEqual(plan_arm(here, "defer"), (0, "defer_tools = on\n"))
+        # no plugin at all: every key refused
+        os.remove(os.path.join(os.path.dirname(os.path.dirname(here)), "plugin", "hooks", "fewer.mjs"))
+        self.assertEqual(plan_arm(here, "defer")[0], 1)
+
+    def test_a_key_fewer_install_reads_is_refused(self):
+        # the switches savers.rs gives install to write the agents' files (helper_model,
+        # helper_window, tools, claude_md...), sessions, and every key the plugin reads that
+        # install.rs names (autoclear) are keys of INSTALL_KEYS, refused even where the plugin reads them
+        src = os.path.join(HERE, "..", "..", "search", "src")
+        with open(os.path.join(src, "savers.rs"), encoding="utf-8") as f:
+            switches = set(re.findall(r'pub const \w+_SWITCH: &str = "([a-z0-9_]+)";', f.read()))
+        with open(os.path.join(src, "install.rs"), encoding="utf-8") as f:
+            install = f.read().split("#[cfg(test)]")[0]
+        named = set(k for k in plan.plugin_keys() if '"%s"' % k in install)
+        self.assertTrue(set(["helper_model", "helper_window", "tools", "claude_md", "subagents_claude_md"]) <= switches and "autoclear" in named, (switches, named))
+        self.assertLessEqual(switches | named | set(["sessions"]), set(plan.INSTALL_KEYS))
+        reads(self, READS + "".join("setting(cfg, '%s')\n" % k for k in plan.INSTALL_KEYS))
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp)
+        old = plan.ARMS
+        plan.ARMS = tmp
+        self.addCleanup(setattr, plan, "ARMS", old)
+        for key in ["helper_model", "helper_window", "tools", "autoclear"]:
+            with open(os.path.join(tmp, "a.conf"), "w") as f:
+                f.write("defer_tools = on\n%s = haiku\n" % key)
+            with self.assertRaisesRegex(ValueError, "arm a, line 2: %s is a key `fewer install` writes or reads" % key):
+                plan.arm_lines("a")
+
+    def test_arms_split_as_run_sh_splits_them(self):
+        # a tab, a line break or another space between names: refused, as run.sh refuses them
+        # (before, the plan said trials and dollars for a run whose every trial exits 2)
+        here = tree(self)
+        for arms in ["sure\tdefer", "sure\ndefer", "sure\rdefer", "sure defer", "sure\x0bdefer"]:
+            out, err, code = run_plan(dict(ENV, SKB_ARMS=arms), here)
+            self.assertEqual((code, out, err), (1, "::error::arms (SKB_ARMS): names split by spaces only (no tab or line break), as run.sh splits them\n", ""), repr(arms))
+        _, err, code = run_plan(dict(ENV, SKB_ARMS="  sure  defer "), here)
+        self.assertEqual(code, 0, err)
+        self.assertIn("(plain 6, fewer 6, fewer+sure 6, fewer+defer 6)", err)
+
     def test_the_arms_files_of_tonight(self):
+        reads(self)
         self.assertEqual(plan.arm_lines("defer"), ["defer_tools = on"])
         self.assertEqual(plan.arm_lines("shared"), ["shared_start = on"])
         self.assertEqual(plan.arm_lines("sure"), ["defer_tools = on", "shared_start = on"])
@@ -40,29 +140,33 @@ class Plan(unittest.TestCase):
         self.assertEqual(len(out.splitlines()), 2)
         blank, _, _ = run_plan(dict(ENV, SKB_ARMS=" "))
         self.assertEqual(blank, out)
-        self.assertEqual(err, "plan: 12 trials of step ten3 (plain 6, fewer 6); at the measured $0.44 a trial (low effort, claude-sonnet-5): about $5.28 (plain $2.64, fewer $2.64)\n")
+        self.assertEqual(err, "plan: 12 trials of step ten3 (plain 6, fewer 6); at $0.44 a trial (JetBrains' bills at low effort on claude-sonnet-5; our runs of 2026-12-10 paid $0.40 and $0.35): about $5.28 (plain $2.64, fewer $2.64)\n")
 
     def test_arms_are_sides_next_to_plain_and_fewer(self):
+        reads(self)
+        here = tree(self)
         m = plan.plan(dict(ENV, SKB_ARMS="sure defer"))
         self.assertEqual([(t["task"], t["run"], t["side"]) for t in m["include"][:5]], [
             ("edit-pdf", 1, "plain"), ("edit-pdf", 1, "fewer"), ("edit-pdf", 1, "fewer+sure"), ("edit-pdf", 1, "fewer+defer"), ("edit-pdf", 2, "plain")])
         self.assertEqual(len(m["include"]), 24)
         self.assertEqual(plan.warmup(m), "edit-pdf")
-        out, err, code = run_plan(dict(ENV, SKB_ARMS="sure"))
+        out, err, code = run_plan(dict(ENV, SKB_ARMS="sure"), here)
         self.assertEqual(code, 0, err)
         self.assertIn("about $7.92 (plain $2.64, fewer $2.64, fewer+sure $2.64)", err)
         # the ten three times with plain, fewer and sure: the lead's paid run
-        _, err, _ = run_plan(dict(ENV, SKB_TASKS="", SKB_ARMS="sure"))
-        self.assertIn("plan: 90 trials of step ten3 (plain 30, fewer 30, fewer+sure 30); at the measured $0.44 a trial (low effort, claude-sonnet-5): about $39.60", err)
+        _, err, _ = run_plan(dict(ENV, SKB_TASKS="", SKB_ARMS="sure"), here)
+        self.assertIn("plan: 90 trials of step ten3 (plain 30, fewer 30, fewer+sure 30); at $0.44 a trial (JetBrains' bills at low effort on claude-sonnet-5; our runs of 2026-12-10 paid $0.40 and $0.35): about $39.60", err)
         _, err, _ = run_plan(dict(ENV, SKB_EFFORT="high"))
-        self.assertIn("not said for effort high", err)
+        self.assertIn("dollars known at low effort on claude-sonnet-5 only: not said for effort high", err)
 
     def test_a_bad_arm_is_refused_before_anything_else(self):
         tmp = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, tmp)
         bad = {"crlf": b"defer_tools = on\r\n", "comment": b"# a note\ndefer_tools = on\n", "blank": b"defer_tools = on\n\nshared_start = on\n", "empty": b"",
                "upper": b"Defer = on\n", "dot": b"savers.on = 1\n", "quote": b"defer_tools = 'on'\n", "dollar": b"defer_tools = $(id)\n", "spaces": b"defer_tools=on\n",
-               "trailing": b"defer_tools = on \n", "twice": b"defer_tools = on\ndefer_tools = off\n", "install": b"sessions = off\n", "bom": b"\xef\xbb\xbfdefer_tools = on\n"}
+               "trailing": b"defer_tools = on \n", "twice": b"defer_tools = on\ndefer_tools = off\n", "install": b"sessions = off\n", "bom": b"\xef\xbb\xbfdefer_tools = on\n",
+               "notread": b"defer_tools = on\nno_such_key = on\n", "tools": b"tools = Agent\n", "helper": b"helper_model = haiku\n"}
+        reads(self, READS + "setting(cfg, 'tools'), setting(cfg, 'helper_model')\n")
         for name, data in bad.items():
             with open(os.path.join(tmp, name + ".conf"), "wb") as f:
                 f.write(data)
@@ -91,8 +195,7 @@ class Plan(unittest.TestCase):
         self.assertEqual((code, out), (1, "::error::arm nosuch: no file bench/skb/arms/nosuch.conf\n"))
 
     def test_the_arm_command(self):
-        o = subprocess.run([sys.executable, "-I", os.path.join(HERE, "plan.py"), "arm", "sure"], capture_output=True, text=True)
-        self.assertEqual((o.returncode, o.stdout), (0, "defer_tools = on\nshared_start = on\n"))
+        self.assertEqual(plan_arm(tree(self), "sure"), (0, "defer_tools = on\nshared_start = on\n"))
         o = subprocess.run([sys.executable, "-I", os.path.join(HERE, "plan.py"), "arm", "a b"], capture_output=True, text=True)
         self.assertEqual(o.returncode, 1)
         self.assertTrue(o.stdout.startswith("::error::an arm's name"), o.stdout)
@@ -156,6 +259,7 @@ class Put(unittest.TestCase):
         tree = os.path.join(tmp, "tree")
         os.makedirs(tree)
         shutil.copy(os.path.join(HERE, "arm-check.sh"), tree)
+        reads(self)
         with open(os.path.join(tree, "arm.conf"), "w") as f:
             f.write("\n".join(plan.arm_lines("sure")) + "\n")
         store = os.path.join(tmp, "store" if fewer_home else "home/.fewer")
