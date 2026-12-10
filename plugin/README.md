@@ -121,7 +121,7 @@ are kept as a foreground helper's are, and its report comes as its helper wrote 
 
 An elephant remembers where the water is; it does not carry it. A helper or a workflow's agent
 re-reads its whole chat at every step, and most of what it re-reads is old tool output. Claude
-Code never shortens an agent's chat, so the plugin asks Anthropic's API to: once an agent's chat
+Code does not shorten an agent's chat unless its type sets a compaction point (below), so the plugin asks Anthropic's API to: once an agent's chat
 reads 60,000 tokens, its oldest tool outputs and the texts its tool calls wrote are left out of
 what Claude reads, the newest 3 kept, in batches so the prompt cache holds. Every tool call stays
 in the chat (what was run or read, and where), so the agent runs or reads again what it needs,
@@ -132,6 +132,14 @@ benchmark's agents has grown past 60,000 tokens yet, so none of them has used it
 `fewer autoclear off` turns it off with fresh chats, or `agent_memory = off` in Fewer's config
 alone. Nothing is added where an organization's settings or a data rule apply, and if the API
 refuses it once, the plugin sends requests as Claude Code made them for the rest of the session.
+
+A workflow's agents can get one more, off unless set: `helper_window = 200000` in Fewer's config
+(100000 or more) gives them an agent type of Fewer's own, `fewer-flow` (Fewer's rules then name it
+in every Workflow script), with Claude Code's own compaction at that many tokens, so a long
+workflow agent's chat is summarized (near 167,000 at 200000) instead of growing on, from your next
+`fewer on`. Helpers started with the Agent tool keep `fewer-worker`, without it: Fewer's handoff
+makes them small first. It is not yet measured with a real model; take the line out (then
+`fewer on`) to go back.
 
 Explore and Plan helpers, which never edit, read files with `fewer read` (one call for every
 file, nothing lost) instead of reading them whole with Read, and a helper whose job names files
@@ -151,7 +159,18 @@ command runs as before.
 ## Web pages and searches in short (on unless you turn it off)
 
 In a terminal, Claude reads the web with `fewer web`, which shows the part of a page that
-answers and keeps the whole. In the VS Code extension, and in any session a program runs,
+answers and keeps the whole. Inside a session Fewer reads a site by itself (`fewer web`, and the
+page your message names before Claude's first reply) only when a rule that session surely loads
+already allows Claude Code's WebFetch for it: `WebFetch` or `WebFetch(domain:HOST)` on the
+command line, in the managed settings, in your own settings.json, or in the start folder's
+.claude/settings.local.json (never a project's committed settings.json); otherwise Claude uses
+Claude Code's own WebFetch, which asks you as always. Answering its "Yes, and don't ask again"
+for a site saves such a rule in the project's local settings (it counts in a session started at
+the project's root). `fewer web` typed by hand in your own shell reads as before. A
+Bash rule that allows `fewer web` lets a helper agent run it too, past that agent's own tool
+limits, as Bash allows curl. Your organization's policy holds there too (its MDM profile and
+server-managed settings), and when a skill, an agent or a command brings hooks in its own file (or
+a skill folder is a plugin of its own), Fewer leaves the read to Claude Code's WebFetch. In the VS Code extension, and in any session a program runs,
 `fewer web` reads nothing (it cannot see that program's permission answers), so Claude uses
 Claude Code's own WebFetch and WebSearch there, and reads a long answer of theirs again with
 every later reply. There the plugin does what `fewer web` does, after the call: Claude Code

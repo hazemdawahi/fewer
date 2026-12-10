@@ -97,10 +97,11 @@ stand-in on PATH, which prints a stand-in install script (or fails as curl does 
   due again, `fewer off` empties it, also while a count started before it still runs, and
   `fewer memory clear` deletes it;
 - an agent's own compaction point (1.3), with `claude -p`: with `helper_window = 100000` in
-  Fewer's config, `fewer on` writes `autoCompactWindow: 100000` into fewer-worker's file, and an
-  agent of that type (the Agent tool's helper; a workflow's agent with agentType 'fewer-worker')
-  that reads 40 files one a step is compacted near that point, never reads 100,000 tokens in a
-  request, and finishes its job right; without the line the helper is never compacted;
+  Fewer's config, `fewer on` writes `autoCompactWindow: 100000` into fewer-flow's file (never
+  fewer-worker's), and a workflow's agent with agentType 'fewer-flow' that reads 40 files one a
+  step is compacted near that point, never reads 100,000 tokens in a request, and finishes its job
+  right; without the line no fewer-flow, the rules name fewer-worker, and the Agent tool's helper
+  is never compacted;
 - whole files in one step (1.3), with `claude -p`: a workflow's agent (agentType 'fewer-worker')
   whose job asks for its five files whole, together past one output, gets in its first request
   the parts of them and after them the `fewer read` commands that read them all whole, sent
@@ -257,8 +258,9 @@ def window_reply(req, agent, size):
         return dict(type="text", text="WINDOW-REPORT " + " ".join(window_key(n) for n in range(1, WINDOW_FILES + 1))), "end_turn", usage
     if any(m.get("role") == "assistant" for m in req.get("messages") or []):
         return dict(type="text", text="ok"), "end_turn", dict(input_tokens=1, output_tokens=1)
-    if "WINDOW-WF" in t and "Workflow" in names:
-        script = "export const meta = { name: 'window', description: 'an agent of the type' }\nconst r = await agent(%s, { agentType: 'fewer-worker', label: 'one' })\nreturn r\n" % json.dumps(WINDOW_JOB)
+    if ("WINDOW-WF" in t or "WINDOW-FLOW" in t) and "Workflow" in names:
+        kind = "fewer-flow" if "WINDOW-FLOW" in t else "fewer-worker"
+        script = "export const meta = { name: 'window', description: 'an agent of the type' }\nconst r = await agent(%s, { agentType: '%s', label: 'one' })\nreturn r\n" % (json.dumps(WINDOW_JOB), kind)
         return dict(type="tool_use", id="toolu_01WindowCheckWorkflowCall001", name="Workflow", input=dict(script=script)), "tool_use", dict(input_tokens=1, output_tokens=1)
     if "WINDOW-AGENT" in t and "Agent" in names:
         return dict(type="tool_use", id="toolu_01WindowCheckAgentCall00001", name="Agent", input=dict(description="a long job", prompt=WINDOW_JOB, subagent_type="fewer-worker")), "tool_use", dict(input_tokens=1, output_tokens=1)
@@ -1994,14 +1996,14 @@ ok(code == 0 and not os.path.exists(LINE), "fewer memory clear deletes the line 
 
 # ---------------------------------------------------------------------------- an agent's own compaction point
 # (1.3) `helper_window = 100000` in Fewer's config: `fewer on` writes `autoCompactWindow: 100000`
-# into fewer-worker's file, and Claude Code compacts an agent of that type near that point (100K
-# less its 20K reserve): the Agent tool's helper, and a workflow's agent started with agentType
-# 'fewer-worker'. Each reads 40 files of about 4,700 tokens, one a step, message threads off
-# (every request holds the whole chat): each is compacted, no request of it reaches 100,000
-# tokens, and it finishes its job right (every file read once, in order, the report with every
-# key reaches the main chat). Without the line the same helper is never compacted (it reads
-# about 190,000 tokens a request at the end). Fewer's handoff is off here (handoff_at = off): the
-# window alone is checked.
+# into fewer-flow's file (a Workflow script's agents' type; never into fewer-worker's), and Claude
+# Code compacts a workflow's agent started with agentType 'fewer-flow' near that point (100K less
+# 33K). It reads 40 files of about 4,700 tokens, one a step, message threads off (every request
+# holds the whole chat): it is compacted, no request of it reaches 100,000 tokens, and it finishes
+# its job right (every file read once, in order, the report with every key reaches the main chat).
+# Without the line (Fewer's default) no fewer-flow, the rules name fewer-worker, and the Agent
+# tool's helper is never compacted (it reads about 190,000 tokens a request at the end). Fewer's
+# handoff is off here (handoff_at = off): the window alone is checked.
 for n in range(1, WINDOW_FILES + 1):
     with open(os.path.join(proj, "window%02d.txt" % n), "w") as f:
         f.write(window_key(n) + "\n" + "".join("window file %02d line %03d: %s\n" % (n, j, "words " * 10) for j in range(200)) + window_key(n) + "\n")
@@ -2011,13 +2013,14 @@ os.makedirs(wclaude)
 wenv = safe.env(FEWER_HOME=wstore, FEWER_CLAUDE_DIR=wclaude)
 
 
-def window_run(ask, line):
+def window_run(ask, line, kind="fewer-worker"):
     """Fewer on with `line` in its config, then one `claude -p` of WINDOW_MARK's chats: (exit of
-    fewer on, the worker's front matter, the run's exit, the agent's requests, the main chat's)."""
+    fewer on, the front matter of the agent type `kind`, the run's exit, the agent's requests, the
+    main chat's)."""
     with open(os.path.join(wstore, "config"), "w") as f:
         f.write("dna = off\nsessions = off\nhandoff_at = off\n" + line)
     on_code, _, on_err = fewer("on", env=wenv)
-    wp = os.path.join(wclaude, "agents", "fewer-worker.md")
+    wp = os.path.join(wclaude, "agents", kind + ".md")
     front = open(wp).read().split("---\n")[1] if os.path.exists(wp) else on_err[-300:]
     n = len(WINDOW_SEEN)
     code, out, err, _ = run_claude(["-p", ask, "--output-format", "json", "--allowedTools", "Workflow", "Bash", "Read", "Edit", "Agent"] + PLUG,
@@ -2026,12 +2029,13 @@ def window_run(ask, line):
     return on_code, front, code, [s for s in seen if s["agent"]], [s for s in seen if not s["agent"]]
 
 
-for how, ask in (("the Agent tool's helper", "WINDOW-AGENT " + WINDOW_MARK + " have a helper do the job"), ("a workflow's agent (agentType 'fewer-worker')", "WINDOW-WF " + WINDOW_MARK + " run the workflow")):
-    on_code, front, code, agent, main = window_run(ask, "helper_window = 100000\n")
+for how, ask in (("a workflow's agent (agentType 'fewer-flow')", "WINDOW-FLOW " + WINDOW_MARK + " run the workflow"),):
+    on_code, front, code, agent, main = window_run(ask, "helper_window = 100000\n", "fewer-flow")
     steps = [s for s in agent if not s["compact"]]
     compactions = [i for i, s in enumerate(agent) if s["compact"]]
     reads = [s["read"] for s in agent if "read" in s]
-    ok(on_code == 0 and front.endswith("tools: Bash, Read, Edit, Write\nautoCompactWindow: 100000\n"), "an agent's compaction point: fewer on writes the worker's line: %d %r" % (on_code, front))
+    worker_front = open(os.path.join(wclaude, "agents", "fewer-worker.md")).read().split("---\n")[1]
+    ok(on_code == 0 and front.endswith("tools: Bash, Read, Edit, Write\nautoCompactWindow: 100000\n") and "autoCompactWindow" not in worker_front, "an agent's compaction point: fewer on writes fewer-flow's line, never the worker's: %d %r %r" % (on_code, front, worker_front))
     ok(code == 0 and len(compactions) >= 2 and all(60000 < agent[i - 1]["tokens"] < 100000 for i in compactions if i > 0), "an agent's compaction point, %s: compacted near 100K (exit %d; its compactions after requests of %s tokens)" % (how, code, [agent[i - 1]["tokens"] for i in compactions if i > 0]))
     ok(steps and max(s["tokens"] for s in steps) < 100000, "an agent's compaction point, %s: no request of it reaches 100,000 tokens (the largest %d)" % (how, max([s["tokens"] for s in steps] or [0])))
     ok(reads == list(range(1, WINDOW_FILES + 1)) and any(s["has_report"] for s in main), "an agent's compaction point, %s: finishes its job right: each file read once, in order (%s), the report with every key in the main chat (%s)" % (how, reads, any(s["has_report"] for s in main)))
@@ -2039,6 +2043,11 @@ for how, ask in (("the Agent tool's helper", "WINDOW-AGENT " + WINDOW_MARK + " h
 on_code, front, code, agent, main = window_run("WINDOW-AGENT " + WINDOW_MARK + " have a helper do the job", "")
 ok(on_code == 0 and "autoCompactWindow" not in front and code == 0 and not any(s["compact"] for s in agent) and max([s["tokens"] for s in agent] or [0]) > 150000 and any(s["has_report"] for s in main),
    "an agent's compaction point: without the line no line, and the helper is never compacted (the largest request %d tokens)" % max([s["tokens"] for s in agent] or [0]))
+# (1.3) Fewer's default, no line: no fewer-flow (an earlier one of Fewer's taken out by that `fewer
+# on`), and the rules name fewer-worker for a Workflow script's agents, as before the type
+lean_now = open(os.path.join(wclaude, "agents", "fewer-lean.md")).read()
+ok(not os.path.exists(os.path.join(wclaude, "agents", "fewer-flow.md")) and "agentType: 'fewer-worker' for every" in lean_now and "fewer-flow" not in lean_now,
+   "an agent's compaction point, Fewer's default: no fewer-flow, the rules naming fewer-worker")
 
 # ---------------------------------------------------------------------------- whole files in one step
 # (1.3) A workflow's agent (agentType 'fewer-worker') whose job asks for its five files whole,

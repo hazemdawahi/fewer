@@ -279,8 +279,8 @@ pub fn cmd_skill(args: Vec<OsString>) -> i32 {
             let saved = crate::store::home().ok().map(|h| h.join("builtin-skills").join("workflow-authoring.md")).and_then(|p| std::fs::read_to_string(p).ok());
             match (all, saved) {
                 (true, Some(text)) => print!("{text}"),
-                (true, None) => println!("The whole guide is Claude Code's own (built in, not a file): load it with the Skill tool, skill workflow-authoring. Fewer's card:\n\n{WORKFLOW_CARD}"),
-                (false, _) => println!("{WORKFLOW_CARD}"),
+                (true, None) => println!("The whole guide is Claude Code's own (built in, not a file): load it with the Skill tool, skill workflow-authoring. Fewer's card:\n\n{}", workflow_card()),
+                (false, _) => println!("{}", workflow_card()),
             }
             0
         }
@@ -303,6 +303,43 @@ macro_rules! fan_out {
     { label: 'part ' + (i + 1), agentType: 'fewer-worker' })))
   return reports.filter(Boolean).join('\\n\\n')"
     };
+}
+
+/// WORKFLOW_CARD with the agent type the store's config gives a Workflow script's agents
+/// (card_window: fewer-flow with `helper_window = N` once its file is there; else fewer-worker,
+/// the card byte for byte as before the type).
+fn workflow_card() -> String {
+    flow_card(card_window())
+}
+
+/// What the cards (WORKFLOW_CARD, read-ahead's) name a Workflow script's agents' type by: the
+/// store's config's helper_window (savers::Window), but Window::Default (fewer-worker) while
+/// fewer-flow's file is not where Claude Code finds it (agent_found): a card reads the config each
+/// time it is shown, while only `fewer on`, install and update write the file, and Claude Code
+/// (2.1.332) starts no agent of a type it cannot find.
+pub fn card_window() -> crate::savers::Window {
+    let window = crate::store::home().ok().and_then(|h| crate::savers::helper_window(&crate::config::text(&h)).ok()).unwrap_or_default();
+    found_window(window, || agent_found(crate::savers::FLOW_AGENT))
+}
+
+/// `window` when its type's file is there (`found`, asked only for fewer-flow), else the default.
+fn found_window(window: crate::savers::Window, found: impl FnOnce() -> bool) -> crate::savers::Window {
+    if window.flow().is_some() && !found() { crate::savers::Window::Default } else { window }
+}
+
+/// WORKFLOW_CARD naming `window`'s type for a Workflow script's agents.
+fn flow_card(window: crate::savers::Window) -> String {
+    WORKFLOW_CARD.replace("'fewer-worker'", &format!("'{}'", window.flow_type()))
+}
+
+/// Read-ahead's card (`card`: WORKFLOW_AHEAD, or none) naming `window`'s type for a Workflow
+/// script's agents, as flow_card: without a number in helper_window, or any other card, as it is.
+pub fn flow_ahead(card: &'static str, window: crate::savers::Window) -> &'static str {
+    static FLOW: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    if card != WORKFLOW_AHEAD || window.flow_type() == crate::savers::WORKER_AGENT {
+        return card;
+    }
+    FLOW.get_or_init(|| WORKFLOW_AHEAD.replace("'fewer-worker'", &format!("'{}'", crate::savers::FLOW_AGENT)))
 }
 
 /// Fewer's card for Claude Code's built-in workflow-authoring guide (1.2.19): what the common job
@@ -1018,6 +1055,22 @@ mod tests {
         for must in ["export const meta = {", "pure literal", "agent(prompt, opts?)", "parallel([", "pipeline(items", "Date.now()", "no TypeScript", ".filter(Boolean)", "agentType: 'fewer-worker'", "one line each", "`fewer skill workflow-authoring --all`"] {
             assert!(WORKFLOW_CARD.contains(must), "{must}");
         }
+        // (1.3: the card names a Workflow script's agents' type as the config gives it: fewer-flow
+        // with `helper_window = N`; with no line or `helper_window = off`, fewer-worker, the card
+        // as before)
+        use crate::savers::Window;
+        let flow = flow_card(Window::Own(150_000));
+        assert!(flow.contains("agentType: 'fewer-flow' })))") && flow.contains("- agentType 'fewer-flow' for every agent():") && !flow.contains("fewer-worker"), "{flow}");
+        assert_eq!((flow_card(Window::Default), flow_card(Window::Off)), (WORKFLOW_CARD.to_string(), WORKFLOW_CARD.to_string()));
+        // (and read-ahead's card for a message that asks for a workflow, the same way)
+        let ahead = flow_ahead(WORKFLOW_AHEAD, Window::Own(150_000));
+        assert!(ahead.matches("agentType: 'fewer-flow'").count() == 2 && !ahead.contains("fewer-worker") && ahead.len() < WORKFLOW_AHEAD.len(), "{ahead}");
+        assert_eq!((flow_ahead(WORKFLOW_AHEAD, Window::Default), flow_ahead(WORKFLOW_AHEAD, Window::Off), flow_ahead("", Window::Own(150_000))), (WORKFLOW_AHEAD, WORKFLOW_AHEAD, ""));
+        // (a number in the config but no fewer-flow file yet: the config is read each time a card
+        // is shown, the file written only by `fewer on`, install and update; the cards then name
+        // fewer-worker, a type Claude Code finds)
+        assert_eq!((found_window(Window::Own(150_000), || false), found_window(Window::Own(150_000), || true), found_window(Window::Off, || true)), (Window::Default, Window::Own(150_000), Window::Off));
+        assert_eq!(flow_card(found_window(Window::Own(150_000), || false)), WORKFLOW_CARD);
     }
 
     #[test]

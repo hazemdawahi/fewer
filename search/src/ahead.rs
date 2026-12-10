@@ -173,7 +173,10 @@ pub fn ahead(j: &Json) -> Option<String> {
 /// `workflow_card = off` in Fewer's config.
 fn card_on(prompt: &str) -> &'static str {
     let off = crate::store::home().ok().is_some_and(|home| crate::config::get(&crate::config::read(&home), "workflow_card") == Some("off"));
-    if off { "" } else { card_for(prompt) }
+    let card = if off { "" } else { card_for(prompt) };
+    // (1.3: the card names the type the config gives a Workflow script's agents, savers::Window)
+    let window = if card.is_empty() { crate::savers::Window::Default } else { crate::ondemand::card_window() };
+    crate::ondemand::flow_ahead(card, window)
 }
 
 /// ahead's context for the message's own words (`prompt`) and what they name (`a`; None:
@@ -1284,10 +1287,17 @@ fn give_in(prompt: &str, jobs: &[Job], cwd: &Path, rules: &crate::perms::Rules, 
             },
             // (the chat's model for its helper at once: Claude has not replied yet, so no call of
             // the chat's is running to wait for)
-            Job::Web => match run_self_with(&["web", prompt], WEB_SECS, cwd, &[(crate::ondemand::AHEAD_VAR, "1".into())]) {
-                // (refused by the session's web rules, or no answer: Claude reads the web itself)
-                Some((t, Some(0))) => (format!("$ {me} web \"(your message)\""), t),
-                _ => continue,
+            // (no rule the session loads lets fewer read it, and fewer cannot ask: said, word for
+            // word as a `fewer web` call would be refused, so that Claude goes to Claude Code's
+            // WebFetch or WebSearch at once and Claude Code asks once, not after a refused call;
+            // `web_note = off`: as before)
+            Job::Web => match web_note_on().then(|| crate::web::asks_first(prompt)).flatten() {
+                Some(why) => (format!("$ {me} web \"(your message)\""), format!("fewer web: {why}\n")),
+                None => match run_self_with(&["web", prompt], WEB_SECS, cwd, &[(crate::ondemand::AHEAD_VAR, "1".into())]) {
+                    // (refused by the session's web rules, or no answer: Claude reads the web itself)
+                    Some((t, Some(0))) => (format!("$ {me} web \"(your message)\""), t),
+                    _ => continue,
+                },
             },
             Job::Run(words) => {
                 let argv: Vec<OsString> = words.iter().map(OsString::from).collect();
@@ -1961,6 +1971,12 @@ fn python_test_run(f: &str, cwd: &Path) -> Option<Vec<String>> {
 /// own, so that at the time the program it started is stopped too.
 fn run_self(args: &[&str], secs: u64, cwd: &Path) -> Option<(String, Option<i32>)> {
     run_self_with(args, secs, cwd, &[])
+}
+
+/// Whether a web job no rule lets fewer read gets the line that says so (`web_note = off` in
+/// Fewer's config: not, as before 1.3).
+fn web_note_on() -> bool {
+    crate::store::home().ok().is_none_or(|h| crate::config::get(&crate::config::read(&h), "web_note") != Some("off"))
 }
 
 /// run_self with these settings in its environment too.
