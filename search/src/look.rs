@@ -54,6 +54,12 @@ fn error_text(e: &str, hint: bool) -> String {
     if hint && !OWN_WAY_ON.iter().any(|w| e.contains(w)) { format!("fewer look: {e}\n{READ_INSTEAD}") } else { format!("fewer look: {e}") }
 }
 
+/// Whether look takes this file, by its ending (read.rs names look for such files).
+pub(crate) fn takes(path: &str) -> bool {
+    let ext = Path::new(path).extension().and_then(|e| e.to_str()).unwrap_or("").to_lowercase();
+    KINDS.iter().any(|(e, _)| *e == ext)
+}
+
 const PROMPT: &str = "You answer one question about the pictures or documents in the message, from what they show. Give the words and numbers exactly as they are shown; say plainly what cannot be read or is not there. Answer briefly.";
 
 fn base64(b: &[u8]) -> String {

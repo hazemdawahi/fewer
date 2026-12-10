@@ -70,6 +70,27 @@ fn several_files_with_a_line_cut_get_the_outline() {
 }
 
 #[test]
+fn files_that_are_not_text_in_one_line_unless_the_switch_is_off() {
+    let base = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("read-{}-not-text", std::process::id()));
+    let _ = fs::remove_dir_all(&base);
+    let store = base.join("store");
+    fs::create_dir_all(base.join("home")).unwrap();
+    fs::create_dir_all(&store).unwrap();
+    fs::write(base.join("a.txt"), "one\n").unwrap();
+    fs::write(base.join("1.jpg"), [0u8; 10]).unwrap();
+    fs::write(base.join("2.jpg"), [0u8; 20]).unwrap();
+    let read = || {
+        let o = Command::new(BIN).env_clear().envs(windows_keep()).env("FEWER_DEV", "1").env("HOME", base.join("home")).env("FEWER_HOME", &store).env("PATH", sys_path()).current_dir(&base).args(["read", "1.jpg", "a.txt", "2.jpg"]).output().unwrap();
+        String::from_utf8(o.stdout).unwrap()
+    };
+    // (fewer names itself as it was started: here by its path)
+    assert_eq!(read(), format!("== 2 files that are not text, not shown (2 .jpg, 30 bytes: 1.jpg and 2.jpg): {BIN} look FILE \"question\" reads one\n== a.txt (1 line)\n1 one\n"));
+    fs::write(store.join("config"), "fold_not_text = off\n").unwrap();
+    assert_eq!(read(), "== 1.jpg: not text (10 bytes), not shown\n== a.txt (1 line)\n1 one\n== 2.jpg: not text (20 bytes), not shown\n");
+    let _ = fs::remove_dir_all(&base);
+}
+
+#[test]
 fn files_past_one_output_listed_to_send_together_and_a_denied_one_refused() {
     // a workflow agent's 5 modules past one output (2026-12-03, M2): the first that fit, then the
     // rest as commands to send in one message; a file a Read deny rule blocks gets its refusal
