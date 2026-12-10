@@ -232,8 +232,28 @@
   install or update. The main chat stays on its own model, and Fewer names no model by itself.
 - New, off unless set (`main_memory = on`, and only after `fewer threads off`), with Fewer's
   plugin: deep mode. In one long chat Fewer asks the API to leave the main chat's old tool
-  outputs out of what Claude reads too, as it asks for a helper's. Every tool call stays in the
-  chat, and Claude Code's own copy stays whole.
+  outputs out of what Claude reads too, as it asks for a helper's, once the chat reads 40,000
+  tokens (`main_memory_at = N` sets the point: 20,000 to 900,000). Every tool call stays in the
+  chat, Claude Code's own copy stays whole, and the newest 3 tool results are never left out,
+  also after a rewind. It clears only where Claude Code sends the context-management beta.
+  Where Claude Code sends none (you or your company turned its experimental betas off:
+  CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS=1), the main chat's requests go as Claude Code made
+  them and the plugin's log says once what to type: `main_memory_beta = on` (off unless set)
+  has the plugin send that one beta itself, with the requests that carry the edit, on
+  Anthropic's own API alone; so Fewer never undoes a Claude Code switch without a yes of its
+  own. `main_thinking = N` (off unless set, not proven): those requests also ask the API to
+  leave out the old thinking of the steps whose tool outputs go, the N newest thinking turns
+  kept at least, so the cache holds between batches. If the API refuses an edit once, the main
+  chat's requests go as Claude Code made them for the rest of the session (a refused thinking
+  edit stops only itself), and the helpers' memory goes on. A request whose headers do not
+  come as a plain object goes as it came, with one note in the plugin's log.
+  <!-- LEAD: SlopCodeBench's deep and deep-thinking setups, from the final benchmark; the thinking probe -->
+- SlopCodeBench's runner (`bench/scb`) has the setups `deep` (deep mode as a person turns it
+  on: `fewer threads off`, `main_memory = on`, `main_memory_beta = on`, since that harness
+  turns Claude Code's experimental betas off) and `deep-thinking` (`main_thinking = 1` too). A
+  deep run fails when Fewer's log shows that no edit went out or that the API refused it; for
+  the thinking edit it says plainly that "taken" means not refused, not that thinking was
+  cleared: a plugin cannot see the API's answer to a streamed request.
 - What was measured, with `bench/bench.py` on GitHub's machines, Claude Opus 5.5 unless said, each
   row against Claude Code alone in the same run, two rounds unless said (each round's own number):
   - The 9 everyday jobs together, 3 runs a round: on Linux 91.9% and 89.2% fewer tokens, 84% and

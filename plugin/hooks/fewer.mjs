@@ -236,7 +236,25 @@ const BUSY_MAX = 900000
 // /etc/claude-code)
 const CLEAR = 'clear_tool_uses_20250919'
 const CLEAR_BETA = 'context-management-2025-06-27'
+// Deep mode's old thinking (`main_thinking = N`, new, off unless set): the API's edit that leaves
+// out the main chat's thinking but its N newest turns, first in the edits, as the API asks (Claude
+// Code 2.1.332 sends it itself, `keep: 'all'`, with the beta: its keep set then, no second one),
+// with the clearing edit alone and only where the request asks for thinking
+const THINK = 'clear_thinking_20251015'
+const THINKING_ON = ['enabled', 'adaptive']
 const AGENT_AT = 60000
+// Deep mode's own point for the main chat (`main_memory_at = N` in Fewer's config: a whole number
+// from MAIN_MIN to MAIN_MAX, else MAIN_AT; AGENT_AT stays the helpers'), and the one host where
+// the plugin adds the context-management beta itself to the main chat's request that carries the
+// edit when Claude Code sends none (as with CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS=1), with
+// `main_memory_beta = on` alone (a yes of its own, off unless set: Fewer flips no Claude Code
+// switch by itself): Anthropic's own API, over https. Bedrock, Vertex, a gateway or a proxy set as
+// ANTHROPIC_BASE_URL: nothing added; a forward proxy (HTTPS_PROXY) leaves the URL
+// api.anthropic.com's, so it is added there
+const MAIN_AT = 40000
+const MAIN_MIN = 20000
+const MAIN_MAX = 900000
+const ANTHROPIC_HOST = 'api.anthropic.com'
 const AGENT_BATCH = 20000
 const AGENT_KEEP = 3
 const TOOL_USES = ['tool_use', 'server_tool_use', 'mcp_tool_use']
@@ -312,8 +330,22 @@ let engineSeen = false
 const skipsNoted = new Set()
 const agentRequests = new Map()
 const shapesNoted = new Map()
-// Deep mode: the main chat's old tool uses cleared too (`main_memory = on`)
+// Deep mode: the main chat's old tool uses cleared too (`main_memory = on`), from what size
+// (`main_memory_at`)
 let mainMemoryOn = false
+let mainMemoryAt = MAIN_AT
+// (`main_memory_beta = on`: the context-management beta added where Claude Code sends none)
+let mainMemoryBeta = false
+// (`main_thinking = N`: how many of the main chat's newest thinking turns the API keeps, 0: off;
+// whether the API refused that edit this session; whether a value that is not a whole number from
+// 1 was noted)
+let mainThinking = 0
+let thinkingRefused = false
+let thinkingNoted = false
+// (whether the API refused the main chat's edit this session: the main chat's alone, the agents'
+// go on; whether a main_memory_at that is not a whole number from MAIN_MIN to MAIN_MAX was noted)
+let mainRefused = false
+let pointNoted = false
 
 // Fresh helpers: each helper's last step's size; each tracked helper's job ({ prompt, description,
 // subagentType, restarts }, the prompt the first helper's); the jobs a fresh helper is about to
@@ -383,7 +415,11 @@ export function register(on) {
     // (elephant memory: the guard looked for once at the start, then only while not found)
     managed = await guarded($, system)
     memoryOn = await memorySwitch($)
-    mainMemoryOn = await mainSwitch($, false)
+    const deep = await mainSwitch($, { on: false, at: MAIN_AT, thinking: 0, beta: false })
+    mainMemoryOn = deep.on
+    mainMemoryAt = deep.at
+    mainThinking = deep.thinking
+    mainMemoryBeta = deep.beta
     if (memoryOn && managed) await logNote($, "elephant memory: nothing added in this session (managed settings, or Fewer's own session)")
     // Fewer writes line.json in the background: the new text is picked up with no turn. And a
     // compaction takes the chat's size away with no measure (only taken away here: the measure
@@ -1161,20 +1197,97 @@ async function memoryRead($) {
   const on = await memorySwitch($, memoryOn)
   if (on !== memoryOn) await logNote($, `elephant memory: now ${on ? 'on' : 'off'} (Fewer's config)`)
   memoryOn = on
-  mainMemoryOn = await mainSwitch($, mainMemoryOn)
+  const deep = await mainSwitch($, { on: mainMemoryOn, at: mainMemoryAt, thinking: mainThinking, beta: mainMemoryBeta })
+  mainMemoryOn = deep.on
+  mainMemoryAt = deep.at
+  mainThinking = deep.thinking
+  mainMemoryBeta = deep.beta
 }
 
 // Whether deep mode's main-chat memory is on by Fewer's config (`main_memory = on`, off by
-// default; with Fewer on); `otherwise` when the read fails
+// default; with Fewer on), its point (`main_memory_at`), the newest thinking turns it keeps
+// (`main_thinking`, 0: off; a value that is not a whole number from 1 noted once in the plugin's
+// log) and whether it may add the context-management beta (`main_memory_beta = on`); `otherwise`
+// when the read fails
 async function mainSwitch($, otherwise) {
   try {
     const dir = await store($)
     const file = dir ? join(dir, 'config') : ''
-    if (!file || !(await $.fs.exists(file))) return false
-    return mainMemorySwitchOn(await $.fs.read(file))
+    if (!file || !(await $.fs.exists(file))) return { on: false, at: MAIN_AT, thinking: 0, beta: false }
+    const cfg = await $.fs.read(file)
+    const thinking = mainThinkingTurns(cfg)
+    if (thinking < 0 && !thinkingNoted) {
+      thinkingNoted = true
+      await logNote($, "elephant memory: main_thinking in Fewer's config is not a whole number from 1, so the main chat's old thinking is not cleared")
+    }
+    const at = setting(cfg, 'main_memory_at').split('#')[0].trim()
+    if (at && Number(at) !== mainMemoryPoint(cfg) && !pointNoted) {
+      pointNoted = true
+      await logNote($, `elephant memory: main_memory_at in Fewer's config is not a whole number from ${MAIN_MIN} to ${MAIN_MAX}, so the main chat's point stays ${MAIN_AT}`)
+    }
+    return { on: mainMemorySwitchOn(cfg), at: mainMemoryPoint(cfg), thinking: Math.max(0, thinking), beta: mainMemoryBetaOn(cfg) }
   } catch {
     return otherwise
   }
+}
+
+// Deep mode's yes to the context-management beta: `main_memory_beta = on` in Fewer's config (off
+// unless set; any other value: off). Where Claude Code sends no such beta (a person or their
+// company set CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS=1, say), the main chat's request that carries
+// the edit gets it from the plugin, on Anthropic's own API alone; without this line such a
+// request goes as it came, and the plugin's log says once what to type
+export function mainMemoryBetaOn(cfg) {
+  return setting(cfg, 'main_memory_beta').split('#')[0].trim().toLowerCase() === 'on'
+}
+
+// Deep mode's old thinking: `main_thinking = N` in Fewer's config, how many of the main chat's
+// newest thinking turns the API keeps once old tool uses are cleared: a whole number from 1; 0 when
+// there is no such line (off); -1 for any other value (off too)
+export function mainThinkingTurns(cfg) {
+  const n = setting(cfg, 'main_thinking').split('#')[0].trim()
+  if (!n) return 0
+  return /^\d+$/.test(n) && Number(n) >= 1 && Number.isSafeInteger(Number(n)) ? Number(n) : -1
+}
+
+// Deep mode's point for the main chat, in tokens: `main_memory_at = N` in Fewer's config, a whole
+// number from MAIN_MIN to MAIN_MAX; else (none, or another value) MAIN_AT
+export function mainMemoryPoint(cfg) {
+  const n = setting(cfg, 'main_memory_at').split('#')[0].trim()
+  return /^\d+$/.test(n) && Number(n) >= MAIN_MIN && Number(n) <= MAIN_MAX ? Number(n) : MAIN_AT
+}
+
+// Whether a request goes to Anthropic's own API (https, the host ANTHROPIC_HOST, any port): where
+// deep mode may add the context-management beta. Bedrock, Vertex, a gateway, a proxy's own
+// address, or a URL that does not read: no
+export function anthropicHost(url) {
+  try {
+    const u = new URL(String(url))
+    return u.protocol === 'https:' && u.hostname === ANTHROPIC_HOST
+  } catch {
+    return false
+  }
+}
+
+// Whether a request's headers are a plain object (its prototype an Object.prototype, of this realm
+// or another one, or none) or not there at all: the one shape elephant memory reads and writes. A
+// Headers, a Map or an array of pairs read as an object holds no header, so such a request goes
+// as it came
+export function plainHeaders(h) {
+  if (h === undefined) return true
+  if (h === null || typeof h !== 'object') return false
+  const p = Object.getPrototypeOf(h)
+  return p === null || Object.getPrototypeOf(p) === null
+}
+
+// The request's headers with the context-management beta added to its anthropic-beta header
+// (that header's own name kept; made when there is none); every other header as it came. Headers
+// that are not a plain object: as they came (never spread)
+function withBeta(headers) {
+  if (!plainHeaders(headers)) return headers
+  const out = { ...(headers ?? {}) }
+  const key = Object.keys(out).find((k) => k.toLowerCase() === 'anthropic-beta')
+  out[key ?? 'anthropic-beta'] = key && String(out[key]).trim() ? `${out[key]},${CLEAR_BETA}` : CLEAR_BETA
+  return out
 }
 
 // Deep mode for the main chat: its old tool uses cleared by the API in one long session, as an
@@ -1567,7 +1680,25 @@ async function sendOn($, e, next) {
   const info = await $.session.info().catch(() => null)
   // (what it decided, noted in plugin-log.json: an agent seen, a batch, a refusal)
   const notes = []
-  const r = await passOn(e, next, { on: memoryOn, main: mainMemoryOn, managed, refused, engine: true, info, chats: agentChats, refuse: () => (refused = true), notes, seen: agentsSeen })
+  const r = await passOn(e, next, {
+    on: memoryOn,
+    main: mainMemoryOn,
+    mainAt: mainMemoryAt,
+    mainBeta: mainMemoryBeta,
+    thinking: mainThinking,
+    thinkingRefused,
+    managed,
+    refused,
+    engine: true,
+    info,
+    chats: agentChats,
+    refuse: () => (refused = true),
+    mainRefused,
+    refuseMain: () => (mainRefused = true),
+    refuseThinking: () => (thinkingRefused = true),
+    notes,
+    seen: agentsSeen,
+  })
   for (const what of notes) await logNote($, what)
   return r
 }
@@ -1583,15 +1714,33 @@ export async function passOn(e, next, at) {
   const status = r?.value?.status
   if (status === 400) {
     // Refused (a model without the strategy, say): the request as Claude Code made it, once more;
-    // when that one goes through, the edit was the cause, and none is added again
+    // when that one goes through, the edit was the cause, and none is added again. (With deep
+    // mode's old-thinking edit in it: that edit alone is left out from then on; should the
+    // clearing edit be refused too, the next request finds it)
     const again = await next(e)
     if (again?.value?.status !== 400) {
-      at.refuse()
-      at.notes?.push(`elephant memory: the API refused the edit (400), none added again this session: ${String(r?.value?.text ?? '').slice(0, 300)}`)
+      if (sent.thinking && at.refuseThinking) {
+        at.refuseThinking()
+        at.notes?.push(`elephant memory: the API refused the old-thinking edit (400), the main chat's thinking kept from now on this session: ${String(r?.value?.text ?? '').slice(0, 300)}`)
+      } else if (sent.main && at.refuseMain) {
+        // (the main chat's edit, deep mode's alone: the agents' go on as before)
+        at.refuseMain()
+        at.notes?.push(`elephant memory: the API refused the edit (400) in the main chat, none added to it again this session (the agents' as before): ${String(r?.value?.text ?? '').slice(0, 300)}`)
+      } else {
+        at.refuse()
+        at.notes?.push(`elephant memory: the API refused the edit (400), none added again this session: ${String(r?.value?.text ?? '').slice(0, 300)}`)
+      }
     }
     return again
   }
-  if (typeof status === 'number' && status < 300) sent.done()
+  if (typeof status === 'number' && status < 300) {
+    sent.done()
+    // (the old-thinking edit taken: said once a session)
+    if (sent.thinking && at.seen && !at.seen.has('main:thinking-taken')) {
+      at.seen.add('main:thinking-taken')
+      at.notes?.push(`elephant memory: the main chat: the API took the old-thinking edit (status ${status})`)
+    }
+  }
   return r
 }
 
@@ -1636,11 +1785,23 @@ export function requestShape(e) {
 function withClearing(e, at) {
   const init = e.init ?? {}
   if (typeof init.body !== 'string' || String(init.method ?? 'POST').toUpperCase() !== 'POST' || !messagesUrl(e.url)) return
+  // (headers that are not a plain object, a Headers, a Map or an array of pairs: none read, none
+  // spread; the request as it came, a main chat's or an agent's alike, and the plugin's log says
+  // so once a session, so that memory never stops without a word. Undefined: no headers)
+  if (!plainHeaders(init.headers)) {
+    if (at.seen && at.notes && !at.seen.has('headers')) {
+      const h = init.headers
+      const shape = h === null ? 'null' : Array.isArray(h) ? 'an array of pairs' : `a ${h?.constructor?.name || typeof h}`
+      at.seen.add('headers')
+      at.notes.push(`elephant memory: nothing added: a request's headers came as ${shape}, not a plain object: none read, each such request as it came`)
+    }
+    return
+  }
   const headers = Object.fromEntries(Object.entries(init.headers ?? {}).map(([k, v]) => [k.toLowerCase(), String(v)]))
   const agentId = headers['x-claude-code-agent-id']
   // (the main chat too in deep mode, `main_memory = on`: observation masking for one long
   // session, as JetBrains' "The Complexity Trap" (arXiv 2508.21433) measured on SWE-bench)
-  if (!agentId && !at.main) return
+  if (!agentId && (!at.main || at.mainRefused)) return
   const id = agentId ?? 'main'
   const size = Math.round(init.body.length / 4)
   // (noted once an agent: that it was seen, and why nothing is added when that is so)
@@ -1650,7 +1811,25 @@ function withClearing(e, at) {
     at.notes.push(`elephant memory: ${agentId ? `agent ${id}` : 'the main chat'}: ${what}`)
   }
   say('seen', `seen (~${size} tokens a request)`)
-  if (!(headers['anthropic-beta'] ?? '').split(',').some((b) => b.trim() === CLEAR_BETA)) return say('beta', 'nothing added: no context-management beta in its requests')
+  // (deep mode's main chat on Anthropic's own API, where Claude Code sends no context-management
+  // beta, as with CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS=1 in SlopCodeBench's harness, and with
+  // `main_memory_beta = on`, a yes of its own: the plugin adds the beta to the request that
+  // carries the edit, that one alone; a 400 and none is added again this session (passOn).
+  // Without that line: as it came, and once a session what to type. A helper's and a workflow
+  // agent's request: as before)
+  const hasBeta = (headers['anthropic-beta'] ?? '').split(',').some((b) => b.trim() === CLEAR_BETA)
+  const addBeta = !hasBeta && !agentId && at.mainBeta === true && anthropicHost(e.url)
+  if (!hasBeta && !addBeta)
+    return say(
+      'beta',
+      agentId
+        ? 'nothing added: no context-management beta in its requests'
+        : // (the host first: elsewhere than Anthropic's own API, main_memory_beta = on adds nothing)
+          !anthropicHost(e.url)
+          ? `nothing added: no context-management beta in its requests, and not Anthropic's own API (${ANTHROPIC_HOST})`
+          : "nothing added: Claude Code sends no context-management beta here (experimental betas off, or a model without it); main_memory_beta = on in Fewer's config has the plugin add it on Anthropic's own API",
+    )
+  const point = agentId ? AGENT_AT : at.mainAt ?? MAIN_AT
   if (!at.info || (Array.isArray(at.info.dataRules) && at.info.dataRules.length > 0)) return say('rules', 'nothing added: a data rule, or no session info')
   let body
   try {
@@ -1676,12 +1855,20 @@ function withClearing(e, at) {
   const last = Array.isArray(body.messages) ? body.messages[body.messages.length - 1] : undefined
   const side = !Array.isArray(last?.content) || !last.content.some((b) => b?.cache_control)
   const why = {}
-  const plan = planClearing(body, size, at.chats, side, why)
+  // (deep mode's old thinking: the main chat's alone, until the API refused it)
+  const thinking = !agentId && !at.thinkingRefused && at.thinking > 0 ? at.thinking : 0
+  const plan = planClearing(body, size, at.chats, side, why, point, thinking)
   if (plan) {
     const edit = plan.body.context_management.edits.find((x) => x?.type === CLEAR)
     say('batch', `the API asked to clear old tool uses (keep ${edit?.keep?.value} of ${(edit?.trigger?.value ?? 0) + 1})`)
-  } else if (size >= AGENT_AT) say('none', `past ${AGENT_AT} tokens, no batch yet: ${why.reason ?? 'no tool uses yet'}`)
-  return plan && { e: { ...e, init: { ...init, body: JSON.stringify(plan.body) } }, done: plan.done }
+    if (thinking && !plan.thinking) say('thinking', `old thinking kept: its requests do not ask for thinking (${why.thinking})`)
+    // (the main chat: one line each request the edit goes with, numbers only)
+    if (!agentId) at.notes?.push(`elephant memory: the main chat: the edit added (~${size} tokens, point ${point}, keep ${edit?.keep?.value} of ${(edit?.trigger?.value ?? 0) + 1}, beta added: ${addBeta ? 'yes' : 'no'}${plan.thinking ? `, thinking turns kept: ${plan.thinking}` : ''})`)
+  } else if (size >= point) say('none', `past ${point} tokens, no batch yet: ${why.reason ?? 'no tool uses yet'}`)
+  if (!plan) return
+  const sent = { ...init, body: JSON.stringify(plan.body) }
+  if (addBeta) sent.headers = withBeta(init.headers)
+  return { e: { ...e, init: sent }, done: plan.done, thinking: plan.thinking, main: !agentId }
 }
 
 // Why `body` written again would not read back as what `text` says ('' when it would): other
@@ -1715,8 +1902,10 @@ function messagesUrl(url) {
 // messages, and only where the mark fits. Before the first batch nothing is added. From it on the
 // mark sits on the last block before the first result not cleared: each request writes the chat
 // up to there to the cache, and the request that clears the next batch, its mark still there,
-// reads it. A side request (`side`) gets the batch in place alone: no new batch, no mark
-function planClearing(body, size, chats, side, why) {
+// reads it. A side request (`side`) gets the batch in place alone: no new batch, no mark. With
+// `thinking` (deep mode's `main_thinking`, the main chat's alone) and a request that asks for
+// thinking, the edit that keeps that many of the newest thinking turns goes first, with it
+function planClearing(body, size, chats, side, why, point = AGENT_AT, thinking = 0) {
   const msgs = body.messages
   const no = (reason) => {
     if (why) why.reason = reason
@@ -1745,8 +1934,10 @@ function planClearing(body, size, chats, side, why) {
   if (uses.length === 0) return
   const key = uses[0].id
   let chat = chats.get(key)
-  // (a conversation that no longer holds the last one cleared: as new)
-  if (!chat || chat.cleared > uses.length || (chat.cleared > 0 && uses[chat.cleared - 1].id !== chat.lastId)) {
+  // (a conversation that no longer holds the last one cleared, or holds fewer than AGENT_KEEP
+  // tool uses after it, as after a rewind or in a side request that ends there: as new, so the
+  // newest AGENT_KEEP are never cleared)
+  if (!chat || chat.cleared > uses.length - AGENT_KEEP || (chat.cleared > 0 && uses[chat.cleared - 1].id !== chat.lastId)) {
     chat = { cleared: 0, lastId: '', markAt: 0 }
   }
   const out = JSON.parse(JSON.stringify(body))
@@ -1760,7 +1951,7 @@ function planClearing(body, size, chats, side, why) {
   // (a batch also where the request has no room for one more cache mark: Claude Code's real
   // requests on GitHub (A2, 2026-12-04) had none, and none ever began; the cache is then written
   // again from the batch line once a batch, as Claude Code's own marks find it)
-  if (!side && size >= AGENT_AT && upto - cleared >= 2 && old / 4 >= AGENT_BATCH && (!room || markable(out.messages, uses, results, cleared))) {
+  if (!side && size >= point && upto - cleared >= 2 && old / 4 >= AGENT_BATCH && (!room || markable(out.messages, uses, results, cleared))) {
     // (this request's mark stays where the batch begins: the cache holds the chat up to there)
     markAt = cleared
     cleared = upto
@@ -1778,14 +1969,31 @@ function planClearing(body, size, chats, side, why) {
   // (trigger: one tool use fewer than there are, so the API clears on every request; keep: all
   // but the ones cleared; their inputs too: Write's and Edit's texts)
   const edit = { type: CLEAR, trigger: { type: 'tool_uses', value: uses.length - 1 }, keep: { type: 'tool_uses', value: uses.length - cleared }, clear_tool_inputs: true }
-  out.context_management = { ...(out.context_management ?? {}), edits: [...(edits ?? []), edit] }
+  let list = [...(edits ?? []), edit]
+  // (old thinking: first, as the API asks; Claude Code's own thinking edit, when there, with its
+  // keep set, no second one)
+  const think = thinking >= 1 && THINKING_ON.includes(body.thinking?.type)
+  if (thinking >= 1 && !think && why) why.thinking = `thinking: ${body.thinking?.type ?? 'none'}`
+  // (keep: the thinking turns after the last tool use cleared, N at least, so the thinking left
+  // out moves only when a batch does, as the tool uses cleared do, and the cache holds between
+  // batches; a keep of N alone moved it on every request, and the cache was written again from
+  // the batch line each time)
+  let kept = 0
+  if (think) {
+    const line = uses[cleared - 1].mi
+    const after = msgs.filter((m, mi) => mi > line && m?.role === 'assistant' && Array.isArray(m.content) && m.content.some((b) => b?.type === 'thinking' || b?.type === 'redacted_thinking')).length
+    kept = Math.max(thinking, after)
+    const own = list.find((x) => x?.type === THINK)
+    list = [{ ...(own ?? { type: THINK }), keep: { type: 'thinking_turns', value: kept } }, ...list.filter((x) => x?.type !== THINK)]
+  }
+  out.context_management = { ...(out.context_management ?? {}), edits: list }
   const done = () => {
     if (side) return
     chats.delete(key)
     chats.set(key, { cleared, lastId, markAt: cleared })
     while (chats.size > AGENT_CHATS) chats.delete(chats.keys().next().value)
   }
-  return { body: out, done }
+  return { body: out, done, thinking: kept }
 }
 
 // The block the cache mark goes on: the last one before the first result of the tool uses from
@@ -2062,13 +2270,23 @@ async function workflowJob($, e) {
 // (plugin-log.json): for `fewer`'s own checks and the benchmark; nothing of a chat is in it
 const PLUGIN_LOG_MOST = 80
 const pluginLog = []
+// (deep mode's line on each main-chat request that carries the edit: past PLUGIN_LOG_MOST the
+// oldest such line goes first, so it never pushes out a note said once, as a refusal)
+const ROUTINE = 'elephant memory: the main chat: the edit added ('
+export function keepNote(list, note) {
+  list.push(note)
+  while (list.length > PLUGIN_LOG_MOST) {
+    const i = list.findIndex((n) => String(n?.what ?? '').startsWith(ROUTINE))
+    list.splice(Math.max(0, i), 1)
+  }
+  return list
+}
 async function logNote($, what) {
   try {
     const dir = await store($)
     if (!dir) return
     const at = await $.clock.now().catch(() => 0)
-    pluginLog.push({ at, what })
-    while (pluginLog.length > PLUGIN_LOG_MOST) pluginLog.shift()
+    keepNote(pluginLog, { at, what })
     await $.fs.write(join(dir, 'plugin-log.json'), JSON.stringify(pluginLog, null, 1))
   } catch {
     // (a note is never worth an error)

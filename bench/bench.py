@@ -628,7 +628,17 @@ HANDOFF_SETUPS = tuple(HANDOFF_AT)
 # refuses any clearing).
 # "fewer-deep": deep mode, the plugin's defaults with message threads off and the main chat's old
 # tool uses cleared too (`main_memory = on`), as observation masking does
-NOTHREADS_SETUPS = ("fewer-nothreads", "fewer-deep")
+# "fewer-deep-thinking": deep mode and the main chat's old thinking cleared with its old tool uses,
+# its newest thinking turn kept (`main_thinking = 1`; off unless set). bench.py stops before any run
+# where the plugin under test does not read that line (THINKING_LINE in its hooks/fewer.mjs).
+NOTHREADS_SETUPS = ("fewer-nothreads", "fewer-deep", "fewer-deep-thinking")
+DEEP_SETUPS = ("fewer-deep", "fewer-deep-thinking")
+THINKING_LINE = "setting(cfg, 'main_thinking')"
+# Both deep setups write `main_memory_beta = on` too: where Claude Code sends no context-management
+# beta (CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS=1), the plugin adds it itself on Anthropic's own
+# API, the yes choosing the setup gives; bench.py stops before any run where the plugin under test
+# does not read that line (BETA_LINE in its hooks/fewer.mjs).
+BETA_LINE = "setting(cfg, 'main_memory_beta')"
 # "fewer-helpers-haiku": the plugin's defaults with Fewer's helpers and workflow agents on a cheaper
 # model than the chat's: `helper_model = haiku` in Fewer's config (off unless set, never a default),
 # so the install writes `model: haiku` into fewer-worker's file; the main chat stays on --model.
@@ -2627,6 +2637,12 @@ def run(work, argv):
     # (and `busy = off` read as off, where a setup writes it)
     if "busy = off" in [line for s in setups if s in BUSY for line in BUSY[s]] and BUSY_OFF_LINE not in open(os.path.join(PLUGIN_DIR, "hooks", "fewer.mjs"), encoding="utf-8").read():
         die("Fewer's plugin in %s does not read the line `busy = off` as off (no \"%s\" in its hooks/fewer.mjs): fewer-nobusy would not measure what it says" % (PLUGIN_DIR, BUSY_OFF_LINE))
+    # (fewer-deep-thinking: the plugin the runs load reads `main_thinking`, said before any run)
+    if "fewer-deep-thinking" in setups and THINKING_LINE not in open(os.path.join(PLUGIN_DIR, "hooks", "fewer.mjs"), encoding="utf-8").read():
+        die("Fewer's plugin in %s does not know the line `main_thinking = N` (no \"%s\" in its hooks/fewer.mjs): fewer-deep-thinking would not measure what it says" % (PLUGIN_DIR, THINKING_LINE))
+    # (fewer-deep and fewer-deep-thinking: the plugin the runs load reads `main_memory_beta`)
+    if any(s in DEEP_SETUPS for s in setups) and BETA_LINE not in open(os.path.join(PLUGIN_DIR, "hooks", "fewer.mjs"), encoding="utf-8").read():
+        die("Fewer's plugin in %s does not know the line `main_memory_beta = on` (no \"%s\" in its hooks/fewer.mjs): the deep setups would not measure what they say" % (PLUGIN_DIR, BETA_LINE))
     project = os.path.join(work, "project")
     if not os.path.exists(project):
         facts = make_project(project, long)
@@ -3272,9 +3288,9 @@ def run_all(work, tasks, runs, setups, model, claude, fewer, project, facts, sdk
                                 f.write("compact_tools = on\n")
                         if s in NOTHREADS_SETUPS:
                             env["CLAUDE_CODE_TETHER_LIVE"] = "0"
-                        if s == "fewer-deep":
+                        if s in DEEP_SETUPS:
                             with open(os.path.join(store, "config"), "a") as f:
-                                f.write("main_memory = on\n")
+                                f.write("main_memory = on\nmain_memory_beta = on\n" + ("main_thinking = 1\n" if s == "fewer-deep-thinking" else ""))
                         if s in REMEMBER_SETUPS:
                             with open(os.path.join(store, "config"), "a") as f:
                                 f.write("remember = on\n")
