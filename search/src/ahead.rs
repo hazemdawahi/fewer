@@ -85,6 +85,10 @@ enum Job {
     Run(Vec<String>),
     /// A test command to run through `fewer test` (its words), in its folder.
     Test(Vec<String>, PathBuf),
+    /// What is left out of what the message names (a folder's files past MAX_FILES, below its
+    /// third level or not held by git; files past MAX_FILES in all): its name and what is left
+    /// out of it, given as a line at the end with the others on what was left out (folder_files).
+    Unread(String, String),
 }
 
 /// The read-ahead hooks after the first: savers.rs adds a UserPromptSubmit hook for each, `fewer
@@ -1323,8 +1327,8 @@ fn give(prompt: &str, jobs: &[Job], cwd: &Path, rules: &crate::perms::Rules, mod
 /// promises that nothing is left out unless a line says so (SkillsBench lab-unit-harmonization,
 /// 2026-12-09: the table of a 1.2 MB CSV took the room and the 5.9 KB file of its column names
 /// was left out with no line). And `first`, when a table the message names was left out for
-/// room beside a big file: the tables it names under SMALL_WHOLE bytes given whole first, then
-/// the rest (give_with's `small_first`; `ahead_small_first = off`: as before).
+/// room beside a big file, under `ahead_small_first = on` (off by default): the tables it names
+/// under SMALL_WHOLE bytes given whole first, then the rest (give_with's `small_first`).
 #[allow(clippy::too_many_arguments)]
 fn give_in(prompt: &str, jobs: &[Job], cwd: &Path, rules: &crate::perms::Rules, mode: &str, moved: Option<(usize, usize)>, total: usize, first: bool) -> String {
     give_with(prompt, jobs, cwd, rules, mode, moved, total, first, first && small_first_on())
@@ -1438,6 +1442,7 @@ fn not_reached(jobs: &[Job], cwd: &Path, me: &str, why: &str, rules: &crate::per
             Job::Changes(rev) => ran(format!("$ {me} changes {rev}")),
             Job::Run(words) if may_run(words, rules, mode) => ran(format!("$ {me} run --short -- {}", words.join(" "))),
             Job::Test(words, dir) if may_run(words, rules, mode) => ran(test_label(me, words, dir, cwd)),
+            Job::Unread(name, what) => vec![format!("{name}: left out, {what}\n")],
             _ => Vec::new(),
         })
         .collect()
@@ -1603,6 +1608,11 @@ fn give_pass(prompt: &str, jobs: &[Job], cwd: &Path, rules: &crate::perms::Rules
                     None => continue,
                 }
             }
+            // (what is left out of a named folder, or past MAX_FILES: its line at the end)
+            Job::Unread(..) => {
+                left.extend(not_reached(std::slice::from_ref(job), cwd, me, "", rules, mode));
+                continue;
+            }
         };
         only_refused &= all_refused;
         let mut piece = format!("{label}\n{body}");
@@ -1757,9 +1767,11 @@ fn jobs_of_in(prompt: &str, cwd: &Path, root: &Path, mode: &str, braces: bool) -
     let ws = words(prompt);
     let mut jobs: Vec<Job> = Vec::new();
     let mut files: Vec<String> = Vec::new();
-    let add_file = |f: String, files: &mut Vec<String>| {
-        if !files.contains(&f) && files.len() < MAX_FILES {
-            files.push(f);
+    // (what is left out of what it names: lines at the end; `ahead_folder_lines = off`: none)
+    let mut unsaid = Unsaid { on: !crate::config::off("ahead_folder_lines"), ..Unsaid::default() };
+    let add_file = |f: String, files: &mut Vec<String>, unsaid: &mut Unsaid| {
+        if !add_named(&f, files) && !unsaid.past.contains(&f) {
+            unsaid.past.push(f);
         }
     };
     // commands to run, from the message's backticks
@@ -1788,7 +1800,7 @@ fn jobs_of_in(prompt: &str, cwd: &Path, root: &Path, mode: &str, braces: bool) -
             let there: Vec<String> = between.into_iter().filter(|f| inside(f, cwd, root).is_some_and(|p| p.is_file())).collect();
             if there.len() >= 2 {
                 for f in there {
-                    add_file(f, &mut files);
+                    add_file(f, &mut files, &mut unsaid);
                 }
                 skip_next = 2;
                 continue;
@@ -1802,13 +1814,13 @@ fn jobs_of_in(prompt: &str, cwd: &Path, root: &Path, mode: &str, braces: bool) -
             let there: Vec<(String, PathBuf)> = braced(&brace_word(prompt, at, w)).unwrap_or_default().into_iter().filter_map(|x| path_named(&x, cwd, root).map(|p| (x, p))).collect();
             if !there.is_empty() {
                 for (x, p) in there {
-                    take(&x, &p, cwd, &mut jobs, &mut files);
+                    take(&x, &p, cwd, &mut jobs, &mut files, &mut unsaid);
                 }
                 continue;
             }
         }
         let Some(p) = path_named(w, cwd, root) else { continue };
-        take(w, &p, cwd, &mut jobs, &mut files);
+        take(w, &p, cwd, &mut jobs, &mut files, &mut unsaid);
     }
     // a failing Python test: the modules it imports, and its run
     let failing = ["fail", "broken", "breaks", "does not pass", "doesn't pass", "not passing"].iter().any(|w| lower.contains(w));
@@ -1816,7 +1828,7 @@ fn jobs_of_in(prompt: &str, cwd: &Path, root: &Path, mode: &str, braces: bool) -
         let tests: Vec<String> = files.iter().filter(|f| is_python_test(f)).cloned().collect();
         for t in tests.iter().take(2) {
             for m in python_imports(t, cwd, root) {
-                add_file(m, &mut files);
+                add_file(m, &mut files, &mut unsaid);
             }
             if let Some(run) = python_test_run(t, cwd) {
                 let job = Job::Test(run, cwd.to_path_buf());
@@ -1851,29 +1863,65 @@ fn jobs_of_in(prompt: &str, cwd: &Path, root: &Path, mode: &str, braces: bool) -
     if web_asked(&lower, &ws) {
         jobs.push(Job::Web);
     }
+    // (the lines on what is left out of what it names, last: before them every job as before)
+    if unsaid.on {
+        if !unsaid.past.is_empty() {
+            unsaid.jobs.push(Job::Unread(listed(&unsaid.past, 3), format!("past the {MAX_FILES} files read-ahead takes for one message (read them if the job needs them)")));
+        }
+        jobs.extend(unsaid.jobs);
+    }
     jobs
+}
+
+/// What jobs_of leaves out of what a message names, for the lines that say so (`on`; take): the
+/// folders' (Job::Unread), and the files past MAX_FILES in all (`past`).
+#[derive(Default)]
+struct Unsaid {
+    on: bool,
+    jobs: Vec<Job>,
+    past: Vec<String>,
+}
+
+/// `f` among the files a message names, once each and MAX_FILES at most: false for one past them.
+fn add_named(f: &str, files: &mut Vec<String>) -> bool {
+    if files.iter().any(|x| x == f) {
+        return true;
+    }
+    if files.len() >= MAX_FILES {
+        return false;
+    }
+    files.push(f.to_string());
+    true
+}
+
+/// Up to `n` of `names`, then how many more: "a, b, c and 4 more".
+fn listed(names: &[String], n: usize) -> String {
+    let shown = names.iter().take(n).map(String::as_str).collect::<Vec<_>>().join(", ");
+    if names.len() > n { format!("{shown} and {} more", group(names.len() - n)) } else { shown }
 }
 
 /// A path the message names (`w`, there at `p`), as jobs_of takes it: a folder's files; a table
 /// or a log (`fewer table`), but for one whose first bytes say it is not text (table::not_text),
-/// which is read as a file (its line says what it is); else a file to read.
-fn take(w: &str, p: &Path, cwd: &Path, jobs: &mut Vec<Job>, files: &mut Vec<String>) {
-    let mut add = |f: String| {
-        if !files.contains(&f) && files.len() < MAX_FILES {
-            files.push(f);
-        }
-    };
+/// which is read as a file (its line says what it is); else a file to read. What it leaves out
+/// (past MAX_FILES in all, or of a folder: folder_files) goes to `unsaid`.
+fn take(w: &str, p: &Path, cwd: &Path, jobs: &mut Vec<Job>, files: &mut Vec<String>, unsaid: &mut Unsaid) {
     if p.is_dir() {
-        for f in folder_files(w, cwd) {
-            add(f);
+        let (all, mut what) = folder_files(w, cwd, unsaid.on);
+        let over = all.into_iter().filter(|f| !add_named(f, files)).count();
+        if over > 0 {
+            what.push(format!("{} of its files, past the {MAX_FILES} read-ahead takes for one message", group(over)));
+        }
+        let job = Job::Unread(w.to_string(), format!("{} (list them if the job needs them)", what.join("; ")));
+        if !what.is_empty() && !unsaid.jobs.contains(&job) {
+            unsaid.jobs.push(job);
         }
     } else if is_table(w) && crate::table::not_text(p).is_none() {
         let job = Job::Table(w.to_string());
         if !jobs.contains(&job) {
             jobs.push(job);
         }
-    } else {
-        add(w.to_string());
+    } else if !add_named(w, files) && !unsaid.past.iter().any(|x| x == w) {
+        unsaid.past.push(w.to_string());
     }
 }
 
@@ -2010,38 +2058,83 @@ fn inside(w: &str, cwd: &Path, root: &Path) -> Option<PathBuf> {
 
 /// A folder's files, as the message names the folder: the ones git holds (no ignored caches),
 /// else the files in it to three levels down, past hidden ones and caches; MAX_FILES at most.
-fn folder_files(dir: &str, cwd: &Path) -> Vec<String> {
-    if let Ok(o) = Command::new("git").args(["ls-files", "-z", "--"]).arg(dir).current_dir(cwd).stdin(Stdio::null()).stderr(Stdio::null()).output()
-        && o.status.success()
+/// And what it leaves out of the folder, each part as its line says it: with git, the files it
+/// holds past MAX_FILES, and (`others`) the ones in it git neither holds nor ignores, past hidden
+/// ones and caches; else what walk did not look at. None for a folder given whole (the review of
+/// 2026-12-09: "Read nogit/" with 331 files gave 300 and no line; a folder with 2 files in git
+/// and 329 beside them gave the 2).
+fn folder_files(dir: &str, cwd: &Path, others: bool) -> (Vec<String>, Vec<String>) {
+    let git = |more: &[&str]| -> Option<Vec<String>> {
+        let o = Command::new("git").arg("ls-files").arg("-z").args(more).arg("--").arg(dir).current_dir(cwd).stdin(Stdio::null()).stderr(Stdio::null()).output().ok()?;
+        o.status.success().then(|| o.stdout.split(|&c| c == 0).filter(|s| !s.is_empty()).map(|s| String::from_utf8_lossy(s).into_owned()).collect())
+    };
+    let mut what = Vec::new();
+    if let Some(mut list) = git(&[])
+        && !list.is_empty()
     {
-        let list: Vec<String> = o.stdout.split(|&c| c == 0).filter(|s| !s.is_empty()).take(MAX_FILES).map(|s| String::from_utf8_lossy(s).into_owned()).collect();
-        if !list.is_empty() {
-            return list;
+        if list.len() > MAX_FILES {
+            what.push(format!("{} more files git holds in it, past the first {MAX_FILES}", group(list.len() - MAX_FILES)));
+            list.truncate(MAX_FILES);
         }
+        if others {
+            let top = cwd.join(dir);
+            let skip = |f: &String| {
+                let p = cwd.join(f);
+                let below = p.strip_prefix(&top).unwrap_or(Path::new(f));
+                below.components().any(|c| matches!(c, std::path::Component::Normal(n) if skipped(&n.to_string_lossy())))
+            };
+            let other: Vec<String> = git(&["--others", "--exclude-standard"]).unwrap_or_default().into_iter().filter(|f| !skip(f)).collect();
+            if !other.is_empty() {
+                what.push(format!("{} files in it git does not track (past hidden ones, caches and the ones git ignores): {}", group(other.len()), listed(&other, 3)));
+            }
+        }
+        return (list, what);
     }
     let mut out = Vec::new();
-    walk(&cwd.join(dir), Path::new(dir), 0, &mut out);
+    let mut not = Unlooked::default();
+    walk(&cwd.join(dir), Path::new(dir), 0, &mut out, &mut not);
     out.sort();
     out.truncate(MAX_FILES);
-    out
+    if not.more {
+        what.push(format!("what it holds past the {MAX_FILES} files taken from it, not looked at"));
+    }
+    if !not.deep.is_empty() {
+        what.push(format!("its folders below three levels, not looked in: {}", listed(&not.deep, 3)));
+    }
+    (out, what)
 }
 
-fn walk(at: &Path, shown: &Path, depth: usize, out: &mut Vec<String>) {
+/// What walk did not look at in a folder: what was left past MAX_FILES (`more`), and its folders
+/// below three levels (`deep`, as the message would name them).
+#[derive(Default)]
+struct Unlooked {
+    more: bool,
+    deep: Vec<String>,
+}
+
+/// A name a folder's files pass over (folder_files): a hidden one, or a cache's.
+fn skipped(name: &str) -> bool {
     const CACHES: [&str; 8] = ["node_modules", "target", "__pycache__", "dist", "build", "venv", ".venv", "vendor"];
+    name.starts_with('.') || CACHES.contains(&name)
+}
+
+fn walk(at: &Path, shown: &Path, depth: usize, out: &mut Vec<String>, not: &mut Unlooked) {
     let Ok(rd) = std::fs::read_dir(at) else { return };
     let mut entries: Vec<_> = rd.filter_map(Result::ok).collect();
     entries.sort_by_key(|e| e.file_name());
     for e in entries {
-        if out.len() >= MAX_FILES {
-            return;
-        }
         let name = e.file_name().to_string_lossy().into_owned();
-        if name.starts_with('.') || CACHES.contains(&name.as_str()) {
+        if skipped(&name) {
             continue;
+        }
+        if out.len() >= MAX_FILES {
+            not.more = true;
+            return;
         }
         let p = shown.join(&name);
         match e.file_type() {
-            Ok(t) if t.is_dir() && depth < 2 => walk(&e.path(), &p, depth + 1, out),
+            Ok(t) if t.is_dir() && depth < 2 => walk(&e.path(), &p, depth + 1, out, not),
+            Ok(t) if t.is_dir() => not.deep.push(p.to_string_lossy().into_owned()),
             Ok(t) if t.is_file() => out.push(p.to_string_lossy().into_owned()),
             _ => {}
         }
@@ -4079,6 +4172,61 @@ mod tests {
             assert_eq!(give_with(&p, &a, &d, &rules, "default", None, ROOM, true, true), give_with(&p, &a, &d, &rules, "default", None, ROOM, true, false), "{p}");
         }
         let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn a_named_folder_s_files_left_out_are_said() {
+        // (the review of 2026-12-09: "Read nogit/" with 331 files gave 300 and no line, and none
+        // for nogit/deep/a/b/c/deepfile.md; a folder with 2 files in git and 329 beside them gave
+        // the 2 and no line)
+        let d = project("folder-rest");
+        std::fs::create_dir_all(d.join("nogit/deep/a/b/c")).unwrap();
+        std::fs::write(d.join("nogit/deep/a/b/c/deepfile.md"), "deep\n").unwrap();
+        for k in 0..331 {
+            std::fs::write(d.join(format!("nogit/f{k:03}.md")), "x\n").unwrap();
+        }
+        let p = "Read nogit/ and notes.md.";
+        let jobs = jobs_of(p, &d, &d, "default");
+        let first: Vec<String> = (0..300).map(|k| format!("nogit/f{k:03}.md")).collect();
+        // (as the walk joins it: nogit/deep\a\b on Windows)
+        let deep = Path::new("nogit/").join("deep").join("a").join("b").to_string_lossy().into_owned();
+        assert_eq!(
+            jobs,
+            [
+                Job::Files(first),
+                Job::Unread("nogit/".into(), format!("what it holds past the 300 files taken from it, not looked at; its folders below three levels, not looked in: {deep} (list them if the job needs them)")),
+                Job::Unread("notes.md".into(), "past the 300 files read-ahead takes for one message (read them if the job needs them)".into()),
+            ]
+        );
+        let got = give(p, &jobs, &d, &crate::perms::Rules::default(), "default", None);
+        assert!(got.contains("\nnogit/: left out, what it holds past the 300 files") && got.contains(&format!("not looked in: {deep} (list")) && got.contains("\nnotes.md: left out, past the 300 files"), "{got}");
+        // (a folder given whole: as before, no line)
+        assert_eq!(jobs_of("Read the modules in calc/ and say what each returns.", &d, &d, "default"), [Job::Files(vec!["calc/n01.py".into(), "calc/n02.py".into(), "calc/n03.py".into(), "calc/pricing.py".into()])]);
+        let _ = std::fs::remove_dir_all(d);
+        // with git: the files in it git does not track, past hidden ones and caches
+        let g = project("folder-git");
+        std::fs::create_dir_all(g.join("many/__pycache__")).unwrap();
+        std::fs::create_dir_all(g.join("calc/__pycache__")).unwrap();
+        for f in ["many/t1.py", "many/t2.py", "many/.hidden.py", "many/__pycache__/t1.pyc", "calc/__pycache__/n01.pyc"] {
+            std::fs::write(g.join(f), "x = 1\n").unwrap();
+        }
+        for k in 0..329 {
+            std::fs::write(g.join(format!("many/u{k:03}.py")), "x = 1\n").unwrap();
+        }
+        let git = |args: &[&str]| Command::new("git").args(args).current_dir(&g).stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success());
+        assert!(git(&["init", "-q"]) && git(&["add", "many/t1.py", "many/t2.py", "calc/n01.py", "calc/n02.py", "calc/n03.py", "calc/pricing.py"]));
+        assert_eq!(
+            jobs_of("Read many/ and say what each does.", &g, &g, "default"),
+            [
+                Job::Files(vec!["many/t1.py".into(), "many/t2.py".into()]),
+                Job::Unread("many/".into(), "329 files in it git does not track (past hidden ones, caches and the ones git ignores): many/u000.py, many/u001.py, many/u002.py and 326 more (list them if the job needs them)".into()),
+            ]
+        );
+        // (a folder git holds whole, a cache beside its files: as before; and without the lines,
+        // git is not asked for the rest)
+        assert_eq!(jobs_of("Read the modules in calc/ and say what each returns.", &g, &g, "default"), [Job::Files(vec!["calc/n01.py".into(), "calc/n02.py".into(), "calc/n03.py".into(), "calc/pricing.py".into()])]);
+        assert_eq!(folder_files("many/", &g, false), (vec!["many/t1.py".to_string(), "many/t2.py".to_string()], Vec::new()));
+        let _ = std::fs::remove_dir_all(g);
     }
 
     #[test]
