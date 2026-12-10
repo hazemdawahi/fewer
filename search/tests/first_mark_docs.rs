@@ -15,7 +15,9 @@ fn read(path: &str) -> String {
 fn the_docs_tell_the_first_mark_as_the_plugin_does_it() {
     let plugin = read("plugin/hooks/fewer.mjs");
     let reach = plugin.lines().find_map(|l| l.strip_prefix("export const FIRST_MARK_REACH = ")).expect("FIRST_MARK_REACH").trim().to_string();
-    let row = read("README.md").lines().find(|l| l.starts_with("| `first_mark = off` |")).expect("README.md's first_mark row").to_string();
+    // (README.md's entry: from its name in bold to the next switch's name)
+    let readme = read("README.md");
+    let row = readme.split("**`first_mark = off`**").nth(1).and_then(|s| s.split("\n**`").next()).expect("README.md's first_mark entry").replace('\n', " ");
     let own = read("plugin/README.md");
     let section = own.split("## The first request's cache mark").nth(1).and_then(|s| s.split("\n## ").next()).expect("the plugin README's section").replace('\n', " ");
     let comment = plugin.split("// The first mark: the chat's first request with one more cache mark").nth(1).and_then(|s| s.split("export const FIRST_MARK_DIR").next()).expect("the plugin's comment").replace("\n// ", " ");

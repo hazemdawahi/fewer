@@ -205,91 +205,191 @@ In a Claude Code chat: `/fewer-tokens`, `/fewer-analyze`, `/fewer-memory`, `/few
 <details>
 <summary>Switches, new in 1.3</summary>
 
-Each one is a line you add to Fewer's config, `~/.fewer/config`. Most people need none of them.
+Each one is a line you add to Fewer's config, `~/.fewer/config`. Most people need none of them. After each name: what happens unless you set it.
 
-**Off unless you add the line:**
+**`remember = on`** (off unless you set it): Keeps a helper's notes on the files it read, so the next helper with the same job gets them in place of the unchanged files.
 
-- `remember = on`: keeps a helper's notes on the files it read, and gives them to the next helper with the same job in place of the unchanged files.
-- `short_report = on`: the main chat gets a helper's report without its notes on each file. `fewer notes KEY` prints them.
-- `learn = on`: keeps the python3 program a helper ran with success, and offers it to the next helper with the same kind of job.
-- `pick = on`: a helper that only reads gets, of its job's files, just the lines the job asks about. The rest are named, with the command that shows them.
-- `review_jobs = on`: a helper told "do not edit any file" or "change no files" counts as one that only reads, so it gets the parts of its files its job asks about. Already on for a workflow's agents.
-- `skills = all`: every skill keeps its description in Claude's start. Without the line, Fewer lists skills by name only.
-- `safe_skills = part`: `fewer skill` gives a SKILL.md past 12,000 bytes in part (its start, headings, steps, rules and the sections closest to the job), and names each piece it left out.
-- `defer_tools = on`: Claude Code's Agent tool goes by name only until a job needs it. Being measured.
-- `helper_model = haiku`: Fewer's helpers and workflow agents run on the model you name, from your next `fewer on`.
-- `ahead_small_first = on`: when a table your message names finds no room in the read-ahead beside a big file, tables under 8 KB go in whole first. This can push other files out.
-- `machine_line = tables`: every message that names a CSV or TSV gets the two lines on what the machine has, whatever it asks.
-- `helper_window = 200000`: a workflow's agents use Claude Code's own compaction at that many tokens (100000 or more), from your next `fewer on`. Not measured yet.
-- `one_message = on`: asks Claude to make a job's changes to several files in one message, with the command that checks them last. Being measured.
-- `one_copy = on`: asks Claude to change a program it wrote in its own file, not as a copy under a new name. Being measured.
-- `main_memory = on`: deep mode. In one long turn, the main chat's old tool outputs are left out of what Claude reads once the chat reads 40,000 tokens. Only with `fewer threads off`.
-- `main_memory_beta = on`: with deep mode on, the plugin sends the context-management beta itself where Claude Code sends none. On Anthropic's own API only.
-- `main_thinking = N`: with deep mode on, old thinking is left out too, keeping the N newest thinking turns. Not proven yet.
+**`short_report = on`** (off unless you set it): Gives the main chat a helper's report without its notes on each file.
+- `fewer notes KEY` prints those notes.
 
-**On unless you add the line (each of these turns something off):**
+**`learn = on`** (off unless you set it): Keeps the python3 program a helper ran with success and offers it to the next helper with the same kind of job.
 
-- `review_jobs = off`: a workflow's agent told "do not edit any file" counts as one that may change files, so none of its files' text is read ahead for it.
-- `whole_reads = off`: a helper whose job asks for its files whole no longer gets the `fewer read` commands that read them all in one step.
-- `workflow_card = off`: a message that asks for a workflow no longer gets a short card of a Workflow script's shape.
-- `ahead = off`: nothing is read ahead, for your messages or your helpers.
-- `web_note = off`: a message that asks the web, where no rule lets Claude Code read that site without asking, no longer gets the line saying `fewer web` cannot read it there.
-- `compact_tools = off`: Claude Code's own tool descriptions go whole again, as Claude Code wrote them. Without the line, Fewer's plugin sends them shorter.
-- `safe_skills = off`: `fewer skill` cuts a long skill as before: past 6,000 bytes, its start and the sections closest to the job. A step the job needs can be left out.
-- `short_filtered = off`: a long build, test, lint or install output that the command's own `tail` let through still long comes to Claude whole. Without the line it comes in short.
-- `first_mark = off`: every request goes as Claude Code wrote it. Without the line, where Claude Code's experimental betas are off, the first request of a job that changes the project gets one more cache mark.
-- `defer_list = off`: while Agent goes by name only (`defer_tools = on`), the list of agent types stays in the chat's first message, as Claude Code sends it. Being measured.
-- `number_forms = off`: `fewer table` no longer adds the line that names the columns shown as text although most of their values are numbers.
-- `fold_not_text = off`: `fewer read` given two or more files that are not text (pictures, PDFs, archives) shows a line for each again, in place of one line for all.
-- `look_hint = off`: when `fewer look` cannot answer, its error no longer ends with the line that says to use Claude Code's own Read tool.
-- `ahead_fit_whole = off`: when the files your message names do not all fit in the read-ahead, a file shown by its first lines no longer goes in whole where the room left holds it.
-- `ahead_braces = off`: a path written with one brace group, such as `paper{1-3}.pdf`, is no longer read ahead as the files it stands for.
-- `ahead_folder_lines = off`: a folder your message names whose files are not all read ahead no longer gets a line saying what was left out.
-- `machine_line = off`: a message that names a spreadsheet, an Office file, a PDF, a picture, sound or video no longer gets the two lines on what the machine has (python3, data packages, programs).
-- `handoff_at = off`: a long helper no longer hands its job to a fresh one. A number (30000 or more) sets the point; without the line it is 60K tokens, or 40K past the helper's own start where that is more.
+**`pick = on`** (off unless you set it): Gives a helper that only reads just the lines of its job's files that the job asks about.
+- The rest of the files are named, with the command that shows them.
 
-<details>
-<summary>The full wording of every switch</summary>
+**`review_jobs = on`** (off unless you set it, but on for a workflow's agents): Counts a helper told "do not edit any file" or "change no files" as one that only reads.
+- It then gets the parts of its files that its job asks about.
 
-| Line | What it does | Unless you set it |
-|---|---|---|
-| `remember = on` | A helper's notes on the files it read are kept, and the next helper with the same job gets them in place of the unchanged files | Off |
-| `short_report = on` | The main chat gets a helper's report without its notes on each file; `fewer notes KEY` prints them | Off |
-| `learn = on` | The python3 program a helper ran with success is kept, and offered to the next helper with the same kind of job | Off |
-| `pick = on` | A helper that only reads gets, of its job's files, the lines the job asks about; the rest are named, with the command that shows them | Off |
-| `review_jobs = on` | A helper told "do not edit any file" or "change no files" counts as one that only reads, so it gets the parts of its files its job asks about | Off, but for a workflow's agents |
-| `review_jobs = off` | A workflow's agent told "do not edit any file" or "change no files" counts as one that may change files, so none of its files' text is read ahead for it (as before 1.3; with `whole_reads = off` too, nothing at all) | On for a workflow's agents |
-| `whole_reads = off` | A helper or workflow agent whose job asks for its files whole no longer gets, at the end of what is read ahead for it, the `fewer read` commands that read them all in one step. Without the line it gets them only when its files are too big to be read ahead whole for it and past one output together, each fits in one, five commands or fewer read them all, and `pick = on` gave it no lines | On |
-| `workflow_card = off` | A message that asks for a workflow ("run one workflow", "with the Workflow tool"; not GitHub's or another tool's, as Temporal's or Airflow's) no longer gets a short card of a Workflow script's shape. Without the line Claude gets it with the message, so it writes the script in its first reply without loading the workflow-authoring guide | On |
-| `ahead = off` | Nothing is read ahead, for your messages or your helpers: no `fewer read` commands and no workflow card either | On |
-| `web_note = off` | A message that asks the web, in a session where no rule lets Claude Code's WebFetch read that site (or WebSearch search) without asking, no longer gets the line that says `fewer web` cannot read it there. Claude may then try `fewer web` first, which is refused after Claude Code asks you about the command, and WebFetch asks again | On |
-| `skills = all` | Every skill keeps its description in Claude's start: Fewer lists none by name only, and your next `fewer on` (or `fewer update`) takes back the ones it listed so. Those you set under `skillOverrides` yourself stay as you set them | Off: skills listed by name only |
-| `compact_tools = off` | Claude Code's own tool descriptions go in shorter at every chat's start, a helper's and a workflow agent's too: the same tools, each with its name and inputs as Claude Code wrote them. What asks for your yes, guards your files, account and secrets, destructive commands, git, limits and what a tool returns stay word for word; MCP and plugin tools, and any description Fewer does not know exactly, go as they came (the plugin's log says which, once a session). It knows Claude Code's words for Claude Opus 5.5, Fable 5.2, Sonnet 5.5 and Haiku 5.5 and the other ones it has for Sonnet 5, Sonnet 4.5 and Haiku 4.5. `off` sends them all as Claude Code wrote them from the next request; `on` again starts with the next session (Fewer's plugin) | On |
-| `safe_skills = off` | `fewer skill NAME "the job"`, the way Fewer's rules have Claude read a skill, cuts a long one as before: past 6,000 bytes, its start and the sections that share the most words with the job, so a step the job needs can be left out. Without the line a SKILL.md comes whole, whatever its size | On |
-| `safe_skills = part` | `fewer skill NAME "the job"` gives a SKILL.md past 12,000 bytes in part: in its own order and word for word, its start, every heading, every block of steps (under a heading such as Workflow, Steps or Usage, and every numbered list of three items or more, their code with them), every line that says MUST, NEVER, ALWAYS, IMPORTANT and the like, every line that names another of the skill's files, and the sections that share the most words with the job; each piece left out is named in its place, with its size and `fewer skill NAME --all`. A step written in another shape (bullets under a heading of its own, a rule in lower case, a table) can be left out, so it is not the default | Off |
-| `short_filtered = off` | A long output of a build, test, lint or install run that the command's own `tail` after a pipe let through still long (past 40 lines or 4,000 bytes) comes to Claude whole, as before. Without the line Claude gets its short view, as for any long output: its problems, warnings, summary lines and end, every line one call away, under a first line that names the tail. After a `head` or any other filter, such as `grep` or `sed`, with a search such as `zgrep` or `xargs grep` anywhere in the pipeline, or for a pipeline with no build, test, lint or install run in it (a log, a file's or a query's rows, a diff), an output always comes whole | On |
-| `first_mark = off` | With Claude Code's experimental betas off (`CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS=1`, as SlopCodeBench's harness and some gateways and providers' setups set it), Claude Code's cache mark sits on the message, and its own attachments and what Fewer read ahead come after it, paid in full in the first request and written to the cache by the second. When the read-ahead found that the message surely asks for a change in the project (so a second request follows), the first request gets one more mark, a copy of Claude Code's own, at its end, and the second reads that part from the cache; the second request is marked on that block again only when the first reply put more than 16 blocks after it, past where the API looks back. With the betas on (`claude -p` as it comes, the VS Code extension) Claude Code's mark is at the end already and nothing changes. A question, an order whose answer is a reply ("show me the diff only", "or tell me there is none"), a helper's, a workflow agent's and every other request go as they came. A run cut short after its first reply (`--max-turns 1`) cannot be seen and pays more with the mark: `off` there. A request refused with the mark goes once more as Claude Code wrote it, and none is marked again that session. `off` sends every request as Claude Code wrote it (Fewer's plugin) | On |
-| `defer_tools = on` | Claude Code's Agent tool goes by name only, behind Claude Code's own ToolSearch, as its other rarely used tools do: Claude loads it when a job needs it, and the first request names it. It stays whole where your chats of the last 30 days called it (from the next chat once a chat calls it), and in a chat whose first message asks for helpers (a helper, subagent, workflow, multi-agent or Explore agent, the Agent tool, or several agents at once). Workflow always goes whole: its own words say to start one only when you ask. Each chat decides as it starts: a change counts from the next chat or /clear, and a resumed chat keeps how it began while the switch is on. Nothing is removed: where Claude Code's tool search is off, every tool goes whole (Fewer's plugin; being measured) | Off |
-| `defer_list = off` | While Agent goes by name only (`defer_tools = on`), Claude Code's list of agent types for the Agent tool stays in the chat's first message, as Claude Code sends it. Without this line the list rides with the tool: it is left out of the first message, where every request reads it again, and stands at the end of Agent's description, word for word, so Claude reads it the moment it loads Agent. Only a list of Claude Code's own agent types, in Claude Code's own words, and Fewer's four moves: with an agent of your own, your project's or a plugin's in it (one that takes the name of a type of Claude Code's too), the list stays in the first message, whole. A later list (an agent added since) comes as Claude Code wrote it. A resumed chat keeps the list where it began, whatever this line says by then (with `defer_tools = off` or Fewer off since, the plugin does nothing, and Claude Code writes the list into that chat's first message again); a chat resumed as a fork gets the list in its first message. Where Agent goes whole (tool search off or set to `auto`, a model Claude Code sends without it) nothing changes. One case Fewer cannot know beforehand: an endpoint that refuses deferred tools, where Claude Code sends the request again with every tool whole, has the list at the end of whole Agent's description instead of in the first message, the same words (Fewer's plugin; being measured) | On |
-| `helper_model = haiku` | Fewer's helpers and workflow agents run on the model you name (an alias, or a model's id), from your next `fewer on` | Off |
-| `number_forms = off` | `fewer table` no longer adds, after the columns, the one line that names the columns shown as text although most of their values are numbers written with a decimal comma (18,6) or in e-notation (1.2110e+02), whose sums and ranges it does not work out (a comma that may part thousands, as in 1,234, and codes such as 12e4 do not count) | On |
-| `fold_not_text = off` | `fewer read` given two files or more that are not text (pictures, PDFs, archives) in one call, the read-ahead too, shows a line for each of them again, in place of one line with their count, kinds, size and names (the folder they share said once) | On |
-| `look_hint = off` | When `fewer look` cannot answer (not logged in, or another failure), its error no longer ends with the line that says to read the file with Claude Code's own Read tool | On |
-| `ahead_fit_whole = off` | When the files your message names do not all fit in what is read ahead for its first reply, a file shown by its first lines and definitions no longer goes in whole where the room left holds it (the smallest first, within the same limit) | On |
-| `ahead_braces = off` | A path your message writes with one brace group, as a shell would (`paper{1-3}.pdf`, `{a,b}.csv`: 20 names at most), is no longer read ahead as the files it stands for that are there (each under the same checks as a path named plainly) | On |
-| `ahead_small_first = on` | When a table your message names is left out of what is read ahead for its first reply for want of room beside a big file, the tables it names under 8 KB go in whole first, before every other file and command your message names, code and test runs included, which can push those out | Off |
-| `ahead_folder_lines = off` | A folder your message names whose files are not all read ahead (past 300, below three levels down, or beside the ones git holds in it but not held by git) no longer gets a line at the end of what is read ahead saying what was left out of it, nor do files past the 300 read ahead for one message, as before 1.3; git is then not asked for the files it does not hold | On |
-| `machine_line = off` | A message that names a spreadsheet, a Word or PowerPoint file, a PDF, a picture, a capture, sound or video, or that surely orders a change (a sentence that begins with fix, edit, update, replace or the like and says what to change, with nothing asked for in the reply and no change ruled out) and names a CSV or TSV Fewer reads as a table, no longer gets two lines after what is read ahead for it: which python3 is first on PATH (a venv named as one), which of 14 data packages are found in its package folders (the folders named; on a layout Fewer knows only), whether `pip install` there needs --break-system-packages, and which of 10 programs (pdftotext, tesseract, soffice, ffmpeg, ...) are on PATH. Fewer finds them by looking in those folders, running nothing, and only where your permission rules let it read them (outside the project: where a Read allow rule covers them, or in bypassPermissions mode). Any other message about a table alone gets none: a question, which the table's summary answers, and a job Fewer cannot tell from one by its words ("Add up ...", "Write a script that ...", "Plot ...") | On |
-| `machine_line = tables` | Every message that names a CSV or TSV Fewer reads as a table gets the two lines of `machine_line`, whatever it asks: a job that writes or runs a program on the table in words Fewer is not sure of, and a question too, which then carries two lines it does not need. For a setup whose messages are such jobs | Off |
-| `handoff_at = off` | A long helper hands its job to a fresh one at 60K tokens, or 40K past its own start where that is more. `off` stops that; a number (30000 or more) sets the point for every helper | On, at that point |
-| `helper_window = 200000` | A workflow's agents get a type of Fewer's own, `fewer-flow`, with Claude Code's own compaction at that many tokens (100000 or more), from your next `fewer on`. Helpers started with the Agent tool keep Fewer's handoff and no compaction point. Not yet measured with a real model, so not a default | Off |
-| `one_message = on` | Off unless set; being measured. The main chat's rules already ask for a change's Edits to one file in one message, with the command that checks them last; this asks the same of changes to several files, unless the job asks otherwise (one fix at a time, when asked, stays), and tells Claude how Claude Code runs such a message: the call after an Edit or a Write starts only when that one has ended, and if an Edit fails the command after it still runs, on the old file; and that the Write tool makes missing folders (no mkdir before a Write). One sentence, about 78 tokens a request, from your next `fewer on`; a helper's and a workflow agent's rules never change | Off |
-| `one_copy = on` | Off unless set; being measured. The main chat's rules ask Claude to change a program it wrote in that chat in its own file, never as a copy under a new name, unless the job asks for one or the old one is still running. A data file's new version under a new name, when the job asks for one, is untouched by it. One sentence, about 47 tokens a request, from your next `fewer on`; a helper's and a workflow agent's rules never change | Off |
-| `main_memory = on` | Deep mode (Fewer's plugin): in one long turn, the main chat's old tool outputs are left out of what Claude reads, as a helper's are, once its chat reads 40,000 tokens; `main_memory_at = N` sets that point (20000 to 900000; any other value: 40,000, with one note in the plugin's log). Only where Claude Code sends the whole chat (`fewer threads off`), and only where Claude Code sends the context-management beta: where it sends none (you or your company turned its experimental betas off, CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS=1), nothing is left out, and the plugin's log says so once, unless you add `main_memory_beta = on` (next row); if the API refuses the edit once, none in the main chat for the rest of the session (the helpers' memory goes on) | Off |
-| `main_memory_beta = on` | With deep mode on, where Claude Code sends no context-management beta (its experimental betas turned off, by you or your company), the plugin sends that one beta itself, with the main chat's requests that leave out old tool outputs: on Anthropic's own API (api.anthropic.com) alone (also behind a forward proxy, HTTPS_PROXY; Bedrock, Vertex, a gateway or a proxy set as ANTHROPIC_BASE_URL get none). Where Claude Code sends the beta itself, it changes nothing; a helper's requests never get it. `main_memory_beta = off`, or no line, turns it off | Off |
-| `main_thinking = N` | New, off unless set, and not proven yet: with deep mode on, each request that leaves out the main chat's old tool outputs also asks the API to leave out its old thinking: the thinking of the steps whose tool outputs are left out, the N newest thinking turns kept at least (a whole number from 1), so the cache holds between batches. Whether the API takes that in the middle of one long turn, and whether Claude's later work stays right without its earlier thinking, is not measured yet. If the API refuses it once, the thinking stays for the rest of the session (old tool outputs are still left out); no line, or any other value, turns it off | Off |
+**`review_jobs = off`** (on for a workflow's agents): Counts a workflow's agent told "do not edit any file" or "change no files" as one that may change files.
+- None of its files' text is then read ahead for it, as before 1.3.
+- With `whole_reads = off` too, nothing at all is read ahead for it.
 
-</details>
+
+**`whole_reads = off`** (on unless you set it): Stops giving a helper or workflow agent whose job asks for its files whole the `fewer read` commands that read them all in one step.
+- Those commands come at the end of what is read ahead for it.
+- Without the line it gets them only when all of this holds: its files are too big to be read ahead whole for it and past one output together, each fits in one output, five commands or fewer read them all, and `pick = on` gave it no lines.
+
+**`workflow_card = off`** (on unless you set it): Stops giving a message that asks for a workflow a short card of a Workflow script's shape.
+- A message counts when it says, for example, "run one workflow" or "with the Workflow tool". GitHub's workflows and other tools' workflows, such as Temporal's or Airflow's, do not count.
+- Without the line, Claude gets the card with the message, so it writes the script in its first reply without loading the workflow-authoring guide.
+
+**`ahead = off`** (on unless you set it): Reads nothing ahead, for your messages or your helpers.
+- That means no `fewer read` commands and no workflow card either.
+
+**`web_note = off`** (on unless you set it): Stops giving a message that asks the web the line that says `fewer web` cannot read the site there.
+- It applies in a session where no rule lets Claude Code's WebFetch read that site (or WebSearch search) without asking.
+- Claude may then try `fewer web` first, which is refused after Claude Code asks you about the command, and WebFetch asks again.
+
+**`skills = all`** (off: skills listed by name only): Keeps every skill's description in Claude's start.
+- Fewer then lists none of them by name only.
+- Your next `fewer on` (or `fewer update`) takes back the ones it listed that way.
+- Skills you set under `skillOverrides` yourself stay as you set them.
+
+
+**`compact_tools = off`** (on unless you set it): Sends Claude Code's own tool descriptions as Claude Code wrote them, from the next request. Needs Fewer's plugin.
+- Without the line, they go in shorter at every chat's start, for a helper's and a workflow agent's too. The same tools stay, each with its name and inputs as Claude Code wrote them.
+- What asks for your yes, guards your files, account and secrets, destructive commands, git, limits and what a tool returns stay word for word.
+- MCP and plugin tools, and any description Fewer does not know exactly, go as they came. The plugin's log says which, once a session.
+- It knows Claude Code's words for Claude Opus 5.5, Fable 5.2, Sonnet 5.5 and Haiku 5.5, and the other ones it has for Sonnet 5, Sonnet 4.5 and Haiku 4.5.
+- Setting `on` again starts with the next session.
+
+**`safe_skills = off`** (on unless you set it): Has `fewer skill NAME "the job"` cut a long skill as before, the way Fewer's rules have Claude read a skill.
+- Past 6,000 bytes it keeps the skill's start and the sections that share the most words with the job.
+- A step the job needs can be left out.
+- Without the line a SKILL.md comes whole, whatever its size.
+
+**`safe_skills = part`** (off unless you set it): Gives a SKILL.md past 12,000 bytes in part with `fewer skill NAME "the job"`, in its own order and word for word.
+- It keeps the skill's start and every heading.
+- It keeps every block of steps, with their code: those under a heading such as Workflow, Steps or Usage, and every numbered list of three items or more.
+- It keeps every line that says MUST, NEVER, ALWAYS, IMPORTANT and the like, every line that names another of the skill's files, and the sections that share the most words with the job.
+- Each piece left out is named in its place, with its size and `fewer skill NAME --all`.
+- A step written in another shape can be left out, so it is not the default. Such shapes are bullets under a heading of their own, a rule in lower case, or a table.
+
+**`short_filtered = off`** (on unless you set it): Gives Claude whole, as before, a long build, test, lint or install output that the command's own `tail` after a pipe let through.
+- This covers outputs still long after the `tail`: past 40 lines or 4,000 bytes.
+- Without the line Claude gets its short view, as for any long output: its problems, warnings, summary lines and end. Every line is one call away, under a first line that names the tail.
+- An output always comes whole after a `head` or any other filter, such as `grep` or `sed`; with a search such as `zgrep` or `xargs grep` anywhere in the pipeline; or for a pipeline with no build, test, lint or install run in it (a log, a file's or a query's rows, a diff).
+
+
+**`first_mark = off`** (on unless you set it; needs Fewer's plugin): Sends every request as Claude Code wrote it, without Fewer's extra cache mark.
+- With the experimental betas off (`CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS=1`, as SlopCodeBench's harness and some gateways and providers' setups set it), Claude Code's cache mark sits on the message.
+- Its own attachments and what Fewer read ahead come after the mark, paid in full in the first request and written to the cache by the second.
+- When the read-ahead found that the message surely asks for a change in the project, so a second request follows, the first request gets one more mark at its end. It is a copy of Claude Code's own, and the second request reads that part from the cache.
+- The second request is marked on that block again only when the first reply put more than 16 blocks after it, past where the API looks back.
+- With the betas on (`claude -p` as it comes, the VS Code extension), Claude Code's mark is at the end already and nothing changes. A question, an order whose answer is a reply ("show me the diff only", "or tell me there is none"), a helper's, a workflow agent's and every other request go as they came.
+- A run cut short after its first reply (`--max-turns 1`) cannot be seen and pays more with the mark: `off` there. A request refused with the mark goes once more as Claude Code wrote it, and none is marked again that session.
+
+
+**`defer_tools = on`** (off unless you set it; needs Fewer's plugin; being measured): Makes Claude Code's Agent tool go by name only, behind its own ToolSearch, like its other rarely used tools.
+- Claude loads it when a job needs it, and the first request names it.
+- It stays whole where your chats of the last 30 days called it, from the next chat once a chat calls it.
+- It also stays whole in a chat whose first message asks for helpers: a helper, subagent, workflow, multi-agent or Explore agent, the Agent tool, or several agents at once.
+- Workflow always goes whole: its own words say to start one only when you ask.
+- Each chat decides as it starts: a change counts from the next chat or /clear, and a resumed chat keeps how it began while the line is on.
+- Nothing is removed: where Claude Code's tool search is off, every tool goes whole.
+
+
+**`defer_list = off`** (on unless you set it; needs Fewer's plugin; being measured): While Agent goes by name only (`defer_tools = on`), keeps the list of agent types in the chat's first message, as Claude Code sends it.
+- Without the line the list rides with the tool: it is left out of the first message, where every request reads it again.
+- It stands at the end of Agent's description, word for word, so Claude reads it the moment it loads Agent.
+- Only a list made of Claude Code's own agent types, in Claude Code's own words, and Fewer's four is moved. With an agent of your own in it, your project's or a plugin's, the list stays in the first message, whole. That includes an agent that takes the name of one of Claude Code's types.
+- A later list, from an agent added since, comes as Claude Code wrote it. Where Agent goes whole (tool search off or set to `auto`, a model Claude Code sends without it) nothing changes.
+- A resumed chat keeps the list where it began, whatever the line says by then. With `defer_tools = off` or Fewer off since, the plugin does nothing and Claude Code writes the list into that chat's first message again. A chat resumed as a fork gets the list in its first message.
+- One case Fewer cannot know beforehand: an endpoint that refuses deferred tools. There Claude Code sends the request again with every tool whole, and the list is at the end of whole Agent's description instead of in the first message, in the same words.
+
+**`helper_model = haiku`** (off unless you set it): Runs Fewer's helpers and workflow agents on the model you name, an alias or a model's id, from your next `fewer on`.
+
+**`number_forms = off`** (on unless you set it): Stops `fewer table` adding, after the columns, the one line that names columns shown as text although most of their values are numbers.
+- Those numbers are written with a decimal comma (18,6) or in e-notation (1.2110e+02).
+- `fewer table` does not work out the sums and ranges of such columns.
+- A comma that may part thousands, as in 1,234, and codes such as 12e4 do not count.
+
+**`fold_not_text = off`** (on unless you set it): Has `fewer read`, given two files or more that are not text, show a line for each of them again.
+- Not text means pictures, PDFs and archives, given in one call. The read-ahead does the same.
+- Without the line they come as one line with their count, kinds, size and names, the folder they share said once.
+
+**`look_hint = off`** (on unless you set it): Stops the error of `fewer look` ending with the line that says to read the file with Claude Code's own Read tool.
+- This applies when `fewer look` cannot answer: not logged in, or another failure.
+
+**`ahead_fit_whole = off`** (on unless you set it): Stops a file shown by its first lines and definitions from going in whole where the room left holds it.
+- This applies when the files your message names do not all fit in what is read ahead for its first reply.
+- Without the line the smallest files go in whole first, within the same limit.
+
+**`ahead_braces = off`** (on unless you set it): Stops a path your message writes with one brace group, as a shell would, from being read ahead as the files it stands for.
+- Examples are `paper{1-3}.pdf` and `{a,b}.csv`, with 20 names at most.
+- Without the line the files that are there are read ahead, each under the same checks as a path named plainly.
+
+
+**`ahead_small_first = on`** (off unless you set it): The tables your message names that are under 8 KB go into the read-ahead whole, first.
+- It applies when a table your message names was left out of what is read ahead for its first reply, for want of room beside a big file.
+- They go in before every other file and command your message names, code and test runs included.
+- That can push those other files and commands out.
+
+**`ahead_folder_lines = off`** (on unless you set it): Stops the line at the end of the read-ahead that says what was left out of a folder.
+- It covers a folder your message names whose files are not all read ahead: past 300 files, below three levels down, or files git does not hold beside ones it does.
+- Files past the 300 read ahead for one message get no such line either, as before 1.3.
+- Git is then not asked for the files it does not hold.
+
+**`machine_line = off`** (on unless you set it): Stops the two lines, after the read-ahead, on what the machine has: python3, data packages and programs.
+- Which messages get them: one that names a spreadsheet, a Word or PowerPoint file, a PDF, a picture, a capture, sound or video; or one that surely orders a change and names a CSV or TSV Fewer reads as a table.
+- A sure order is a sentence that begins with fix, edit, update, replace or the like and says what to change, with nothing asked for in the reply and no change ruled out.
+- What the two lines say: which python3 is first on PATH (a venv named as one); which of 14 data packages are found in its package folders (the folders named; on a layout Fewer knows only); whether `pip install` there needs --break-system-packages; and which of 10 programs (pdftotext, tesseract, soffice, ffmpeg, ...) are on PATH.
+- Fewer finds them by looking in those folders, running nothing, and only where your permission rules let it read them. Outside the project that means where a Read allow rule covers them, or in bypassPermissions mode.
+- Any other message about a table alone gets none: a question, which the table's summary answers, and a job Fewer cannot tell from one by its words ("Add up ...", "Write a script that ...", "Plot ...").
+
+**`machine_line = tables`** (off unless you set it): Gives every message that names a CSV or TSV Fewer reads as a table the two lines of `machine_line`, whatever it asks.
+- It covers a job that writes or runs a program on the table, in words Fewer is not sure of.
+- A question gets them too, and then carries two lines it does not need.
+- It suits a setup whose messages are such jobs.
+
+**`handoff_at = off`** (on unless you set it): Stops a long helper handing its job to a fresh one.
+- Without the line, a long helper hands its job over at 60K tokens, or 40K past its own start where that is more.
+- A number (30000 or more) sets the point for every helper instead.
+
+**`helper_window = 200000`** (off unless you set it): Gives a workflow's agents a type of Fewer's own, `fewer-flow`, with Claude Code's own compaction at that many tokens.
+- The number can be 100000 or more, and it starts from your next `fewer on`.
+- Helpers started with the Agent tool keep Fewer's handoff and no compaction point.
+- Not yet measured with a real model, so not a default.
+
+
+**`one_message = on`** (off unless you set it; being measured): Asks Claude to put changes to several files in one message, with the command that checks them last.
+- The main chat's rules already ask this of one file's Edits.
+- It does not apply when the job asks otherwise; when the job asks for one fix at a time, that stays.
+- It tells Claude how Claude Code runs such a message: the call after an Edit or a Write starts only when that one has ended.
+- If an Edit fails the command after it still runs, on the old file, and Write makes missing folders (no mkdir before a Write).
+- It is one sentence, about 78 tokens a request, from your next `fewer on`.
+- A helper's and a workflow agent's rules never change.
+
+**`one_copy = on`** (off unless you set it; being measured): Asks Claude to change a program it wrote in its own file, never as a copy under a new name.
+- It covers a program Claude wrote in that chat, and is part of the main chat's rules.
+- It does not apply when the job asks for a copy, or when the old one is still running.
+- A data file's new version under a new name, when the job asks for one, is untouched.
+- It is one sentence, about 47 tokens a request, from your next `fewer on`.
+- A helper's and a workflow agent's rules never change.
+
+**`main_memory = on`** (off unless you set it; needs Fewer's plugin): Turns on deep mode: in one long turn, the main chat's old tool outputs are left out of what Claude reads.
+- Old outputs go once the chat reads 40,000 tokens, as a helper's do.
+- `main_memory_at = N` sets that point, 20000 to 900000; any other value gives 40,000, with one note in the plugin's log.
+- It works only where Claude Code sends the whole chat (`fewer threads off`) and the context-management beta.
+- Where it sends no beta, nothing is left out and the plugin's log says so once, unless you add `main_memory_beta = on`.
+- Claude Code sends none when you or your company turned its experimental betas off, CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS=1.
+- If the API refuses the edit once, the main chat gets none for the rest of the session, and the helpers' memory goes on.
+
+**`main_memory_beta = on`** (off unless you set it): With deep mode on, makes the plugin send the context-management beta itself where Claude Code sends none.
+- Claude Code sends none when its experimental betas are turned off, by you or your company.
+- The beta goes with the main chat's requests that leave out old tool outputs.
+- It works on Anthropic's own API (api.anthropic.com) alone, also behind a forward proxy, HTTPS_PROXY.
+- Bedrock, Vertex, a gateway or a proxy set as ANTHROPIC_BASE_URL get none.
+- Where Claude Code sends the beta itself, it changes nothing; a helper's requests never get it.
+- `main_memory_beta = off`, or no line, turns it off.
+
+**`main_thinking = N`** (off unless you set it): With deep mode on, asks the API to leave out the main chat's old thinking along with old tool outputs.
+- New, and not proven yet.
+- It drops the thinking of the steps whose tool outputs are left out.
+- N is a whole number from 1: at least the N newest thinking turns are kept, so the cache holds between batches.
+- Not measured yet: whether the API takes that in the middle of one long turn, and whether Claude's later work stays right without its earlier thinking.
+- If the API refuses it once, the thinking stays for the rest of the session, and old tool outputs are still left out.
+- No line, or any other value, turns it off.
 
 </details>
 
