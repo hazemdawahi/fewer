@@ -47,7 +47,7 @@ on:
         description: "yes: every setup's Claude Code is started as a program starts it (the VS Code extension, the Agent SDK: stream-json on its input and output), so that Fewer's web answers in short are measured; its results are named apart (not the main page's numbers)"
         default: "no"
       login:
-        description: "token (the secret CLAUDE_CODE_OAUTH_TOKEN: the plan's usage, the main page's runs) or key (the secret SKB_ANTHROPIC_API_KEY: an API key, real dollars on its account; Claude Code gives an API key to every command, hook and MCP server it starts, so Fewer's own setups only: the first step stops a key's run that names concise, rtk, caveman, headroom or context-mode)"
+        description: "token (the secret CLAUDE_CODE_OAUTH_TOKEN: the plan's usage, the login of the committed results) or key (the secret SKB_ANTHROPIC_API_KEY: an API key, real dollars on its account at the API's list prices; Claude Code gives an API key to every command, hook and MCP server it starts, so Fewer's own setups only: the first step stops a key's run that names concise, rtk, caveman, headroom or context-mode)"
         type: choice
         options:
           - token

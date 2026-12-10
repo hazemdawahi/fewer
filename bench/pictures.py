@@ -4,8 +4,8 @@
     python3 bench/pictures.py            rewrite every number and picture that differs
     python3 bench/pictures.py --check    change nothing; exit 1 naming each number or picture that differs
     python3 bench/pictures.py --results DIR   (the folder holding the work folders; default bench/results)
-    python3 bench/pictures.py --results DIR --root DIR --key   (rounds made with an API key, in a folder of
-                                         their own: refused without --key, the main page's being the plan's)
+    python3 bench/pictures.py --results DIR --root DIR   (other folders. Rounds that are all of one login
+                                         are drawn whichever it is: README.md says a key's, login_words)
 
 Reads every work folder under bench/results (a folder = one round: its setup.json and results/; where it
 has no facts.json, each run's own _score, which bench.py wrote when it scored the run, says whether it
@@ -213,25 +213,33 @@ def key_say(rounds):
     return KEY_SAY if any(r.login == "key" for r in rounds) else ""
 
 
-def keys_unasked(named, key=False):
-    """What to say when NAMED, the (name, login) of rounds, has an API key's and --key (KEY) did not ask for
-    them; None otherwise. The main page's pictures and numbers are the plan's token's (bench.py's report,
-    benchmark.yml and bench/README.md say so), so a key's rounds are drawn only for one who asks."""
-    mine = [n for n, l in named if l == "key"]
-    if key or not mine:
-        return None
-    return ("made with an API key (%s): the main page's numbers are the plan's token's (a key's cache writes are priced at the five-minute price, the plan's main chat's at the one-hour price), "
-            "so a key's rounds are drawn only when asked: keep them in a folder of their own (--results) and say --key" % ", ".join(mine))
+def login_of(named):
+    """"key" or "plan": the one login of NAMED, the (name, login) of rounds that logins_differ let through."""
+    return "key" if any(l == "key" for n, l in named) else "plan"
 
 
-def site_differ(rounds, key=False):
+# The login, said in README.md (login_words below). The page's login is the headline's rounds': the plan's
+# is today's words with nothing more (no piece at all); a key's is one marked piece, <!--n:login-->, right
+# after "in Claude Code V with MODEL.".
+LOGIN_KEY = " The runs were logged in with an API key, so the dollars are at the API's list prices."
+# A part made from folders of its own may be of another login than the page only where its own words say
+# so beside its dollars: part -> (its marked piece, the mark whose paragraph the piece ends). A part the
+# page shows that is not named here (SlopCodeBench: its dollars are in the main table too; the helpers',
+# the models' and the Fable picture) is refused by name when its login is not the page's.
+OWN_WORDS = dict([("bench-tools", ("login-tools", "tools-runs")), ("vscode", ("login-vscode", "vscode"))] +
+                 [("controls " + c["name"], ("login-" + c["name"], c["name"] + "-dollars")) for c in CONTROLS])
+LOGIN_OWN = dict(key=" These runs were logged in with an API key: their dollars are at the API's list prices.",
+                 plan=" These runs were logged in with a Claude plan, not an API key: their dollars are Claude Code's own count, the main chat's cache writes at the one-hour price.")
+LOGIN_NAME = dict(key="an API key", plan="a plan")
+
+
+def site_differ(rounds):
     """site/build.py's rule, which pictures.py asks too before it writes anything (so README.md and the
     pictures are never new beside an old site): the website's numbers are summed over every round of
-    Opus 5.5 in the results, so those are of one login, and an API key's only when --key (KEY) asks.
-    What to say, or None."""
+    Opus 5.5 in the results, so those are of one login (whichever: the site says a key's). What to
+    say, or None."""
     g = Group(OPUS, rounds, [])
-    named = of_rounds(g.rounds)
-    said = logins_differ(named) or keys_unasked(named, key)
+    said = logins_differ(of_rounds(g.rounds))
     return "the rounds of %s were %s" % (short_name(g.model), said) if said else None
 
 
@@ -890,7 +898,9 @@ NUMBER_NAMES = ("t9-tokens", "t9-sessions", "tasks-count", "runs-each", "rounds-
                 "claude-code-version", "model-name", "plugin-within", "plugin-right", "models-dollars", "tools-runs") + tuple(
     "%s-%s" % (m, k) for m in ("opus", "sonnet", "haiku", "fable") for k in ("tokens", "right", "rounds")) + tuple(
     "%s-%s" % (c["name"], k) for c in CONTROLS for k in tuple(s.replace("fewer-", "") for s in c["setups"]) + ("tokens", "dollars", "right")) + ("vscode",) + (
-    "scb-5-tokens", "scb-5-dollars", "scb-8-tokens", "scb-8-dollars", "scb-tests")
+    "scb-5-tokens", "scb-5-dollars", "scb-8-tokens", "scb-8-dollars", "scb-tests") + (
+    # (the logins' pieces: left as they are by readme_new, written, put in or taken out by login_words)
+    ("login",) + tuple(sorted(name for name, at in OWN_WORDS.values())))
 
 
 def right_words(ok, n):
@@ -939,9 +949,11 @@ def numbers(used, controls):
     return out
 
 
-def control_numbers(rounds, msgs):
-    """The controls' numbers (CONTROLS): each round's tokens of each setup, in the folders' order, and the right answers."""
+def control_numbers(rounds, msgs, seen=None):
+    """The controls' numbers (CONTROLS): each round's tokens of each setup, in the folders' order, and the right answers.
+    SEEN (here and in vscode_numbers and scb_numbers): a list that gets (part, login) of each part made, for login_words."""
     out = dict()
+    seen = [] if seen is None else seen
     for c in CONTROLS:
         g = Group(c["model"], rounds, [], "control").only(c["tasks"], c["setups"])
         if not g.rounds:
@@ -951,6 +963,7 @@ def control_numbers(rounds, msgs):
         if said:
             msgs.append("%scontrols %s: its rounds were %s" % (REFUSED, c["name"], said))
             continue
+        seen.append(("controls " + c["name"], login_of(of_rounds(g.rounds))))
         first, second = c["setups"]
         meds = []
         for s in c["setups"]:
@@ -984,8 +997,9 @@ def each_round(vals):
     return " and ".join("%d%%" % round(v) if round(v) >= 0 else "%d%% more" % -round(v) for v in vals)
 
 
-def vscode_numbers(rounds, msgs):
+def vscode_numbers(rounds, msgs, seen=None):
     """README's n:vscode table (VSCODE): one row a job, from the sdk folders of its name."""
+    seen = [] if seen is None else seen
     g = Group(OPUS, rounds, [], "sdk")
     lines, said, took = [], [], []
     for alts in VSCODE:
@@ -1010,6 +1024,7 @@ def vscode_numbers(rounds, msgs):
     if differ:
         msgs.append("%svscode: the table's rounds were %s" % (REFUSED, differ))
         return dict(vscode=None)
+    seen.append(("vscode", login_of(of_rounds(took))))
     msgs.append("vscode: the table from %s, Claude Code %s (%s; %s)%s" % (short_name(g.model), g.version, "; ".join(said), g.made_say(), key_say(took)))
     head = ["| Job, the VS Code way | Fewer tokens, each round | Less in dollars, each round | Runs a round | Answers right |", "|---|---|---|---|---|"]
     return dict(vscode="\n\n" + "\n".join(head + lines) + "\n\n")
@@ -1024,7 +1039,7 @@ def and_words(xs):
     return xs[0] if len(xs) == 1 else ", ".join(xs[:-1]) + " and " + xs[-1]
 
 
-def scb_numbers(results, msgs, key=False):
+def scb_numbers(results, msgs, seen=None):
     """README's n:scb-* numbers from bench/scb/count.py's summaries beside the results folder (results-scb/*.json,
     one a SlopCodeBench run; tokens from the chat's records), never pooled with bench.py's folders: scb-5-tokens:
     fewer tokens over checkpoints 1 to 5, each run (the runs of fewer checkpoints first), and scb-5-dollars, each
@@ -1036,13 +1051,14 @@ def scb_numbers(results, msgs, key=False):
     if not runs:
         msgs.append("scb: not in the results (no summary in %s)" % os.path.basename(folder))
         return out
-    # (a summary names its run's login, by name; one from before count.py named it: the plan's token.
-    # An API key's summaries are counted only when --key asked: KEY)
+    # (a summary names its run's login, by name; one from before count.py named it: the plan's token)
     named = [("run %s" % s["run"], s.get("login") or "token") for s in runs]
-    differ = logins_differ(named) or keys_unasked(named, key)
+    differ = logins_differ(named)
     if differ:
         msgs.append("%sscb: the runs' summaries were %s" % (REFUSED, differ))
         return out
+    if seen is not None:
+        seen.append(("scb", login_of(named)))
     first = lambda s, side, field, n: sum(s[side][field][:n])
     five = [s for s in runs if s["checkpoints"] >= 5]
     if five:
@@ -1102,26 +1118,82 @@ def readme_new(text, nums, alts):
     return text, problems
 
 
+def piece(text, name, words, anchor=None, sentence=False):
+    """TEXT with the marked piece NAME (<!--n:NAME-->...<!--/n-->) holding WORDS: written where the piece
+    is; where it is not, put in after the mark ANCHOR (SENTENCE: right after that mark's full stop; else
+    at the end of that mark's paragraph). WORDS empty: the piece taken out whole, mark and all, so the
+    text is what it was before any piece. WORDS None: TEXT as it is. None where WORDS have no place."""
+    if words is None:
+        return text
+    mine = re.compile(r"<!--n:%s-->.*?<!--/n-->" % re.escape(name), re.S)
+    new = "<!--n:%s-->%s<!--/n-->" % (name, words) if words else ""
+    if mine.search(text):
+        return mine.sub(lambda m: new, text)
+    if not words:
+        return text
+    m = re.search(r"<!--n:%s-->.*?<!--/n-->%s" % (re.escape(anchor), r"\." if sentence else ""), text, re.S) if anchor else None
+    if not m:
+        return None
+    at = m.end()
+    if not sentence:
+        at = text.find("\n\n", at)
+        if at < 0:
+            at = len(text.rstrip("\n"))
+    return text[:at] + new + text[at:]
+
+
+def shown(text, part):
+    """Whether README.md's TEXT shows PART at all: its picture, or one of its marked numbers."""
+    if part.startswith("controls "):
+        return "<!--n:%s-" % part.split()[1] in text
+    if part in ("vscode", "scb"):
+        return "<!--n:%s" % part in text
+    return "assets/%s-light.svg" % part in text or (part == "bench-tools" and "<!--n:tools-runs-->" in text)
+
+
+def login_words(text, page, seen):
+    """README.md's TEXT with the logins said, and what is refused: (text, refusals). PAGE: the login of the
+    main page's rounds ("key", "plan"; None: not in the results, its piece left as it is). The plan's: no
+    piece (today's words); a key's: LOGIN_KEY in the piece n:login, and a README.md with no place for it
+    is refused. SEEN: (part, login) of every other part made: one of the page's login has no piece; one of
+    another login that README.md shows says so in its own piece (OWN_WORDS, LOGIN_OWN), or is refused."""
+    refused = []
+    new = piece(text, "login", LOGIN_KEY if page == "key" else "" if page else None, "model-name", sentence=True)
+    if new is None:
+        refused.append(REFUSED + "login: the main page's rounds were logged in with an API key, and README.md has no place to say so: "
+                       "its sentence that ends \"with <!--n:model-name-->MODEL<!--/n-->.\" is not there")
+    text = text if new is None else new
+    for part, login in seen:
+        name, anchor = OWN_WORDS.get(part, (None, None))
+        if (login == "key") == (page == "key"):
+            text = piece(text, name, "") if name else text
+            continue
+        if not shown(text, part):
+            continue
+        new = piece(text, name, LOGIN_OWN[login], anchor) if name else None
+        if new is None:
+            refused.append("%s%s: its rounds were logged in with %s and the main page's with %s, and README.md has no words of this part's own to say so beside its dollars%s: keep this part's rounds on the page's login" % (
+                REFUSED, part, LOGIN_NAME[login], LOGIN_NAME["key" if page == "key" else "plan"], " (no <!--n:%s--> mark to put them after)" % anchor if name else ""))
+            continue
+        text = new
+    return text, refused
+
+
 # ---------------------------------------------------------------- the whole
 
-def build(results, root, key=False):
-    """(files, messages): files = path -> new text of every picture drawn and of README.md; messages = what was said of each picture.
-    KEY: --key was given, so an API key's rounds are drawn."""
+def build(results, root):
+    """(files, messages): files = path -> new text of every picture drawn and of README.md; messages = what was said of each picture."""
     rounds, notes = scan(results)
     msgs = list(notes)
-    # (the whole page's refusals, asked before anything is written, since main() rewrites nothing once one
-    # thing is refused: an API key's rounds that --key did not ask for, the main page's numbers being the
-    # plan's token's; and, where this root has a site, the site's own rule, so that README.md and the
+    # (the whole page's refusal, asked before anything is written, since main() rewrites nothing once one
+    # thing is refused: where this root has a site, the site's own rule, so that README.md and the
     # pictures are never new beside a site that then refuses)
-    unasked = keys_unasked(of_rounds(rounds), key)
-    if unasked:
-        msgs.append("%sthe results hold rounds %s" % (REFUSED, unasked))
     if os.path.exists(os.path.join(root, "site", "build.py")):
-        # (a key's rounds unasked are refused just above: here, whether the site's rounds are of both logins)
-        differ = site_differ(rounds, True)
+        differ = site_differ(rounds)
         if differ:
             msgs.append("%ssite: not built again: %s" % (REFUSED, differ))
     files, alts, used = dict(), dict(), dict()
+    seen = []
     whole = dict()
     for e in PICTURES:
         pal = (MAIN_LIGHT, MAIN_DARK) if e["draw"] in MAIN_STYLE else (LIGHT, DARK)
@@ -1146,6 +1218,7 @@ def build(results, root, key=False):
         if differ:
             msgs.append("%s%s: not drawn again: its rounds were %s" % (REFUSED, e["file"], differ))
             continue
+        seen.append((e["file"], login_of(of_rounds(mine))))
         e = dict(e, tasks=tasks)
         light, dark, alt = DRAW[e["draw"]](e, groups, pal)
         files[os.path.join(root, "assets", e["file"] + "-light.svg")] = light
@@ -1158,31 +1231,34 @@ def build(results, root, key=False):
         msgs.append("%s: drawn from %s%s%s" % (e["file"], "; ".join("%s (%d round%s, %d runs: %s; %s)" % (
             short_name(g.model), len(g.rounds), "" if len(g.rounds) == 1 else "s", g.runs(tasks, e["setups"]), ", ".join(r.name for r in g.rounds), g.made_say()) for g in groups),
             "; each job from its own folders: " + each_from(groups[0], tasks, e["setups"]) if e.get("each") else "", key_say(mine)))
-    ctl = control_numbers(rounds, msgs)
-    ctl.update(vscode_numbers(rounds, msgs))
-    ctl.update(scb_numbers(results, msgs, key))
+    # (the page's login: the headline's rounds', which are the rounds of the README's "Each job ran" sentence)
+    page = dict(seen).get("headline")
+    ctl = control_numbers(rounds, msgs, seen)
+    ctl.update(vscode_numbers(rounds, msgs, seen))
+    ctl.update(scb_numbers(results, msgs, seen))
     rp = os.path.join(root, "README.md")
     if os.path.exists(rp):
         text = slurp(rp)
         new, problems = readme_new(text, numbers(used, ctl), alts)
-        msgs.extend(problems)
+        new, refusals = login_words(new, page, [x for x in seen if x[0] != "headline"])
+        msgs.extend(problems + refusals)
         files[rp] = new
     return files, msgs
 
 
 def main(argv):
     check = "--check" in argv
-    key = "--key" in argv
     results = os.path.join(HERE, "results")
     if "--results" in argv:
         results = argv[argv.index("--results") + 1]
     root = ROOT
     if "--root" in argv:
         root = argv[argv.index("--root") + 1]
-    files, msgs = build(results, root, key)
-    # (a picture or a number whose rounds were made with two logins is refused, and so are an API key's
-    # rounds that --key did not ask for and a site that would refuse: then nothing at all is
-    # rewritten or called green, so no page is half of one state and half of another)
+    files, msgs = build(results, root)
+    # (a picture or a number whose rounds were made with two logins is refused, and so are a part of
+    # another login than the page that has no words of its own, a key's page with no place for its
+    # words and a site that would refuse: then nothing at all is rewritten or called green, so no page
+    # is half of one state and half of another)
     refused = [m for m in msgs if m.startswith(REFUSED)]
     differs = []
     for path, text in sorted(files.items()):
@@ -1195,11 +1271,11 @@ def main(argv):
     for m in msgs:
         print(m)
     if refused:
-        print("%d refused (an API key's rounds are never in one picture or number with the plan's, and are drawn only with --key): nothing is %s" % (len(refused), "checked" if check else "rewritten"))
+        print("%d refused (an API key's rounds are never in one picture or number with the plan's, and a part of another login than the page says so in its own words): nothing is %s" % (len(refused), "checked" if check else "rewritten"))
         return 1
     rel = lambda p: os.path.relpath(p, root).replace(os.sep, "/")
     site = os.path.join(root, "site", "build.py")
-    site_args = [sys.executable, site, "--results", results, "--root", root] + (["--key"] if key else [])
+    site_args = [sys.executable, site, "--results", results, "--root", root]
     if check:
         for p in differs:
             print("differs from the results: %s" % rel(p))

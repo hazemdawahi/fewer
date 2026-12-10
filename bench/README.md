@@ -119,10 +119,19 @@ different logins, and [pictures.py](pictures.py) and `site/build.py` refuse, cha
 when the rounds of one picture or number were made with both (keep one login's rounds in
 `bench/results`, and the other's in a folder of their own, `--results`). `pictures.py` asks the
 site's rule, which is over every round of Opus 5.5, before it writes anything, so README.md and
-the pictures are never new beside an old site. The main page's numbers are the plan's token's:
-both refuse an API key's rounds as well, unless `--key` asks for them (for a folder of their own,
-with `--results` and `--root`; `--check` is never green on a key's rounds without it). The report
-and `pictures.py` say so when the rounds are a key's.
+the pictures are never new beside an old site. Rounds that are all of one login are drawn with no
+flag, whichever login it is, and the main README says which. For the plan's token its words are
+what they were, with nothing added. For a key, `pictures.py` writes one marked piece
+(`<!--n:login-->`) after "in Claude Code V with MODEL.": "The runs were logged in with an API key,
+so the dollars are at the API's list prices." `--check` holds it, a README with no place for it
+is refused, and the website's source line says the same. A part made from folders of its own may
+be of another login than the main page only where its own words say so beside its dollars: the
+other tools' picture, the VS Code table and a control get such a piece of their own
+(`login-tools`, `login-vscode`, `login-a1`), written and held the same way. SlopCodeBench's
+numbers (its dollars are in the main table too), the helpers' picture, the models' picture and
+the Fable picture have no such words: `pictures.py` refuses each by name when its login is not
+the main page's, so keep those rounds on the page's login. The report and `pictures.py` say so
+when the rounds are a key's.
 
 Before the first paid run with a new login, the free check: `python3 bench/login_wiring.py` runs
 the benchmark workflow's own two steps (the run and the cut) with a made-up login, Claude Code
@@ -718,7 +727,7 @@ those folders by one command, which rewrites whatever differs:
 ```sh
 python3 bench/pictures.py          # rewrite the README's marked numbers and every picture
 python3 bench/pictures.py --check  # change nothing; exit 1 naming what differs
-python3 bench/pictures.py --results DIR --root DIR --key  # rounds made with an API key: refused without --key
+python3 bench/pictures.py --results DIR --root DIR  # other folders: rounds all of one login are drawn, and README.md says a key's
 ```
 
 It groups the runs by what each folder's setup.json says (model, Claude Code version), never by a

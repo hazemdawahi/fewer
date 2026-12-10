@@ -3,7 +3,7 @@
 
     python3 site/build.py            write site/data.json, the generated parts of site/index.html, and site/assets/
     python3 site/build.py --check    change nothing; exit 1 naming what is stale
-    (--results DIR, --root DIR, --key as bench/pictures.py has them; bench/pictures.py runs this after its own work)
+    (--results DIR, --root DIR as bench/pictures.py has them; bench/pictures.py runs this after its own work)
 
 Every number comes through bench/pictures.py's own functions (scan, Group) and bench.py's (median_of,
 summed, NAMES): nothing is counted again here. A kind of work with no committed row is "measured": false
@@ -104,12 +104,14 @@ def kind_row(g, kid, label, about, tasks, setup):
     return k
 
 
-def build_data(results, root, key=False):
+def build_data(results, root):
     rounds, notes = pictures.scan(results)
     g = pictures.Group(pictures.OPUS, rounds, [])
-    # (rounds made with an API key and rounds made on the plan are priced apart: never one page's numbers,
-    # and a key's only when --key asks, KEY: pictures.py's site_differ, which it asks too before it writes)
-    differ = pictures.site_differ(rounds, key)
+    # (rounds made with an API key and rounds made on the plan are priced apart: never one page's numbers:
+    # pictures.py's site_differ, which it asks too before it writes. Rounds all of one login are the
+    # page's whichever it is: a key's is named in source.login and said in the page's source line, the
+    # plan's adds nothing, so its data.json is the bytes it was)
+    differ = pictures.site_differ(rounds)
     if differ:
         raise SystemExit("site/build.py: %s%s" % (pictures.REFUSED, differ))
     headline, install, alts = readme_bits(pictures.slurp(os.path.join(root, "README.md")))
@@ -129,6 +131,8 @@ def build_data(results, root, key=False):
         kinds=[kind_row(g, *k) for k in KINDS], rows=rows,
         plans=[dict(id=i, label=l, usd=u) for i, l, u in PLANS], defaults=DEFAULTS,
         pictures=dict((k, v) for k, v in alts.items() if k in ("headline", "before-after")))
+    if any(r.login == "key" for r in g.rounds):
+        data["source"]["login"] = "key"
     return data
 
 
@@ -149,7 +153,8 @@ def parts(data, assets, root=ROOT):
     # (a <wbr> after each slash: on a narrow screen the command breaks only there, never inside a word; it adds
     # no text, so Copy copies the command whole)
     out["install"] = re.sub(r"/(?=[^/\s])", "/<wbr>", esc(data["install"]))
-    out["source"] = "Claude %s, Claude Code %s: %s runs on GitHub's clean %s machines." % (esc(s["model"]), s["claude_code"], s["runs"], systems)
+    out["source"] = "Claude %s, Claude Code %s: %s runs on GitHub's clean %s machines.%s" % (
+        esc(s["model"]), s["claude_code"], s["runs"], systems, " Logged in with an API key: the dollars are at the API's list prices." if s.get("login") == "key" else "")
     trs = []
     for r in data["rows"]:
         trs.append('<tr><td>%s%s</td><td class="n">%s</td><td class="n">%s</td></tr>' % (
@@ -187,7 +192,7 @@ def main(argv):
     results = argv[argv.index("--results") + 1] if "--results" in argv else os.path.join(ROOT, "bench", "results")
     root = argv[argv.index("--root") + 1] if "--root" in argv else ROOT
     site = os.path.join(root, "site")
-    data = build_data(results, root, "--key" in argv)
+    data = build_data(results, root)
     assets = [f for f in COPY if os.path.exists(os.path.join(root, "assets", f))]
     want = dict()
     want[os.path.join(site, "data.json")] = json.dumps(data, indent=1, sort_keys=True) + "\n"
