@@ -950,6 +950,15 @@ mod tests {
         // otherwise (one fix at a time, when asked, stays); a copy only of a program this chat wrote
         // (a data file's new version under a new name, when the job asks for it, stays)
         assert!(ONE_MESSAGE.contains(", unless the job asks otherwise:") && ONE_COPY.starts_with(" A program you wrote in this chat "));
+        // (the review of rel13-o: a copy the job asks for is made, as "unless asked" says
+        // elsewhere in the rules; Claude Code 2.1.332 runs read-only calls side by side (one batch
+        // of the calls in a row whose tool is concurrency-safe), so the sentence says only what
+        // holds of an Edit or a Write; the Write tool's folders are no word against a program's
+        // mkdir. The sizes the README gives: 282 and 170 characters, ~78 and ~47 tokens)
+        assert!(ONE_COPY.ends_with(" never a copy of it under a new name, unless the job asks for one or the old one is still running."));
+        assert!(ONE_MESSAGE.contains(": Claude Code starts the call after an Edit or a Write only when that one has ended (") && !ONE_MESSAGE.contains("calls in order"));
+        assert!(ONE_MESSAGE.ends_with("; the Write tool makes missing folders (no mkdir before a Write).") && !ONE_MESSAGE.contains("no mkdir first"));
+        assert_eq!((ONE_MESSAGE.len(), ONE_COPY.len()), (282, 170));
         let left = vec!["NotebookEdit".to_string()];
         let plain = lean_agent_text("fewer", &left, Window::Default);
         assert_eq!(main_agent_text("fewer", &left, Window::Default, none), plain);
@@ -1002,6 +1011,56 @@ mod tests {
             assert_eq!(files(), before);
         }
         fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn with_the_output_switches_off_the_rules_are_the_bytes_before_them() {
+        // the rules before one_message and one_copy (80694b8's core_rules), held here as a fixed
+        // text and not made by this version's code (the review of rel13-o: core_rules against
+        // rules_asking compares a function with itself). With the switches off the main chat's,
+        // the workflow agent's and a helper's rules are these bytes, whatever the path, and no
+        // agent's text has a word of the two sentences. A change of the rules on purpose changes
+        // this text with it
+        let before = |c: &str, who: &str| {
+            format!(
+                "{who} Check facts with commands; never guess. \
+Change only what was asked (fix code, not tests); look before you change; never delete data, force-push or reset unless asked; \
+never print secrets. Take the shortest path to a working result: the smallest complete change that does what was asked, \
+reusing what is there; no extras nobody asked for, no rewriting what works. Before you finish, make sure it works (run the tests \
+or try the examples given) and fix what fails. Every step re-reads everything, so: for a question, one Bash call that gets every fact at once (a command, \
+or a small python3 program printing only the facts), then answer. Read only the files a job needs, whole: `{c} read FILE...` (nothing \
+lost, a repeated block once; one file shows a folder's style), several in one call, also to go through them one at a time (read them \
+together, then answer about each); never cut its output with head or tail;{READ_ONE} never print long files; list a project's files with git \
+ls-files, a folder's with ls (not ls -l, find or ls -R: they list ignored caches too). A CSV, TSV or log question: `{c} table FILE` \
+first (sums and counts by category: usually the answer). One python3 program rather than a chain of shell commands, a heredoc \
+alone in its command and each command under 10,000 characters (Claude Code refuses the rest: write a long file in parts); in it \
+never write a {{ with a quote before its }} ({{'a': 1}}, f\"{{', '.join(x)}}\"): Claude Code asks about such a command (in -p refuses \
+it), heredocs included, so use dict(...) and set([...]), keep quotes out of an f-string's braces (sep = ', ' then f\"{{sep.join(x)}}\"); \
+and no $(...) in a command (asked about too). Tests: `{c} test [the runner's own test names]` (it finds the project's runner; \
+each failure with the code it points at; Bash and PowerShell alike). Builds and lints: the command itself, ending in ` 2>&1 || true` \
+in Bash (a long output comes back short, all of it saved; PowerShell: the command alone); a commit's changes: `{c} changes [REV]`. \
+Change files only with Edit and Write, never with python3 or the shell, so the user's rewind and permission rules cover every change; \
+many changes to one file: all its Edits in one message, or one Write of the whole file when most of it changes, and the command that \
+checks them last in that same message. New code: Write each file once, the command that tests it in the same message. A change: Edit with an exact piece of text you have seen, never a \
+whole file again, no Read first (only if Edit says to, Read just the lines you change, with offset and limit). A fix: the failing \
+test and the code it uses in one step, the Edit and `{c} test` again in one step, then answer. Answer briefly: exact names, \
+numbers, paths, errors."
+            )
+        };
+        let words = ["several files likewise", "only when that one has ended", "mkdir", "under a new name", "still running"];
+        for c in ["fewer", "'/opt/my tools/fewer'"] {
+            for who in [MAIN_WHO, WORKER_WHO] {
+                assert_eq!(core_rules(c, who), before(c, who), "{c}");
+                assert_eq!(rules_asking(c, who, Asks::default()), before(c, who), "{c}");
+            }
+            let mut texts = vec![(worker_agent_text(c, true, None, None), WORKER_WHO), (worker_agent_text(c, false, Some("haiku"), Some(100_000)), WORKER_WHO)];
+            for window in [Window::Default, Window::Own(FLOW_WINDOW)] {
+                texts.extend([(lean_agent_text(c, &[], window), MAIN_WHO), (lean_agent_text(c, &["NotebookEdit".to_string()], window), MAIN_WHO), (workflow_agent_text(c, window), MAIN_WHO)]);
+            }
+            for (text, who) in texts {
+                assert!(text.contains(&before(c, who)) && words.iter().all(|w| !text.contains(w)), "{c}: {text}");
+            }
+        }
     }
 
     #[test]
@@ -2282,17 +2341,21 @@ pub const ONE_MESSAGE_SWITCH: &str = "one_message";
 pub const ONE_COPY_SWITCH: &str = "one_copy";
 /// one_message's sentence, after the one-file rule: changes to several files likewise (SkillsBench:
 /// pptx's slides, nine one-Edit requests; a mkdir before the Write in every azure and fjsp trial),
-/// unless the job asks otherwise (bench.py's L2 asks for one fix at a time), with the reason the
-/// rules never gave: Claude Code 2.1.332 runs a message's calls in order, each after the one
-/// before ends, and a failed call does not stop the next one; its Write makes missing folders.
-/// 257 characters, ~71 tokens a request (characters / 3.6).
-const ONE_MESSAGE: &str = " Changes to several files likewise, unless the job asks otherwise: Claude Code runs a message's calls in order, each after the one before ends (if an Edit fails, the command after it still runs, on the old file); Write makes missing folders, no mkdir first.";
+/// unless the job asks otherwise (bench.py's L2 asks for one fix at a time), with what the rules
+/// never said: Claude Code 2.1.332 starts the call after an Edit or a Write only when that one has
+/// ended, and a failed call does not stop the next one. (Read-only calls in a row, a Read, a Grep
+/// or a command it knows reads only, go in one batch and run side by side: its tool-call batching
+/// by isConcurrencySafe; the sentence says nothing of them.) The Write tool makes missing folders:
+/// no mkdir before a Write, and only there (a program run with Bash still needs its folder made).
+/// 282 characters, ~78 tokens a request (characters / 3.6).
+const ONE_MESSAGE: &str = " Changes to several files likewise, unless the job asks otherwise: Claude Code starts the call after an Edit or a Write only when that one has ended (if an Edit fails, the command after it still runs, on the old file); the Write tool makes missing folders (no mkdir before a Write).";
 /// one_copy's sentence: a program the chat wrote is changed, not copied under a new name
-/// (SkillsBench: `calib2.py`, 98% the same as `calib.py`; `solve2.py`, 68%). Only a program
-/// written in this chat: a data file's new version under a new name is what lab, paper and pptx
-/// ask for, and an input changed in place loses data. The bracket: bash reads a running script
-/// as it goes. 147 characters, ~41 tokens a request.
-const ONE_COPY: &str = " A program you wrote in this chat that needs changing: change that file, never a copy of it under a new name (unless the old one is still running).";
+/// (SkillsBench: `calib2.py`, 98% the same as `calib.py`; `solve2.py`, 68%), unless the job asks
+/// for a copy (a second version to compare, a backup), as "unless asked" says elsewhere in the
+/// rules. Only a program written in this chat: a data file's new version under a new name is what
+/// lab, paper and pptx ask for, and an input changed in place loses data. The other way out: bash
+/// reads a running script as it goes. 170 characters, ~47 tokens a request.
+const ONE_COPY: &str = " A program you wrote in this chat that needs changing: change that file, never a copy of it under a new name, unless the job asks for one or the old one is still running.";
 
 /// What the output switches say (ONE_MESSAGE_SWITCH and ONE_COPY_SWITCH): each on only with
 /// `on` (any case, a `# note` after it allowed); no line, `off` or any other word: off.

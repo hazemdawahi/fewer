@@ -3185,9 +3185,21 @@ fn write_agents_for(s: &Setup, md: bool, left: &[String]) -> Result<(), String> 
 /// the worker's model as the store's config names it (model_in_config) and the tools left out
 /// (`left`).
 fn agents_for(s: &Setup, md: bool, left: &[String]) -> bool {
+    agents_asking(s, md, left, asks_in_config(s))
+}
+
+/// agents_for with the output switches as `asks` says (savers::Asks), not as the config does.
+fn agents_asking(s: &Setup, md: bool, left: &[String], asks: savers::Asks) -> bool {
     let (Ok(settings), Ok(me)) = (savers::settings_file(&s.places), &s.me) else { return false };
-    let (model, window, asks) = (model_in_config(s), window_in_config(s), asks_in_config(s));
+    let (model, window) = (model_in_config(s), window_in_config(s));
     me.to_str().is_some_and(|me| savers::agents_there_asking(settings.parent().unwrap_or(Path::new("")), &agents_word(me), md, model.as_deref(), window, left, asks))
+}
+
+/// agents_for as `fewer tools` asks it: the files as they are with the output switches as they
+/// were when they were written, whichever way that was, so that it tells of its own decision
+/// alone (a switch's line changed since counts from the next `fewer on`, as the README says).
+fn agents_for_tools(s: &Setup, md: bool, left: &[String]) -> bool {
+    [false, true].into_iter().flat_map(|one_message| [false, true].map(|one_copy| savers::Asks { one_message, one_copy })).any(|asks| agents_asking(s, md, left, asks))
 }
 
 /// What the store's config says of the output switches (savers::ONE_MESSAGE_SWITCH and
@@ -3361,7 +3373,7 @@ fn tools_step(s: &Setup, all: Option<bool>, t: &mut Talk) -> io::Result<i32> {
     }
     if all.is_none() && !fewer_on {
         writeln!(t.out, "Fewer is off: this applies once it is on (fewer on).")?;
-    } else if all.is_none() && !agents_for(s, savers::claude_md_on(&config::text(home)), &left) {
+    } else if all.is_none() && !agents_for_tools(s, savers::claude_md_on(&config::text(home)), &left) {
         writeln!(t.out, "Fewer's agents' files were written before this was decided: fewer on writes them again.")?;
     }
     Ok(0)
@@ -5791,6 +5803,11 @@ mod tests {
         }
         // on: `fewer on` writes the main chat's file with the sentence, and nothing else
         config::set(&home, savers::ONE_MESSAGE_SWITCH, "on").unwrap();
+        // (before it, `fewer tools` with no word tells of the tools alone: the files are as its
+        // decision wants them, whatever the switches' lines say; the review of rel13-o)
+        const TOOLS_SAID: Flow = |s, _, t| tools_step(s, None, t);
+        let (code, out, _) = talk(TOOLS_SAID, &s, Opts::default(), false, "");
+        assert!(code == 0 && !out.contains("written before this was decided"), "{out}");
         assert_eq!(talk(ON, &s, Opts::default(), false, "").1, done);
         let with = main();
         assert_eq!(with.matches(sentence).count(), 1, "{with}");
@@ -5800,7 +5817,7 @@ mod tests {
         config::set(&home, savers::ONE_COPY_SWITCH, "on   # being measured").unwrap();
         assert_eq!(talk(ON, &s, Opts::default(), false, "").1, done);
         let both = main();
-        assert!(both.len() > with.len() && both.contains(sentence) && both.contains(" never a copy of it under a new name (unless the old one is still running)."), "{both}");
+        assert!(both.len() > with.len() && both.contains(sentence) && both.contains(" never a copy of it under a new name, unless the job asks for one or the old one is still running."), "{both}");
         assert_eq!(others(), rest);
         for k in [savers::ONE_MESSAGE_SWITCH, savers::ONE_COPY_SWITCH] {
             assert_eq!(config::remove_lines(&home, k, &|_| true).unwrap(), 1);
