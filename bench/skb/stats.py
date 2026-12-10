@@ -7,8 +7,11 @@ either side is left out of both, named with the reason. Per measure the median o
 median change per task in percent, and a two-sided Wilcoxon signed-rank test on the differences
 (exact up to 25 nonzero differences without ties, else the normal approximation with the tie
 correction); the score: better, worse and tied, with a two-sided exact sign test. The totals only
-on a second line (one runaway trial can flip a total). The report is Markdown, on the standard
-output. Python 3.9 and the standard library only."""
+on a second line (one runaway trial can flip a total). Its first line says whether the trials had
+the tasks' skills (a record without `skills`, from before they were given, had none); records that
+mix trials with and without them are refused. A line a side counts the calls of the Skill tool and
+of `fewer skill`. The report is Markdown, on the standard output. Python 3.9 and the standard
+library only."""
 
 import csv
 import json
@@ -28,6 +31,7 @@ MEASURES = (
     ("seconds", "Agent time (s)"),
 )
 SIDES = ("plain", "fewer")
+SIDE_NAMES = dict(plain="plain", fewer="Fewer")
 
 
 def value(rec, key):
@@ -153,13 +157,47 @@ def oracle(recs):
     return lines
 
 
+def skills_of(recs):
+    """Whether the two sides' trials had the tasks' skills: "on" or "off" (a record without
+    `skills`, from before they were given, had none). Records that mix the two are refused."""
+    kinds = sorted(set(r.get("skills") or "off" for r in recs if r.get("side") in SIDES))
+    if len(kinds) > 1:
+        raise ValueError("these records mix trials with the tasks' skills and trials without them (skills %s): compare one kind at a time" % " and ".join(kinds))
+    return kinds[0] if kinds else "off"
+
+
+# Fewer's own listing of skills by name only, not measured with the tasks' skills: `fewer install`
+# lists by name only (skillOverrides) the skills already in Claude Code's folder, and in a trial it
+# runs before Harbor copies the task's skills in (skills-check.sh fails a trial where one is named)
+NAME_ONLY = ("Not measured: Fewer's listing of skills by name only. `fewer install` lists by name only the skills already in Claude Code's folder; "
+             "in these trials it ran before Harbor copied the task's skills in, so both sides got them listed with their descriptions. "
+             "A person who installs Fewer with such skills already there gets them listed by name only: these results do not show that setup.")
+
+
+def skill_lines(kept):
+    """A line a side: the calls of the Skill tool and of `fewer skill` (Bash calls that start with
+    it) in the clean pairs' trials."""
+    lines = []
+    for i, s in enumerate(SIDES):
+        rs = [pair[2 + i] for pair in kept]
+        counted = [r for r in rs if isinstance(r.get("skill_calls"), int) and isinstance(r.get("fewer_skill_calls"), int)]
+        if not counted:
+            lines.append("Skills used, %s: not counted in these records." % SIDE_NAMES[s])
+            continue
+        used = sum(1 for r in counted if r["skill_calls"] + r["fewer_skill_calls"] > 0)
+        lines.append("Skills used, %s: the Skill tool %d times, `fewer skill` %d times, in %d of the %d clean pairs' trials counted (a skill used in %d)." % (
+            SIDE_NAMES[s], sum(r["skill_calls"] for r in counted), sum(r["fewer_skill_calls"] for r in counted), len(counted), len(rs), used))
+    return lines
+
+
 def report(recs):
     if any(r.get("side") == "oracle" for r in recs) and not any(r.get("side") in SIDES for r in recs):
         return "\n".join(["# SkillsBench, the JetBrains-style test: the oracle step"] + oracle(recs)) + "\n"
+    skills = skills_of(recs)
     kept, dropped = pairs(recs)
     first = next((r for r in recs if r.get("side") in SIDES), dict())
     lines = [
-        "# SkillsBench, the JetBrains-style test: Fewer against plain Claude Code",
+        "# SkillsBench, the JetBrains-style test: Fewer against plain Claude Code, %s the tasks' skills" % ("with" if skills == "on" else "without"),
         "",
         "Model %s, effort %s, Claude Code %s; %d clean pairs, %d left out." % (first.get("model", "-"), first.get("effort", "-"), first.get("claude_code", "-"), len(kept), len(dropped)),
         "",
@@ -192,6 +230,10 @@ def report(recs):
     better = sum(1 for a, b in scored if b > a)
     worse = sum(1 for a, b in scored if b < a)
     lines += ["", "Quality (the task's own score, 0 to 1): with Fewer %d better, %d worse, %d tied (sign test p = %s)." % (better, worse, len(scored) - better - worse, p_text(sign_test(better, worse)))]
+    lines += [""] + skill_lines(kept)
+    if skills == "on":
+        # (said beside the result: what the Fewer side's setup leaves out)
+        lines += ["", NAME_ONLY]
     paid = [(value(a, "dollars"), value(b, "dollars")) for _, _, a, b in kept]
     paid = [(a, b) for a, b in paid if a is not None and b is not None]
     tp, tf = sum(a for a, _ in paid), sum(b for _, b in paid)
@@ -226,7 +268,11 @@ def main(argv):
     if not argv:
         sys.exit("usage: python3 stats.py [--csv FILE] RECORDS...")
     recs = load(argv)
-    sys.stdout.write(report(recs))
+    try:
+        text = report(recs)
+    except ValueError as e:
+        sys.exit("stats.py: %s" % e)
+    sys.stdout.write(text)
     if csv_path:
         write_csv(csv_path, recs)
 
