@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/cartoon.gif" alt="A cartoon: chat papers pile up on Claude Code, a small terminal, while a goldfish circles its bowl, lost; the elephant, Fewer, vacuums the papers up, and when the terminal asks for one page, hands back exactly that page." width="720">
+  <img src="assets/cartoon.gif" alt="A cartoon: chat papers pile up on Claude Code, a small terminal whose glass head holds a goldfish for a brain; the goldfish goes dizzy and asks: wait, what were we doing? The elephant, Fewer, vacuums the papers up, and when the terminal asks for one page, sneezes back exactly that page; the goldfish is happy. Fewer tokens. Nothing forgotten." width="720">
 </p>
 
 ## Install
@@ -57,14 +57,33 @@ chats when one grows long; `--no-plugin` skips it).
 ## Benchmark
 
 <p align="center">
+  <img src="assets/race.gif" alt="The same job in two terminals, replayed from two measured benchmark runs. Above the left pane, Claude Code alone, drawn as a little terminal whose glass head holds a goldfish for a brain, beside its Claude Code name tag; above the right pane, the elephant, Fewer. Claude Code alone is still counting tokens long after Claude Code with Fewer has finished, and both give the same answer." width="800">
+</p>
+
+<p align="center">A long chat is where Fewer saves the most. One real job, a long review, run both ways. Same answer.</p>
+
+| Job | Fewer tokens | In dollars |
+|---|---|---|
+| <!--n:tasks-count-->9<!--/n--> everyday jobs | <!--n:rounds-tokens-->89–94%<!--/n--> | <!--n:dollars-less-->83–91%<!--/n--> less |
+| Short job: failing tests | <!--n:t1-tokens-->62–66%<!--/n--> | |
+| Short job: fix a bug | <!--n:t6-tokens-->39–70%<!--/n--> | |
+| Pure coding: SlopCodeBench | <!--n:scb-5-tokens-->36% and 65%<!--/n--> | <!--n:scb-5-dollars-->3% more and 28% less<!--/n--> |
+
+Short jobs save the least. SlopCodeBench is not our test.
+In VS Code, `fewer web` cannot run, so web jobs save less (numbers under More).
+
+Each job ran <!--n:runs-each-->12<!--/n--> times with and without Fewer, on GitHub's clean Linux and Windows machines, in Claude Code <!--n:claude-code-version-->2.1.332<!--/n--> with <!--n:model-name-->Opus 5.5<!--/n-->. We checked each answer. <!--n:main-right-->Every answer was right both ways<!--/n-->.
+
+**Check it:** [round 1](https://github.com/hazemdawahi/fewer/actions/runs/48390968201) · [round 2](https://github.com/hazemdawahi/fewer/actions/runs/48390974180) · [raw results](bench/results) · [rerun it yourself](bench/README.md)
+
+<details>
+<summary>More: one job before and after, every Claude model, the VS Code way</summary>
+
+<p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/headline-dark.svg">
     <img src="assets/headline-light.svg" alt="Fewer in numbers: up to 97% fewer tokens on a long review; on the 9 everyday jobs together, each round, 89–94% fewer tokens, 83–91% less in dollars, 64–69% less time; 216 of 216 answers right. Claude Opus 5.5, Claude Code 2.1.332, measured on GitHub's machines: 216 real runs." width="880">
   </picture>
-</p>
-
-<p align="center">
-  <img src="assets/race.gif" alt="The same job in two terminals, replayed from two measured benchmark runs: Claude Code alone is still counting tokens long after Claude Code with Fewer has finished, and both give the same answer." width="800">
 </p>
 
 <p align="center">
@@ -74,22 +93,9 @@ chats when one grows long; `--no-plugin` skips it).
   </picture>
 </p>
 
-All <!--n:tasks-count-->9<!--/n--> tasks ran <!--n:runs-each-->12<!--/n--> times each with and without Fewer, on GitHub's clean Linux and Windows machines
-(Claude Code <!--n:claude-code-version-->2.1.332<!--/n-->, <!--n:model-name-->Opus 5.5<!--/n-->). <!--n:main-right-->Every answer was right both ways<!--/n-->. Each round, on each system: <!--n:rounds-tokens-->89–94%<!--/n--> fewer
-tokens, and <!--n:dollars-less-->83–91%<!--/n--> less in dollars. Fewer with its plugin, installed as you install it, used the
-same tokens within <!--n:plugin-within-->1%<!--/n-->, with <!--n:plugin-right-->every answer right<!--/n-->.
+Fewer with its plugin, installed as you install it, used the same tokens within <!--n:plugin-within-->1%<!--/n-->, with <!--n:plugin-right-->every answer right<!--/n-->.
 
-Short coding tasks save the least of the 9, and they are shown too: fixing a bug and running its
-test, <!--n:t6-tokens-->39–70%<!--/n--> fewer tokens; finding why the tests fail, <!--n:t1-tokens-->62–66%<!--/n-->.
-
-The web tasks' saving holds where your settings already let Claude Code's WebFetch read the site
-without asking: Fewer reads a page itself only then. The rounds shown ran before Fewer held its own
-web reading to those rules; its new rounds give both sides WebFetch and WebSearch for every site
-(Claude Code alone by `--allowedTools`, Fewer by the same rules in its settings). With no such rule
-(Claude Code's default; a "Yes" given once saves none), Claude uses Claude Code's own WebFetch and
-the web saving is about what the VS Code rows below show (not measured in a terminal).
-
-**Check it:** [round 1](https://github.com/hazemdawahi/fewer/actions/runs/48390968201) · [round 2](https://github.com/hazemdawahi/fewer/actions/runs/48390974180) · [raw results](bench/results) · [rerun it yourself](bench/README.md)
+**Web jobs.** The saving holds where your settings already let Claude Code's WebFetch read the site without asking: Fewer reads a page itself only then. The rounds shown ran before Fewer held its own web reading to those rules; its new rounds give both sides WebFetch and WebSearch for every site (Claude Code alone by `--allowedTools`, Fewer by the same rules in its settings). With no such rule (Claude Code's default; a "Yes" given once saves none), Claude uses Claude Code's own WebFetch and the web saving is about what the VS Code rows below show (not measured in a terminal).
 
 <p align="center">
   <picture>
@@ -97,6 +103,8 @@ the web saving is about what the VS Code rows below show (not measured in a term
     <img src="assets/before-after-light.svg" alt="One job, before and after: review 20 files one by one (a long chat). Claude Code alone: 1,116,089 tokens, $1.97, 24.1 s, 39 tool calls; With Fewer: 15,948 tokens, $0.011, 5.0 s, 0 tool calls. Same answer under both." width="880">
   </picture>
 </p>
+
+This is the same job as the two terminals at the top, in another real run with the same tokens. The dollars differ because one of the two runs found its start in the cache.
 
 <p align="center">
   <picture>
@@ -111,9 +119,7 @@ is left out). In dollars: <!--n:models-dollars-->82–96%<!--/n--> less. Haiku w
 
 **Check it:** Sonnet 5.5 [round 1](https://github.com/hazemdawahi/fewer/actions/runs/48381857745) · [round 2](https://github.com/hazemdawahi/fewer/actions/runs/48381883257) · Haiku 5.5 [round 1](https://github.com/hazemdawahi/fewer/actions/runs/48381865120) · [round 2](https://github.com/hazemdawahi/fewer/actions/runs/48381889490) · Fable 5.2 [round 1](https://github.com/hazemdawahi/fewer/actions/runs/48381871064)
 
-**Started the way the VS Code extension starts Claude Code.** Most people run Claude Code in VS Code.
-There `fewer web` cannot run, so the web jobs save less; a long chat with work in the background saves
-the most tokens, but little in dollars.
+**Started the way the VS Code extension starts Claude Code.** Most people run Claude Code in VS Code. There, a long chat with work in the background saves the most tokens, but little in dollars.
 
 <!--n:vscode-->
 
@@ -126,7 +132,23 @@ the most tokens, but little in dollars.
 
 <!--/n-->
 
+</details>
+
 ## How it works
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/how-it-works-dark.svg">
+    <img src="assets/how-it-works-light.svg" alt="Without Fewer, Claude Code (a little terminal with a goldfish for a brain) is buried in chat papers, because every reply it rereads the whole chat. With Fewer, the elephant hands Claude Code a short version instead, and the full text stays on your computer, word for word." width="880">
+  </picture>
+</p>
+
+- Fewer also reads ahead what your message names.
+- Claude Code finds the full text when it needs it.
+- A fresh chat picks up where you left off.
+
+<details>
+<summary>The cartoon: the goldfish and the elephant</summary>
 
 <p align="center">
   <picture>
@@ -137,17 +159,7 @@ the most tokens, but little in dollars.
 
 <p align="center">The goldfish: a chat that reads everything again at every reply. The elephant: Fewer, which keeps it all and hands back the exact page.</p>
 
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/how-it-works-dark.svg">
-    <img src="assets/how-it-works-light.svg" alt="Each time Claude replies, it reads your whole chat again. Fewer plugs into Claude Code: it reads ahead what you ask, makes long outputs short, and saves everything word for word in its memory, where Claude finds old details. After /clear, the new chat picks up where you left off." width="880">
-  </picture>
-</p>
-
-1. Every reply, Claude Code reads your whole chat again, so a long chat costs the most.
-2. Fewer gives Claude short versions of long output, and reads ahead what your message names.
-3. The full text stays on your computer, word for word: Claude finds it when it needs it, and a
-   fresh chat picks up where you left off.
+</details>
 
 ## Use
 
@@ -205,6 +217,8 @@ Each one is a line you add to Fewer's config, `~/.fewer/config`.
 | `ahead_fit_whole = off` | When the files your message names do not all fit in what is read ahead for its first reply, a file shown by its first lines and definitions no longer goes in whole where the room left holds it (the smallest first, within the same limit) | On |
 | `handoff_at = off` | A long helper hands its job to a fresh one at 60K tokens, or 40K past its own start where that is more. `off` stops that; a number (30000 or more) sets the point for every helper | On, at that point |
 | `helper_window = 200000` | A workflow's agents get a type of Fewer's own, `fewer-flow`, with Claude Code's own compaction at that many tokens (100000 or more), from your next `fewer on`. Helpers started with the Agent tool keep Fewer's handoff and no compaction point. Not yet measured with a real model, so not a default | Off |
+| `one_message = on` | Off unless set; being measured. The main chat's rules already ask for a change's Edits to one file in one message, with the command that checks them last; this asks the same of changes to several files, unless the job asks otherwise (one fix at a time, when asked, stays), and tells Claude how Claude Code runs such a message: the call after an Edit or a Write starts only when that one has ended, and if an Edit fails the command after it still runs, on the old file; and that the Write tool makes missing folders (no mkdir before a Write). One sentence, about 78 tokens a request, from your next `fewer on`; a helper's and a workflow agent's rules never change | Off |
+| `one_copy = on` | Off unless set; being measured. The main chat's rules ask Claude to change a program it wrote in that chat in its own file, never as a copy under a new name, unless the job asks for one or the old one is still running. A data file's new version under a new name, when the job asks for one, is untouched by it. One sentence, about 47 tokens a request, from your next `fewer on`; a helper's and a workflow agent's rules never change | Off |
 | `main_memory = on` | Deep mode (Fewer's plugin): in one long turn, the main chat's old tool outputs are left out of what Claude reads, as a helper's are, once its chat reads 40,000 tokens; `main_memory_at = N` sets that point (20000 to 900000; any other value: 40,000, with one note in the plugin's log). Only where Claude Code sends the whole chat (`fewer threads off`), and only where Claude Code sends the context-management beta: where it sends none (you or your company turned its experimental betas off, CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS=1), nothing is left out, and the plugin's log says so once, unless you add `main_memory_beta = on` (next row); if the API refuses the edit once, none in the main chat for the rest of the session (the helpers' memory goes on) | Off |
 | `main_memory_beta = on` | With deep mode on, where Claude Code sends no context-management beta (its experimental betas turned off, by you or your company), the plugin sends that one beta itself, with the main chat's requests that leave out old tool outputs: on Anthropic's own API (api.anthropic.com) alone (also behind a forward proxy, HTTPS_PROXY; Bedrock, Vertex, a gateway or a proxy set as ANTHROPIC_BASE_URL get none). Where Claude Code sends the beta itself, it changes nothing; a helper's requests never get it. `main_memory_beta = off`, or no line, turns it off | Off |
 | `main_thinking = N` | New, off unless set, and not proven yet: with deep mode on, each request that leaves out the main chat's old tool outputs also asks the API to leave out its old thinking: the thinking of the steps whose tool outputs are left out, the N newest thinking turns kept at least (a whole number from 1), so the cache holds between batches. Whether the API takes that in the middle of one long turn, and whether Claude's later work stays right without its earlier thinking, is not measured yet. If the API refuses it once, the thinking stays for the rest of the session (old tool outputs are still left out); no line, or any other value, turns it off | Off |

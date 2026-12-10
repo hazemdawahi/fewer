@@ -4,10 +4,18 @@ The task's score; the dollars from Claude Code's own total (the last `result` ev
 transcript, agent/claude-code.txt: it counts helpers); the tokens by kind counted here from every
 .jsonl under the Claude Code folder's projects/ (helpers' too) and the transcript, each message
 once (by its id), beside Harbor's own count (which gives nothing when a trial leaves two project
-folders); the turns, the seconds; whether Fewer was installed; the task's skills (`skills`, on or
+folders); the requests (one model call each: the messages of those files, each once by its id,
+helpers' too: what the bill follows), the turns (Claude Code's num_turns, added up over every
+`result` event: a session that ends, is taken up again and ends again, as after a command that went
+to the background, gives one each) and how many times the session ended (`results`); the share of
+the first request read from the cache (`start_cached`: 0, its start written cold), the cache-write
+tokens with the one-hour life (`cache_write_1h`: a plan's login gives it to the main chat, a paid
+key never); the seconds; whether Fewer was installed; the task's skills (`skills`, on or
 off, as run.sh gives it: the names Harbor was given, how many of them the main chat's first skill
 list names, the calls of the Skill tool and of `fewer skill`, the Fewer side's skills check); and
-whether the trial ran clean, and if not, why (`why`). Python 3.9 and the standard library only."""
+whether the trial ran clean, and if not, why (`why`). A warm-up's record (run=warmup, run.sh)
+keeps the values given and the numbers only, nothing the container wrote: it is uploaded with no
+clean step. Python 3.9 and the standard library only."""
 
 import datetime
 import json
@@ -88,7 +96,16 @@ def usage_of(event):
 def count(agent):
     """Tokens by kind over the transcript and every .jsonl under sessions/projects, each message
     once (its last usage); the helpers' files; the project folders (Harbor's own count gives
-    nothing when there are two)."""
+    nothing when there are two). And from the same reading: the requests (each message once), the
+    first request's usage (the first message read: the transcript's first, else the chats'), the
+    cache-write tokens with the one-hour life (None when no usage says)."""
+    tokens, helpers, projects, _, _, _ = read_usage(agent)
+    return tokens, helpers, projects
+
+
+def read_usage(agent):
+    """count()'s tokens, helpers and project folders; the requests; the first request's usage;
+    the one-hour cache-write tokens."""
     files, helpers, projects = [os.path.join(agent, "claude-code.txt")], 0, set()
     root = os.path.join(agent, "sessions", "projects")
     for folder, _, names in os.walk(root):
@@ -99,33 +116,60 @@ def count(agent):
                     helpers += 1
                 else:
                     projects.add(os.path.relpath(folder, root).split(os.sep)[0])
-    seen, unnamed = dict(), []
+    seen, unnamed, first = dict(), [], None
     for path in files:
         for e in events(path):
             mid, usage = usage_of(e)
             if usage is None:
                 continue
+            if first is None:
+                first = (mid, usage)
             if mid:
                 seen[mid] = usage
             else:
                 unnamed.append(usage)
     tokens = dict((k, 0) for k in KINDS)
+    hour = None
     for usage in list(seen.values()) + unnamed:
         for k in KINDS:
             v = usage.get(USAGE[k])
             tokens[k] += v if isinstance(v, int) else 0
-    return tokens, helpers, len(projects)
+        made = usage.get("cache_creation")
+        if isinstance(made, dict):
+            v = made.get("ephemeral_1h_input_tokens")
+            hour = (hour or 0) + (v if isinstance(v, int) else 0)
+    # (the first message's last usage, as for its tokens)
+    start = (seen.get(first[0]) if first[0] else first[1]) if first else None
+    return tokens, helpers, len(projects), len(seen) + len(unnamed), start, hour
+
+
+def start_of(usage):
+    """The first request's tokens read from the cache, and their share of its input (rounded to 3
+    places; None without a usage)."""
+    if not usage:
+        return None, None
+    got = [usage.get(USAGE[k]) for k in ("input", "cache_write", "cache_read")]
+    got = [v if isinstance(v, int) else 0 for v in got]
+    return got[2], (round(got[2] / sum(got), 3) if sum(got) else None)
+
+
+def numbers_only(rec, given):
+    """A warm-up's record: the values given and the numbers (the tokens too), nothing the
+    container wrote."""
+    plain = lambda v: v is None or isinstance(v, (bool, int, float))  # noqa: E731
+    return dict((k, v) for k, v in rec.items() if k in given or plain(v) or (k == "tokens" and all(plain(x) for x in v.values())))
 
 
 def transcript(agent):
-    """Claude Code's version (its first `system` event), its last `result` event."""
-    version, last = None, None
+    """Claude Code's version (its first `system` event), its last `result` event, and every
+    `result` event (one each time the session ended)."""
+    version, results = None, []
     for e in events(os.path.join(agent, "claude-code.txt")):
         if e.get("type") == "system" and version is None and e.get("claude_code_version"):
             version = e["claude_code_version"]
         if e.get("type") == "result":
-            last = e
-    return version, last
+            results.append(e)
+    return version, (results[-1] if results else None), results
 
 
 def skills_given(folder):
@@ -201,8 +245,10 @@ def record(jobs, given):
     timeout = bool(exc) and "Timeout" in str(exc.get("exception_type"))
     scored_end = bool(exc) and exc.get("exception_type") in SCORED_ENDS
     ended = "%s %s (%s)" % (failed.replace("_", " "), "timed out" if timeout else "failed", exc.get("exception_type")) if exc else None
-    version, last = transcript(agent)
-    tokens, helpers, projects = count(agent)
+    version, last, results = transcript(agent)
+    tokens, helpers, projects, requests, start, hour = read_usage(agent)
+    start_read, start_cached = start_of(start)
+    turns = [e.get("num_turns") for e in results if isinstance(e.get("num_turns"), int) and not isinstance(e.get("num_turns"), bool)]
     ar = r.get("agent_result") or dict()
     harbor = dict(n_input=ar.get("n_input_tokens"), n_cache=ar.get("n_cache_tokens"), n_output=ar.get("n_output_tokens"), dollars=ar.get("cost_usd"), cost_source=(ar.get("metadata") or dict()).get("cost_source"))
     own_input = tokens["input"] + tokens["cache_read"] + tokens["cache_write"]
@@ -225,7 +271,12 @@ def record(jobs, given):
         exception=exc.get("exception_type"),
         ended=ended,
         dollars=last.get("total_cost_usd") if last else None,
-        turns=last.get("num_turns") if last else None,
+        turns=sum(turns) if turns else None,
+        results=len(results),
+        requests=requests,
+        start_cached=start_cached,
+        start_read=start_read,
+        cache_write_1h=hour,
         claude_code_seen=version,
         tokens=tokens,
         harbor=harbor,
@@ -274,7 +325,10 @@ def main(argv):
     if len(argv) < 1 or any("=" not in a for a in argv[1:]):
         sys.exit("usage: python3 collect.py JOBS KEY=VALUE...")
     given = dict(a.split("=", 1) for a in argv[1:])
-    print(json.dumps(record(argv[0], given), sort_keys=True))
+    rec = record(argv[0], given)
+    if given.get("run") == "warmup":
+        rec = numbers_only(rec, given)
+    print(json.dumps(rec, sort_keys=True))
 
 
 if __name__ == "__main__":

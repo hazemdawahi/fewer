@@ -9,6 +9,7 @@ from its first finding (only for a job in RULES; another job's answer from its s
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -17,8 +18,10 @@ import unittest
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import race  # noqa: E402
+import render  # noqa: E402
 
 SCRIPT = os.path.join(HERE, "race.py")
+RENDER = os.path.join(render.ROOT, "bench/race/render.py")
 ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 
 
@@ -230,6 +233,115 @@ class RaceTest(unittest.TestCase):
             self.skipTest("no " + race.DEFAULT)
         p = subprocess.run([sys.executable, SCRIPT, "--fast", "--size", "80x22"], capture_output=True, text=True, encoding="utf-8")
         self.assertEqual(p.returncode, 0, p.stderr)
+
+
+def raw(ffmpeg, path, vf, w, h):
+    """The frames of PATH after the filters VF, each W x H pixels of RGB."""
+    b = subprocess.run([ffmpeg, "-v", "error", "-i", path, "-vf", vf + ",format=rgb24", "-f", "rawvideo", "-"], capture_output=True, check=True).stdout
+    n = w * h * 3
+    return [b[i:i + n] for i in range(0, len(b), n)]
+
+
+class RenderTest(unittest.TestCase):
+    """bench/race/render.py: the race's video and GIF with the cast laid in a band above the
+    recording, never on it."""
+
+    def setUp(self):
+        self.d = tempfile.mkdtemp(prefix="race-render-test-")
+        self.addCleanup(shutil.rmtree, self.d, True)
+        with open(render.HERO) as f:
+            self.hero = f.read()
+
+    def render(self, work):
+        out = [os.path.join(self.d, "x.mp4"), os.path.join(self.d, "x.gif")]
+        p = subprocess.run([sys.executable, RENDER, work, "--mp4", out[0], "--gif", out[1]], capture_output=True, text=True)
+        self.assertFalse([x for x in out if os.path.exists(x)], "it wrote before refusing")
+        return p
+
+    def test_refuses_a_work_path_a_shell_would_read(self):
+        work = os.path.join(self.d, "a b; rm -rf x")
+        os.makedirs(os.path.join(work, "results"))
+        p = self.render(work)
+        self.assertEqual(p.returncode, 2)
+        self.assertIn("render.py: the tape types the work folder into a shell", p.stderr)
+
+    def test_refuses_what_race_py_cannot_replay(self):
+        p = self.render(os.path.join(self.d, "nothing"))
+        self.assertEqual(p.returncode, 2)
+        self.assertIn("race.py: no results folder in", p.stderr)
+        work = folder()
+        self.addCleanup(shutil.rmtree, work, True)
+        for fn in os.listdir(os.path.join(work, "results")):
+            if "-fewer-" in fn:
+                os.remove(os.path.join(work, "results", fn))
+        p = self.render(work)
+        self.assertEqual(p.returncode, 2)
+        self.assertIn("race.py: no runs of T9 with fewer in", p.stderr)
+
+    def test_parts_stand_in_the_band_only(self):
+        places = render.layout(dict(claude=(204, 176), tag=(185, 52), fewer=(220, 176)), 1280)
+        self.assertEqual(sorted(places), ["claude", "fewer", "tag"])
+        for x, y, w, h in places.values():
+            self.assertTrue(0 <= x and x + w <= 1280 and 0 <= y and y + h <= render.BAND)
+        self.assertLess(places["claude"][0], 640 - 3)
+        self.assertGreaterEqual(places["fewer"][0], 640)
+        with self.assertRaises(SystemExit):
+            render.layout(dict(claude=(204, render.BAND + 2), tag=(185, 52), fewer=(220, 176)), 1280)
+        with self.assertRaises(SystemExit):
+            render.fits(dict(a=(0, 0, 50, 50), b=(49, 49, 10, 10)), 1280, render.BAND)
+
+    def test_the_name_tag_is_the_hero_s_as_it_stands(self):
+        parts = render.parts(self.hero)
+        tag = render.element(self.hero, "name-tag")
+        self.assertEqual(parts["tag"][1], tag)
+        self.assertEqual(self.hero.count(tag), 1)
+        self.assertEqual(tag.count('<g id="anthropic-mark"'), 1)
+        self.assertIn('fill="#D97757"/></g>', tag)
+        self.assertTrue(tag.endswith("Claude Code</text>\n  </g>"))
+        for name in ("claude", "fewer"):
+            self.assertNotIn("anthropic-mark", parts[name][1])
+            self.assertNotIn("#D97757", parts[name][1].upper())
+        self.assertIn('<g id="terminal"', parts["claude"][1])
+        self.assertIn('<g id="goldfish"', parts["claude"][1])
+        self.assertIn('<g id="elephant"', parts["fewer"][1])
+        self.assertIn("#D97757", render.band_colors(tag))
+
+    def test_the_replay_stands_untouched_under_a_still_band(self):
+        ffmpeg = shutil.which("ffmpeg")
+        if not ffmpeg:
+            self.skipTest("no ffmpeg")
+        rec = os.path.join(self.d, "rec.mkv")
+        subprocess.run([ffmpeg, "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=10:duration=1",
+                        "-c:v", "ffv1", "-pix_fmt", "bgr0", rec], check=True)
+        a, b = os.path.join(self.d, "a.png"), os.path.join(self.d, "b.png")
+        render.strip_png(["#D97757"] * 64, a)
+        render.strip_png(["#2DD4BF"] * 64, b)
+        places = dict(a=(10, 10, 16, 4), b=(200, 20, 16, 4))
+        out = os.path.join(self.d, "out.mkv")
+        subprocess.run(render.composition(ffmpeg, rec, dict(a=a, b=b), places, 320, 180, 40, "format=gbrp", ["-c:v", "ffv1", out]), check=True)
+        before = raw(ffmpeg, rec, "null", 320, 180)
+        self.assertEqual(len(before), 10)
+        self.assertEqual(raw(ffmpeg, out, "crop=320:180:0:40", 320, 180), before)
+        band = raw(ffmpeg, out, "crop=320:40:0:0", 320, 40)
+        self.assertEqual(len(set(band)), 1)
+        i = (11 * 320 + 12) * 3
+        self.assertEqual(band[0][i:i + 3], bytes([0xD9, 0x77, 0x57]))
+        strip = os.path.join(self.d, "colors.png")
+        rows = render.strip_png(render.band_colors("#0d1117 #D97757 #2DD4BF"), strip)
+        gif = os.path.join(self.d, "out.gif")
+        subprocess.run(render.composition(ffmpeg, rec, dict(a=a, b=b), places, 320, 180, 40, render.gif(3, rows), [gif], [strip]), check=True)
+        frames = raw(ffmpeg, gif, "null", 800, 550)
+        self.assertEqual(len(frames), 10)
+        # (the band but its last rows: scaling to 800 px mixes into them the made-up recording's
+        # first rows, which move; the real recording's first rows are the terminal's still margin)
+        self.assertEqual(len(set(f[:800 * 90 * 3] for f in frames)), 1)
+        i = (int(11.5 * 2.5) * 800 + int(18 * 2.5)) * 3
+        self.assertEqual(frames[-1][i:i + 3], bytes([0xD9, 0x77, 0x57]))
+
+    def test_the_tape_and_the_bench_readme_name_the_command(self):
+        for path in (os.path.join(HERE, "race.tape"), os.path.join(render.ROOT, "bench", "README.md")):
+            with open(path) as f:
+                self.assertIn("python3 bench/race/render.py bench/results/NAME --mp4 race.mp4", f.read(), path)
 
 
 if __name__ == "__main__":

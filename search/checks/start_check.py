@@ -37,14 +37,19 @@ is not counted there: LEAST, below).
   learn, pick, review_jobs), a helper of Claude Code's own kind: the tools, sent compact by the
   plugin (as with none set: compact_tools is on by default since 1.3.0), and the system are the
   same in two chats, and what the switches add to the job
-  (fewer's ask for the helper's notes, with the job's key) is in the helper's first message.
+  (fewer's ask for the helper's notes, with the job's key) is in the helper's first message;
+- an output switch (`one_message = on` in fewer's config, then `fewer on`): the next chat's first
+  request holds its sentence once, in the system prompt's last block (fewer's rules), and is
+  otherwise chat one's (tools, every other field, the system without the sentence); the line
+  taken out and `fewer on` again, the lean agent's file is as install wrote it and the next
+  chat's start is chat one's byte for byte.
 Claude Code's own first system block is its billing line, which it writes from the letters of
 what is asked (2.1.332; it carries no cache mark): the same in the three chats, which ask the
 same, and left out where two chats that ask something else are compared.
 It prints the Claude Code version it ran, where the cache marks are, the lines of a chat's own
 and the sizes (characters of JSON, cache marks left out) of the shared start and of the rest.
 """
-import difflib, hashlib, http.server, importlib.util, json, os, shutil, subprocess, sys, threading, time
+import difflib, hashlib, http.server, importlib.util, json, os, re, shutil, subprocess, sys, threading, time
 
 if len(sys.argv) != 4:
     raise SystemExit(__doc__)
@@ -582,6 +587,32 @@ if switched and three_chats:
     lines = "\n".join(l for _, l in message_lines(h1))
     ok(AGENT_LINES in lines and AGENT_LINES not in text(h1["body"].get("system")), "1.3's switches on: fewer's tool lines for a helper of Claude Code's own kind are in its messages, not its system prompt")
 ok(open(lean_file).read() == lean if os.path.exists(lean_file) else False, "the lean agent's file is as install wrote it after every chat")
+
+# ---------------------------------------------------------------------------- an output switch on
+# (one_message, savers.rs ONE_MESSAGE_SWITCH: off unless set, read where fewer writes its agents'
+# files; its sentence as savers.rs holds it, ONE_MESSAGE)
+found = re.search(r'\nconst ONE_MESSAGE: &str = "([^"\\]+)";\n', open(os.path.join(REPO, "search", "src", "savers.rs")).read())
+ok(found, "savers.rs holds one_message's sentence (const ONE_MESSAGE)")
+sentence = found.group(1) if found else "(not found)"
+config_file = os.path.join(store, "config")
+config_before = open(config_file).read()
+with open(config_file, "a") as f:
+    f.write("one_message = on\n")
+code, out, err = fewer("on")
+ok(code == 0 and open(lean_file).read().count(sentence) == 1, "one_message = on, then fewer on: the lean agent's file holds the sentence once: %d %r %r" % (code, out, err))
+asked = request_one(chat("one-message", ASK, 6), ASK, "a chat with one_message = on")
+with open(config_file, "w") as f:
+    f.write(config_before)
+code, out, err = fewer("on")
+ok(code == 0 and open(lean_file).read() == lean, "one_message's line taken out, then fewer on: the lean agent's file is as install wrote it, byte for byte: %d %r %r" % (code, out, err))
+asked_off = request_one(chat("one-message-off", ASK, 6.5), ASK, "a chat after one_message's line was taken out")
+if asked and asked_off and three_chats:
+    s_asked, s_one = system_of(asked), system_of(one)
+    ok(text(s_asked).count(sentence) == 1 and s_asked[-1].get("text", "").count(sentence) == 1 and len(s_asked) == len(s_one)
+       and [b.get("text", "").replace(sentence, "", 1) for b in s_asked] == [b.get("text", "") for b in s_one],
+       "one_message = on: the first request's system holds its sentence once, in its last block (fewer's rules), and is chat one's without it")
+    ok(text(asked["body"].get("tools")) == text(one["body"].get("tools")) and fields_of(asked) == fields_of(one), "one_message = on: the tools and every other field are chat one's")
+    same_start(one, asked_off, "one_message's line taken out, the next chat against chat one")
 
 # ---------------------------------------------------------------------------- fewer off
 code, out, err = fewer("off")

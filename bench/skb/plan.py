@@ -1,7 +1,8 @@
 """The trials of one step of the skillsbench workflow, as GitHub's matrix (one job a trial, the
 two sides of a task next to each other so a pair starts together):
     SKB_STEP=ten SKB_EFFORT=low SKB_MODEL=claude-sonnet-5 SKB_TASKS= SKB_LOGIN=key python3 plan.py
-prints `matrix=JSON` (for $GITHUB_OUTPUT); refuses a wrong input with `::error::` and exit 1.
+prints `matrix=JSON` and `warmup=TASK` (for $GITHUB_OUTPUT: the task of the first trial, whose
+container the two sides' warm-ups run in); refuses a wrong input with `::error::` and exit 1.
 The steps: oracle (each task's own solution, no model), ten (ten.txt once on each side), ten3
 (the same ten three times), pass (every task once on each side). SKB_TASKS, when not blank: the
 tasks instead of the step's own list (names of tasks.txt, split by spaces)."""
@@ -47,6 +48,11 @@ def plan(env):
     return dict(include=include)
 
 
+def warmup(matrix):
+    """The task the warm-ups run in: the first trial's."""
+    return matrix["include"][0]["task"]
+
+
 def main():
     try:
         matrix = plan(os.environ)
@@ -54,6 +60,7 @@ def main():
         print("::error::%s" % e)
         sys.exit(1)
     print("matrix=" + json.dumps(matrix, separators=(",", ":")))
+    print("warmup=" + warmup(matrix))
 
 
 if __name__ == "__main__":
