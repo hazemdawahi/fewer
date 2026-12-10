@@ -296,14 +296,17 @@ fn a_small_named_table_comes_whole_before_a_big_ones_table_only_with_the_switch_
     let proj = data_project(&base);
     let p = "Harmonize the units in `big.csv`; its columns are described in `desc.csv`.";
     let last = "M62,Measure cj,What the lab reports as cj of the panel";
+    // (the program's name as it gives it itself: `fewer` where PATH finds it, as on Windows, where
+    // GitHub's check 48493200687 failed on this test's first line with the build's whole path)
+    let me = named();
     for config in ["", "ahead_small_first = off\n"] {
         fs::write(store.join("config"), config).unwrap();
         let off = ahead_text(&base, &proj, &store, p);
-        assert!(off.contains(&format!("$ {BIN} table desc.csv\n")) && !off.contains(last), "{config}{off}");
+        assert!(off.contains(&format!("$ {me} table desc.csv\n")) && !off.contains(last), "{config}{off}");
     }
     fs::write(store.join("config"), "ahead_small_first = on\n").unwrap();
     let on = ahead_text(&base, &proj, &store, p);
-    assert!(on.contains(&format!("$ {BIN} read desc.csv\n")) && on.contains(last) && on.contains(&format!("$ {BIN} table big.csv: left out, ")), "{on}");
+    assert!(on.contains(&format!("$ {me} read desc.csv\n")) && on.contains(last) && on.contains(&format!("$ {me} table big.csv: left out, ")), "{on}");
     let _ = fs::remove_dir_all(&base);
 }
 
