@@ -150,10 +150,15 @@ setup starts that way, nothing else differs. Its runs need a folder of their own
 To measure Fewer's helpers and workflow agents on a cheaper model than the chat's, add the setup
 `fewer-helpers-haiku` beside `fewer-plugin`: the same with `helper_model = haiku` in Fewer's config.
 
-To measure Fewer's helpers and workflow agents compacted at a point of their own (Claude Code's
-`autoCompactWindow` in fewer-worker's file), add `fewer-window` beside `fewer-plugin` on M2, A1
-and A2: the same with `helper_window = 100000` in Fewer's config (it stops where the install does
-not write that line).
+To measure a Workflow script's agents compacted at a point of their own (1.3, off unless set:
+`helper_window = N` gives them Fewer's type `fewer-flow`, whose file has Claude Code's
+`autoCompactWindow: N`; fewer-worker's file never gets the line), add `fewer-window` beside
+`fewer-plugin`: the same with `helper_window = 200000` in Fewer's config. Run the job A2W (A2's
+40-file review done by ONE agent of a workflow, where Fewer's handoff never reaches; scored as A2)
+and M2 with `claude`, `fewer-plugin` and `fewer-window`: that run decides whether the point may be
+a default. Each setup stops where the install does not write what it says. In the many-helpers table, look first for "agents ended thrashing" (an agent Claude Code's
+breaker ended unfinished: its workflow's result is null) and "ran no workflow"; then the right
+answers, the agents' compactions, tokens and dollars.
 
 To measure PICK (a helper that only reads gets, of its job's files, the lines with the job's terms),
 add `fewer-pick` beside `fewer-plugin`: the same with `pick = on` (it stops where `fewer` does not know that line).

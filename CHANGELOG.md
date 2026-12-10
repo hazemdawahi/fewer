@@ -71,12 +71,22 @@
   batch. `fewer read` stays the first way to read.
 - Fewer's helpers write nothing between their tool calls, and their report is only the facts the
   job asked for, one line each: no headings, no account of their steps.
-- New, off unless set (`helper_window = N` in Fewer's config): Claude Code's own compaction point
-  for Fewer's helpers and workflow agents (`autoCompactWindow` in fewer-worker's file, written by
-  Fewer's install and taken out again when the line goes). The one real measurement is against
-  it: on A2 (one helper reads 40 files whole, one a step), at 100,000 it used 3% and 4% more
-  tokens, 31% and 33% more dollars and was a third slower than without it, all answers right (one
-  run a round, two rounds on GitHub's machines). So it stays off unless you set it.
+- New, off unless set (`helper_window = 200000` in Fewer's config; 100000 or more): Claude
+  Code's own compaction point for a workflow's agents. Fewer's handoff reaches only helpers
+  started with the Agent tool; a workflow's agent has none, and its chat grows on. With the
+  line, a workflow's agents get an agent type of Fewer's own, `fewer-flow` (fewer-worker's
+  file under its own name, with `autoCompactWindow`), Fewer's rules name it in every Workflow
+  script, and such an agent is told to read again with `fewer read` what it needs word for
+  word after a compaction; from your next `fewer on`. Helpers started with the Agent tool keep
+  `fewer-worker` with no compaction point: on A2 (one such helper reads 40 files whole, one a
+  step) a point at 100,000 used 3% and 4% more tokens, 31% and 33% more dollars and was a third
+  slower, all answers right (one run a round, two rounds on GitHub's machines), since that
+  helper hands off first anyway. It is not a default: with a made-up model a workflow agent's
+  jobs all finished right from 150,000 up, and jobs that read several big files in one message
+  ended unfinished at 100,000 and 120,000 (Claude Code stops an agent that is compacted four
+  times in a row), but a made-up summary keeps every fact, and a real one does not.
+  <!-- LEAD: A2W and M2 with fewer-window = 200000 against fewer-plugin, from the final benchmark -->
+  Take the line out (then `fewer on`) to go back.
 - Web answers in short where `fewer web` cannot run, with Fewer's plugin. In the VS Code
   extension Claude uses its own WebFetch and WebSearch, and re-reads their whole answers at every
   later reply. Now a long answer (6,000 characters or more) to the main chat's call reaches
