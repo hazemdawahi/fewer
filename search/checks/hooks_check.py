@@ -3,8 +3,10 @@
   updatedToolOutput, the tool's own result with its stdout replaced by `run --short`'s view and
   every other field as it was; the whole output is saved as a run, its secrets hidden, and
   `lines` reads it back; a short output, another tool, broken input: no output at all; only
-  runs and logs are shortened: a file read, a search, output already cut by `| tail`, and a
-  command with FEWER_FULL=1 are left whole, while a long log printed by `cat` is shortened;
+  runs and logs are shortened: a file read, a search, output a `| tail` left short, output cut
+  by `| grep`, and a command with FEWER_FULL=1 are left whole, while a long log printed by `cat`
+  is shortened, and so is a run's output still long after its own `| tail` or `| head` (its view's
+  first line names the filter; after a head its first lines kept), unless `short_filtered = off`;
 - `hook start`: the start card as SessionStart's additionalContext; nothing for a folder with no
   memory; after a compaction, and after a /clear (`hook end` noting the chat it ended), the
   handoff from the chat before, its "Files changed" with the files shell commands wrote;
@@ -101,7 +103,9 @@ for what, data in (
     # long, but what Claude asked to read: left whole
     ("a file read", dict(event, tool_input={"command": "cat notes.txt"}, tool_response=dict(resp, stdout="".join("note line %d about the design\n" % i for i in range(300))))),
     ("a search", dict(event, tool_input={"command": "rg -n test_case src"})),
-    ("an output cut by tail", dict(event, tool_input={"command": "python3 -m unittest -v 2>&1 | tail -n 400"})),
+    # (1.3: an output still long after its own tail is shortened, below; one it left short is not)
+    ("an output a tail left short", dict(event, tool_input={"command": "python3 -m unittest -v 2>&1 | tail -n 20"}, tool_response=dict(resp, stdout="\n".join(lines[-20:]) + "\n"))),
+    ("an output cut by grep", dict(event, tool_input={"command": "python3 -m unittest -v 2>&1 | grep -v FAIL"})),
     ("a command with FEWER_FULL=1", dict(event, tool_input={"command": "FEWER_FULL=1 python3 -m unittest -v"})),
 ):
     code, t = hook("post-bash", data)
@@ -138,6 +142,30 @@ try:
 except (ValueError, KeyError):
     v = ""
 ok(code == 0 and ("100,000 lines saved" in v or "100000 lines saved" in v) and "100000" in v, "a long output Claude Code saved itself: all of it: %r" % v[:400])
+# (1.3) a run's output still long after its own `| tail` (303 lines through `tail -n 400`): the
+# short view, whose first line names the filter; after a `| head` its first lines kept; with
+# `short_filtered = off` in the config, left whole as before
+code, t = hook("post-bash", dict(event, tool_input={"command": "python3 -m unittest -v 2>&1 | tail -n 400"}))
+try:
+    v = json.loads(t)["hookSpecificOutput"]["updatedToolOutput"]["stdout"]
+except (ValueError, KeyError):
+    v = ""
+ok(code == 0 and v.startswith("python3 -m unittest -v 2>&1 | tail -n 400: done; the output as the command's own `| tail -n 400` had cut it already, every line of it one call away; 303 lines saved as r")
+   and "\n  121 test_case_120 ... FAIL\n" in v and "\n  303 FAILED (failures=2)" in v and "\nlast lines:\n" in v and len(v) < len(out) / 5, "a long output after its own tail: shortened, saying so: %r" % v[:400])
+code, t = hook("post-bash", dict(event, tool_input={"command": "python3 -m unittest -v 2>&1 | head -n 303"}))
+try:
+    v = json.loads(t)["hookSpecificOutput"]["updatedToolOutput"]["stdout"]
+except (ValueError, KeyError):
+    v = ""
+ok(code == 0 and "`| head -n 303` had cut it already" in v and "\nfirst lines:\n  1 test_case_000 ... ok\n" in v and "last lines:" not in v and "\n  121 test_case_120 ... FAIL\n" in v,
+   "a long output after its own head: shortened, its start kept: %r" % v[:400])
+with open(HOME + "/config", "a") as f:
+    f.write("short_filtered = off\n")
+for c in ("python3 -m unittest -v 2>&1 | tail -n 400", "python3 -m unittest -v 2>&1 | head -n 303"):
+    code, t = hook("post-bash", dict(event, tool_input={"command": c}))
+    ok(code == 0 and t == "", "short_filtered = off leaves %s whole: %r" % (c, t[:100]))
+with open(HOME + "/config", "w") as f:
+    f.write("dna = off\nsessions = off\n")
 # the start card
 start = {"session_id": "s2", "transcript_path": "/dev/null", "cwd": PROJ, "hook_event_name": "SessionStart", "source": "startup"}
 code, t = hook("start", start)
