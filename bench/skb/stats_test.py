@@ -238,6 +238,121 @@ class Report(unittest.TestCase):
             shutil.rmtree(base)
 
 
+NONE = dict(input=0, cache_write=0, cache_read=0, output=0)
+# collect.py's `fewer_runs` of the paid probe's trial of 2026-12-10 (jpg-ocr-stat, fewer+defer):
+# `fewer look` four times, each a Claude Code of its own, with no chat file
+OWN = dict(runs=4, kinds=dict(look=4), dollars=0.1170935, in_chats=0, requests=4, tokens=dict(input=8, cache_write=39787, cache_read=0, output=1761),
+           other=dict(runs=0, dollars=0.0, tokens=NONE), not_counted=0, spent_nothing=0)
+OWN_HEAD = "Fewer's own model runs, %s (`fewer look`, `fewer web`, a helper or workflow command: each starts a Claude Code of its own, as a paid key's login lets it): "
+OWN_PRICE = " As a paid key pays (below), a run's tokens are priced with the trial's, at its model's list prices, where the run is one step on the chat's model (`look`) or left a chat file"
+
+
+class OwnRuns(unittest.TestCase):
+    def test_a_line_a_side_under_the_totals_and_none_without_them(self):
+        # a Fewer trial whose record counts such runs in its dollars, tokens and requests: the
+        # report says so in a line under the totals, and is otherwise the report without them,
+        # byte for byte; with no such run in the records it has no such line
+        recs = [rec("a", "plain", 1.0), rec("a", "fewer", 0.8), rec("b", "plain", 2.0), rec("b", "fewer", 2.2)]
+        before = stats.report(recs)
+        self.assertNotIn("Fewer's own model runs", before)
+        recs[1]["fewer_runs"] = OWN
+        head = OWN_HEAD % "Fewer"
+        line = head + "4 runs (look 4) in 1 of the 2 clean pairs' trials, $0.117, counted in the dollars, tokens and requests above: each run's own dollars, its tokens by kind and one request." + OWN_PRICE + "."
+        totals = "plain $3.00, Fewer $3.00 (+0.0%).\n"
+        self.assertEqual(before.count(totals), 1)
+        self.assertEqual(stats.report(recs), before.replace(totals, totals + "\n" + line + "\n"))
+        # a run that left a chat file (a helper's: the chat files' count holds its tokens), and a
+        # `web` run and a workflow's without one, which keep their own dollars as a paid key pays
+        recs[1]["fewer_runs"] = dict(OWN, runs=6, kinds=dict(look=4, helper=1, web=1), in_chats=1, other=dict(runs=1, dollars=0.5, tokens=dict(input=100, cache_write=200, cache_read=0, output=50)))
+        recs[3]["fewer_runs"] = dict(OWN, runs=1, kinds=dict(workflow=1), dollars=0.25, other=dict(runs=1, dollars=0.25, tokens=NONE))
+        self.assertIn(head + "7 runs (helper 1, look 4, web 1, workflow 1) in 2 of the 2 clean pairs' trials, $0.367, counted in the dollars, tokens and requests above: "
+                      "each run's own dollars; the tokens by kind and one request of each of the 6 that left no chat file (the other 1 left one, which the chat files' count holds)." + OWN_PRICE
+                      + "; the other 2 keep their own dollars, $0.750 (a line of Fewer's adds up every model its run used, and names none).\n", stats.report(recs))
+        # a trial with no dollar total (its time limit stopped it), and a trial out of the pairs
+        # (its plain side did not run): which numbers hold their runs
+        recs = [rec("a", "plain", 1.0), dict(rec("a", "fewer", None), ended="agent execution timed out (AgentTimeoutError)", fewer_runs=dict(OWN, runs=2, kinds=dict(look=2), dollars=0.05)),
+                dict(rec("b", "fewer", 0.5), fewer_runs=dict(OWN, runs=1, kinds=dict(web=1), dollars=0.25))]
+        rest = " In this side's trials out of the clean pairs (a bill counts them, no table): 1 run (web 1) in 1 trial, $0.250.\n"
+        self.assertIn(head + "2 runs (look 2) in 1 of the 1 clean pairs' trials, $0.050, counted in the dollars, tokens and requests above: each run's own dollars, its tokens by kind and one request. "
+                      "Not in the dollars: the $0.050 of 1 of these trials with no dollar total from Claude Code." + OWN_PRICE + "." + rest, stats.report(recs))
+        recs[1] = rec("a", "fewer", 0.8)
+        self.assertIn(head + "none in the 1 clean pairs' trials." + rest, stats.report(recs))
+
+    def test_a_call_that_left_no_line_is_said(self):
+        # collect.py's `no_line`: a trial whose chats hold more calls of `fewer look`, `fewer
+        # helper` or `fewer workflow` than its store has lines of that kind (a run that ended
+        # without a result writes none, and is in no number): the line names the trial, and the
+        # report is otherwise the one without it, byte for byte
+        recs = [rec("a", "plain", 1.0), rec("a", "fewer", 0.8), rec("b", "plain", 2.0), rec("b", "fewer", 2.2), rec("c", "fewer", 0.5)]
+        before = stats.report(recs)
+        recs[1]["fewer_runs"] = dict(OWN, runs=0, kinds=dict(), dollars=0.0, no_line=dict(look=2))
+        tail = (" left no line in Fewer's helpers.jsonl. A run that ended without a result (stopped at its time limit, or from outside) writes none, and what it spent is in no number here; "
+                "a call that started no run (a file it refused) writes none either.\n")
+        totals = "plain $3.00, Fewer $3.00 (+0.0%).\n"
+        self.assertEqual(stats.report(recs), before.replace(totals, totals + "\n" + OWN_HEAD % "Fewer" + "none in the 2 clean pairs' trials. Not counted: 2 calls of such a command (look 2) in 1 of this side's trials (a run 1)" + tail))
+        # beside runs that are counted, and in a trial out of the pairs; a kind or a number that
+        # is none of collect.py's is not said
+        recs[3]["fewer_runs"] = dict(OWN, no_line=dict(helper=1, zzz=5, look=-2))
+        recs[4]["fewer_runs"] = dict(OWN, runs=0, kinds=dict(), dollars=0.0, no_line=dict(workflow=1))
+        self.assertIn("counted in the dollars, tokens and requests above: each run's own dollars, its tokens by kind and one request." + OWN_PRICE
+                      + ". Not counted: 4 calls of such a command (helper 1, look 2, workflow 1) in 3 of this side's trials (a run 1, b run 1, c run 1)" + tail, stats.report(recs))
+        for r in recs:
+            r.pop("fewer_runs", None)
+        self.assertEqual(stats.report(recs), before)
+
+    def test_as_a_paid_key_pays(self):
+        # the trial's tokens at the list prices (1,000 x $2 + 2,000 x $2.50 + 30,000 x $0.20 + 400
+        # x $10, a million: $0.017): a `look` run's tokens are among them, one step on the chat's
+        # model; a run that is not (`other`: 100, 200, 0 and 50 tokens, $0.50) keeps its own
+        # dollars, its tokens taken out first: $0.0158 + $0.50
+        r = dict(rec("a", "fewer", 0.8), tokens=dict(input=1000, cache_write=2000, cache_read=30000, output=400))
+        self.assertAlmostEqual(stats.priced(r, "write_5m"), 0.017, places=12)
+        self.assertEqual(stats.priced(dict(r, fewer_runs=OWN), "write_5m"), stats.priced(r, "write_5m"))
+        r["fewer_runs"] = dict(OWN, other=dict(runs=1, dollars=0.5, tokens=dict(input=100, cache_write=200, cache_read=0, output=50)))
+        self.assertAlmostEqual(stats.priced(r, "write_5m"), 0.5158, places=12)
+        # the probe's trial: its record's tokens with the four runs', at claude-sonnet-5's list
+        # prices, are its dollars with theirs ($0.1302778 + $0.1170935)
+        probe = dict(rec("jpg-ocr-stat", "fewer", 0.24737130000000002), tokens=dict(input=30, cache_write=59823, cache_read=250769, output=4760), fewer_runs=OWN)
+        self.assertAlmostEqual(stats.priced(probe, "write_5m"), 0.2473713, places=12)
+
+    def test_the_readme_says_it(self):
+        # bench/README.md, where the report's lines are described and where the login is chosen
+        with open(os.path.join(HERE, "..", "README.md"), encoding="utf-8") as f:
+            readme = f.read()
+        flat = lambda a, b: " ".join(readme[readme.index(a):readme.index(b)].split())  # noqa: E731
+        told = flat("- **The report** (`stats.py`", "The tests are written out and checked")
+        for said in ["**Fewer's own runs**: with a paid key `fewer look`, `fewer web`, `fewer helper` and `fewer workflow` each start a Claude Code of their own, whose cost is in no total of the trial's own Claude Code",
+                     "collect.py adds every such run that wrote its line, from that line (the store's helpers.jsonl; `fewer_runs` in the record), to the trial's dollars",
+                     "Not every run writes a line: one that ended without a result (stopped at its 300 seconds, by the Bash tool's time limit, or a helper that gave none) writes none",
+                     "what such a run spent is in no number", "its record says how many more (`no_line`) and that line of the report names the trial; it stays in its pair",
+                     "Under the totals a line a side says how many such runs, in how many trials, their dollars, and that the numbers above count them"]:
+            self.assertIn(said, told)
+        choose = flat("`login` (`key`", "One trial a job.")
+        for said in ["With `key`, Fewer's own commands can start a Claude Code of their own on the Fewer side", "and their cost is counted in that trial's dollars, tokens and requests",
+                     "With `token`, Claude Code 2.1.332 keeps the login from the commands it runs: such a run cannot log in, spends nothing and is not counted"]:
+            self.assertIn(said, choose)
+
+    def test_under_an_arms_totals(self):
+        recs = Arms().recs()
+        before = stats.report(recs)
+        self.assertNotIn("Fewer's own model runs", before)
+        ran = next(r for r in recs if r["side"] == "fewer+defer" and r["task"] == "b")
+        ran["fewer_runs"] = OWN
+        text = stats.report(recs)
+        # under the arm's totals against plain and against Fewer, and nowhere else: the report is
+        # the one without the runs, with that line twice
+        line = "\n" + OWN_HEAD % "Fewer+defer" + "4 runs (look 4) in 1 of the 3 clean pairs' trials, $0.117, counted in the dollars, tokens and requests above: each run's own dollars, its tokens by kind and one request.\nLeft out: none.\n"
+        self.assertEqual(text.count(line), 2)
+        self.assertEqual(text.replace(line, "\nLeft out: none.\n"), before)
+        self.assertNotIn("Fewer's own model runs", text[:text.index("## The arm defer")])
+        # Fewer's own trial: in the main part (with how a paid key's price counts them: that line
+        # is the main part's) and under each arm's totals against Fewer
+        del ran["fewer_runs"]
+        next(r for r in recs if r["side"] == "fewer" and r["task"] == "a")["fewer_runs"] = OWN
+        text = stats.report(recs)
+        self.assertEqual((text.count(OWN_HEAD % "Fewer"), text.count(OWN_PRICE), text[:text.index("## The arm defer")].count(OWN_HEAD % "Fewer" + "4 runs (look 4) in 1 of the 3 clean pairs' trials")), (3, 1, 1))
+
+
 class Arms(unittest.TestCase):
     """Made-up records of a run with two arms: plain, Fewer, fewer+defer and fewer+sure, three
     tasks."""

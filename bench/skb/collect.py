@@ -22,10 +22,29 @@ only when it starts with "ok") and the sizes stats.py compares: request 1's cach
 (`start_write`), the ToolSearch calls and the tools they loaded (`toolsearch_calls`,
 `toolsearch_loaded`), the notes of the plugin's log that say the API refused a request
 (`api_refused`) and the final message's output tokens (`final_output`). Without arms the record is
-what it was before arms, byte for byte. Python 3.9 and the standard library only."""
+what it was before arms, byte for byte. On a Fewer side (fewer, fewer+NAME) Fewer's own model runs
+count too: `fewer look`, `fewer web`, `fewer helper` and `fewer workflow` each start a Claude Code
+of their own (with a paid key, which Claude Code gives to the commands it runs), whose dollars are
+in no total of the main session's, and write one line a run that ended with a result into the
+store's helpers.jsonl, kept in the trial's folder (agent/fewer/helpers.jsonl). Every line of a run that spent something adds
+its dollars to `dollars`, and, where its run left no chat file (`look` and `web`: one step each,
+--no-session-persistence), its tokens by kind to `tokens` and one request to `requests`; a run
+that left one (a helper's, a workflow's) is among the chat files, counted there as before, and is
+not added again. `fewer_runs` says them apart: how many, by kind, their dollars, the tokens and
+requests added (`tokens_differ` compares the chat files' count with Harbor's, before they are
+added). A line that is not one Fewer writes (its keys, a kind Fewer writes, numbers no bigger than
+one run's can be) is not counted and makes the trial not clean, with the reason, as does a store
+reached through a link. A run that ended without a result (stopped at its time limit, or from
+outside) writes no line and is in no number: where the chats hold more Bash calls of `fewer look`,
+`fewer helper` or `fewer workflow` than the store has lines of that kind, `fewer_runs` says how
+many more (`no_line`; the trial stays clean: a call that started no run writes no line either), and
+stats.py names the trial. A run that spent nothing (no tokens, no dollars: with a plan's token it cannot log in, and
+writes its line all the same) is no model run. A record without a run that spent something, and
+every plain one, is what it was before, byte for byte. Python 3.9 and the standard library only."""
 
 import datetime
 import json
+import math
 import os
 import re
 import sys
@@ -49,6 +68,39 @@ ARM_NAME = re.compile(r"[a-z0-9_-]+")
 # a note of the plugin's log (plugin-log.json) that says the API refused a request (a routine
 # note says `refused: false`, and is not one)
 REFUSED = "the API refused"
+# Fewer's own model runs: the keys of the line a run writes into the store's helpers.jsonl
+# (search/src/ondemand.rs usage_line: `fewer look`, `fewer web`, `fewer helper`, `fewer workflow`),
+# a kind's name, the kinds Fewer writes (a word of the container's never reaches the record or the
+# report), and the biggest file the Fewer side keeps of its store (fewer_agent.py)
+RUN_KEYS = ("time", "kind", "ok", "turns", "tokens", "output", "cost_usd", "cwd", "input", "cache_write", "cache_read", "session", "parent")
+RUN_KIND = re.compile(r"[A-Za-z]{1,32}")
+RUN_KINDS = ("look", "web", "helper", "workflow")
+RUNS_MOST = 1048576
+# the most a line's numbers can be and still be taken for one run's: its turns and its tokens of a
+# kind a million million, its dollars a million. No run of a trial comes near (the paid probe's
+# lines: 11,786 tokens and $0.033 at the most), and the biggest file kept, every line at the most
+# (a line is 153 bytes or more: 6,853 lines), still adds up to numbers that math.fsum and stats.py
+# hold. A bigger number is the container's: two dollars of 1e308 ended collect.py with no record
+# (math.fsum: OverflowError), and tokens of 10**300 went into a clean record and from there into
+# stats.py's arithmetic and its report
+RUN_WHOLE_MOST = 10 ** 12
+RUN_DOLLARS_MOST = 10 ** 6
+# a Bash call that runs one of Fewer's commands that start a Claude Code of their own whenever
+# they are given their arguments: at the command's start or after ; & | ( or a new line, with an
+# argument that is not its help (`fewer web` is not one of them: it answers from its free search
+# where it can, with no model and no line)
+RUN_CALL = re.compile(r"(?:^|[;&|(\n])\s*fewer\s+(look|helper|workflow)\s+(?!-h\b|--help\b)\S")
+# the kind whose run is one step on one model, the chat's (search/src/look.rs: no tools,
+# `--max-turns 1`, `--model` ondemand.rs helper_model's: CLAUDE_CODE_SUBAGENT_MODEL when it names
+# a model, else the chat's), so stats.py prices its tokens with the trial's as a paid key pays.
+# That holds while nothing in the container sets CLAUDE_CODE_SUBAGENT_MODEL: Harbor's run() sets
+# ANTHROPIC_MODEL only (the alias variables and CLAUDE_CODE_SUBAGENT_MODEL, to the trial's model,
+# only with ANTHROPIC_BASE_URL: src/harbor/agents/installed/claude_code.py at the pinned commit).
+# A task image that set it to another model would have its `look` runs priced at the trial's
+# model there, not at theirs: not checked here (a line names no model); the dollars above that
+# line are the run's own either way. A line adds up every model its run used (a `web` run's page
+# reader, a helper's or a workflow's agents): a run of another kind keeps its own dollars there
+ONE_MODEL = ("look",)
 
 
 def read_json(path):
@@ -292,6 +344,168 @@ def arm_fields(rec, agent, start):
         rec.update(sizes(agent), start_write=write if isinstance(write, int) else None)
 
 
+def run_calls(agent):
+    """By kind (look, helper, workflow), how many times the Bash calls of the trial's chats (the
+    transcript and every chat file, a helper's too; each call once, by its id) run `fewer look`,
+    `fewer helper` or `fewer workflow` with an argument that is not its help (RUN_CALL): a command
+    that runs two counts two. A command that names one behind another word (`timeout 60 fewer
+    look`) is not counted."""
+    root = os.path.join(agent, "sessions", "projects")
+    chats = sorted(os.path.join(folder, n) for folder, _, names in os.walk(root) for n in names if n.endswith(".jsonl"))
+    calls = dict()
+    for path in [os.path.join(agent, "claude-code.txt")] + chats:
+        for e in events(path):
+            m = e.get("message")
+            if e.get("type") != "assistant" or not isinstance(m, dict) or not isinstance(m.get("content"), list):
+                continue
+            for b in m["content"]:
+                if not isinstance(b, dict) or b.get("type") != "tool_use" or b.get("name") != "Bash" or not isinstance(b.get("input"), dict):
+                    continue
+                command = b["input"].get("command")
+                kinds = RUN_CALL.findall(command) if isinstance(command, str) else []
+                if kinds:
+                    # (an id is the container's: only a text names a call)
+                    calls[b["id"] if isinstance(b.get("id"), str) and b["id"] else "%s %d" % (path, len(calls))] = kinds
+    got = dict()
+    for kinds in calls.values():
+        for k in kinds:
+            got[k] = got.get(k, 0) + 1
+    return got
+
+
+def amount(v, whole=False):
+    """V when it is a finite number of zero or more (WHOLE: an integer), never a bool; else None:
+    a number of a helpers.jsonl line is the container's."""
+    if isinstance(v, bool) or not isinstance(v, int if whole else (int, float)):
+        return None
+    try:
+        return v if math.isfinite(v) and v >= 0 else None
+    except OverflowError:
+        return None
+
+
+def run_of(line):
+    """A line of helpers.jsonl as Fewer writes it (usage_line): its JSON object and None; else None
+    and what is wrong with it, in this file's own words (never a piece of the line: it is the
+    container's). Fewer's line: an object of RUN_KEYS and no other key, its kind a word of letters,
+    its turns and tokens whole numbers of zero or more, its dollars a finite number of zero or
+    more, its `tokens` the input, cache_write and cache_read added up; its kind one of RUN_KINDS,
+    and no number past what one run's can be (RUN_WHOLE_MOST, RUN_DOLLARS_MOST)."""
+    try:
+        j = json.loads(line)
+    except (ValueError, RecursionError):
+        return None, "not JSON"
+    if not isinstance(j, dict) or sorted(j) != sorted(RUN_KEYS):
+        return None, "not an object of the keys Fewer writes"
+    if not isinstance(j["kind"], str) or not RUN_KIND.fullmatch(j["kind"]):
+        return None, "its kind is not a word of letters"
+    if j["kind"] not in RUN_KINDS:
+        return None, "its kind is none Fewer writes (%s)" % ", ".join(RUN_KINDS)
+    if not isinstance(j["ok"], bool) or not all(isinstance(j[k], str) for k in ("time", "cwd", "session", "parent")):
+        return None, "its ok is not true or false, or its time, cwd, session or parent is not a text"
+    for k in ("turns", "tokens") + KINDS:
+        if amount(j[k], whole=True) is None:
+            return None, "its %s is not a whole number of zero or more" % k
+        if j[k] > RUN_WHOLE_MOST:
+            return None, "its %s is more than the %d one run is taken to have at the most" % (k, RUN_WHOLE_MOST)
+    if amount(j["cost_usd"]) is None:
+        return None, "its cost_usd is not a finite number of zero or more"
+    if j["cost_usd"] > RUN_DOLLARS_MOST:
+        return None, "its cost_usd is more than the %d dollars one run is taken to spend at the most" % RUN_DOLLARS_MOST
+    if j["tokens"] != j["input"] + j["cache_write"] + j["cache_read"]:
+        return None, "its tokens are not its input, cache_write and cache_read added up"
+    return j, None
+
+
+def fewer_runs(agent):
+    """Fewer's own model runs in a Fewer side's trial, from its store's helpers.jsonl as the trial's
+    folder keeps it (agent/fewer/helpers.jsonl): what the record gets (`fewer_runs`) and why the
+    trial is not clean, each None when there is nothing to say. Every line Fewer wrote whose run
+    spent something is one run (`runs`, by kind in `kinds`): its dollars (its own Claude Code's
+    total, in no total of the main session's) always count (`dollars`); its tokens by kind and one
+    request (`look` and `web` are one step: `--max-turns 1`) count from the line (`tokens`,
+    `requests`) only when its run left no chat file, as those two leave none: a run whose session
+    Claude Code saved under projects/ (a helper's, a workflow's: a chat file named by the line's
+    `session`; `in_chats`) is among the files read_usage counts, as helpers' always were, and is
+    not added again (so one request is the least a helper's or workflow's run without its chat file
+    made). `other`: the added runs that are not one step on the chat's model (ONE_MODEL), with
+    their dollars and tokens, which stats.py keeps at their own dollars when it prices the tokens.
+    A line whose run spent nothing (no tokens, no dollars: it could not log in, as with a plan's
+    token, which Claude Code keeps from the commands it runs) is no model run: `spent_nothing`
+    counts it and nothing is added. A line that is not one Fewer writes is not counted
+    (`not_counted`) and makes the trial not clean, as does a helpers.jsonl that is no plain file of
+    at most RUNS_MOST bytes in the trial's own folder (a link on the way to it, the store's folder
+    as much as the file, is never followed: the container writes agent/). `no_line`, only where
+    there is one: by kind, the Bash calls of `fewer look`, `fewer helper` and `fewer workflow`
+    (run_calls) more than the lines of that kind, each a call whose run wrote no line (it ended
+    without a result, and what it spent is in no number) or that started no run (a file it
+    refused): said, never counted, and the trial stays clean (with a line that is not Fewer's the
+    lines' kinds are not known, and nothing is said). No file and no such call, or no run that
+    spent something, no line that is not Fewer's and no call without a line: (None, None), the
+    record as it was."""
+    store = os.path.join(agent, "fewer")
+    path = os.path.join(store, "helpers.jsonl")
+    calls, data = run_calls(agent), b""
+    if not os.path.lexists(path):
+        if not calls:
+            return None, None
+    elif os.path.islink(agent) or os.path.islink(store):
+        return None, "Fewer's store folder is reached through a link, not kept in the trial's own folder: its helpers.jsonl not read, its runs not counted"
+    elif os.path.islink(path) or not os.path.isfile(path):
+        return None, "Fewer's helpers.jsonl is not a plain file: its runs not counted"
+    else:
+        try:
+            with open(path, "rb") as f:
+                data = f.read(RUNS_MOST + 1)
+        except OSError:
+            return None, "Fewer's helpers.jsonl could not be read: its runs not counted"
+        if len(data) > RUNS_MOST:
+            return None, "Fewer's helpers.jsonl is bigger than the %d bytes the Fewer side keeps: its runs not counted" % RUNS_MOST
+    # (the chat files as read_usage names them: a session's own file, no helper's)
+    chats = set(n[:-len(".jsonl")] for folder, _, names in os.walk(os.path.join(agent, "sessions", "projects"))
+                for n in names if n.endswith(".jsonl") and "subagents" not in folder.split(os.sep))
+    got = dict(runs=0, kinds=dict(), in_chats=0, tokens=dict((k, 0) for k in KINDS), requests=0, other=dict(runs=0, tokens=dict((k, 0) for k in KINDS)))
+    dollars, apart, lines, bad, nothing, wrote = [], [], 0, [], 0, dict()
+    for n, line in enumerate(data.decode("utf-8", errors="replace").split("\n"), 1):
+        if not line.strip():
+            continue
+        lines += 1
+        j, wrong = run_of(line)
+        if j is None:
+            bad.append("line %d: %s" % (n, wrong))
+            continue
+        wrote[j["kind"]] = wrote.get(j["kind"], 0) + 1
+        if not (j["tokens"] or j["output"] or j["cost_usd"]):
+            nothing += 1
+            continue
+        got["runs"] += 1
+        got["kinds"][j["kind"]] = got["kinds"].get(j["kind"], 0) + 1
+        dollars.append(j["cost_usd"])
+        if j["session"] and j["session"] in chats:
+            got["in_chats"] += 1
+            continue
+        got["requests"] += 1
+        for k in KINDS:
+            got["tokens"][k] += j[k]
+        if j["kind"] not in ONE_MODEL:
+            got["other"]["runs"] += 1
+            apart.append(j["cost_usd"])
+            for k in KINDS:
+                got["other"]["tokens"][k] += j[k]
+    no_line = dict() if bad else dict((k, n - wrote.get(k, 0)) for k, n in calls.items() if n > wrote.get(k, 0))
+    if not got["runs"] and not bad and not no_line:
+        return None, None
+    got.update(dollars=math.fsum(dollars), not_counted=len(bad), spent_nothing=nothing)
+    got["other"].update(dollars=math.fsum(apart))
+    if no_line:
+        got["no_line"] = no_line
+    why = None
+    if bad:
+        why = "Fewer's helpers.jsonl: %d of its %d lines %s not as Fewer writes them, and not counted (%s%s)" % (
+            len(bad), lines, "is" if len(bad) == 1 else "are", "; ".join(bad[:3]), "; and more" if len(bad) > 3 else "")
+    return got, why
+
+
 def trials(jobs):
     """The trials' results where Harbor writes them, JOBS/<job>/<trial>/result.json, and nowhere
     deeper: the container writes below a trial's folder (agent/, verifier/), and a file it leaves
@@ -371,6 +585,16 @@ def record(jobs, given):
         fewer_version=first_line(version_file),
         fewer_plugin_log=os.path.isfile(os.path.join(agent, "fewer", "plugin-log.json")),
     )
+    # (Fewer's own model runs, a Fewer side's only: plain has no store of Fewer's, and a
+    # helpers.jsonl in its folder is never read)
+    own, own_why = fewer_runs(agent) if fewer_side(rec.get("side")) else (None, None)
+    if own:
+        rec["fewer_runs"] = own
+        for k in KINDS:
+            tokens[k] += own["tokens"][k]
+        rec["requests"] += own["requests"]
+        if amount(rec["dollars"]) is not None:
+            rec["dollars"] += own["dollars"]
     if "arms" in rec:
         arm_fields(rec, agent, start)
     side = rec.get("side")
@@ -401,6 +625,8 @@ def record(jobs, given):
         why = "no dollar total from Claude Code"
     elif fewer_side(side) and not fewer:
         why = "Fewer was not installed"
+    elif own_why:
+        why = own_why
     elif side == "plain" and fewer:
         why = "Fewer was installed on the plain side"
     else:
