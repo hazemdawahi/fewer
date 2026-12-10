@@ -13,6 +13,10 @@
 </p>
 
 <p align="center">
+  <a href="#install">Install</a> · <a href="#benchmark">Benchmark</a> · <a href="#how-it-works">How it works</a> · <a href="#use">Use</a> · <a href="#faq">FAQ</a>
+</p>
+
+<p align="center">
   <img src="assets/race.gif" alt="The same job in two terminals, replayed from two measured benchmark runs. Above the left pane, Claude Code alone, drawn as a little terminal whose glass head holds a goldfish for a brain, beside its Claude Code name tag; above the right pane, the elephant, Fewer. Claude Code alone is still counting tokens long after Claude Code with Fewer has finished, and both give the same answer." width="800">
 </p>
 
@@ -143,9 +147,12 @@ is left out). In dollars: <!--n:models-dollars-->82–96%<!--/n--> less. Haiku w
   </picture>
 </p>
 
-- Fewer also reads ahead what your message names.
-- Claude Code finds the full text when it needs it.
-- A fresh chat picks up where you left off.
+Claude Code sends the whole chat again with every reply: every file it opened, every test log, every web page. In a long chat, that re-reading is most of what you spend. Fewer cuts it four ways:
+
+- **Short versions.** A long output (a test run, a log, a file, a web page) reaches Claude in short. The full text stays on your computer, word for word, and Claude gets any part back when it needs it.
+- **Read-ahead.** The files your message names are read before Claude asks, so it often answers in one step.
+- **Fresh chats.** With Fewer's plugin, once a chat re-reads 80K tokens a reply, your next message goes to a fresh chat that picks up where you left off.
+- **Lighter helpers.** A helper that runs long hands its job to a fresh one, so it does not drag its whole history along.
 
 <details>
 <summary>The cartoon: the goldfish and the elephant</summary>
@@ -171,8 +178,8 @@ Nothing to do: use Claude Code as usual, in any project. It uses Fewer by itself
 
 | Command | What it does |
 |---|---|
-| `fewer tokens` | What Fewer saved you, first (the lines that start with Saved); a small table of before Fewer and with it, each row with its change; what the comparison is counted from; and what would save more |
-| `fewer tokens --why` | The same, then every count and why: where your tokens go, and how many agents you run for the price of one |
+| `fewer tokens` | What Fewer saved you, counted from your own chats |
+| `fewer tokens --why` | The same, with every count: where your tokens go, and how the saving is counted |
 | `fewer analyze` | The Fewer map: where your tokens go, what Fewer saved, what could save more |
 | `fewer off` / `fewer on` | Turn Fewer off or on |
 
@@ -198,7 +205,51 @@ In a Claude Code chat: `/fewer-tokens`, `/fewer-analyze`, `/fewer-memory`, `/few
 <details>
 <summary>Switches, new in 1.3</summary>
 
-Each one is a line you add to Fewer's config, `~/.fewer/config`.
+Each one is a line you add to Fewer's config, `~/.fewer/config`. Most people need none of them.
+
+**Off unless you add the line:**
+
+- `remember = on`: keeps a helper's notes on the files it read, and gives them to the next helper with the same job in place of the unchanged files.
+- `short_report = on`: the main chat gets a helper's report without its notes on each file. `fewer notes KEY` prints them.
+- `learn = on`: keeps the python3 program a helper ran with success, and offers it to the next helper with the same kind of job.
+- `pick = on`: a helper that only reads gets, of its job's files, just the lines the job asks about. The rest are named, with the command that shows them.
+- `review_jobs = on`: a helper told "do not edit any file" or "change no files" counts as one that only reads, so it gets the parts of its files its job asks about. Already on for a workflow's agents.
+- `skills = all`: every skill keeps its description in Claude's start. Without the line, Fewer lists skills by name only.
+- `safe_skills = part`: `fewer skill` gives a SKILL.md past 12,000 bytes in part (its start, headings, steps, rules and the sections closest to the job), and names each piece it left out.
+- `defer_tools = on`: Claude Code's Agent tool goes by name only until a job needs it. Being measured.
+- `helper_model = haiku`: Fewer's helpers and workflow agents run on the model you name, from your next `fewer on`.
+- `ahead_small_first = on`: when a table your message names finds no room in the read-ahead beside a big file, tables under 8 KB go in whole first. This can push other files out.
+- `machine_line = tables`: every message that names a CSV or TSV gets the two lines on what the machine has, whatever it asks.
+- `helper_window = 200000`: a workflow's agents use Claude Code's own compaction at that many tokens (100000 or more), from your next `fewer on`. Not measured yet.
+- `one_message = on`: asks Claude to make a job's changes to several files in one message, with the command that checks them last. Being measured.
+- `one_copy = on`: asks Claude to change a program it wrote in its own file, not as a copy under a new name. Being measured.
+- `main_memory = on`: deep mode. In one long turn, the main chat's old tool outputs are left out of what Claude reads once the chat reads 40,000 tokens. Only with `fewer threads off`.
+- `main_memory_beta = on`: with deep mode on, the plugin sends the context-management beta itself where Claude Code sends none. On Anthropic's own API only.
+- `main_thinking = N`: with deep mode on, old thinking is left out too, keeping the N newest thinking turns. Not proven yet.
+
+**On unless you add the line (each of these turns something off):**
+
+- `review_jobs = off`: a workflow's agent told "do not edit any file" counts as one that may change files, so none of its files' text is read ahead for it.
+- `whole_reads = off`: a helper whose job asks for its files whole no longer gets the `fewer read` commands that read them all in one step.
+- `workflow_card = off`: a message that asks for a workflow no longer gets a short card of a Workflow script's shape.
+- `ahead = off`: nothing is read ahead, for your messages or your helpers.
+- `web_note = off`: a message that asks the web, where no rule lets Claude Code read that site without asking, no longer gets the line saying `fewer web` cannot read it there.
+- `compact_tools = off`: Claude Code's own tool descriptions go whole again, as Claude Code wrote them. Without the line, Fewer's plugin sends them shorter.
+- `safe_skills = off`: `fewer skill` cuts a long skill as before: past 6,000 bytes, its start and the sections closest to the job. A step the job needs can be left out.
+- `short_filtered = off`: a long build, test, lint or install output that the command's own `tail` let through still long comes to Claude whole. Without the line it comes in short.
+- `first_mark = off`: every request goes as Claude Code wrote it. Without the line, where Claude Code's experimental betas are off, the first request of a job that changes the project gets one more cache mark.
+- `defer_list = off`: while Agent goes by name only (`defer_tools = on`), the list of agent types stays in the chat's first message, as Claude Code sends it. Being measured.
+- `number_forms = off`: `fewer table` no longer adds the line that names the columns shown as text although most of their values are numbers.
+- `fold_not_text = off`: `fewer read` given two or more files that are not text (pictures, PDFs, archives) shows a line for each again, in place of one line for all.
+- `look_hint = off`: when `fewer look` cannot answer, its error no longer ends with the line that says to use Claude Code's own Read tool.
+- `ahead_fit_whole = off`: when the files your message names do not all fit in the read-ahead, a file shown by its first lines no longer goes in whole where the room left holds it.
+- `ahead_braces = off`: a path written with one brace group, such as `paper{1-3}.pdf`, is no longer read ahead as the files it stands for.
+- `ahead_folder_lines = off`: a folder your message names whose files are not all read ahead no longer gets a line saying what was left out.
+- `machine_line = off`: a message that names a spreadsheet, an Office file, a PDF, a picture, sound or video no longer gets the two lines on what the machine has (python3, data packages, programs).
+- `handoff_at = off`: a long helper no longer hands its job to a fresh one. A number (30000 or more) sets the point; without the line it is 60K tokens, or 40K past the helper's own start where that is more.
+
+<details>
+<summary>The full wording of every switch</summary>
 
 | Line | What it does | Unless you set it |
 |---|---|---|
@@ -237,6 +288,8 @@ Each one is a line you add to Fewer's config, `~/.fewer/config`.
 | `main_memory = on` | Deep mode (Fewer's plugin): in one long turn, the main chat's old tool outputs are left out of what Claude reads, as a helper's are, once its chat reads 40,000 tokens; `main_memory_at = N` sets that point (20000 to 900000; any other value: 40,000, with one note in the plugin's log). Only where Claude Code sends the whole chat (`fewer threads off`), and only where Claude Code sends the context-management beta: where it sends none (you or your company turned its experimental betas off, CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS=1), nothing is left out, and the plugin's log says so once, unless you add `main_memory_beta = on` (next row); if the API refuses the edit once, none in the main chat for the rest of the session (the helpers' memory goes on) | Off |
 | `main_memory_beta = on` | With deep mode on, where Claude Code sends no context-management beta (its experimental betas turned off, by you or your company), the plugin sends that one beta itself, with the main chat's requests that leave out old tool outputs: on Anthropic's own API (api.anthropic.com) alone (also behind a forward proxy, HTTPS_PROXY; Bedrock, Vertex, a gateway or a proxy set as ANTHROPIC_BASE_URL get none). Where Claude Code sends the beta itself, it changes nothing; a helper's requests never get it. `main_memory_beta = off`, or no line, turns it off | Off |
 | `main_thinking = N` | New, off unless set, and not proven yet: with deep mode on, each request that leaves out the main chat's old tool outputs also asks the API to leave out its old thinking: the thinking of the steps whose tool outputs are left out, the N newest thinking turns kept at least (a whole number from 1), so the cache holds between batches. Whether the API takes that in the middle of one long turn, and whether Claude's later work stays right without its earlier thinking, is not measured yet. If the API refuses it once, the thinking stays for the rest of the session (old tool outputs are still left out); no line, or any other value, turns it off | Off |
+
+</details>
 
 </details>
 
@@ -353,6 +406,23 @@ back.
 
 ## FAQ
 
+**Is my code sent anywhere?** No. Fewer has no server, no account and no telemetry. What it saves stays in a folder on your computer (`~/.fewer`).
+
+**How do I remove it?** `fewer uninstall`. It asks before it deletes what Fewer saved.
+
+**Why are my numbers different from the benchmark's?** The benchmark runs the same jobs on clean machines. Your chats are your own mix of work, and `fewer tokens` counts those.
+
+**Why not just `/clear`?** Do, when you switch tasks: Fewer carries over where you were. With Fewer's plugin, a long chat moves to a fresh one by itself.
+
+**Does Fewer read a web page that Claude Code would ask me about?** No. Fewer reads a site by itself only where your settings already let Claude Code read it without asking. Otherwise Claude Code asks you, as always.
+
+**What about pure coding?** It saves less there, because coding has little long output to shrink. The SlopCodeBench row in the table above is that case.
+
+**How is it different from Caveman or RTK?** Each was measured on the same jobs, in the same runs as Fewer. The picture is in the long answers below.
+
+<details>
+<summary>The long answers, and three more questions</summary>
+
 **Is my code sent anywhere?** No. Fewer has no server, no account and no telemetry: what it saves
 stays in a folder on your computer (`~/.fewer`). Claude Code talks to Anthropic as it always does;
 Fewer only makes what it sends shorter. `fewer --help all` lists what Fewer itself reads from the
@@ -432,6 +502,12 @@ their two dots as a spread. context-mode's web page answer was not counted in ei
 read), and Headroom's long review had a wrong fact in round 1.
 
 **Check it:** [round 1](https://github.com/hazemdawahi/fewer/actions/runs/48381878024) · [round 2](https://github.com/hazemdawahi/fewer/actions/runs/48381899790)
+
+</details>
+
+## Questions and contributing
+
+Found a bug, or something unclear? [Open an issue](https://github.com/hazemdawahi/fewer/issues). To change Fewer itself, start with [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 
