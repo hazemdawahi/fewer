@@ -1953,13 +1953,14 @@ print("plugin_check: compact tool descriptions: the main chat's first request %d
 
 # ---------------------------------------------------------------------------- Agent and Workflow by name only
 # (1.3; `claude -p`, and stream-json for /clear and /compact) With `defer_tools = on` in Fewer's
-# config and both in its `savers.defer` line, the plugin's tool.describe hook puts Agent and
-# Workflow behind ToolSearch, Claude Code's own way, and its prompt.attachment hook names them in
-# the first request's note of deferred tools. Every request is kept as its body was read and
+# config and Agent in its `savers.defer` line, the plugin's tool.describe hook puts Agent behind
+# ToolSearch, Claude Code's own way (Workflow stays whole), and its prompt.attachment hook names it
+# in the first request's note of deferred tools. Every request is kept as its body was read and
 # compared with the same chat's without the plugin, character for character but the ids each
 # session makes anew: with the switch absent, off or an unknown word, a first message that asks
 # for helpers, and tool search off, every request as without the plugin.
-BYNAME_PROMPT = "PLUGIN-CHECK-BYNAME BYNAME-LOAD: read the file, then load the Agent tool and start one"
+# (a first message that does not ask for helpers: "the Agent tool" would, asksForHelpers)
+BYNAME_PROMPT = "PLUGIN-CHECK-BYNAME BYNAME-LOAD: read the file, then do the rest"
 BYNAME_BASE = COMPACT_ON + "compact_tools = off\nsavers.defer = Agent, Workflow\n"
 BYNAME_ON = BYNAME_BASE + "defer_tools = on\n"
 BYNAME_NOTE = re.compile(r"The following deferred tools are now available via ToolSearch\.[^\n]*load tool schemas before calling them:\n((?:[\w.-]+\n?)+)")
@@ -2026,11 +2027,12 @@ def byname_tools(entry):
 
 
 BYNAME_SID = str(uuid.uuid4())
+BYNAME_SID2 = str(uuid.uuid4())
 for model, short in (("claude-sonnet-5", "sonnet"), ("claude-opus-5-5", "opus")):
     byname_run("plain-" + short, [], BYNAME_ON, model=model)
     byname_run("on-" + short, PLUG, BYNAME_ON, model=model, args=("--session-id", BYNAME_SID) if short == "sonnet" else ())
 for name, config, prompt in (("absent", BYNAME_BASE, BYNAME_PROMPT), ("off", BYNAME_BASE + "defer_tools = off\n", BYNAME_PROMPT), ("unknown", BYNAME_BASE + "defer_tools = maybe\n", BYNAME_PROMPT)):
-    byname_run(name, PLUG, config, prompt=prompt)
+    byname_run(name, PLUG, config, prompt=prompt, args=("--session-id", BYNAME_SID2) if name == "absent" else ())
     ok(byname_ran[name]["code"] == 0 and not byname_ran[name]["bad"] and byname_same(name, "plain-sonnet") == "",
        "by name only, %s: every request, the main chat's and the helper's, as without the plugin, character for character but the ids: %s %r" % (name, byname_same(name, "plain-sonnet"), byname_ran[name]["bad"][:3]))
 for short in ("sonnet", "opus"):
@@ -2041,14 +2043,15 @@ for short in ("sonnet", "opus"):
         continue
     first, was = on["main"][0], plain["main"][0]
     gone = [n for n in byname_tools(was) if n not in byname_tools(first)]
-    ok(gone == ["Agent", "Workflow"] and [t for t in first[0]["tools"]] == [t for t in was[0]["tools"] if t.get("name") not in gone],
-       "by name only, %s: request 1's tools are the ones without the plugin less Agent and Workflow, each the same: %r" % (short, gone))
+    ok(gone == ["Agent"] and [t for t in first[0]["tools"]] == [t for t in was[0]["tools"] if t.get("name") not in gone],
+       "by name only, %s: request 1's tools are the ones without the plugin less Agent (Workflow whole), each the same: %r" % (short, gone))
     own = byname_notes(was[0])
-    ok(len(own) == 1 and byname_notes(first[0]) == [sorted(own[0] + ["Agent", "Workflow"])],
-       "by name only, %s: request 1 names them in Claude Code's own note, in its own form (one a line, sorted): %r / %r" % (short, byname_notes(first[0]), own))
+    ok(len(own) == 1 and byname_notes(first[0]) == [sorted(own[0] + ["Agent"])],
+       "by name only, %s: request 1 names it in Claude Code's own note, in its own form (one a line, sorted): %r / %r" % (short, byname_notes(first[0]), own))
     strip = lambda e: json.dumps(dict((k, v) for k, v in e[0].items() if k not in ("tools", "metadata")))
-    ok(byname_masked(strip(first).replace("Agent\\nCronCreate", "CronCreate").replace("WebSearch\\nWorkflow", "WebSearch")) == byname_masked(strip(was)),
-       "by name only, %s: request 1 is the one without the plugin but for its tools and the two names" % short)
+    # (each request, not request 1 alone: its messages and system the plain run's but for the name)
+    differ = [i + 1 for i, (p, q) in enumerate(zip(on["main"], plain["main"])) if byname_masked(strip(p).replace("Agent\\nCronCreate", "CronCreate")) != byname_masked(strip(q))]
+    ok(not differ, "by name only, %s: each request is the one without the plugin but for its tools and the name in the first note; requests that differ: %r" % (short, differ))
     ok(on["main"][1][2] == first[2] and not [x for x in byname_notes(on["main"][1][0]) if set(x) <= {"Agent", "Workflow"}],
        "by name only, %s: request 2 (before any tool is loaded) has request 1's tools, character for character, and no later note of the two: %r" % (short, byname_notes(on["main"][1][0])))
     loaded = on["main"][2][0].get("tools") or []
@@ -2060,7 +2063,7 @@ for short in ("sonnet", "opus"):
     refs = [b for m in on["main"][2][0]["messages"] if isinstance(m.get("content"), list) for b in m["content"] if isinstance(b, dict) and b.get("tool_use_id") == BYNAME_CALLS["search"]]
     ok(refs and {"type": "tool_reference", "tool_name": "Agent"} in (refs[0].get("content") or []) and on["helper"] and "BYNAME-JOB" in json.dumps(on["helper"][0][0].get("messages")),
        "by name only, %s: the ToolSearch gives Agent's reference, and the Agent call starts a helper: %r, %d helper requests" % (short, refs and refs[0].get("content"), len(on["helper"])))
-    ok([n for n in on["notes"] if n.startswith("by name only")] == ["by name only in this session: Agent, Workflow"], "by name only, %s: the plugin notes it once: %r" % (short, on["notes"]))
+    ok([n for n in on["notes"] if n.startswith("by name only")] == ["by name only in this chat: Agent"], "by name only, %s: the plugin notes it once: %r" % (short, on["notes"]))
     print("plugin_check: by name only, %s: request 1 %d characters without the plugin, %d with it: %d fewer (about %d tokens); its tools %d and %d characters; a helper's request 1: tools %r, notes %r"
           % (short, len(was[1]), len(first[1]), len(was[1]) - len(first[1]), round((len(was[1]) - len(first[1])) / 3.8), len(was[2] or ""), len(first[2] or ""), byname_tools(on["helper"][0]) if on["helper"] else None, byname_notes(on["helper"][0][0]) if on["helper"] else None))
 # with the compact start too (compact_tools not set: on; Opus 5.5, whose Agent the start knows):
@@ -2070,7 +2073,7 @@ byname_run("compact-whole", PLUG, BYNAME_BASE.replace("compact_tools = off\n", "
 r = byname_run("compact", PLUG, BYNAME_ON.replace("compact_tools = off\n", ""), model="claude-opus-5-5")
 whole = [t for t in (byname_ran["compact-whole"]["main"] or [(dict(), "", None)])[0][0].get("tools") or [] if t.get("name") == "Agent"]
 agent = [t for e in r["main"][2:] for t in e[0].get("tools") or [] if t.get("name") == "Agent"]
-ok(r["code"] == 0 and not r["bad"] and len(r["main"]) == 4 and not {"Agent", "Workflow"} & set(byname_tools(r["main"][0])) and r["main"][0][2] == r["main"][1][2] and r["main"][2][2] == r["main"][3][2]
+ok(r["code"] == 0 and not r["bad"] and len(r["main"]) == 4 and "Agent" not in byname_tools(r["main"][0]) and "Workflow" in byname_tools(r["main"][0]) and r["main"][0][2] == r["main"][1][2] and r["main"][2][2] == r["main"][3][2]
    and len(agent) == 2 and agent[0]["defer_loading"] is True and whole and agent[0]["description"] == whole[0]["description"] and any(COMPACT_NOTE in n for n in r["notes"]),
    "by name only, with the compact start: request 1 without the two, Agent loaded compact, each request's tools as the one before until then: %d, %d requests, %r, Agent %r (whole %r), the same tools %r, %r"
    % (r["code"], len(r["main"]), [byname_tools(e) for e in r["main"]], [(len(t.get("description", "")), t.get("defer_loading")) for t in agent], [len(t["description"]) for t in whole],
@@ -2084,12 +2087,14 @@ print("plugin_check: by name only: an Agent call with no ToolSearch first: %d he
 # tool search off: both whole, every request as without the plugin
 byname_run("plain-nosearch", [], BYNAME_ON, ENABLE_TOOL_SEARCH="false")
 byname_run("nosearch", PLUG, BYNAME_ON, ENABLE_TOOL_SEARCH="false")
-ok(byname_same("nosearch", "plain-nosearch") == "" and {"Agent", "Workflow"} <= set(byname_tools(byname_ran["nosearch"]["main"][0])),
-   "by name only, tool search off: both whole, every request as without the plugin: %s" % byname_same("nosearch", "plain-nosearch"))
-# a tool the person's chats called (fewer install left it out of savers.defer): whole
+ok(byname_same("nosearch", "plain-nosearch") == "" and {"Agent", "Workflow"} <= set(byname_tools(byname_ran["nosearch"]["main"][0]))
+   and not [n for n in byname_ran["nosearch"]["notes"] if n.startswith("by name only in")],
+   "by name only, tool search off: both whole, every request as without the plugin, and the plugin's log claims none by name: %s %r" % (byname_same("nosearch", "plain-nosearch"), byname_ran["nosearch"]["notes"]))
+# a tool the person's chats called (fewer install left it out of savers.defer): whole; Workflow,
+# named in the line, whole too (never by name): every request as without the plugin
 r = byname_run("used", PLUG, BYNAME_ON.replace("savers.defer = Agent, Workflow", "savers.defer = Workflow"))
-ok("Agent" in byname_tools(r["main"][0]) and "Workflow" not in byname_tools(r["main"][0]) and byname_notes(r["main"][0][0]) == [sorted(byname_notes(byname_ran["plain-sonnet"]["main"][0][0])[0] + ["Workflow"])],
-   "by name only: Agent, which the person's chats called, whole; Workflow by name and named: %r %r" % (byname_tools(r["main"][0]), byname_notes(r["main"][0][0])))
+ok(r["code"] == 0 and byname_same("used", "plain-sonnet") == "",
+   "by name only: Agent, which the person's chats called, whole, and Workflow whole: every request as without the plugin: %s" % byname_same("used", "plain-sonnet"))
 # a first message that asks for helpers: both whole, every request as without the plugin
 asks = "PLUGIN-CHECK-BYNAME BYNAME-LOAD: use one helper (a subagent) for this"
 byname_run("plain-asks", [], BYNAME_ON, prompt=asks)
@@ -2109,6 +2114,17 @@ ok(r["code"] == 0 and r["main"] and r["main"][0][2] == last[2] and byname_notes(
 same = [i for i, m in enumerate(held) if i < len(now) and byname_masked(json.dumps(m)) == byname_masked(json.dumps(now[i]))]
 ok(len(same) == len(held) > 0, "by name only, a resumed chat: its start is its first chat's, each message the same (its note of deferred tools too): %d of %d the same; the first that differs: %r / %r"
    % (len(same), len(held), next((json.dumps(m)[:600] for i, m in enumerate(held) if i not in same), ""), next((json.dumps(now[i])[:600] for i in range(min(len(held), len(now))) if i not in same), "")))
+# a chat begun with the switch absent, resumed once `defer_tools = on` is set: as it began (Agent
+# whole, its first note as it was), so no request of it is written anew
+r = byname_run("absent/resumed-on", PLUG, BYNAME_ON, prompt="PLUGIN-CHECK-BYNAME BYNAME-PLAIN and now the rest", args=("--resume", BYNAME_SID2))
+last = byname_ran["absent"]["main"][-1] if byname_ran["absent"]["main"] else (dict(), "", None)
+held = last[0].get("messages") or []
+held = held[:next((i for i, m in enumerate(held) if m.get("role") == "assistant"), len(held))]
+now = (r["main"][0][0].get("messages") or []) if r["main"] else []
+same = [i for i, m in enumerate(held) if i < len(now) and byname_masked(json.dumps(m)) == byname_masked(json.dumps(now[i]))]
+ok(r["code"] == 0 and r["main"] and r["main"][0][2] == last[2] and "Agent" in byname_tools(r["main"][0]) and len(same) == len(held) > 0,
+   "by name only, a chat begun with the switch absent, resumed with it on: as it began, Agent whole, its tools and each message of its start the same: %d %r, %d of %d the same"
+   % (r["code"], r["main"] and byname_tools(r["main"][0]), len(same), len(held)))
 
 
 def byname_stream(name, prompts, config):
@@ -2143,13 +2159,27 @@ def byname_stream(name, prompts, config):
     return dict(code=p.returncode, results=results, main=main)
 
 
-# /clear and a compaction: the same choice (the cleared chat's first request names them again)
-r = byname_stream("clear", ["PLUGIN-CHECK-BYNAME BYNAME-PLAIN one", "/clear", "PLUGIN-CHECK-BYNAME BYNAME-PLAIN now use helpers", "/compact", "PLUGIN-CHECK-BYNAME BYNAME-PLAIN again"], BYNAME_ON)
-lists = [byname_notes(e[0]) for e in r["main"]]
-texts = set(e[2] for e in r["main"] if e[0].get("tools"))
-ok(r["code"] == 0 and len(texts) == 1 and not any("Agent" in byname_tools(e) or "Workflow" in byname_tools(e) for e in r["main"]) and len([x for x in lists if x and "Agent" in x[0] and "CronCreate" in x[0]]) >= 3
-   and not [x for l in lists for x in l if set(x) <= {"Agent", "Workflow"}],
-   "by name only, /clear and a compaction: every request of the session with the same tools, neither of the two whole; the first, the cleared and the compacted chat's first request name them; no later note of them alone: %d %r %d %r" % (r["code"], r["results"], len(texts), lists))
+# /clear: each chat decides of its own; a compaction keeps its chat's choice. The first chat by
+# name; the cleared one whose first message asks for helpers whole, its compaction too; the next
+# cleared one by name again, its tools the first chat's
+r = byname_stream("clear", ["PLUGIN-CHECK-BYNAME BYNAME-PLAIN one", "/clear", "PLUGIN-CHECK-BYNAME BYNAME-PLAIN now use helpers", "/compact", "PLUGIN-CHECK-BYNAME BYNAME-PLAIN again", "/clear", "PLUGIN-CHECK-BYNAME BYNAME-PLAIN plain once more"], BYNAME_ON)
+at = lambda word: next((i for i, e in enumerate(r["main"]) if word in json.dumps(e[0].get("messages"))), len(r["main"]))
+chats = [r["main"][:at("now use helpers")], r["main"][at("now use helpers"):at("plain once more")], r["main"][at("plain once more"):]]
+lists = [[byname_notes(e[0]) for e in c] for c in chats]
+texts = [set(e[2] for e in c if e[0].get("tools")) for c in chats]
+ok(r["code"] == 0 and all(chats) and len(texts[0]) == len(texts[1]) == 1 and texts[2] == texts[0] and texts[1] != texts[0]
+   and not any("Agent" in byname_tools(e) for e in chats[0] + chats[2] if e[0].get("tools")) and all("Agent" in byname_tools(e) for e in chats[1] if e[0].get("tools"))
+   and all(c and c[0] and "Agent" in c[0][0] for c in (lists[0], lists[2])) and not [x for l in lists[1] for n in l for x in n if x == "Agent"]
+   and not [x for c in lists for l in c for x in l if set(x) <= {"Agent"}],
+   "by name only, /clear and a compaction: the first chat by name, the cleared one that asks for helpers whole (its compaction too), the next cleared one by name again with the first one's tools; no later note of Agent alone: %d %r %r %r"
+   % (r["code"], r["results"], [len(t) for t in texts], lists))
+# a slash command before the first message (/cost; /context, which asks Claude Code for the tools
+# before any message): a first message after it that asks for helpers keeps Agent whole
+for name, command in (("cost", "/cost"), ("context", "/context")):
+    r = byname_stream(name, [command, "PLUGIN-CHECK-BYNAME BYNAME-PLAIN use helpers (subagents) for this"], BYNAME_ON)
+    sent = [e for e in r["main"] if e[0].get("tools")]
+    ok(r["code"] == 0 and sent and all("Agent" in byname_tools(e) for e in sent) and not [x for e in sent for l in byname_notes(e[0]) for x in l if x == "Agent"],
+       "by name only, %s first, then a message that asks for helpers: Agent whole, named in no note: %d %r %r" % (command, r["code"], r["results"], [byname_tools(e) for e in sent][:2]))
 with open(os.path.join(WORK, "byname-requests.jsonl"), "w") as f:
     for name in byname_ran:
         for who in ("main", "helper"):

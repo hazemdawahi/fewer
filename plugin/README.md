@@ -249,15 +249,21 @@ sent twice, and the start stays on. Turned off during a session (`fewer off` or
 with the next session.
 
 `defer_tools = on` in Fewer's config (off unless set: being measured) sends Claude Code's Agent
-and Workflow tools by name only, through Claude Code's own tool.describe hook: Claude Code keeps
-them behind its ToolSearch, as it does its other rarely used tools, and the plugin names both in
-the first request's note of deferred tools, so Claude loads one (`select:Agent`) when a job needs
-it. A tool your chats of the last 30 days called stays whole (Fewer's install writes the others
-into its config, `savers.defer`; after an earlier install, `fewer on` writes it once the switch is
-set; with no such line both stay whole), and both stay whole for a session whose first message asks for a
-helper, subagent, workflow or Explore agent; a resumed chat keeps its first message's choice.
-Nothing is removed or rewritten in a request: where Claude Code's tool search is off, every tool
-goes whole; with Fewer off or where an organization's managed settings apply, nothing changes.
+tool by name only, through Claude Code's own tool.describe hook: Claude Code keeps it behind its
+ToolSearch, as it does its other rarely used tools, and the plugin names it in the chat's first
+note of deferred tools, so Claude loads it (`select:Agent`) when a job needs it. It stays whole
+where your chats of the last 30 days called it (Fewer's install writes the others into its
+config, `savers.defer`; after an earlier install, `fewer on` writes it once the switch is set; with
+no such line it stays whole), from the next chat once a chat calls it (the plugin notes the call
+in `defer-called` in Fewer's folder, for 30 days), and in a chat whose first message asks for
+helpers: a helper, subagent, workflow, multi-agent or Explore agent, the Agent tool, or several
+agents at once (a slash command such as /cost first is no message; /context first: whole).
+Workflow always goes whole: its own words say to start one only when you ask, and Claude Code runs
+a call of a tool not loaded. Each chat decides as it starts, with the config as it is then: a
+change counts from the next chat or /clear, and while the switch is on a resumed chat keeps how it
+began (begun whole, whole), so none of its requests is written anew. Nothing is removed or rewritten in a request:
+where Claude Code's tool search is off, every tool goes whole; with Fewer off or where an
+organization's managed settings apply, nothing changes from the next chat on.
 
 ## What `/fewer-install` runs
 
