@@ -360,13 +360,14 @@ impl Unfair {
         }
     }
 
-    /// Why, in a few words, for the plain card (plain_card): the same counts as `why`.
+    /// Why, in one plain sentence with its reason, for the plain card (plain_card): the same
+    /// counts as `why`.
     fn short(&self) -> String {
         let pct = |p: f64| if p < 0.0 { format!("{:.0}% more", -p) } else { format!("{p:.0}% fewer") };
         match self {
-            Unfair::OneChat(with, p) => format!("one chat holds {p}% of the messages {}", if *with { "with Fewer" } else { "before Fewer" }),
-            Unfair::Told(now, was) => format!("{now}% of replies with Fewer answer a background task's notice ({was}% before)"),
-            Unfair::Unstable(low, high) => format!("the percent is not steady: from {} to {} when drawn again", pct(*low), pct(*high)),
+            Unfair::OneChat(with, p) => format!("One chat has {p}% of your messages {}, so a number would show only that chat.", if *with { "with Fewer" } else { "before Fewer" }),
+            Unfair::Told(now, was) => format!("With Fewer, {now}% of Claude's steps answer background work, not you ({was}% before)."),
+            Unfair::Unstable(low, high) => format!("The number is not steady: from {} to {} when counted again.", pct(*low), pct(*high)),
         }
     }
 }
@@ -1642,36 +1643,50 @@ pub fn card_with(scope: &str, periods: &[(String, Option<String>)], before: &Tot
 }
 
 /// The plain card's row names are this wide (the longest of them).
-const ROW_W: usize = 29;
+const ROW_W: usize = 41;
 /// The plain card's To save more says this many ways at most.
 const MORE_WAYS: usize = 2;
 
+/// A count as the plain card says it, human's short forms in words: "3.8 billion", "2 million",
+/// "534,000", "9,870".
+fn plain_human(n: u64) -> String {
+    let h = human(n);
+    match h.strip_suffix('B').map(|v| (v, " billion")).or_else(|| h.strip_suffix('M').map(|v| (v, " million"))).or_else(|| h.strip_suffix('K').map(|v| (v, ",000"))) {
+        Some((v, unit)) => format!("{v}{unit}"),
+        None => h,
+    }
+}
+
 /// The plain card's line of what Fewer saved in the last days (saved.rs), counted as saved_lines
-/// counts it: the saving and its part of what the chats would have re-read without Fewer; a real
+/// counts it, those days named first (so that it is not read as the per-message saving or the
+/// table's): the saving and its part of what the chats would have re-read without Fewer; a real
 /// loss as it is; under 0.1% either way no difference, with why in a few words where the counts
 /// say it; no chat in those days, that.
 fn saved_plain(m: &Saved) -> String {
     let days = m.days_words();
     if m.chats == 0 || m.used == 0 {
-        format!("Saved: nothing to count yet: no chat of yours in {days}")
+        format!("Saved in {days}: not counted yet, no chat of yours in them")
     } else if m.unmeasured() {
-        if m.fresh == 0 && m.handoff == 0 { format!("Saved: no difference you can measure in {days}: no chat moved to a fresh one") } else { format!("Saved: no difference you can measure in {days} (within 0.1%)") }
+        if m.fresh == 0 && m.handoff == 0 { format!("Saved in {days}: no difference you can measure (Fewer started no new chat or helper)") } else { format!("Saved in {days}: no difference you can measure (within 0.1%)") }
     } else if m.lost > 0 {
-        format!("Saved: none in {days}: your chats re-read {} more than without Fewer ({})", human(m.lost), m.pct_text())
+        format!("Saved in {days}: none; your chats re-read {} more than without Fewer ({})", plain_human(m.lost), m.pct_text())
     } else if m.saved == 0 {
-        format!("Saved: none in {days}: your chats re-read the same as without Fewer")
+        format!("Saved in {days}: none; your chats re-read the same as without Fewer")
     } else {
-        format!("Saved: {} fewer tokens in {days} than without Fewer ({} tokens)", m.pct_text(), human(m.saved))
+        format!("Saved in {days}: {} fewer tokens than without Fewer ({} tokens)", m.pct_text(), plain_human(m.saved))
     }
 }
 
 /// The plain card's To save more: of would_lines' ways (the same ones left out, the same numbers),
 /// those the person can do something for, each with what it would have saved of all their tokens
-/// and its one command or config line; the largest first, MORE_WAYS at most. A fresh chat only
-/// where the person turned fresh chats off (else this version makes it by itself).
+/// and, on a line of its own, its one command or config line; the largest first, MORE_WAYS at
+/// most. A fresh chat only where the person turned fresh chats off (else this version makes it by
+/// itself). None where the last days hold no chat (as saved_lines). Never a fresh helper: this
+/// version has no setting that brings that saving (helper_window brings a smaller form of it to a
+/// workflow's agents only, not measured), so its percent is said with --why only, with its words.
 fn would_plain(m: &Saved) -> Vec<String> {
-    use crate::saved::{AGENT_AT, COMPACT_AT, FRESH_AT, Way};
-    if m.saved.saturating_mul(100) >= LARGE * (m.used + m.saved) {
+    use crate::saved::{COMPACT_AT, FRESH_AT, Way};
+    if m.chats == 0 || m.used == 0 || m.saved.saturating_mul(100) >= LARGE * (m.used + m.saved) {
         return Vec::new();
     }
     let config = if m.config.is_empty() { "Fewer's config" } else { m.config.as_str() };
@@ -1681,122 +1696,120 @@ fn would_plain(m: &Saved) -> Vec<String> {
         if saved <= 0 || (saved as u64).saturating_mul(100) < w.all {
             continue;
         }
-        let todo = match way {
+        let (what, todo) = match way {
+            Way::Agents => continue,
             Way::Fresh if m.fresh > 0 || !m.autoclear_off => continue,
             Way::Compact if m.busy_on || m.compact > 0 => continue,
-            Way::Agents if m.handoff > 0 => continue,
-            Way::Fresh => format!("a fresh chat at {}: turn it on with fewer autoclear on", human(FRESH_AT)),
-            Way::Compact => format!("compaction at {} while work runs: add busy = compact to {config}", human(COMPACT_AT)),
-            Way::Agents => match m.window {
-                Some(n) => format!("fresh helpers at {}: your helper_window = {n} works from your next fewer on", human(AGENT_AT)),
-                None => format!("fresh helpers at {}: try helper_window = {} in {config}, then fewer on", human(AGENT_AT), crate::savers::FLOW_WINDOW),
-            },
+            Way::Fresh => (format!("a new chat at your next message once a chat reaches {} tokens.", plain_human(FRESH_AT)), "To do it, run: fewer autoclear on".to_string()),
+            Way::Compact => (format!("let Claude Code shorten a chat at {} tokens, even while work runs.", plain_human(COMPACT_AT)), format!("To do it, add the line busy = compact to {config}")),
         };
-        ways.push((saved, format!("  - {}%: {todo}\n", (saved as u64 * 100 + w.all / 2) / w.all.max(1))));
+        ways.push((saved, format!("  - {}% of your tokens: {what}\n    {todo}\n", (saved as u64 * 100 + w.all / 2) / w.all.max(1))));
     }
     ways.sort_by(|a, b| b.0.cmp(&a.0));
     ways.into_iter().take(MORE_WAYS).map(|(_, l)| l).collect()
 }
 
-/// `fewer tokens` (1.3): the plain card, read at a glance. What Fewer saved first, alone on its
-/// line ("Saved:"): in the last days (saved.rs) where that is counted, and the before-and-after
-/// percent per message where it is fair, each with its period; where there is none to say, why
-/// in a few words. Then a table of what one thing costs before Fewer and with it, each with its
-/// saving in words ("30% fewer", "12% more"): a message's tokens and replies at the same point in
-/// a chat (only where that is fair: else one line says why), and the tokens a new chat starts
-/// with (where each side has MIN_CHATS chats). The chats and messages counted, in one sentence;
-/// what would save more (would_plain, or what the longest chats re-read); and `fewer tokens
-/// --why` named. With `why`, in its place, under one head line, every line the card said before
-/// (card_with and the table of counts, report), word for word. Every number as card_with,
-/// report and card_json count it. `by_fewer`: the sides are before Fewer and with it (else
-/// before and after a time of the person's own).
+/// `fewer tokens` (1.3): the plain card, read at a glance. What Fewer saved first, each on its
+/// line and each naming what it is of ("Saved in the last 7 days:", "Saved: ... for each
+/// message", "Saved per message: not known yet." with why in one sentence of its own), so that
+/// none reads as the table's. Then a table of what one thing costs before Fewer and with it, each
+/// with its change in words ("30% fewer", "12% more", "same"): the tokens Claude reads and the
+/// steps it takes for a message at the same point in a chat (only where that is fair), and the
+/// tokens a new chat starts with (where each side has MIN_CHATS chats). What the comparison is
+/// counted from, in one sentence; what would save more (would_plain, or what the longest chats
+/// re-read and the full card's advice for the same counts), else what to do next; and `fewer
+/// tokens --why` named, for a terminal (the slash command passes no words on). With `why`, in its
+/// place, under one head line, every line the card said before (card_with and the table of
+/// counts, report), word for word. Every number as card_with, report and card_json count it.
+/// `by_fewer`: the sides are before Fewer and with it (else before and after a time of the
+/// person's own).
 #[allow(clippy::too_many_arguments)]
 pub fn plain_card(scope: &str, periods: &[(String, Option<String>)], before: &Totals, after: &Totals, saving: bool, saved: Option<&Saved>, by_fewer: bool, why: bool) -> String {
     let mut out = format!("fewer: your Claude Code tokens, {scope}\n\n");
     let first = periods.first().map(|(s, _)| s.as_str());
     let day = first.map(|w| first_day(w, after)).unwrap_or_default();
     let cmp = if first.is_some() { compared(before, after) } else { Compared::None };
-    // (1) the saving first: the last days', then the per-message percent
-    let mut said: Vec<String> = Vec::new();
+    // (1) the saving first, each line naming what it is of: the last days', then per message;
+    // where the per-message one is not known, why, in one sentence of its own
     if let (Some(m), Some(_)) = (saved, first) {
-        said.push(saved_plain(m));
+        out.push_str(&format!("  {}\n", saved_plain(m)));
     }
-    if let Compared::Fair(s) = &cmp {
-        said.push(match s.saved() {
-            n if s.a < s.b && n > 0 => format!("Saved: {} tokens for each message since {day} (about {} tokens)", percent_fewer(s.b, s.a), human(n)),
-            _ => format!("Saved: nothing per message since {day}: {} tokens for each message", percent_fewer(s.b, s.a)),
-        });
+    match &cmp {
+        _ if first.is_none() => out.push_str("  Saved: nothing yet: fewer is not on; to turn it on: fewer install\n"),
+        Compared::Fair(s) => out.push_str(&match s.saved() {
+            n if s.a < s.b && n > 0 => format!("  Saved: {} tokens for each message since {day} (about {} tokens)\n", percent_fewer(s.b, s.a), plain_human(n)),
+            _ => format!("  Saved: nothing per message since {day}: {} tokens for each message\n", percent_fewer(s.b, s.a)),
+        }),
+        Compared::Unfair(u) => out.push_str(&format!("  Saved per message: not known yet.\n  {}\n", u.short())),
+        Compared::None => {
+            let why = if before.sessions < MIN_CHATS {
+                format!("Fewer needs {MIN_CHATS} chats before {day} to compare; you have {}.", group(before.sessions))
+            } else if after.sessions < MIN_CHATS {
+                format!("Fewer needs {MIN_CHATS} chats since {day} to compare; you have {}.", group(after.sessions))
+            } else {
+                format!("Too few of your chats before {day} were as long as yours are now.")
+            };
+            out.push_str(&format!("  Saved per message: not known yet.\n  {why}\n"));
+        }
     }
-    // (why the per-message rows are not there)
-    let reason = match (&cmp, first) {
-        (_, None) | (Compared::Fair(_), _) => None,
-        (Compared::Unfair(u), _) => Some(u.short()),
-        (Compared::None, _) if before.sessions < MIN_CHATS => Some(format!("too few chats before {day} ({}; it needs {MIN_CHATS})", group(before.sessions))),
-        (Compared::None, _) if after.sessions < MIN_CHATS => Some(format!("too few chats since {day} ({}; it needs {MIN_CHATS})", group(after.sessions))),
-        (Compared::None, _) => Some(format!("too few chats before {day} as long as yours now")),
+    // (2) the table: one thing a row, before and with, and its change in words (a cost said as
+    // one, never under the word saving)
+    let change = |b: f64, a: f64| {
+        let p = percent_fewer(b, a);
+        if p.starts_with("0% ") { "same".to_string() } else { p }
     };
-    let mut reason_said = false;
-    if said.is_empty() {
-        said.push(match &reason {
-            None => "Saved: nothing yet: fewer is not on; to turn it on: fewer install".to_string(),
-            Some(r) => format!("Saved: not known yet: {r}"),
-        });
-        reason_said = true;
-    }
-    for s in &said {
-        out.push_str(&format!("  {s}\n"));
-    }
-    // (2) the table: one thing a row, before and with, and its saving in words
     let mut rows: Vec<(&str, String, String, String)> = Vec::new();
     if let Compared::Fair(s) = &cmp {
-        rows.push(("tokens for one message", group(s.b.round() as u64), group(s.a.round() as u64), percent_fewer(s.b, s.a)));
-        rows.push(("replies to answer one message", format!("{:.1}", s.br), format!("{:.1}", s.ar), percent_fewer(s.br, s.ar)));
+        rows.push(("tokens Claude reads to answer one message", group(s.b.round() as u64), group(s.a.round() as u64), change(s.b, s.a)));
+        rows.push(("steps Claude takes for one message", format!("{:.1}", s.br), format!("{:.1}", s.ar), change(s.br, s.ar)));
     }
     if first.is_some()
         && before.sessions >= MIN_CHATS
         && after.sessions >= MIN_CHATS
         && let (Some(b), Some(a)) = (median(&before.starts), median(&after.starts))
     {
-        rows.push(("tokens a new chat starts with", group(b), group(a), percent_fewer(b as f64, a as f64)));
+        rows.push(("tokens a new chat starts with", group(b), group(a), change(b as f64, a as f64)));
     }
     if !rows.is_empty() {
         let (hb, ha) = if by_fewer { ("before Fewer", "with Fewer") } else { ("before", "after") };
-        out.push_str(&format!("\n  {:ROW_W$}{hb:>17}{ha:>13}   saving\n", ""));
-        for (name, b, a, saving) in &rows {
-            out.push_str(&format!("  {name:ROW_W$}{b:>17}{a:>13}   {saving}\n"));
+        out.push_str(&format!("\n  {:ROW_W$}{hb:>17}{ha:>13}   change\n", ""));
+        for (name, b, a, change) in &rows {
+            out.push_str(&format!("  {name:ROW_W$}{b:>17}{a:>13}   {change}\n"));
         }
     }
-    if let Some(r) = reason.filter(|_| !reason_said) {
-        let yet = if matches!(cmp, Compared::None) { " yet" } else { "" };
-        out.push_str(&format!("  Not compared per message{yet}: {r}\n"));
-    }
-    // (3) the counts, in one sentence; the sessions programs ran on their own line
-    let what = if rows.is_empty() { "So far" } else { "Compared" };
+    // (3) what it is counted from, in one sentence (the counts, not a result); the chats programs
+    // started on their own line
     out.push('\n');
     if first.is_some() {
-        let was = if by_fewer { "before Fewer".to_string() } else { format!("before {day}") };
+        let (was, since) = if by_fewer { ("before Fewer".to_string(), format!("since {day}")) } else { (format!("before {day}"), "since".to_string()) };
         out.push_str(&format!(
-            "  {what}: {} ({}) {was}, {} ({}) since.\n",
-            chats_word(before.sessions),
-            messages_word(before.messages),
-            chats_word(after.sessions),
-            messages_word(after.messages)
+            "  Counted from {} of your chats {was} and {} {since} ({} and {} messages).\n",
+            group(before.sessions),
+            group(after.sessions),
+            group(before.messages),
+            group(after.messages)
         ));
     } else {
-        out.push_str(&format!("  {what}: {} ({}, {}, {} tokens).\n", chats_word(before.sessions), messages_word(before.messages), replies_word(before.replies), human(before.tokens())));
+        out.push_str(&format!("  So far: {} ({}, {}, {} tokens).\n", chats_word(before.sessions), messages_word(before.messages), replies_word(before.replies), human(before.tokens())));
     }
     let mut programs = before.programs;
     programs.add(&after.programs);
     if programs.sessions > 0 {
-        out.push_str(&format!("  Not in these counts: {} that programs ran ({}, {} tokens).\n", sessions_word(programs.sessions), replies_word(programs.replies), human(programs.tokens)));
+        let steps = if programs.replies == 1 { "1 step".to_string() } else { format!("{} steps", group(programs.replies)) };
+        out.push_str(&format!("  Not in these counts: {} that programs started, not you ({steps}, {} tokens).\n", chats_word(programs.sessions), plain_human(programs.tokens)));
     }
-    // (4) what would save more: the ways the person can turn on, else the longest chats
+    // (4) what would save more: the ways the person can turn on, else the longest chats with the
+    // full card's advice for the same counts (where the comparison is not fair, where_lines'),
+    // else what to do next
     let ways = saved.filter(|_| first.is_some()).map(would_plain).unwrap_or_default();
     if let Some(m) = saved.filter(|_| !ways.is_empty()) {
-        out.push_str(&format!("  To save more (what each would have saved of all your tokens in your last {} days):\n", m.would_days));
+        out.push_str(&format!("  To save more (what each one alone would have saved in your last {} days):\n", m.would_days));
         ways.iter().for_each(|l| out.push_str(l));
     } else if first.is_some() && after.heaviest >= HEAVY {
-        out.push_str(&format!("  To save more: your longest chats re-read about {} tokens every reply.\n  A new chat for each new task saves the most.\n", human(after.heaviest)));
+        let best = if matches!(cmp, Compared::Unfair(_)) { "A new chat once background work has ended saves the most." } else { "A new chat for each new task saves the most." };
+        out.push_str(&format!("  To save more: your longest chats re-read about {} tokens at every step.\n  {best}\n", plain_human(after.heaviest)));
+    } else if first.is_some() && is_on(periods) && saving {
+        out.push_str("  Next: use Claude Code as usual, then run fewer tokens again.\n");
     }
     if let Some((_, Some(off))) = periods.last() {
         out.push_str(&format!("  fewer is off since {}: fewer on turns it on again\n", day_words(off)));
@@ -1812,7 +1825,7 @@ pub fn plain_card(scope: &str, periods: &[(String, Option<String>)], before: &To
         out.push('\n');
         out.push_str(&report(first, by_fewer, before, after));
     } else {
-        out.push_str("  More: fewer tokens --why\n\nCounted on this computer, from your own Claude Code chats.\n");
+        out.push_str("  More: run fewer tokens --why in a terminal\n\nCounted on this computer, from your own Claude Code chats.\n");
     }
     out
 }
@@ -4519,7 +4532,10 @@ mod tests {
         let why = plain_card("all projects", periods, before, after, true, saved, by_fewer, true);
         println!("=== {name}\n{plain}=== {name} --why\n{why}");
         assert!(plain.lines().all(|l| l.chars().count() <= 100) && plain.lines().count() <= 16, "{plain}");
-        let (top, _) = plain.split_once("  More: fewer tokens --why\n").unwrap_or_else(|| panic!("{plain}"));
+        // (a line that says nothing was saved names what it is of, so that the table's rows never
+        // answer it the other way; a cost is never under the word saving)
+        assert!(plain.lines().filter(|l| l.starts_with("  Saved: ")).all(|l| !l.contains("not known") && !l.contains("count")) && !plain.contains("saving\n"), "{plain}");
+        let (top, _) = plain.split_once("  More: run fewer tokens --why in a terminal\n").unwrap_or_else(|| panic!("{plain}"));
         assert!(why.starts_with(top) && why[top.len()..].starts_with("\nAll the details:\n"), "{why}");
         let lines: HashSet<&str> = why.lines().collect();
         for l in old_card(periods, before, after, saved, by_fewer).lines().filter(|l| !l.is_empty()) {
@@ -4542,17 +4558,17 @@ mod tests {
             format!(
                 "fewer: your Claude Code tokens, all projects
 
-  Saved: 30% fewer tokens for each message since {day} (about 3.8B tokens)
+  Saved: 30% fewer tokens for each message since {day} (about 3.8 billion tokens)
 
-                                    before Fewer   with Fewer   saving
-  tokens for one message               9,176,589    6,441,717   30% fewer
-  replies to answer one message              6.5          5.6   14% fewer
-  tokens a new chat starts with           44,267       17,753   60% fewer
+                                                before Fewer   with Fewer   change
+  tokens Claude reads to answer one message        9,176,589    6,441,717   30% fewer
+  steps Claude takes for one message                     6.5          5.6   14% fewer
+  tokens a new chat starts with                       44,267       17,753   60% fewer
 
-  Compared: 48 chats (8,807 messages) before Fewer, 73 chats (1,382 messages) since.
-  To save more: your longest chats re-read about 534K tokens every reply.
+  Counted from 48 of your chats before Fewer and 73 since {day} (8,807 and 1,382 messages).
+  To save more: your longest chats re-read about 534,000 tokens at every step.
   A new chat for each new task saves the most.
-  More: fewer tokens --why
+  More: run fewer tokens --why in a terminal
 
 Counted on this computer, from your own Claude Code chats.
 "
@@ -4560,16 +4576,23 @@ Counted on this computer, from your own Claude Code chats.
         );
         // a time of the person's own: before and after, in the head and the sentence
         let split = plain_and_why("split", &on, &before, &after, None, false);
-        assert!(split.contains("\n                                          before        after   saving\n") && split.contains(&format!("\n  Compared: 48 chats (8,807 messages) before {day}, 73 chats (1,382 messages) since.\n")), "{split}");
-        // a row that got worse says so, the others as they are; no saving per message: said
+        assert!(split.contains("\n                                                      before        after   change\n") && split.contains(&format!("\n  Counted from 48 of your chats before {day} and 73 since (8,807 and 1,382 messages).\n")), "{split}");
+        // chats that programs started: chats, not you, in steps and words
+        let (_, mut ran) = founders_paste();
+        ran.programs = Programs { sessions: 59, replies: 109, tokens: 2_000_000 };
+        let ran = plain_and_why("programs", &on, &before, &ran, None, true);
+        assert!(ran.contains("\n  Not in these counts: 59 chats that programs started, not you (109 steps, 2 million tokens).\n") && !ran.contains("session"), "{ran}");
+        // a row that got worse says so, under the word change, the others as they are; no saving
+        // per message: said; no longest chats to name: what to do next
         let worse = plain_and_why("worse", &on, &side_at(12, 400, 2_000, 100_000, 2_000, 30_000), &side_at(11, 300, 1_800, 80_000, 1_800, 33_600), None, true);
         assert!(
-            worse.starts_with(&format!("fewer: your Claude Code tokens, all projects\n\n  Saved: 20% fewer tokens for each message since {day} (about 6M tokens)\n\n"))
-                && worse.contains("\n  tokens for one message                 100,000       80,000   20% fewer\n  replies to answer one message              5.0          6.0   20% more\n  tokens a new chat starts with           30,000       33,600   12% more\n"),
+            worse.starts_with(&format!("fewer: your Claude Code tokens, all projects\n\n  Saved: 20% fewer tokens for each message since {day} (about 6 million tokens)\n\n"))
+                && worse.contains("   change\n  tokens Claude reads to answer one message          100,000       80,000   20% fewer\n  steps Claude takes for one message                     5.0          6.0   20% more\n  tokens a new chat starts with                       30,000       33,600   12% more\n")
+                && worse.contains("\n  Next: use Claude Code as usual, then run fewer tokens again.\n  More:"),
             "{worse}"
         );
         let more = plain_and_why("more", &on, &side_at(12, 400, 2_000, 80_000, 2_000, 30_000), &side_at(11, 300, 1_800, 100_000, 1_800, 30_000), None, true);
-        assert!(more.contains(&format!("\n  Saved: nothing per message since {day}: 25% more tokens for each message\n")) && more.contains("   0% fewer\n") && !more.contains("about 0"), "{more}");
+        assert!(more.contains(&format!("\n  Saved: nothing per message since {day}: 25% more tokens for each message\n")) && more.contains("   same\n") && !more.contains("0% fewer") && !more.contains("about 0") && more.contains("\n  Next: "), "{more}");
         // fewer never on: nothing to compare, the counts and how to turn it on
         let off = plain_and_why("never-on", &[], &before, &Totals::default(), None, false);
         assert!(off.starts_with("fewer: your Claude Code tokens, all projects\n\n  Saved: nothing yet: fewer is not on; to turn it on: fewer install\n\n  So far: 48 chats (8,807 messages, 263,844 replies, 0 tokens).\n  More:"), "{off}");
@@ -4587,9 +4610,11 @@ Counted on this computer, from your own Claude Code chats.
         assert_eq!(fair(&before, &after), Some(Unfair::OneChat(true, 60)));
         let c = plain_and_why("unfair", &on, &before, &after, None, true);
         assert!(
-            c.starts_with("fewer: your Claude Code tokens, all projects\n\n  Saved: not known yet: one chat holds 60% of the messages with Fewer\n\n                                    before Fewer   with Fewer   saving\n  tokens a new chat starts with           41,000       32,800   20% fewer\n\n  Compared: 14 chats (840 messages) before Fewer, 11 chats (800 messages) since.\n")
-                && !c.contains("tokens for one message")
-                && !c.contains("Not compared"),
+            c.starts_with(&format!("fewer: your Claude Code tokens, all projects\n\n  Saved per message: not known yet.\n  One chat has 60% of your messages with Fewer, so a number would show only that chat.\n\n                                                before Fewer   with Fewer   change\n  tokens a new chat starts with                       41,000       32,800   20% fewer\n\n  Counted from 14 of your chats before Fewer and 11 since {day} (840 and 800 messages).\n"))
+                && !c.contains("tokens Claude reads")
+                && !c.contains("Not compared")
+                // (the full card's advice for the same counts, where_lines': never two that differ)
+                && c.contains("\n  To save more: your longest chats re-read about 272,000 tokens at every step.\n  A new chat once background work has ended saves the most.\n"),
             "{c}"
         );
         // with what Fewer saved in the last days: that first, and why under the table; what would
@@ -4608,29 +4633,46 @@ Counted on this computer, from your own Claude Code chats.
         };
         let c = plain_and_why("unfair-saved", &on, &before, &after, Some(&m), true);
         assert!(
-            c.starts_with("fewer: your Claude Code tokens, all projects\n\n  Saved: no difference you can measure in the last 7 days: no chat moved to a fresh one\n\n")
-                && c.contains("\n  tokens a new chat starts with           41,000       32,800   20% fewer\n  Not compared per message: one chat holds 60% of the messages with Fewer\n\n")
-                && c.contains("\n  To save more (what each would have saved of all your tokens in your last 7 days):\n  - 38%: fresh helpers at 100K: try helper_window = 200000 in ~/.fewer/config, then fewer on\n  - 38%: compaction at 150K while work runs: add busy = compact to ~/.fewer/config\n  More: fewer tokens --why\n")
+            c.starts_with("fewer: your Claude Code tokens, all projects\n\n  Saved in the last 7 days: no difference you can measure (Fewer started no new chat or helper)\n  Saved per message: not known yet.\n  One chat has 60% of your messages with Fewer, so a number would show only that chat.\n\n")
+                && c.contains("\n  tokens a new chat starts with                       41,000       32,800   20% fewer\n\n")
+                // (each way on its own, what it would have saved, its line to type under it; never a
+                // fresh helper, which no setting of this version brings)
+                && c.contains("\n  To save more (what each one alone would have saved in your last 7 days):\n  - 38% of your tokens: let Claude Code shorten a chat at 150,000 tokens, even while work runs.\n    To do it, add the line busy = compact to ~/.fewer/config\n  More: run fewer tokens --why in a terminal\n")
+                && !c.contains("helper_window")
+                && !c.contains("Not compared")
                 && !c.contains("longest"),
             "{c}"
         );
         let has = |s: &Saved| plain_card("all projects", &on, &before, &after, true, Some(s), true, false);
-        assert!(has(&Saved { autoclear_off: true, busy_on: true, ..m.clone() }).contains("\n  - 38%: fresh helpers at 100K: try helper_window = 200000 in ~/.fewer/config, then fewer on\n  - 15%: a fresh chat at 80K: turn it on with fewer autoclear on\n"));
-        assert!(has(&Saved { window: Some(150_000), handoff: 0, busy_on: true, ..m.clone() }).contains("\n  - 38%: fresh helpers at 100K: your helper_window = 150000 works from your next fewer on\n  More:"));
-        // a saving, a loss, no chat: each said as it is, with its period
+        let fresh = has(&Saved { autoclear_off: true, busy_on: true, ..m.clone() });
+        assert!(fresh.contains("\n  - 15% of your tokens: a new chat at your next message once a chat reaches 80,000 tokens.\n    To do it, run: fewer autoclear on\n  More:") && !fresh.contains("helper_window"), "{fresh}");
+        let window = has(&Saved { window: Some(150_000), handoff: 0, busy_on: true, ..m.clone() });
+        assert!(!window.contains("helper_window") && !window.contains("To save more ("), "{window}");
+        // a saving, a loss, no chat: each said as it is, with its period first
         let saved = has(&Saved { saved: 1_000_000, would: Vec::new(), ..m.clone() });
-        assert!(saved.contains("\n  Saved: 33% fewer tokens in the last 7 days than without Fewer (1M tokens)\n") && !saved.contains("To save more ("), "{saved}");
-        assert!(has(&Saved { lost: 300_000, would: Vec::new(), ..m.clone() }).contains("\n  Saved: none in the last 7 days: your chats re-read 300K more than without Fewer (15%)\n"));
-        assert!(has(&Saved { chats: 0, ..m.clone() }).contains("\n  Saved: nothing to count yet: no chat of yours in the last 7 days\n"));
-        assert!(has(&Saved { saved: 0, ..m.clone() }).contains("\n  Saved: none in the last 7 days: your chats re-read the same as without Fewer\n"));
+        assert!(saved.contains("\n  Saved in the last 7 days: 33% fewer tokens than without Fewer (1 million tokens)\n") && !saved.contains("To save more ("), "{saved}");
+        assert!(has(&Saved { lost: 300_000, would: Vec::new(), ..m.clone() }).contains("\n  Saved in the last 7 days: none; your chats re-read 300,000 more than without Fewer (15%)\n"));
+        // (no chat in the last days: nothing of them to say, so no way that would have saved in them)
+        let none = has(&Saved { chats: 0, ..m.clone() });
+        assert!(none.contains("\n  Saved in the last 7 days: not counted yet, no chat of yours in them\n") && !none.contains("To save more (") && !none.contains("% of your tokens"), "{none}");
+        assert!(has(&Saved { saved: 0, ..m.clone() }).contains("\n  Saved in the last 7 days: none; your chats re-read the same as without Fewer\n"));
         // the per-message percent fair too: both, each with its period
         let both = plain_card("all projects", &on, &chats(10, 20, 20_000, 500, 2), &chats(10, 20, 16_000, 400, 2), true, Some(&Saved { saved: 1_000_000, ..m.clone() }), true, false);
-        assert!(both.contains(&format!("\n  Saved: 33% fewer tokens in the last 7 days than without Fewer (1M tokens)\n  Saved: 20% fewer tokens for each message since {day} (about ")), "{both}");
-        // a new user: too few chats to compare, said first; no table
+        assert!(both.contains(&format!("\n  Saved in the last 7 days: 33% fewer tokens than without Fewer (1 million tokens)\n  Saved: 20% fewer tokens for each message since {day} (about ")), "{both}");
+        // a new user: too few chats to compare, said first, then why; no table; what to do next
         let new = plain_and_why("new-user", &on, &chats(12, 20, 40_000, 1_000, 5), &chats(3, 20, 20_000, 500, 2), None, true);
-        assert_eq!(new, format!("fewer: your Claude Code tokens, all projects\n\n  Saved: not known yet: too few chats since {day} (3; it needs 10)\n\n  So far: 12 chats (240 messages) before Fewer, 3 chats (60 messages) since.\n  More: fewer tokens --why\n\nCounted on this computer, from your own Claude Code chats.\n"));
+        assert_eq!(new, format!("fewer: your Claude Code tokens, all projects\n\n  Saved per message: not known yet.\n  Fewer needs 10 chats since {day} to compare; you have 3.\n\n  Counted from 12 of your chats before Fewer and 3 since {day} (240 and 60 messages).\n  Next: use Claude Code as usual, then run fewer tokens again.\n  More: run fewer tokens --why in a terminal\n\nCounted on this computer, from your own Claude Code chats.\n"));
         let new = plain_and_why("new-user-saved", &on, &chats(12, 20, 40_000, 1_000, 5), &chats(3, 20, 20_000, 500, 2), Some(&Saved { chats: 0, ..m.clone() }), true);
-        assert!(new.contains(&format!("\n  Saved: nothing to count yet: no chat of yours in the last 7 days\n  Not compared per message yet: too few chats since {day} (3; it needs 10)\n\n  So far: ")), "{new}");
+        assert!(
+            new.contains(&format!("\n  Saved in the last 7 days: not counted yet, no chat of yours in them\n  Saved per message: not known yet.\n  Fewer needs 10 chats since {day} to compare; you have 3.\n\n  Counted from "))
+                && new.contains("\n  Next: use Claude Code as usual, then run fewer tokens again.\n")
+                && !new.contains("To save more ("),
+            "{new}"
+        );
+        // the other reasons, one plain sentence each
+        assert_eq!(Unfair::Told(40, 10).short(), "With Fewer, 40% of Claude's steps answer background work, not you (10% before).");
+        assert_eq!(Unfair::Unstable(-5.0, 20.0).short(), "The number is not steady: from 5% more to 20% fewer when counted again.");
+        assert_eq!((plain_human(9_870), plain_human(534_000), plain_human(2_000_000), plain_human(3_800_000_000)), ("9,870".to_string(), "534,000".to_string(), "2 million".to_string(), "3.8 billion".to_string()));
         // fewer off since, chats not saved: said, as before
         let gone = vec![("2026-11-23".to_string(), Some("2026-11-25T12:00:00".to_string()))];
         let c = plain_card("all projects", &gone, &before, &after, false, None, true, false);

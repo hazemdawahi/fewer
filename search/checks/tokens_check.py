@@ -338,12 +338,18 @@ def full_card(out):
     """(1.3) `fewer tokens --why`: the plain card, then under "All the details:" every line the card
     said before it, word for word: those, under the card's first line, as `fewer tokens` printed
     them before the plain card (a text without that head, as it is). The plain card first: what was
-    saved on its first line ("Saved: ..."), no line over 100 characters."""
+    saved first ("Saved ..."), no line over 100 characters; and never a per-message number, nor a
+    per-message saving, where the full card holds it back or shows none."""
     head, sep, rest = out.partition("\nAll the details:\n")
     if not sep:
         return out
     plain = head.split("\n")
-    ok(len(plain) > 2 and plain[1] == "" and plain[2].startswith("  Saved: ") and all(len(l) <= 100 for l in plain), "the plain card: %r" % head[:900])
+    ok(len(plain) > 2 and plain[1] == "" and plain[2].startswith("  Saved") and all(len(l) <= 100 for l in plain), "the plain card: %r" % head[:900])
+    held = " tokens per message you send since " not in rest
+    ok(not held or ("for each message since" not in head and "tokens Claude reads to answer one message" not in head),
+       "the plain card holds back the per-message number as the full card does: %r" % head[:900])
+    ok("\n  no saving shows in this comparison" not in rest or re.search(r"\n  Saved: \S+ fewer tokens for each message", head) is None,
+       "the plain card claims no per-message saving where the full card shows none: %r" % head[:900])
     return plain[0] + "\n" + rest
 
 

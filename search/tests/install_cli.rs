@@ -840,7 +840,7 @@ fn badge_by_its_command() {
     assert!(
         card.contains("\n  Saved: nothing per message since ")
             && card.contains(": 50% more tokens for each message\n")
-            && card.contains("\n  tokens for one message                  20,000       30,000   50% more\n")
+            && card.contains("\n  tokens Claude reads to answer one message           20,000       30,000   50% more\n")
             && !card.contains("about 0")
             && !card.contains("tokens saved"),
         "{card}"

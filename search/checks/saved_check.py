@@ -439,6 +439,13 @@ def human(n):
     return one(n / 1e9, "B")
 
 
+def plain_count(n):
+    """As the plain card says a count: 9,870, 870,000, 3.1 million, 1.2 billion."""
+    h = human(n)
+    ends = dict(K=",000", M=" million", B=" billion")
+    return h[:-1] + ends[h[-1]] if h[-1] in ends else h
+
+
 THREADS = threads_of()
 MAP_TOKENS = sum(st[1] + OUT for t in THREADS for st in t["steps"] if st[0] == "r")
 for label, marks in (("with the plugin's mark", MARKS), ("a store from before 1.3 (no marks)", None)):
@@ -467,14 +474,15 @@ for label, marks in (("with the plugin's mark", MARKS), ("a store from before 1.
     plain = out.splitlines()
     kept, lost = max(0, want["saved"]), max(0, -want["saved"])
     if s.get("part") == "less than 0.1%":
-        saying = "  Saved: no difference you can measure in the last 7 days" + (": no chat moved to a fresh one" if want["fresh"] == 0 and want["handoff"] == 0 else " (within 0.1%)")
+        saying = "  Saved in the last 7 days: no difference you can measure" + (" (Fewer started no new chat or helper)" if want["fresh"] == 0 and want["handoff"] == 0 else " (within 0.1%)")
     elif lost:
-        saying = "  Saved: none in the last 7 days: your chats re-read %s more than without Fewer (%s)" % (human(lost), s.get("part"))
+        saying = "  Saved in the last 7 days: none; your chats re-read %s more than without Fewer (%s)" % (plain_count(lost), s.get("part"))
     elif kept == 0:
-        saying = "  Saved: none in the last 7 days: your chats re-read the same as without Fewer"
+        saying = "  Saved in the last 7 days: none; your chats re-read the same as without Fewer"
     else:
-        saying = "  Saved: %s fewer tokens in the last 7 days than without Fewer (%s tokens)" % (s.get("part"), human(kept))
-    ok(len(plain) > 2 and plain[1] == "" and plain[2] == saying and all(len(x) <= 100 or x.endswith("/config") for x in plain) and plain[-3] == "  More: fewer tokens --why", "%s: the plain card: %r (want %r)" % (label, out[:900], saying))
+        saying = "  Saved in the last 7 days: %s fewer tokens than without Fewer (%s tokens)" % (s.get("part"), plain_count(kept))
+    ok(len(plain) > 2 and plain[1] == "" and plain[2] == saying and all(len(x) <= 100 or x.endswith("/config") for x in plain) and plain[-3] == "  More: run fewer tokens --why in a terminal"
+       and "helper_window" not in out, "%s: the plain card: %r (want %r)" % (label, out[:900], saying))
     code, out, err = run("tokens", "--why")
     lines = out.split("\nAll the details:\n", 1)[-1].splitlines()
     lines.insert(0, "fewer: your Claude Code tokens, all projects")
