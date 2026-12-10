@@ -36,6 +36,32 @@ def score(text):
     return bench.score("M2", dict(result=text, _replies=[]), FACTS)
 
 
+class WorkflowAgentType(unittest.TestCase):
+    # (A2W and M2: the type Claude Code ran each workflow agent as, from the .meta.json beside its
+    # chat, and the runs whose agent was not of the type the setup's rules name)
+    def test_the_type_of_each_workflow_agent_and_the_runs_of_another(self):
+        import json, shutil, tempfile
+        config = tempfile.mkdtemp()
+        try:
+            sid = "s1"
+            chat = os.path.join(config, "projects", "p")
+            wf = os.path.join(chat, sid, "subagents", "workflows", "wf_1")
+            os.makedirs(wf)
+            open(os.path.join(chat, sid + ".jsonl"), "w").close()
+            for name, kind in (("agent-a", "workflow-subagent"), ("agent-b", "fewer-flow"), ("agent-c", None)):
+                open(os.path.join(wf, name + ".jsonl"), "w").close()
+                if kind:
+                    with open(os.path.join(wf, name + ".meta.json"), "w") as f:
+                        json.dump(dict(agentType=kind, inWorkflowRun=True), f)
+            got = bench.agents_of(dict(session_id=sid), config)
+            self.assertEqual(got["flow_types"], ["fewer-flow", "none", "workflow-subagent"])
+        finally:
+            shutil.rmtree(config)
+        self.assertEqual([bench.flow_type_of(s) for s in ("claude", "fewer-plugin", "fewer-window", "fewer-nowindow")], [None, "fewer-flow", "fewer-flow", "fewer-worker"])
+        ags = [dict(flow_types=["fewer-flow"]), dict(flow_types=["workflow-subagent"]), dict(flow_types=[]), dict(flow_types=["fewer-worker"])]
+        self.assertEqual([bench.runs_off_type(s, ags) for s in ("fewer-plugin", "fewer-nowindow", "claude")], [2, 2, 0])
+
+
 class Score(unittest.TestCase):
     def test_the_runs_answer_is_right(self):
         self.assertTrue(ANSWER.endswith(LAST))

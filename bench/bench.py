@@ -700,7 +700,7 @@ PLUGIN_SETUPS, ALL_SETUPS = PLUGIN_SETUPS + BUSY_SETUPS, ALL_SETUPS + BUSY_SETUP
 # point of their own: `helper_window = 100000` in Fewer's config, so the install writes
 # `autoCompactWindow: 100000` into fewer-worker's file (and fewer-flow's: 1.3's default there is
 # 200000; "fewer-nowindow", `helper_window = off`, has no fewer-flow and no line). Claude Code (2.1.332,
-# against a made-up API) compacts such an agent's chat near that point (100K less its 20K reserve):
+# against a made-up API) compacts such an agent's chat near that point (N less 33,000: near 67K):
 # the Agent tool's helpers of that type and a workflow's agents started with agentType
 # 'fewer-worker'; never a workflow's agent with no type. For M2, A1 and A2 against fewer-plugin in
 # the same hour. Made as fewer-helpers-haiku is: prepare_fewer stops unless fewer-worker's front
@@ -1405,6 +1405,34 @@ def replies_of(fn, seen, main=False, stats=None):
     return n, (min(times), max(times)) if times else None
 
 
+def agent_type(fn):
+    """The agent type Claude Code ran an agent's chat file `fn` as: agentType in the .meta.json it
+    writes beside it ("fewer-flow", "fewer-worker", "workflow-subagent" for a workflow's agent
+    started with no type); None when that file is not there or holds none."""
+    try:
+        with open(fn[:-len(".jsonl")] + ".meta.json", encoding="utf-8") as f:
+            return json.load(f).get("agentType")
+    except (OSError, ValueError, AttributeError):
+        return None
+
+
+def flow_type_of(setup):
+    """The type Fewer's rules name for a Workflow script's agents in `setup`: fewer-worker with
+    `helper_window = off` (HELPER_WINDOW), fewer-flow in every other Fewer setup; None for a setup
+    without Fewer (no type asked for)."""
+    if not setup.startswith("fewer"):
+        return None
+    return "fewer-worker" if HELPER_WINDOW.get(setup) == "off" else "fewer-flow"
+
+
+def runs_off_type(setup, ags):
+    """Of a setup's runs (agents_of's results, `ags`), those with a workflow agent of another type
+    than flow_type_of(setup): a main chat that left agentType out (workflow-subagent: no compaction,
+    no lean rules) measured no Fewer type; 0 for a setup without Fewer."""
+    want = flow_type_of(setup)
+    return sum(1 for a in ags if want and any(k != want for k in a.get("flow_types", []))) if want else 0
+
+
 def agents_of(res, config):
     """Every helper and agent of a run (M1, M2), counted the same way for both setups, from the
     run's chats in the runs' own Claude Code folder and Fewer's helpers.jsonl:
@@ -1462,7 +1490,7 @@ def agents_of(res, config):
                 except ValueError:
                     first = ""
                 break
-        agents.append(dict(kind="workflow agent" if parts[0] == "workflows" else "subagent", tokens=n, when=when, steps=st.get("steps", 0), most=st.get("most", 0),
+        agents.append(dict(kind="workflow agent" if parts[0] == "workflows" else "subagent", type=agent_type(fn), tokens=n, when=when, steps=st.get("steps", 0), most=st.get("most", 0),
                            asked=text.count("this helper's chat is now about"), handed=text.count("HANDOFF: not finished.") > text.count("this helper's chat is now about"),
                            calls=calls[:40], steered=text.count("Fewer: in this helper, read files with"),
                            # (Claude Code's own compactions of its chat, and whether its breaker
@@ -1508,6 +1536,7 @@ def agents_of(res, config):
                 steps=sum(a.get("steps", 0) for a in agents), most_read=max([a.get("most", 0) for a in agents] or [0]),
                 asked=sum(1 for a in agents if a.get("asked")), handed=sum(1 for a in agents if a.get("handed")),
                 compactions=sum(a.get("compactions", 0) for a in agents), thrashed=sum(1 for a in agents if a.get("thrash")),
+                flow_types=sorted(a.get("type") or "none" for a in agents if a["kind"] == "workflow agent"),
                 uncounted=uncounted, most_at_once=most, workflows=len(workflows) + runs, found=bool(main),
                 calls=[a.get("calls") for a in agents if a.get("calls")], steered=sum(a.get("steered", 0) for a in agents),
                 first=[(a.get("first"), a.get("ahead")) for a in agents if "first" in a],
@@ -3528,7 +3557,11 @@ def many_helpers(got):
             alone = sum(1 for a in ags if not a.get("n"))
             # (an agent Claude Code's breaker ended unfinished, and its agents' own compactions)
             thrashed = sum(a.get("thrashed", 0) for a in ags)
+            # (a run whose workflow agent was not of the type the setup's rules name: not counted
+            # apart, so said)
+            other = runs_off_type(s, ags) if t in ("M2", "A2W") else 0
             said = ("; %d ran no workflow" % bare if bare else "") + ("; %d ran no helpers" % alone if alone else "") + ("; **%d agents ended thrashing**" % thrashed if thrashed else "") \
+                + ("; **%d ran a workflow agent not of type %s**" % (other, flow_type_of(s)) if other else "") \
                 + ("; %s agents' compactions" % med([a.get("compactions", 0) for a in ags]) if t == "A2W" and ags else "")
             # (more than alone: said as more, not as negative fewer)
             vs = "" if s == "claude" or not mb else " (**%d%%** fewer)" % round(100 * (1 - m / mb)) if m <= mb else " (**%d%%** more)" % round(100 * (m / mb - 1))
