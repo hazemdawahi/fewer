@@ -1747,6 +1747,9 @@ const SLASH_WORDS: Record<string, string[]> = {
   'fewer-off': ['off'],
   'fewer-on': ['on'],
   'fewer-memory': ['memory', '--total'],
+  'fewer-claude-md': ['claude-md'],
+  'fewer-claude-md-on': ['claude-md', 'on'],
+  'fewer-claude-md-off': ['claude-md', 'off'],
   'fewer-subagents-claude-md': ['subagents', 'claude-md'],
   'fewer-subagents-claude-md-on': ['subagents', 'claude-md', 'on'],
   'fewer-subagents-claude-md-off': ['subagents', 'claude-md', 'off'],
@@ -1767,7 +1770,8 @@ test("Fewer's slash commands are answered by Fewer's program with no model reque
   expect(t.files).toEqual([])
   // another command of the person's is not the plugin's to answer
   expect((await $.command.run({ command: 'fewer-tokens-mine', args: '' })).text).toBe('the file of /fewer-tokens-mine ran')
-  expect(t.ran).toHaveLength(8)
+  expect((await $.command.run({ command: 'fewer-subagents-claude-md-maybe', args: '' })).text).toBe('the file of /fewer-subagents-claude-md-maybe ran')
+  expect(t.ran).toHaveLength(11)
 })
 
 test("Fewer's slash commands go on as their files run them where Fewer's program or its store is not found", async ($, on) => {

@@ -586,43 +586,69 @@ mod tests {
 
     #[test]
     fn the_claude_md_switch_gives_the_agents_the_claude_md_files() {
-        // (GitHub issue #1) on only by `subagents_claude_md = on`, in any case, as the other
-        // switches read "on", a `# comment` after it allowed (the issue's own line); no line, or
-        // anything else, is off
-        for on in ["subagents_claude_md = on\n", "  subagents_claude_md=ON  \r\n", "subagents_claude_md = on    # off by default\n", "subagents_claude_md = on#mine\n", "subagents_claude_md = On\nsubagents_claude_md = off\n"] {
+        // (GitHub issue #1; 1.3, the founder, 2026-12-09: on by default) no line counts: on.
+        // `claude_md` (or, with no claude_md line, its old name `subagents_claude_md`, the
+        // person's own choice of 1.2.13 to 1.2.x): on by "on" in any case, as the other switches
+        // read it, a `# comment` after it allowed (the issue's own line); anything else, off.
+        // 1.2.x's cases keep their place: those with a line that counts mean what they meant; ""
+        // and "dna = off", and a comment alone, were off and are on now, the default; a line meant
+        // for it that is not read (another key like it, no `=`) stays off, as 1.2.x had it: a typo
+        // never turns it on (the review of 2026-12-09)
+        for on in ["", "dna = off\n", "claude_md = on\n", "  claude_md=ON  \r\n", "claude_md = on    # mine\n", "claude_md = on#mine\n", "claude_md = On\nclaude_md = off\n", "subagents_claude_md = on\n", "  subagents_claude_md=ON  \r\n", "subagents_claude_md = on    # off by default\n", "subagents_claude_md = on#mine\n", "subagents_claude_md = On\nsubagents_claude_md = off\n", "# subagents_claude_md = on\n", "# claude_md = off\n", "subagents_claude_md = off\nclaude_md = on\n", "SUBAGENTS_CLAUDE_MD = off\nsubagents_claude_md = on\n"] {
             assert!(claude_md_on(on), "{on:?}");
         }
-        for off in ["", "dna = off\n", "subagents_claude_md = off\n", "subagents_claude_md = off # on later\n", "subagents_claude_md = yes\n", "subagents_claude_md =\n", "subagents_claude_md = # on\n", "# subagents_claude_md = on\n", "subagents_claude_md.x = on\n", "Subagents_Claude_Md = on\n", "subagents_claude_md = off\nsubagents_claude_md = on\n", "subagents_claude_md: on\n", "subagents_claude_md on\n"] {
+        for off in ["subagents_claude_md = off\n", "subagents_claude_md = off # on later\n", "subagents_claude_md = yes\n", "subagents_claude_md =\n", "subagents_claude_md = # on\n", "subagents_claude_md = off\nsubagents_claude_md = on\n", "claude_md = off\n", "claude_md = OFF # mine\n", "claude_md = yes\n", "claude_md =\n", "claude_md = off\nclaude_md = on\n", "claude_md = off\nsubagents_claude_md = on\n", "subagents_claude_md = on\nclaude_md = off\n", "subagents_claude_md.x = on\n", "Subagents_Claude_Md = on\n", "subagents_claude_md: on\n", "subagents_claude_md on\n", "CLAUDE_MD = off\n", "claude_md: off\n", "SUBAGENTS_CLAUDE_MD = off\n", "subagents_claude_md: off\n", "dna = off\nClaude-MD = on\n"] {
             assert!(!claude_md_on(off), "{off:?}");
         }
+        // which line decides: the new name's, else the old one's, else none (the default)
+        assert_eq!([claude_md_line(""), claude_md_line("# claude_md = off\nCLAUDE_MD = off\n"), claude_md_line("subagents_claude_md = off\n"), claude_md_line("subagents_claude_md = off\nclaude_md = on\n")], [None, None, Some(OLD_CLAUDE_MD_SWITCH), Some(CLAUDE_MD_SWITCH)]);
         // a line meant for it that does not say what it seems to: a note each, for `fewer on` to
-        // say (never left off unsaid); none for what reads as it seems
+        // say (never left unsaid); none for what reads as it seems
         let notes = |t: &str| claude_md_switch(t).1;
-        for quiet in ["", "dna = off\n", "subagents_claude_md = on\n", "subagents_claude_md = OFF # mine\n", "subagents_claude_md = on\nsubagents_claude_md = On # again\n", "# subagents_claude_md = yes\n", "# subagents_claude_md: on\n", "#subagents_claude_md on\n"] {
+        for quiet in ["", "dna = off\n", "claude_md = on\n", "claude_md = OFF # mine\n", "claude_md = on\nclaude_md = On # again\n", "# claude_md = yes\n", "# claude_md: off\n", "#claude_md off\n", "subagents_claude_md = on\n", "subagents_claude_md = OFF # mine\n", "subagents_claude_md = on\nsubagents_claude_md = On # again\n", "# subagents_claude_md = yes\n", "# subagents_claude_md: on\n", "#subagents_claude_md on\n"] {
             assert!(notes(quiet).is_empty(), "{quiet:?}: {:?}", notes(quiet));
         }
-        // (each names the command that turns it on, while it is off: never the file to edit)
-        assert_eq!(notes("subagents_claude_md = yes\n"), ["`subagents_claude_md = yes` is neither on nor off, so it is off (to turn it on: fewer subagents claude-md on)"]);
-        assert_eq!(notes("subagents_claude_md = \"on\" # mine\n"), ["`subagents_claude_md = \"on\" # mine` is neither on nor off, so it is off (to turn it on: fewer subagents claude-md on)"]);
+        // (each names the command that turns it the other way, by its new name: never the file
+        // to edit. 1.2.x named the command only while the switch was off, the cheaper default
+        // then; with on the default, a line not read may be meant to turn it off, so a note while
+        // it is on names that command too)
+        assert_eq!(notes("subagents_claude_md = yes\n"), ["`subagents_claude_md = yes` is neither on nor off, so it is off (to turn it on: fewer claude-md on)"]);
+        assert_eq!(notes("subagents_claude_md = \"on\" # mine\n"), ["`subagents_claude_md = \"on\" # mine` is neither on nor off, so it is off (to turn it on: fewer claude-md on)"]);
+        assert_eq!(notes("claude_md = yes\n"), ["`claude_md = yes` is neither on nor off, so it is off (to turn it on: fewer claude-md on)"]);
         assert_eq!(notes("subagents_claude_md = off\ndna = off\nsubagents_claude_md = on\n"), ["subagents_claude_md is set 2 times; only the first line counts (off)"]);
         assert_eq!(notes("subagents_claude_md = on\nsubagents_claude_md = no\n"), ["subagents_claude_md is set 2 times; only the first line counts (on)"]);
-        assert_eq!(notes("SUBAGENTS_CLAUDE_MD = on\n"), ["`SUBAGENTS_CLAUDE_MD = on` is not read: the switch is written subagents_claude_md (to turn it on: fewer subagents claude-md on)"]);
-        assert_eq!(notes("subagent_claude_md = on\n"), ["`subagent_claude_md = on` is not read: the switch is written subagents_claude_md (to turn it on: fewer subagents claude-md on)"]);
+        assert_eq!(notes("claude_md = off\ndna = off\nclaude_md = on\n"), ["claude_md is set 2 times; only the first line counts (off)"]);
+        // (both names: the new one counts, one plain note, however many old lines)
+        let both = |s: &str| format!("both claude_md and subagents_claude_md (its old name) are set; only claude_md counts ({s}), and fewer claude-md {s} takes the old line out");
+        assert_eq!(notes("subagents_claude_md = off\nclaude_md = on\nsubagents_claude_md = on\n"), [both("on")]);
+        assert_eq!(notes("subagents_claude_md = on\nclaude_md = off\n"), [both("off")]);
+        // (a key like it that is not it: off with no line that counts, else the switch as that
+        // line says)
+        assert_eq!(notes("SUBAGENTS_CLAUDE_MD = on\n"), ["`SUBAGENTS_CLAUDE_MD = on` is not read: the switch is written claude_md, so it is off (to turn it on: fewer claude-md on)"]);
+        assert_eq!(notes("subagent_claude_md = on\n"), ["`subagent_claude_md = on` is not read: the switch is written claude_md, so it is off (to turn it on: fewer claude-md on)"]);
+        assert_eq!(notes("CLAUDE_MD = off\n"), ["`CLAUDE_MD = off` is not read: the switch is written claude_md, so it is off (to turn it on: fewer claude-md on)"]);
         assert_eq!(notes("subagents-claude-md = on\n").len(), 1);
-        // (the switch on by its own line: the line like it is said not read, and nothing more)
-        assert_eq!(notes("SUBAGENTS_CLAUDE_MD = off\nsubagents_claude_md = on\n"), ["`SUBAGENTS_CLAUDE_MD = off` is not read: the switch is written subagents_claude_md"]);
+        assert_eq!(notes("claude-md = off\n").len(), 1);
+        assert_eq!(notes("SUBAGENTS_CLAUDE_MD = off\nsubagents_claude_md = on\n"), ["`SUBAGENTS_CLAUDE_MD = off` is not read: the switch is written claude_md (to turn it off: fewer claude-md off)"]);
+        assert_eq!(notes("claude_md = off\nClaude_MD = on\n"), ["`Claude_MD = on` is not read: the switch is written claude_md (to turn it on: fewer claude-md on)"]);
         // (a line about it with no `=`, which the config's readers skip)
-        assert_eq!(notes("subagents_claude_md: on\n"), ["`subagents_claude_md: on` is not read: the switch is written subagents_claude_md = on or off (to turn it on: fewer subagents claude-md on)"]);
-        assert_eq!(notes("dna = off\r\n  SUBAGENTS_CLAUDE_MD on  \r\n"), ["`SUBAGENTS_CLAUDE_MD on` is not read: the switch is written subagents_claude_md = on or off (to turn it on: fewer subagents claude-md on)"]);
-        assert_eq!(notes("subagents_claude_md = on\nsubagents_claude_md: off\n"), ["`subagents_claude_md: off` is not read: the switch is written subagents_claude_md = on or off"]);
+        assert_eq!(notes("subagents_claude_md: on\n"), ["`subagents_claude_md: on` is not read: the switch is written claude_md = on or off, so it is off (to turn it on: fewer claude-md on)"]);
+        assert_eq!(notes("dna = off\r\n  SUBAGENTS_CLAUDE_MD on  \r\n"), ["`SUBAGENTS_CLAUDE_MD on` is not read: the switch is written claude_md = on or off, so it is off (to turn it on: fewer claude-md on)"]);
+        assert_eq!(notes("subagents_claude_md = on\nsubagents_claude_md: off\n"), ["`subagents_claude_md: off` is not read: the switch is written claude_md = on or off (to turn it off: fewer claude-md off)"]);
+        assert_eq!(notes("subagents_claude_md = off\nclaude_md: on\n"), ["`claude_md: on` is not read: the switch is written claude_md = on or off (to turn it on: fewer claude-md on)"]);
         // (hidden characters: a byte-order mark; UTF-16 text appended to a UTF-8 file, as
         // config::text reads its bytes)
-        let hidden = ["a subagents_claude_md line holds hidden characters (a byte-order mark, or UTF-16 text), so it is not read (to turn it on: fewer subagents claude-md on)"];
+        let hidden = ["a subagents_claude_md line holds hidden characters (a byte-order mark, or UTF-16 text), so it is not read, and the switch is off (to turn it on: fewer claude-md on)"];
         assert_eq!(notes("\u{feff}subagents_claude_md = on\n"), hidden);
-        assert_eq!(notes("\u{feff}subagents_claude_md = off\nsubagents_claude_md = on\n"), ["a subagents_claude_md line holds hidden characters (a byte-order mark, or UTF-16 text), so it is not read"]);
+        assert!(!claude_md_on("\u{feff}subagents_claude_md = on\n"));
+        assert_eq!(notes("\u{feff}subagents_claude_md = off\nsubagents_claude_md = on\n"), ["a subagents_claude_md line holds hidden characters (a byte-order mark, or UTF-16 text), so it is not read (to turn it off: fewer claude-md off)"]);
+        assert_eq!(notes("\u{feff}claude_md = on\nsubagents_claude_md = off\n"), ["a claude_md line holds hidden characters (a byte-order mark, or UTF-16 text), so it is not read (to turn it on: fewer claude-md on)"]);
         let utf16: Vec<u8> = b"dna = off\n".iter().copied().chain([0xff, 0xfe]).chain("subagents_claude_md = on\r\n".encode_utf16().flat_map(u16::to_le_bytes)).collect();
         let read = String::from_utf8_lossy(&utf16);
         assert!(!claude_md_on(&read) && claude_md_switch(&read).1 == hidden, "{read:?}");
+        let utf16: Vec<u8> = b"dna = off\n".iter().copied().chain([0xff, 0xfe]).chain("claude_md = off\r\n".encode_utf16().flat_map(u16::to_le_bytes)).collect();
+        let read = String::from_utf8_lossy(&utf16);
+        assert!(!claude_md_on(&read) && claude_md_switch(&read).1 == ["a claude_md line holds hidden characters (a byte-order mark, or UTF-16 text), so it is not read, and the switch is off (to turn it on: fewer claude-md on)"], "{read:?}");
         // the main session's rules say to put the rules each agent must keep into its job, for the
         // Agent tool's agents and a Workflow script's alike (not inside the Workflow script's part),
         // whatever the switch says: an open chat keeps the rules it began with when the switch
@@ -631,12 +657,25 @@ mod tests {
         let main = lean_agent_text("fewer", &[]);
         assert!(main.contains("then every agent lean, its job with the CLAUDE.md rules it must keep: the Agent tool's subagent_type 'fewer-worker', and in a Workflow script agentType: 'fewer-worker' for every agent() call (each agent's job as the facts to find; agent() with no schema)."), "{main}");
         assert!(main.replacen(words, "", 1).contains("then every agent lean: the Agent tool's") && words.len() == 47, "{main}");
-        // the worker: without the CLAUDE.md files unless the switch is on (no omitClaudeMd: the
-        // agents get the files their session loaded); nothing else changes
+        // the worker: with the CLAUDE.md files unless the switch is off (no omitClaudeMd: the
+        // agents get the files their session loaded), by default too; off, the line 1.2.x wrote
+        // by default, byte for byte; nothing else changes
         let (worker_off, worker_on) = (worker_agent_text("fewer", false, None, None), worker_agent_text("fewer", true, None, None));
         assert!(worker_off.contains("\ntools: Bash, Read, Edit, Write\nomitClaudeMd: true\n---\n"), "{worker_off}");
         assert!(worker_on.contains("\ntools: Bash, Read, Edit, Write\n---\n") && !worker_on.contains("omitClaudeMd"), "{worker_on}");
         assert_eq!(worker_off.replacen("omitClaudeMd: true\n", "", 1), worker_on);
+        assert_eq!(worker_agent_text("fewer", claude_md_on(""), None, None), worker_on);
+        assert_eq!(worker_agent_text("fewer", claude_md_on("subagents_claude_md = off\n"), None, None), worker_off);
+        // (off: the worker's file 1.2.x wrote by default, byte for byte, held here as a fixed text
+        // and not made by this version's code (a024575's agent_text; the review of 2026-12-09):
+        // its head, then the rules, the same in both states as checked above; with helper_model
+        // and helper_window too)
+        let head_1_2 = "---\nname: fewer-worker\ndescription: fewer: one job\ntools: Bash, Read, Edit, Write\nomitClaudeMd: true\n---\n<!-- fewer's lean mode: written by fewer install; uninstall removes it -->\n";
+        assert_eq!(worker_off, format!("{head_1_2}{}\n", core_rules("fewer", WORKER_WHO)));
+        assert!(worker_agent_text("fewer", false, Some("haiku"), Some(100_000)).starts_with("---\nname: fewer-worker\ndescription: fewer: one job\ntools: Bash, Read, Edit, Write\nomitClaudeMd: true\nmodel: haiku\nautoCompactWindow: 100000\n---\n<!-- fewer's lean mode: written by fewer install; uninstall removes it -->\nYou are a helper of Claude Code doing one job"));
+        // (bench.py's setups fewer-rules and fewer-norules write the switch's line by this name)
+        let bench = fs::read_to_string(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..").join("bench").join("bench.py")).unwrap();
+        assert!(bench.contains(&format!("\"{CLAUDE_MD_SWITCH} = %s\\n\" % (\"on\" if rules else \"off\")")), "bench.py's config line");
         // the files follow the switch: there as written only with the same switch (the worker's
         // file alone differs); taken out whichever text they have
         let d = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target").join("test-tmp").join(format!("{}-claude-md", std::process::id()));
@@ -1572,8 +1611,9 @@ mod start_tests {
 // - subagents and workflows: the rules give every agent fewer-worker as its type (the Agent
 //   tool's subagent_type, a Workflow script's agentType): Claude Code's own workflow agents get
 //   every tool and a long start, and nothing but a script's agentType changes that (read from its
-//   code, 2.1.287); the worker starts without the CLAUDE.md files unless `subagents_claude_md =
-//   on` is in the store's config (CLAUDE_MD_SWITCH);
+//   code, 2.1.287); the worker starts with the CLAUDE.md files, as Claude Code's own agents do,
+//   unless `claude_md = off` is in the store's config (CLAUDE_MD_SWITCH; 1.2.13 to 1.2.x: without
+//   them unless `subagents_claude_md = on`);
 // - skills: `fewer skill NAME` prints only the parts of one a job needs;
 // - helpers: `fewer helper "<job>"`, and workflows: `fewer workflow "<job>"` (fewer's second agent,
 //   fewer-lean-workflow), stay as commands, for a terminal and for earlier versions' habits.
@@ -1593,17 +1633,26 @@ const MAIN_WHO: &str = "You are Claude Code, working in the user's repository.";
 /// five times a word in, and its report is written twice, by it and by the main chat passing it on;
 /// A1, 12-05: 10,867 words out for 10 fixes)
 const WORKER_WHO: &str = "You are a helper of Claude Code doing one job in the user's repository; answer only what the job asks. Between tool calls write nothing; your last message is the report: only the facts the job asks for, one line each, no headings and no account of your steps.";
-/// The config line that gives subagents, workflow agents and helpers the CLAUDE.md files (GitHub
-/// issue #1): `subagents_claude_md = on` in the store's config, set by CLAUDE_MD_COMMAND (or its
-/// slash commands) or by hand. On, fewer-worker is written without omitClaudeMd (by that command
-/// with fewer on, and at `fewer on` and install), and `fewer helper` and `fewer workflow` sessions
-/// start with the files (read as they start); off (no line, or anything but on), without them.
-/// On or off, the main session's rules say to put the CLAUDE.md rules each agent must keep into
-/// its job (feature_rules).
-pub const CLAUDE_MD_SWITCH: &str = "subagents_claude_md";
+/// The config line that says whether subagents, workflow agents and helpers start with the
+/// CLAUDE.md files (GitHub issue #1): `claude_md = on` or `off` in the store's config, set by
+/// CLAUDE_MD_COMMAND (or its slash commands) or by hand. On, the default since 1.3 (the founder,
+/// 2026-12-09: they read the files, as Claude Code's own helpers do), fewer-worker is written
+/// without omitClaudeMd (by that command with fewer on, and at `fewer on`, install and update),
+/// and `fewer helper` and `fewer workflow` sessions start with the files (read as they start);
+/// off (a line whose first value is anything but on), without them, as before 1.3 by default.
+/// With no claude_md line, OLD_CLAUDE_MD_SWITCH's line counts, read as 1.2.13 read it: the
+/// person's own choice, off kept off. On or off, the main session's rules say to put the
+/// CLAUDE.md rules each agent must keep into its job (feature_rules). Measured on 1.2.13 with a
+/// 3 KB CLAUDE.md in the project: four helpers at once 56% fewer tokens with the files against
+/// 63% without, a workflow of four agents 8% against 16%; a project with no CLAUDE.md, the same.
+pub const CLAUDE_MD_SWITCH: &str = "claude_md";
+/// The switch's name from 1.2.13 to 1.2.x (`subagents_claude_md = on`, then off by default):
+/// still read when no CLAUDE_MD_SWITCH line is there; CLAUDE_MD_COMMAND takes its lines out.
+pub const OLD_CLAUDE_MD_SWITCH: &str = "subagents_claude_md";
 /// The command that sets CLAUDE_MD_SWITCH (then " on" or " off"; alone: which it is), as fewer's
-/// screens name it (install.rs, cmd_subagents).
-pub const CLAUDE_MD_COMMAND: &str = "fewer subagents claude-md";
+/// screens name it (install.rs, cmd_claude_md); `fewer subagents claude-md`, its name from 1.2.13
+/// to 1.2.x, still works the same (cmd_subagents).
+pub const CLAUDE_MD_COMMAND: &str = "fewer claude-md";
 /// The config line that names the model fewer's helpers and workflow agents run on (1.3):
 /// `helper_model = haiku` in the store's config, written by hand. Never a default: with no line
 /// (or a value worker_model does not take) fewer-worker's file names no model, as before the
@@ -1669,15 +1718,29 @@ pub fn claude_md_on(config: &str) -> bool {
     claude_md_switch(config).0
 }
 
-/// CLAUDE_MD_SWITCH as the store's config (its text, `config`) says it: on when its first line's
-/// value is "on" in any case, as the other switches read theirs, a `# comment` after it allowed
-/// (the line GitHub issue #1 suggests: `subagents_claude_md = on    # off by default`). And a note
-/// for each line that does not say what it seems to, which `fewer on`, install and update show, so
-/// that the switch is never left off unsaid: a value neither on nor off; the key again with another
-/// value (the first line counts); a key like it that is not it (another case, a misspelling; a
-/// byte-order mark or UTF-16 text before it, as Windows PowerShell 5.1's `>>` writes); a line about
-/// it with no `=`, which the config's readers skip (`subagents_claude_md: on`). While the switch is
-/// off, a note names the command that turns it on (CLAUDE_MD_COMMAND).
+/// The key of the line that decides CLAUDE_MD_SWITCH in the store's config (its text, `config`):
+/// CLAUDE_MD_SWITCH when it has a line, else OLD_CLAUDE_MD_SWITCH when that has one; None with
+/// neither: the default (on).
+pub fn claude_md_line(config: &str) -> Option<&'static str> {
+    let settings = crate::store::read_settings(config);
+    [CLAUDE_MD_SWITCH, OLD_CLAUDE_MD_SWITCH].into_iter().find(|key| settings.iter().any(|(k, _)| k == key))
+}
+
+/// CLAUDE_MD_SWITCH as the store's config (its text, `config`) says it: with no line for it (nor
+/// for OLD_CLAUDE_MD_SWITCH, read when CLAUDE_MD_SWITCH has none: claude_md_line), on, the
+/// default; with one, on when its first line's value is "on" in any case, as the other switches
+/// read theirs, a `# comment` after it allowed (the line GitHub issue #1 suggests:
+/// `subagents_claude_md = on    # off by default`), and off for any other value (as 1.2.13 read
+/// the old line, and as a session's switch reads a value neither on nor off). With no line that
+/// counts but one meant for it that is not read (a key like it, hidden characters, no `=`; a
+/// `# comment` is not one), off, as 1.2.x had it: a typo never turns it on. And a note for each
+/// line that does not say what it seems to, which `fewer on`, install and update show, so that the
+/// switch is never left unsaid: a value neither on nor off; the key again with another value (the
+/// first line counts); both names set (one note: the new one counts); a key like it that is not it
+/// (another case, a misspelling; a byte-order mark or UTF-16 text before it, as Windows
+/// PowerShell 5.1's `>>` writes); a line about it with no `=`, which the config's readers skip
+/// (`claude_md: off`). Each note names the command that turns it the other way (CLAUDE_MD_COMMAND):
+/// a line not read may be meant for either.
 pub fn claude_md_switch(config: &str) -> (bool, Vec<String>) {
     let settings = crate::store::read_settings(config);
     // (a value before its `#`, in small letters)
@@ -1686,31 +1749,45 @@ pub fn claude_md_switch(config: &str) -> (bool, Vec<String>) {
     let shown = |s: &str| s.chars().filter(|c| !c.is_control() && !matches!(*c, '\u{feff}' | '\u{fffd}')).collect::<String>().trim().to_string();
     // (a key, or a line, about the switch: "claudemd" in its letters, any case)
     let about = |s: &str| s.chars().filter(char::is_ascii_alphanumeric).collect::<String>().to_ascii_lowercase().contains("claudemd");
-    let values: Vec<&str> = settings.iter().filter(|(k, _)| k == CLAUDE_MD_SWITCH).map(|(_, v)| v.as_str()).collect();
+    let key = claude_md_line(config);
+    let name = key.unwrap_or(CLAUDE_MD_SWITCH);
+    let values: Vec<&str> = settings.iter().filter(|(k, _)| k == name).map(|(_, v)| v.as_str()).collect();
     let first = values.first().map(|v| value(v));
-    let on = first.as_deref() == Some("on");
-    let turn_on = if on { String::new() } else { format!(" (to turn it on: {CLAUDE_MD_COMMAND} on)") };
+    // (no line that counts, but one meant for the switch that is not read: a key like it, hidden
+    // characters before it, no `=`. Off, as 1.2.x had it and as a value neither on nor off reads:
+    // a typo never gives the agents the files, nor costs more tokens, unsaid; a `# comment` is
+    // not such a line)
+    let lines_about = |l: &str| !l.is_empty() && !l.starts_with('#') && !l.contains('=') && about(l);
+    let unread = key.is_none() && (settings.iter().any(|(k, _)| about(k)) || config.lines().map(str::trim).any(lines_about));
+    let on = !unread && first.as_deref().is_none_or(|v| v == "on");
+    let so = if unread { ", so it is off" } else { "" };
+    let (state, other) = if on { ("on", "off") } else { ("off", "on") };
+    let turn = format!(" (to turn it {other}: {CLAUDE_MD_COMMAND} {other})");
     let mut notes = Vec::new();
     if let Some(v) = values.first()
         && !matches!(first.as_deref(), Some("on" | "off"))
     {
-        notes.push(format!("`{CLAUDE_MD_SWITCH} = {}` is neither on nor off, so it is off{turn_on}", shown(v)));
+        notes.push(format!("`{name} = {}` is neither on nor off, so it is off{turn}", shown(v)));
     }
     if values.iter().any(|v| Some(value(v)) != first) {
-        notes.push(format!("{CLAUDE_MD_SWITCH} is set {} times; only the first line counts ({})", values.len(), if on { "on" } else { "off" }));
+        notes.push(format!("{name} is set {} times; only the first line counts ({state})", values.len()));
+    }
+    if key == Some(CLAUDE_MD_SWITCH) && settings.iter().any(|(k, _)| k == OLD_CLAUDE_MD_SWITCH) {
+        notes.push(format!("both {CLAUDE_MD_SWITCH} and {OLD_CLAUDE_MD_SWITCH} (its old name) are set; only {CLAUDE_MD_SWITCH} counts ({state}), and {CLAUDE_MD_COMMAND} {state} takes the old line out"));
     }
     for (k, v) in &settings {
-        if k != CLAUDE_MD_SWITCH && about(k) {
-            notes.push(if shown(k) == CLAUDE_MD_SWITCH {
-                format!("a {CLAUDE_MD_SWITCH} line holds hidden characters (a byte-order mark, or UTF-16 text), so it is not read{turn_on}")
+        if k != CLAUDE_MD_SWITCH && k != OLD_CLAUDE_MD_SWITCH && about(k) {
+            let hidden = shown(k);
+            notes.push(if hidden == CLAUDE_MD_SWITCH || hidden == OLD_CLAUDE_MD_SWITCH {
+                format!("a {hidden} line holds hidden characters (a byte-order mark, or UTF-16 text), so it is not read{}{turn}", if unread { ", and the switch is off" } else { "" })
             } else {
-                format!("`{} = {}` is not read: the switch is written {CLAUDE_MD_SWITCH}{turn_on}", shown(k), shown(v))
+                format!("`{hidden} = {}` is not read: the switch is written {CLAUDE_MD_SWITCH}{so}{turn}", shown(v))
             });
         }
     }
     for l in config.lines().map(str::trim) {
-        if !l.is_empty() && !l.starts_with('#') && !l.contains('=') && about(l) {
-            notes.push(format!("`{}` is not read: the switch is written {CLAUDE_MD_SWITCH} = on or off{turn_on}", shown(l)));
+        if lines_about(l) {
+            notes.push(format!("`{}` is not read: the switch is written {CLAUDE_MD_SWITCH} = on or off{so}{turn}", shown(l)));
         }
     }
     (on, notes)
@@ -1986,7 +2063,7 @@ const SPLIT_RULE: &str = " When helpers do a job: one helper unless the user say
 /// Every feature as the developer has it, fewer's cheaper way first where there is one (the main
 /// session's agent). Each agent's job carries the CLAUDE.md rules it must keep, said of every
 /// agent, the Agent tool's and a Workflow script's alike (GitHub issue #1; 47 characters, ~12
-/// tokens a step): the agents start without the CLAUDE.md files unless CLAUDE_MD_SWITCH is on.
+/// tokens a step): the agents start without the CLAUDE.md files when CLAUDE_MD_SWITCH is off.
 /// Said whatever the switch says, so that the rules of an open chat (which Claude Code keeps as the
 /// chat began, /clear included) stay right when the switch changes: turned off, its next agents
 /// start without the files (2.1.332, the end-to-end runs of 2026-12-02).
@@ -2057,11 +2134,12 @@ pub fn workflow_agent_text(c: &str) -> String {
     agent_text(WORKFLOW_AGENT, "fewer: a workflow", "tools: Bash, Read, Edit, Write, Workflow, Skill\n", "", &format!("{}{}", core_rules(c, MAIN_WHO), workflow_rules(c)))
 }
 
-/// The worker's file (helpers' and workflow agents'). A workflow agent leaves out the CLAUDE.md
-/// files (omitClaudeMd: ~450 tokens a step; the main session writes the job, and fewer's rules carry
-/// what it needs); a helper, a session of its own, leaves them out through its environment
-/// (ondemand.rs). With `claude_md` (CLAUDE_MD_SWITCH on) no omitClaudeMd: a subagent or workflow
-/// agent gets the CLAUDE.md files its session loaded, as Claude Code's general-purpose agent does
+/// The worker's file (helpers' and workflow agents'). With `claude_md` (CLAUDE_MD_SWITCH on, the
+/// default since 1.3) no omitClaudeMd: a subagent or workflow agent gets the CLAUDE.md files its
+/// session loaded, as Claude Code's general-purpose agent does; without it (the switch off) a
+/// workflow agent leaves them out (omitClaudeMd: ~450 tokens a step; the main session writes the
+/// job, and fewer's rules carry what it needs), and a helper, a session of its own, leaves them out
+/// through its environment (ondemand.rs)
 /// (2.1.332: omitClaudeMd leaves out the user's, the project's and the local files together, and
 /// only for an agent started as a subagent; it does nothing for a session's main agent, such as a
 /// helper's). A subfolder's CLAUDE.md, which Claude Code adds when an agent reads a file there,
@@ -2094,6 +2172,12 @@ pub fn workflow_agent_file(claude_dir: &Path) -> PathBuf {
 /// The worker's file in Claude Code's folder.
 pub fn worker_agent_file(claude_dir: &Path) -> PathBuf {
     claude_dir.join("agents").join(format!("{WORKER_AGENT}.md"))
+}
+
+/// Whether the worker's file in Claude Code's folder is fewer's and leaves out the CLAUDE.md files
+/// (omitClaudeMd, as every version before 1.3 wrote it by default).
+pub fn worker_without_claude_md(claude_dir: &Path) -> bool {
+    fs::read_to_string(worker_agent_file(claude_dir)).is_ok_and(|w| w.contains(LEAN_MARK) && w.contains("\nomitClaudeMd: true\n"))
 }
 
 /// Each agent's file and its text as this version writes it (`claude_md`: CLAUDE_MD_SWITCH on,
@@ -2143,16 +2227,20 @@ const SLASH_MARK: &str = "<!-- fewer's slash command: fewer uninstall takes it o
 /// list them to the model (disable-model-invocation), so a chat's start stays the same size.
 /// Each runs fixed words: CLAUDE_MD_SWITCH has a command for its state and one for each word
 /// (GitHub issue #1), since words typed after a command's name never reach its ! line (see
-/// slash_text).
-pub const SLASH: [(&str, &str, &str); 8] = [
+/// slash_text). Its three of 1.2.13 to 1.2.x (/fewer-subagents-claude-md[-on|-off]) stay, so that
+/// an update leaves no dead command: each runs the command's old form, which does the same.
+pub const SLASH: [(&str, &str, &str); 11] = [
     ("fewer-tokens", "fewer: how many tokens you saved", "tokens"),
     ("fewer-analyze", "fewer: the Fewer map, where your tokens go and what could save more", "analyze --no-open"),
     ("fewer-off", "fewer: turn it off (new chats; open and reopened ones keep Fewer's rules)", "off"),
     ("fewer-on", "fewer: turn it on (new and reopened chats; an open one keeps its setup)", "on"),
     ("fewer-memory", "fewer: what fewer saved, and the room it takes", "memory --total"),
-    ("fewer-subagents-claude-md", "fewer: whether subagents, workflows and helpers start with your CLAUDE.md files", "subagents claude-md"),
-    ("fewer-subagents-claude-md-on", "fewer: subagents, workflows and helpers start with your CLAUDE.md files (more tokens)", "subagents claude-md on"),
-    ("fewer-subagents-claude-md-off", "fewer: subagents, workflows and helpers start without your CLAUDE.md files (the default)", "subagents claude-md off"),
+    ("fewer-claude-md", "fewer: whether subagents, workflows and helpers start with your CLAUDE.md files", "claude-md"),
+    ("fewer-claude-md-on", "fewer: subagents, workflows and helpers start with your CLAUDE.md files (the default)", "claude-md on"),
+    ("fewer-claude-md-off", "fewer: subagents, workflows and helpers start without your CLAUDE.md files (fewer tokens)", "claude-md off"),
+    ("fewer-subagents-claude-md", "fewer: the old name of /fewer-claude-md", "subagents claude-md"),
+    ("fewer-subagents-claude-md-on", "fewer: the old name of /fewer-claude-md-on", "subagents claude-md on"),
+    ("fewer-subagents-claude-md-off", "fewer: the old name of /fewer-claude-md-off", "subagents claude-md off"),
 ];
 
 /// A slash command's file: Claude Code runs the command first (the ! line; allowed exactly as it
@@ -2485,14 +2573,19 @@ mod lean_tests {
         // Claude shows the answer as it is
         assert_eq!(t, "---\ndescription: fewer: how many tokens you saved\nallowed-tools: Bash('/opt/my tools/fewer' tokens)\ndisable-model-invocation: true\n---\n<!-- fewer's slash command: fewer uninstall takes it out -->\n!`'/opt/my tools/fewer' tokens`\n\nThe lines above are what `fewer tokens` said. Show them to the user as they are, in a code block, and add nothing.\n");
         let names: Vec<String> = fs::read_dir(d.join("commands")).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect::<std::collections::BTreeSet<_>>().into_iter().collect();
-        assert_eq!(names, ["fewer-analyze.md", "fewer-memory.md", "fewer-off.md", "fewer-on.md", "fewer-subagents-claude-md-off.md", "fewer-subagents-claude-md-on.md", "fewer-subagents-claude-md.md", "fewer-tokens.md"]);
+        assert_eq!(names, ["fewer-analyze.md", "fewer-claude-md-off.md", "fewer-claude-md-on.md", "fewer-claude-md.md", "fewer-memory.md", "fewer-off.md", "fewer-on.md", "fewer-subagents-claude-md-off.md", "fewer-subagents-claude-md-on.md", "fewer-subagents-claude-md.md", "fewer-tokens.md"]);
         assert!(fs::read_to_string(d.join("commands").join("fewer-memory.md")).unwrap().contains("!`'/opt/my tools/fewer' memory --total`"));
         // the map: its summary and its page's path, never a browser opened from a chat
         assert!(fs::read_to_string(d.join("commands").join("fewer-analyze.md")).unwrap().contains("!`'/opt/my tools/fewer' analyze --no-open`"));
         // (GitHub issue #1) the CLAUDE.md switch: its state, and a command for each word, each
-        // running fixed words, allowed exactly
+        // running fixed words, allowed exactly; 1.3: by its new name, on the default, and its
+        // three of 1.2.x still there, each running the old form (no dead command after an update)
+        let md = fs::read_to_string(d.join("commands").join("fewer-claude-md-on.md")).unwrap();
+        assert_eq!(md, "---\ndescription: fewer: subagents, workflows and helpers start with your CLAUDE.md files (the default)\nallowed-tools: Bash('/opt/my tools/fewer' claude-md on)\ndisable-model-invocation: true\n---\n<!-- fewer's slash command: fewer uninstall takes it out -->\n!`'/opt/my tools/fewer' claude-md on`\n\nThe lines above are what `fewer claude-md on` said. Show them to the user as they are, in a code block, and add nothing.\n");
+        assert!(fs::read_to_string(d.join("commands").join("fewer-claude-md.md")).unwrap().contains("allowed-tools: Bash('/opt/my tools/fewer' claude-md)\n"));
+        assert!(fs::read_to_string(d.join("commands").join("fewer-claude-md-off.md")).unwrap().starts_with("---\ndescription: fewer: subagents, workflows and helpers start without your CLAUDE.md files (fewer tokens)\nallowed-tools: Bash('/opt/my tools/fewer' claude-md off)\n"));
         let md = fs::read_to_string(d.join("commands").join("fewer-subagents-claude-md-on.md")).unwrap();
-        assert_eq!(md, "---\ndescription: fewer: subagents, workflows and helpers start with your CLAUDE.md files (more tokens)\nallowed-tools: Bash('/opt/my tools/fewer' subagents claude-md on)\ndisable-model-invocation: true\n---\n<!-- fewer's slash command: fewer uninstall takes it out -->\n!`'/opt/my tools/fewer' subagents claude-md on`\n\nThe lines above are what `fewer subagents claude-md on` said. Show them to the user as they are, in a code block, and add nothing.\n");
+        assert_eq!(md, "---\ndescription: fewer: the old name of /fewer-claude-md-on\nallowed-tools: Bash('/opt/my tools/fewer' subagents claude-md on)\ndisable-model-invocation: true\n---\n<!-- fewer's slash command: fewer uninstall takes it out -->\n!`'/opt/my tools/fewer' subagents claude-md on`\n\nThe lines above are what `fewer subagents claude-md on` said. Show them to the user as they are, in a code block, and add nothing.\n");
         assert!(fs::read_to_string(d.join("commands").join("fewer-subagents-claude-md.md")).unwrap().contains("allowed-tools: Bash('/opt/my tools/fewer' subagents claude-md)\n"));
         // (no file passes on what the person types after its name: no $ARGUMENTS, $0..., hint or
         // prefix rule, so typed words never reach a ! line)
