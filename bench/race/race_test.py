@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Tests of bench/race/race.py on a made-up results folder: the median run by tokens, the sums
 (bench.tokens and bench.cost), the ratios rounded down, --fast showing both totals, "same answer"
-only when both runs were checked right, the same frames for the same input, and a tape
-(bench/race/race.tape) that runs nothing but race.py."""
+only when both runs were checked right, the same frames for the same input, the job's rule under
+its name (T9's, none for a task without one) with the rest of the frames as before, an answer shown
+from its first finding, and a tape (bench/race/race.tape) that runs nothing but race.py."""
 
 import json
 import os
@@ -37,7 +38,7 @@ RUNS = {
                         _calls=reads(5), _score="right", result="## Five functions\n\n**calc/n02.py** `share_n02` divides\n|---|---|\nthe rest check"),
     "T9-fewer-1": dict(modelUsage=dict(m=usage(10, 50, 10)), total_cost_usd=0.01, _seconds=5.0, _calls=[], _score="right", result="f1"),
     "T9-fewer-2": dict(modelUsage=dict(m=usage(10, 40, 10)), _helpers=[dict(tokens=10, cost_usd=0.01)], total_cost_usd=0.04, _seconds=6.0,
-                       _calls=[], _score="right", result="I read all 20 modules in order"),
+                       _calls=[], _score="right", result="I read all 20 modules in order, without grep.\n**Two functions** divide by `parts`:\n- `share_n02` in calc/n02.py"),
     "T9-fewer-3": dict(modelUsage=dict(m=usage(100, 300, 100)), total_cost_usd=0.2, _seconds=9.0, _calls=[], _score="right", result="f3"),
     "T9-even-1": dict(modelUsage=dict(m=usage(20, 0, 0)), total_cost_usd=0.2, _seconds=2.0, _calls=[], _score="right", result="e1"),
     "T9-even-2": dict(modelUsage=dict(m=usage(10, 0, 0)), total_cost_usd=0.1, _seconds=2.0, _calls=[], _score="right", result="e2"),
@@ -97,10 +98,58 @@ class RaceTest(unittest.TestCase):
         for line in race.big("6,000") + race.big("70"):
             self.assertIn(line, out)
         for said in ("$1.99", "$0.050", "31.0 s", "6.0 s", "5 tool calls", "0 tool calls", "x1.6 speed", "same answer",
-                     "85x fewer tokens, 39x fewer dollars", race.SMALL[:60], "Five functions", "calc/n02.py share_n02 divides"):
+                     "85x fewer tokens, 39x fewer dollars", race.SMALL[:60], "Five functions", "calc/n02.py share_n02 divides",
+                     "each file read whole", "Two functions divide by parts:", "- share_n02 in calc/n02.py"):
             self.assertIn(said, out)
         self.assertNotIn("**", out)
+        # (the fewer side's opening sentence, which only says how the job was done, is not shown)
+        self.assertNotIn("I read all", out)
+        self.assertNotIn("grep", out)
         self.assertEqual(len(out.splitlines()), 22)
+
+    def test_the_jobs_rule_under_its_name(self):
+        r = race.Race(self.work)
+        for v in (0.0, r.end / 2, r.end):
+            self.assertEqual(race.frame(r, v, 80, 22, color=False)[1], " " * 14 + "each file read whole" + " " * 46)
+        # (it fits the narrowest frame race.py draws, 60 columns)
+        self.assertLessEqual(len("the same job: " + race.RULES["T9"]), 60)
+        # (a task with no entry: no such line, its row blank as before)
+        self.assertNotIn("T1", race.RULES)
+        t1 = race.Race(self.work, task="T1", left="claude", right="claude")
+        for v in (0.0, t1.end):
+            self.assertEqual(race.frame(t1, v, 80, 22, color=False)[1], " " * 80)
+
+    def test_answer_begins_at_its_first_finding(self):
+        said = "I read all 20 modules in full, in order, without grep.\n\n## Functions that divide\n\n| Module | Function |\n|---|---|\n| `calc/n02.py` | `share_n02` |"
+        self.assertEqual(race.answer_lines(said, 38, 8), ["Functions that divide", "| Module | Function |", "| calc/n02.py | share_n02 |"])
+        said = "I read all 20 modules whole. Each one is a helper.\n**Functions that divide** (each returns `total / parts`):\n- `share_n02` in calc/n02.py"
+        self.assertEqual(race.answer_lines(said, 80, 8), ["Functions that divide (each returns total / parts):", "- share_n02 in calc/n02.py"])
+        for first in ("- `share_n02` in calc/n02.py", "* share_n02", "1. share_n02", "| n02 | share_n02 |"):
+            self.assertEqual(race.answer_lines("I read them all.\n" + first, 80, 8)[0], first.replace("`", ""))
+
+    def test_answer_with_no_heading_or_list_from_its_start(self):
+        said = "I read all 20 modules in order. share_n02 divides by parts.\nThe other 19 check parts first."
+        self.assertEqual(race.answer_lines(said, 80, 8), said.splitlines())
+        # (an opening that leads into what follows, ending in ':', is kept; so is an answer that
+        # begins with a heading; only one opening paragraph is ever left out)
+        self.assertEqual(race.answer_lines("These divide without a check:\n- share_n02", 80, 8), ["These divide without a check:", "- share_n02"])
+        self.assertEqual(race.answer_lines("## Five functions\nI read them all.\n- share_n02", 80, 8), ["Five functions", "I read them all.", "- share_n02"])
+        self.assertEqual(race.answer_lines("One.\nTwo.\n- three", 80, 8), ["One.", "Two.", "- three"])
+        self.assertEqual(race.answer_lines("only one line", 80, 8), ["only one line"])
+
+    def test_middle_frames_as_before_but_the_new_line(self):
+        r = race.Race(self.work)
+        rules = race.RULES
+        for v in (0.0, 3.7, r.end / 2, 9.69, r.end - 0.1):
+            now = race.frame(r, v, 80, 22)
+            try:
+                race.RULES = {}
+                before = race.frame(r, v, 80, 22)
+            finally:
+                race.RULES = rules
+            self.assertEqual(before[1], " " * 80)
+            self.assertNotEqual(now[1], before[1])
+            self.assertEqual(now[:1] + now[2:], before[:1] + before[2:])
 
     def test_no_same_answer_when_a_score_is_wrong(self):
         code, out, err = fast(folder(wrong="T9-fewer-2"))

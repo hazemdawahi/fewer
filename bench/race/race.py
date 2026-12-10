@@ -18,9 +18,12 @@ counters climb to the run's own numbers:
 Both panes play on one clock: the runs' seconds divided by one speed (to one decimal, rounded up
 so that the slower run takes at most --seconds), shown on screen. The records hold no count per
 reply: each counter climbs evenly over its run's seconds, and the run's calls come evenly spaced
-in it. At the end: each answer's first lines (the record's result, without its markdown marks),
-"same answer" only when both runs were checked right (_score), and one line with the ratios of the
-two runs' tokens and dollars, rounded down.
+in it. Under the job's name, the job's own rule when RULES holds one (T9: each file read whole),
+so that what an answer says of it stands with the job that asked it. At the end: each answer's
+first lines from its first finding (the record's result, without its markdown marks and without an
+opening paragraph that only says how the job was done: answer_lines), "same answer" only when both
+runs were checked right (_score), and one line with the ratios of the two runs' tokens and dollars,
+rounded down.
 
 A frame is a pure function of the moment, so the same input gives the same frames; --fast prints
 the last frame at once. bench/race/race.tape records the replay with VHS.
@@ -44,6 +47,12 @@ import bench  # noqa: E402  (tokens, cost, usd, secs and NAMES: the benchmark's 
 DEFAULT = os.path.join(ROOT, "bench", "results", "main-linux-1")
 SMALL = "a replay of two measured benchmark runs: the totals, the seconds and the tool calls are the runs' own"
 TITLES = {"claude": "Claude Code", "fewer": "Claude Code + Fewer"}
+# (a job's own rule, one line under its name: the job's words hold it, and an answer may say it
+# kept it; a task with no entry gets no such line, its row left blank)
+RULES = {"T9": "each file read whole"}
+# (an answer's first finding, where its shown part begins: a heading, a list item, a table row or
+# a line that begins in bold)
+FINDING = re.compile(r"(#+\s|[-*+]\s|\d+[.)]\s|\||\*\*)")
 # (the logo's orange and teal for the two sides, its light indigo for the tools; GitHub's dark greys)
 COLORS = {"fg": "#e6edf3", "dim": "#8b949e", "rule": "#30363d", "tool": "#a5b4fc",
           "left": "#fb923c", "right": "#2dd4bf", "ok": "#3fb950", "bad": "#f85149"}
@@ -194,12 +203,21 @@ def paint(segs, width, color):
 
 
 def answer_lines(text, width, n):
-    """The first N lines of an answer wrapped to WIDTH, without markdown's marks."""
-    out = []
-    for line in text.splitlines():
-        line = re.sub(r"^#+\s*", "", line.strip()).replace("**", "").replace("`", "")
+    """The first N lines of an answer wrapped to WIDTH, without markdown's marks, from its first
+    finding: when its first line is a paragraph that leads into nothing (it does not end in ':')
+    and its second is a FINDING, the first is left out (as 'I read all 20 modules in full, in
+    order, without grep.': how the job was done, not what it found). Else from its start."""
+    kept = []
+    for raw in text.splitlines():
+        raw = raw.strip()
+        line = re.sub(r"^#+\s*", "", raw).replace("**", "").replace("`", "")
         if line and not set(line) <= set("|-: "):
-            out += textwrap.wrap(line, width)
+            kept.append((raw, line))
+    if len(kept) > 1 and not FINDING.match(kept[0][0]) and not kept[0][1].endswith(":") and FINDING.match(kept[1][0]):
+        kept = kept[1:]
+    out = []
+    for raw, line in kept:
+        out += textwrap.wrap(line, width)
     if len(out) > n:
         out = out[:n]
         if out:
@@ -241,7 +259,10 @@ def frame(race, v, cols, rows, color=True):
     job = "the same job: " + bench.NAMES.get(race.task, race.task)
     speed = "x%g speed" % race.speed
     job = job[: max(0, cols - len(speed) - 1)]
-    lines = [paint([(job, "dim"), (" " * (cols - len(job) - len(speed)), None), (speed, "dim")], cols, color), " " * cols]
+    lines = [paint([(job, "dim"), (" " * (cols - len(job) - len(speed)), None), (speed, "dim")], cols, color)]
+    rule = RULES.get(race.task)
+    # (the job's rule under its name, in the row that is blank without one: no row taken)
+    lines.append(paint([(" " * len("the same job: "), None), (rule, "dim")], cols, color) if rule else " " * cols)
     a = pane(race.left, r, p, rows, "left", race.setups[0])
     b = pane(race.right, r, p, rows, "right", race.setups[1])
     for x, y in zip(a, b):
