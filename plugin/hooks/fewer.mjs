@@ -1588,10 +1588,19 @@ export function requestShape(e) {
 // mark not on its last message) gets the batch in place alone
 function withClearing(e, at) {
   const init = e.init ?? {}
-  // (headers that are not a plain object, a Headers, a Map or an array of pairs: none read, none
-  // spread; the request as it came, a main chat's or an agent's alike. Undefined: no headers)
-  if (!plainHeaders(init.headers)) return
   if (typeof init.body !== 'string' || String(init.method ?? 'POST').toUpperCase() !== 'POST' || !messagesUrl(e.url)) return
+  // (headers that are not a plain object, a Headers, a Map or an array of pairs: none read, none
+  // spread; the request as it came, a main chat's or an agent's alike, and the plugin's log says
+  // so once a session, so that memory never stops without a word. Undefined: no headers)
+  if (!plainHeaders(init.headers)) {
+    if (at.seen && at.notes && !at.seen.has('headers')) {
+      const h = init.headers
+      const shape = h === null ? 'null' : Array.isArray(h) ? 'an array of pairs' : `a ${h?.constructor?.name || typeof h}`
+      at.seen.add('headers')
+      at.notes.push(`elephant memory: nothing added: a request's headers came as ${shape}, not a plain object: none read, each such request as it came`)
+    }
+    return
+  }
   const headers = Object.fromEntries(Object.entries(init.headers ?? {}).map(([k, v]) => [k.toLowerCase(), String(v)]))
   const agentId = headers['x-claude-code-agent-id']
   // (the main chat too in deep mode, `main_memory = on`: observation masking for one long
@@ -1619,9 +1628,10 @@ function withClearing(e, at) {
       'beta',
       agentId
         ? 'nothing added: no context-management beta in its requests'
-        : at.mainBeta !== true
-          ? "nothing added: Claude Code sends no context-management beta here (experimental betas off, or a model without it); main_memory_beta = on in Fewer's config has the plugin add it on Anthropic's own API"
-          : `nothing added: no context-management beta in its requests, and not Anthropic's own API (${ANTHROPIC_HOST})`,
+        : // (the host first: elsewhere than Anthropic's own API, main_memory_beta = on adds nothing)
+          !anthropicHost(e.url)
+          ? `nothing added: no context-management beta in its requests, and not Anthropic's own API (${ANTHROPIC_HOST})`
+          : "nothing added: Claude Code sends no context-management beta here (experimental betas off, or a model without it); main_memory_beta = on in Fewer's config has the plugin add it on Anthropic's own API",
     )
   const point = agentId ? AGENT_AT : at.mainAt ?? MAIN_AT
   if (!at.info || (Array.isArray(at.info.dataRules) && at.info.dataRules.length > 0)) return say('rules', 'nothing added: a data rule, or no session info')

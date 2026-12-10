@@ -120,7 +120,8 @@ main chat's old tool outputs are left out the same way, once its chat reads 40,0
 never does by itself. And it clears only where Claude Code sends the context-management beta:
 where it sends none (you or your company turned Claude Code's experimental betas off,
 CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS=1), the main chat's requests go as Claude Code made them,
-and the plugin's log says once what to type. `main_memory_beta = on` in Fewer's config (off
+and the plugin's log says once what to type (elsewhere than Anthropic's own API, that nothing can
+be added there). `main_memory_beta = on` in Fewer's config (off
 unless you set it) is that yes: the plugin then sends that one beta itself, with the main chat's
 requests that carry the edit, on Anthropic's own API (api.anthropic.com) alone: Bedrock, Vertex,
 a gateway or a proxy set as ANTHROPIC_BASE_URL get nothing added (behind a forward proxy,

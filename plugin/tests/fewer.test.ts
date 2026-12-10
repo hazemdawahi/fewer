@@ -2507,6 +2507,43 @@ test("elephant memory: headers that are not a plain object (a Headers, an array 
   expect({ ...net.got.at(-1).init.headers }).toEqual({ ...MAIN_NO_BETA, 'anthropic-beta': WITH_BETA })
 })
 
+// (review finding: the note's host checked first. Elsewhere than Anthropic's own API the one note
+// says so, with main_memory_beta = on or without it: that line adds nothing there)
+test("deep mode on Bedrock, Vertex, a gateway or a proxy set as ANTHROPIC_BASE_URL: the main chat's request goes as it came, and the one note says it is not Anthropic's own API, not what to type", async () => {
+  const NOT_HERE = "elephant memory: the main chat: nothing added: no context-management beta in its requests, and not Anthropic's own API (api.anthropic.com)"
+  for (const over of [{}, { mainBeta: false }, { mainBeta: true }, { thinking: 1 }]) {
+    const net = wire()
+    const notes: string[] = []
+    const at = held({ main: true, notes, seen: new Set(), ...over })
+    for (const [body, url] of [[agentRequest(30), 'https://gateway.example.com/v1/messages'], [agentRequest(30), 'http://api.anthropic.com/v1/messages'], [agentRequest(31), API]] as const) {
+      const e = await through(at, net, body, MAIN_NO_BETA, url)
+      if (url !== API || (over as any).mainBeta !== true) expect(net.got.at(-1)).toBe(e)
+    }
+    expect(notes.filter((n) => n.includes('the main chat: nothing added'))).toEqual([NOT_HERE])
+  }
+})
+
+// (review finding: odd headers no longer stop elephant memory without a word. The plugin's log
+// says so once a session; every such request still goes as it came)
+test("elephant memory: headers that are not a plain object: the plugin's log says so once a session, the requests as they came", async () => {
+  for (const odd of [new HeadersOf(AGENT_HEADERS), Object.entries(AGENT_HEADERS), new Map(Object.entries(MAIN_NO_BETA)), null]) {
+    const net = wire()
+    const notes: string[] = []
+    const at = held({ main: true, mainBeta: true, notes, seen: new Set() })
+    for (const n of [20, 30]) {
+      const e = await through(at, net, agentRequest(n), odd as any)
+      expect(net.got.at(-1)).toBe(e)
+    }
+    expect(notes).toHaveLength(1)
+    expect(notes[0]).toMatch(/^elephant memory: nothing added: a request's headers came as (a|an|null).*, not a plain object: none read, each such request as it came$/)
+  }
+  // (a request that is not a messages request: no note, as before)
+  const notes: string[] = []
+  const e: any = { url: 'https://api.anthropic.com/v1/models', init: { method: 'GET', headers: new HeadersOf(AGENT_HEADERS) } }
+  await passOn(e, wire().next, held({ notes, seen: new Set() }))
+  expect(notes).toEqual([])
+})
+
 test('elephant memory: a request with no headers at all (undefined) is read, as before, as the main chat with none: with main_memory_beta = on the edit goes with the beta header alone (it had no other); without the line, as it came', async () => {
   const net = wire()
   const send = async (at: any) => {
