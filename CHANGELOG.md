@@ -7,6 +7,15 @@
   then `claude plugin update --scope user fewer@fewer`. Where it cannot, it says so and gives the
   two commands to type in a Claude Code chat; `fewer update --no-plugin` leaves the plugin as it
   is.
+- `fewer tokens` says plainly what Fewer saved. Each "Saved" line says what it covers ("Saved: 30%
+  fewer tokens for each message since Nov 26 (about 3.8 billion tokens)", or "Saved in the last 7
+  days: …"). Under it a small table, one thing a row, before Fewer and with it, and the change in
+  words ("30% fewer", "12% more", "same"): the tokens Claude reads to answer one message, the
+  steps it takes for one message, the tokens a new chat starts with. One sentence says what was
+  compared ("Counted from 48 of your chats before Fewer and 73 since Nov 26 (8,807 and 1,382
+  messages)."), and the card ends with what to do next. Every other line of the old card is
+  behind `fewer tokens --why` (typed in a terminal), word for word. No number and no way of
+  counting changed.
 - The token card counts right. A setting line with no time switches a chat only from its own
   file's next timed line (a chat that never ran with Fewer was counted on Fewer's side). Sessions a
   program ran (`claude -p`) are apart from your chats: "and N sessions that programs ran". The
@@ -355,6 +364,19 @@
 - Checked, nothing to fix: on a real Claude Code's requests against a made-up API, the tools and
   the system prompt are the same bytes in every chat with Fewer and name no folder; what is a
   chat's own comes after them (`checks/start_check.py`).
+- Four small things found in the JetBrains-style test's records (below), each with its switch in
+  Fewer's config. When `fewer look` cannot answer, as in a session whose only login is
+  CLAUDE_CODE_OAUTH_TOKEN (Claude Code keeps it from the commands its Bash tool runs), its error
+  ends by telling Claude to read the file with Claude Code's own Read tool (`look_hint = off`).
+  `fewer read` and the read-ahead show several files that are not text, such as a folder's
+  pictures, in one line with their count, kinds, size and names, in place of a line each
+  (`fold_not_text = off`). `fewer table` says in one line which columns hold numbers written with
+  a decimal comma (18,6) or in e-notation (1.2110e+02) and are shown as text, so it is plain that
+  their sums and ranges are not worked out; never for 1,234 or a code such as 12e4
+  (`number_forms = off`). And when the files a message names do not all fit in what Fewer reads
+  ahead for the first reply, those that fit whole come whole, the smallest first, within the same
+  limit, in place of their first lines (`ahead_fit_whole = off`); the benchmark's own 81 messages
+  get byte for byte what they got.
 - The benchmark (`bench/`). The report says tokens, dollars and time in every row, each beside
   Claude Code alone's, and first the Fewer it measured: each run's `setup.json` names its version,
   the commit and whether the tree was clean. Five other tools run as setups of their own, each on
@@ -373,7 +395,11 @@
   (`gh workflow run scbench`). And setups that measure 1.3's switches beside the defaults:
   `fewer-handoff100`, `fewer-nosplit`, `fewer-nothreads`, `fewer-deep`, `fewer-remember`,
   `fewer-report`, `fewer-learn`, `fewer-pick`, `fewer-compact`, `fewer-helpers-haiku`,
-  `fewer-window`, `fewer-busy`, `fewer-busy-fresh`.
+  `fewer-window`, `fewer-busy`, `fewer-busy-fresh`. The race (`bench/race/race.py`) replays two
+  measured runs of one job side by side in a terminal: the README's moving picture
+  (`assets/race.gif`). Under the job's name it says the job's own rule (the long review: each
+  file read whole), and for that job each answer is shown from its first finding; an opening
+  that warns of something is always shown.
 - A second benchmark that is not ours: the JetBrains-style test (`bench/skb`, the workflow
   `skillsbench`, run by hand). In July 2026 JetBrains tested three token savers for Claude Code
   on SkillsBench's 87 public tasks in the Harbor harness; this runs the same test on Fewer:

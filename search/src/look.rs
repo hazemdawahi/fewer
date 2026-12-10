@@ -38,6 +38,28 @@ const LOOK_TIME: Duration = Duration::from_secs(300);
 /// After Claude Code is stopped, the longest wait for what it wrote and for the message's writer.
 const AFTER_STOP: Duration = Duration::from_secs(2);
 
+/// The way on when look cannot answer: the last line of its error (2026-12-09: in a session
+/// logged in by CLAUDE_CODE_OAUTH_TOKEN, which Claude Code 2.1.332 keeps from the commands its
+/// Bash tool runs, look got "Not logged in", and Claude tried four other ways to read the PDF
+/// before giving up). `look_hint = off` in the store's config: the error alone, as before.
+const READ_INSTEAD: &str = "Read the file with Claude Code's own Read tool instead: it takes pictures and PDFs.";
+
+/// Errors that say their own way on (a file of another kind, too many files at once): no
+/// READ_INSTEAD after them.
+const OWN_WAY_ON: [&str; 3] = ["not a picture or a PDF", "at most at once", "give fewer at once"];
+
+/// look's error as written on stderr: the error, then READ_INSTEAD (with `hint`) unless the error
+/// says its own way on.
+fn error_text(e: &str, hint: bool) -> String {
+    if hint && !OWN_WAY_ON.iter().any(|w| e.contains(w)) { format!("fewer look: {e}\n{READ_INSTEAD}") } else { format!("fewer look: {e}") }
+}
+
+/// Whether look takes this file, by its ending (read.rs names look for such files).
+pub(crate) fn takes(path: &str) -> bool {
+    let ext = Path::new(path).extension().and_then(|e| e.to_str()).unwrap_or("").to_lowercase();
+    KINDS.iter().any(|(e, _)| *e == ext)
+}
+
 const PROMPT: &str = "You answer one question about the pictures or documents in the message, from what they show. Give the words and numbers exactly as they are shown; say plainly what cannot be read or is not there. Answer briefly.";
 
 fn base64(b: &[u8]) -> String {
@@ -223,7 +245,7 @@ pub fn cmd_look(args: Vec<OsString>) -> i32 {
             0
         }
         Err(e) => {
-            eprintln!("fewer look: {e}");
+            eprintln!("{}", error_text(&e, !crate::config::off("look_hint")));
             1
         }
     }
@@ -267,5 +289,24 @@ mod tests {
         assert!(message(&vec![ok.clone(); 7], "q").err().is_some_and(|e| e.contains("one message can carry")));
         assert!(message(&vec![ok; 6], "q").is_ok());
         let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn a_failure_ends_with_the_way_on() {
+        // (what Claude Code 2.1.332 says in a session whose login it keeps from its Bash commands)
+        assert_eq!(
+            error_text("Claude Code said: Not logged in · Please run /login", true),
+            "fewer look: Claude Code said: Not logged in · Please run /login\nRead the file with Claude Code's own Read tool instead: it takes pictures and PDFs."
+        );
+        for e in ["Claude Code gave no answer within 300 seconds", "Claude Code gave no answer: Invalid API key", "cannot run claude: No such file or directory (os error 2)", "big.png: 3932161 bytes, past the 3932160 bytes Claude Code sends for one image"] {
+            let t = error_text(e, true);
+            assert_eq!(t, format!("fewer look: {e}\n{READ_INSTEAD}"), "{t}");
+            assert_eq!(t.lines().last(), Some(READ_INSTEAD));
+        }
+        // an error that says its own way on, and `look_hint = off`: the error alone, as before
+        for e in ["a.txt: not a picture or a PDF (png, jpg, gif, webp, pdf); read text with fewer read", "21 files: 20 at most at once", "the files together are past the 31457280 bytes one message can carry: give fewer at once"] {
+            assert_eq!(error_text(e, true), format!("fewer look: {e}"));
+        }
+        assert_eq!(error_text("Claude Code said: Not logged in · Please run /login", false), "fewer look: Claude Code said: Not logged in · Please run /login");
     }
 }
