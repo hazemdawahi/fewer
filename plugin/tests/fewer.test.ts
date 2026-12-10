@@ -3521,6 +3521,65 @@ test('the start: refused (400) with its start compact, the request as Claude Cod
   expect(await run(() => 400, e)).toEqual({ status: 400, bodies: ['own'], refused: 0, notes: 0, said: '' })
 })
 
+import { BODY_REFUSED, guarded } from '../hooks/fewer.mjs'
+
+test('the start: refused for its own body by a gateway too (413, 422), the request as Claude Code made it once more; a status not about the body (401, 403, 404, 408, 409, 429, 5xx) is sent once, and the start stays on; 400 as before', async () => {
+  const e = { url: 'https://gateway.example/v1/messages', init: { method: 'POST', body: 'own' } }
+  const compact = { ...e, init: { ...e.init, body: 'compact' } }
+  const run = async (status: (body: string) => number) => {
+    const bodies: string[] = []
+    const notes: string[] = []
+    let refused = 0
+    const r = await passCompact(e, compact, async (x: any) => {
+      bodies.push(x.init.body)
+      return { value: { status: status(x.init.body), text: 'tools: not allowed' } }
+    }, { refuse: () => refused++, notes })
+    return { status: r.value.status, bodies, refused, said: notes.join('|') }
+  }
+  const said = (s: number) => `the start: the API refused the compact tool descriptions (${s}), none sent compact again this session: tools: not allowed`
+  expect(BODY_REFUSED).toEqual([400, 413, 422])
+  for (const s of [413, 422]) {
+    expect(await run((body) => (body === 'compact' ? s : 200))).toEqual({ status: 200, bodies: ['compact', 'own'], refused: 1, said: said(s) })
+    // (refused as Claude Code made it too: not the compact start's doing, which stays on)
+    expect(await run(() => s)).toEqual({ status: s, bodies: ['compact', 'own'], refused: 0, said: '' })
+  }
+  for (const s of [401, 403, 404, 408, 409, 429, 500, 502, 503, 504, 529]) {
+    expect(await run((body) => (body === 'compact' ? s : 200))).toEqual({ status: s, bodies: ['compact'], refused: 0, said: '' })
+  }
+  // (400, byte for byte as before: its note's words; refused as Claude Code made it with another
+  // status, still the compact start's doing)
+  expect(await run((body) => (body === 'compact' ? 400 : 200))).toEqual({ status: 200, bodies: ['compact', 'own'], refused: 1, said: said(400) })
+  expect(await run((body) => (body === 'compact' ? 400 : 422))).toEqual({ status: 422, bodies: ['compact', 'own'], refused: 1, said: said(400) })
+  expect(await run(() => 400)).toEqual({ status: 400, bodies: ['compact', 'own'], refused: 0, said: '' })
+})
+
+test("guarded: the system not known (session.info failed or named none), a managed MCP file in any system's folder is the guard, the Mac's too; the system known, only its own folder, as before", async () => {
+  // (a made-up machine of the mod's own: the kit's test `$` has no fs, settings or env, and its
+  // engine raises no http.fetch; the paths each look asked for, in order)
+  const files: Files = {}
+  const asked: string[] = []
+  const $ = {
+    settings: { read: async () => ({}) },
+    fs: { exists: async (p: string) => (asked.push(p), p in files) },
+    env: { get: async () => '' },
+  }
+  const mac = '/Library/Application Support/ClaudeCode/managed-mcp.json'
+  const windows = 'C:\\Program Files\\ClaudeCode\\managed-mcp.json'
+  const linux = '/etc/claude-code/managed-mcp.json'
+  const each = async () => [await guarded($, ''), await guarded($, undefined), await guarded($, 'macos'), await guarded($, 'windows'), await guarded($, 'linux')]
+  expect(await each()).toEqual([false, false, false, false, false])
+  // (the system known: today's one look, in its own folder; not known: every folder)
+  expect(asked).toEqual([mac, windows, linux, mac, windows, linux, mac, windows, linux])
+  files[mac] = '{}'
+  expect(await each()).toEqual([true, true, true, false, false])
+  delete files[mac]
+  files[windows] = '{}'
+  expect(await each()).toEqual([true, true, false, true, false])
+  delete files[windows]
+  files[linux] = '{}'
+  expect(await each()).toEqual([true, true, false, false, true])
+})
+
 test("the start: only a description's own text is written anew, so nothing a chat holds decides how its tools are sent: a long fraction, a number JavaScript cannot hold, the body's own spacing and escapes", async () => {
   const tools = [{ name: 'Workflow', description: WORKFLOW_TEXT, input_schema: { type: 'object', properties: { timeout: { type: 'number', maximum: 9007199254740991 } } } }]
   const sent = (body: string) => withCompactTools({ url: 'https://api.anthropic.com/v1/messages', init: { method: 'POST', body } } as any).init.body as string

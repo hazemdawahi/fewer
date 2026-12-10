@@ -221,7 +221,10 @@ tool returns stay word for word; MCP and plugin tools, and any description that 
 one the plugin knows (another Claude Code version, your own setup), go as they came, whole. It
 is on with the plugin; `compact_tools = off` in Fewer's config turns it off. It does nothing with
 Fewer off or where an organization's managed settings apply, and stops for the rest of a session
-once the API refused a request sent so. Turned off during a session (`fewer off` or
+once the API, or a gateway set with `ANTHROPIC_BASE_URL`, refused a request sent so for its body
+(400, 413 or 422) but not as Claude Code wrote it: that request is sent once more as Claude Code
+wrote it. Any other answer (a key, a rate limit, a server error) comes back as it came, never
+sent twice, and the start stays on. Turned off during a session (`fewer off` or
 `compact_tools = off`), the next request goes as Claude Code wrote it; turned on again, it starts
 with the next session.
 
