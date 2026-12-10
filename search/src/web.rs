@@ -2781,6 +2781,40 @@ fn short_answer(tool: &str, question: &str, text: &str, me: &str, keep: impl FnO
 /// about, the whole kept. The user's own rules for WebSearch and WebFetch (a domain denied) and
 /// hooks hold, as in the user's sessions; no address the job names may lead to this machine or a
 /// private network (the helper's WebFetch is allowed every host).
+/// web_job's refusal of a search no rule allows.
+const SEARCH_ASKS: &str = "Claude Code would ask before searching the web: no rule in the settings this session loads allows WebSearch, and fewer cannot ask: not read (use WebSearch)";
+
+/// Every address a job names, with or without https:// (the first of each, as typed).
+fn job_urls(task: &str) -> Vec<String> {
+    let mut urls = all_urls(task);
+    let bare: Vec<String> = crate::route::bare_addresses(task).into_iter().filter(|b| !urls.iter().any(|u| u.eq_ignore_ascii_case(b))).collect();
+    urls.extend(bare);
+    urls
+}
+
+/// Why `fewer web` would refuse this job in this session for want of a rule, read with no lookup
+/// and no network: a host it names that no rule the session surely loads lets WebFetch read
+/// (granted), or, naming none, no WebSearch allow rule (web_job's refusals, word for word). None
+/// when the rules allow it, or refuse it for another reason (a deny or an ask rule, a hook, an
+/// address fewer cannot check: `fewer web`'s own to say), and outside a session. The read-ahead
+/// says it in place of reading, so that Claude goes to Claude Code's WebFetch or WebSearch at
+/// once, not by a `fewer web` call that is refused (the review's finding 8).
+pub fn asks_first(task: &str) -> Option<String> {
+    let rules = web_rules(&["WebFetch", "WebSearch"]).ok()?;
+    if rules.watched_unrun {
+        return None;
+    }
+    let urls = job_urls(task);
+    for u in &urls {
+        let crate::page::Gate::Read(a) = crate::page::gate(u) else { return None };
+        rules.refuses(&a.host).ok()?;
+        if let Err(why) = rules.granted(&a.host) {
+            return Some(why);
+        }
+    }
+    (urls.is_empty() && !rules.search_granted()).then(|| SEARCH_ASKS.to_string())
+}
+
 pub fn web_job(task: &str, search_only: bool) -> Result<Done, String> {
     let rules = web_rules(&["WebFetch", "WebSearch"])?;
     if rules.watched_unrun {
@@ -2791,9 +2825,7 @@ pub fn web_job(task: &str, search_only: bool) -> Result<Done, String> {
     // public; one refused refuses the job, and a host fewer cannot check (not in ASCII) too
     // (and the skeptic's: an address without https:// went to the
     // helper unchecked, whose WebFetch was allowed every host)
-    let mut urls = all_urls(task);
-    let bare: Vec<String> = crate::route::bare_addresses(task).into_iter().filter(|b| !urls.iter().any(|u| u.eq_ignore_ascii_case(b))).collect();
-    urls.extend(bare);
+    let urls = job_urls(task);
     let mut checked: Vec<String> = Vec::new();
     for u in &urls {
         match crate::page::gate(u) {
@@ -2849,7 +2881,7 @@ pub fn web_job(task: &str, search_only: bool) -> Result<Done, String> {
     // (in a session: a helper only for what the session's own rules allow; every host checked
     // passed granted, a search only with a WebSearch allow rule)
     if checked.is_empty() && !rules.search_granted() {
-        return Err("Claude Code would ask before searching the web: no rule in the settings this session loads allows WebSearch, and fewer cannot ask: not read (use WebSearch)".into());
+        return Err(SEARCH_ASKS.into());
     }
     if !rules.permission_hooked {
         if rules.search_granted() {
@@ -3219,9 +3251,11 @@ struct Grant {
 }
 
 impl Grant {
-    /// Whether the session has the tool (no --tools, or one that names it or `default`).
+    /// Whether the session has the tool (no --tools, or one that names it, or `default` alone).
     fn tool_on(&self, t: &str) -> bool {
-        self.tools.as_ref().is_none_or(|v| v.iter().flat_map(|x| rule_list(x)).any(|x| x == t || x == "default"))
+        // (`default` only as the whole of its values, as Claude Code 2.1.332 reads --tools: its
+        // values joined by spaces, trimmed, in any case; in a list it names a tool called default)
+        self.tools.as_ref().is_none_or(|v| v.join(" ").trim().eq_ignore_ascii_case("default") || v.iter().flat_map(|x| rule_list(x)).any(|x| x == t))
     }
 }
 
@@ -4893,6 +4927,12 @@ mod tests {
         assert!(g(&["claude", "-p", "x --allowedTools WebFetch"]).allow.is_empty());
         assert_eq!(g(&["claude", "--settings", "{\"permissions\":{\"allow\":[\"WebFetch\",\"Read\"]}}"]).allow, vec!["WebFetch"]);
         assert!(!g(&["claude", "--tools", "Bash,Read"]).tool_on("WebFetch") && g(&["claude", "--tools", "default"]).tool_on("WebFetch"));
+        // (`default` only alone, as Claude Code 2.1.332 takes it: its values joined, trimmed, in
+        // any case; in a list it names a tool called default, and WebFetch is off)
+        assert!(g(&["claude", "--tools", "DEFAULT"]).tool_on("WebFetch") && g(&["claude", "--tools", " default "]).tool_on("WebFetch"));
+        for list in [&["claude", "--tools", "Read,default"][..], &["claude", "--tools", "Read", "default"], &["claude", "--tools", "default", "--tools", "Bash"], &["claude", "--tools=default,Bash"]] {
+            assert!(!g(list).tool_on("WebFetch"), "{list:?}");
+        }
         assert!(g(&["claude"]).tool_on("WebSearch") && g(&["claude", "--tools", "WebSearch"]).tool_on("WebSearch"));
     }
 

@@ -215,6 +215,13 @@ fn in_a_session_fewer_reads_a_site_only_when_a_loaded_rule_allows_it() {
     let only = ["--setting-sources", "project,local", allowed[0], allowed[1]];
     assert!(web(&only).contains(WATCHED));
     assert!(web(&[only[0], only[1], only[2], only[3], "-p", r#"x --settings {"disableAllHooks":true}"#]).contains(WATCHED));
+    // disableAllHooks by precedence, the last file that says it: turned off in the start folder's
+    // settings.local.json, that hook is passed by; turned on again by the command line's
+    // --settings, above it, the hook counts
+    fs::write(proj.join(".claude").join("settings.local.json"), r#"{"disableAllHooks":true}"#).unwrap();
+    assert!(web(&only).contains(PAST));
+    assert!(web(&[only[0], only[1], only[2], only[3], "--settings", r#"{"disableAllHooks":false}"#]).contains(WATCHED));
+    fs::remove_file(proj.join(".claude").join("settings.local.json")).unwrap();
     fs::remove_file(claude.join("settings.json")).unwrap();
     // --project-config-root: the start folder's settings.local.json is not the session's
     fs::write(proj.join(".claude").join("settings.local.json"), r#"{"permissions":{"allow":["WebFetch(domain:127.0.0.1)"]}}"#).unwrap();
@@ -234,6 +241,73 @@ fn in_a_session_fewer_reads_a_site_only_when_a_loaded_rule_allows_it() {
     // words, and Claude Code's own WebSearch asks
     let s = web_in(&["--allowedTools", "WebFetch"], &proj, &[], "search the web: zqxj plover");
     assert!(s.contains("Claude Code would ask before searching the web"), "{s}");
+    let _ = fs::remove_dir_all(&base);
+}
+
+/// In a session where no rule lets fewer read what a message asks of the web, the read-ahead
+/// says so before Claude's first reply, word for word as a `fewer web` call would be refused, so
+/// that Claude goes to Claude Code's WebFetch or WebSearch at once: one question, not a refused
+/// call and a second one (the review's finding 8). With a rule that allows the site, or with
+/// `web_note = off`, nothing is said, as before.
+#[test]
+#[cfg(unix)]
+fn in_a_session_with_no_rule_the_read_ahead_says_fewer_web_cannot_read_it() {
+    use std::io::Write;
+    let base = std::env::temp_dir().join(format!("fewer-web-note-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&base);
+    let (proj, store, claude, bin) = (base.join("proj"), base.join("store"), base.join("claude"), base.join("bin"));
+    for d in [proj.join(".claude"), store.join("sessions-where"), claude.clone(), bin.clone(), base.join("managed"), base.join("fakehome")] {
+        fs::create_dir_all(d).unwrap();
+    }
+    fs::write(store.join("sessions-where").join("s-1"), proj.to_string_lossy().as_bytes()).unwrap();
+    // (a stand-in for the claude above: its flags before `--run`, then the command it runs)
+    fs::write(bin.join("claude"), "while [ \"$1\" != --run ]; do shift; done; shift; \"$@\"\n").unwrap();
+    // the read-ahead of a message in a session with these flags: what it gives ("" for nothing)
+    let ahead = |flags: &[&str], prompt: &str| -> String {
+        let input = format!(
+            r#"{{"session_id":"s-1","transcript_path":"/dev/null","cwd":"{}","hook_event_name":"UserPromptSubmit","permission_mode":"default","prompt":"{}"}}"#,
+            q(&proj.to_string_lossy()),
+            q(prompt)
+        );
+        let mut c = Command::new("/bin/sh")
+            .arg(bin.join("claude"))
+            .args(flags)
+            .arg("--run")
+            .args([BIN, "hook", "ahead"])
+            .env_clear()
+            .env("FEWER_DEV", "1")
+            .env("PATH", "/usr/bin:/bin")
+            .env("HOME", base.join("fakehome"))
+            .env("FEWER_HOME", &store)
+            .env("FEWER_CLAUDE_DIR", &claude)
+            .env("FEWER_MANAGED_DIR", base.join("managed"))
+            .env("FEWER_PROJECT", &proj)
+            .env("CLAUDECODE", "1")
+            .env("CLAUDE_CODE_SESSION_ID", "s-1")
+            .current_dir(&proj)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        c.stdin.take().unwrap().write_all(input.as_bytes()).unwrap();
+        let o = c.wait_with_output().unwrap();
+        assert!(o.status.success(), "{o:?}");
+        String::from_utf8_lossy(&o.stdout).into_owned()
+    };
+    const PAGE: &str = "Read http://127.0.0.1:9/rfc and say which code is 416.";
+    const SEARCH: &str = "Search the web: when did Rust 1.0 come out?";
+    // no rule: said, as `fewer web` refuses it
+    let got = ahead(&[], PAGE);
+    assert!(got.contains("fewer web: Claude Code would ask before reading 127.0.0.1: no rule in the settings this session loads allows WebFetch for it, and fewer cannot ask: not read (use WebFetch)"), "{got}");
+    let got = ahead(&[], SEARCH);
+    assert!(got.contains("fewer web: Claude Code would ask before searching the web: no rule in the settings this session loads allows WebSearch, and fewer cannot ask: not read (use WebSearch)"), "{got}");
+    // a rule that allows the site: `fewer web` runs (and refuses this machine's address), nothing said
+    assert_eq!(ahead(&["--allowedTools", "WebFetch(domain:127.0.0.1)"], PAGE), "");
+    // web_note = off: nothing, as before
+    fs::write(store.join("config"), "web_note = off\n").unwrap();
+    assert_eq!(ahead(&[], PAGE), "");
+    assert_eq!(ahead(&[], SEARCH), "");
     let _ = fs::remove_dir_all(&base);
 }
 

@@ -194,6 +194,7 @@ Each one is a line you add to Fewer's config, `~/.fewer/config`.
 | `whole_reads = off` | A helper or workflow agent whose job asks for its files whole no longer gets, at the end of what is read ahead for it, the `fewer read` commands that read them all in one step. Without the line it gets them only when its files are too big to be read ahead whole for it and past one output together, each fits in one, five commands or fewer read them all, and `pick = on` gave it no lines | On |
 | `workflow_card = off` | A message that asks for a workflow ("run one workflow", "with the Workflow tool"; not GitHub's or another tool's, as Temporal's or Airflow's) no longer gets a short card of a Workflow script's shape. Without the line Claude gets it with the message, so it writes the script in its first reply without loading the workflow-authoring guide | On |
 | `ahead = off` | Nothing is read ahead, for your messages or your helpers: no `fewer read` commands and no workflow card either | On |
+| `web_note = off` | A message that asks the web, in a session where no rule lets Claude Code's WebFetch read that site (or WebSearch search) without asking, no longer gets the line that says `fewer web` cannot read it there. Claude may then try `fewer web` first, which is refused after Claude Code asks you about the command, and WebFetch asks again | On |
 | `compact_tools = on` | Claude Code's own tool descriptions go in shorter at a chat's start: the same tools (Fewer's plugin) | Off |
 | `helper_model = haiku` | Fewer's helpers and workflow agents run on the model you name (an alias, or a model's id), from your next `fewer on` | Off |
 | `handoff_at = off` | A long helper hands its job to a fresh one at 60K tokens, or 40K past its own start where that is more. `off` stops that; a number (30000 or more) sets the point for every helper | On, at that point |
@@ -299,7 +300,10 @@ site by itself only when a rule that session surely loads already allows Claude 
 for it (`WebFetch` or `WebFetch(domain:HOST)`; Claude Code's "Yes, and don't ask again" for a
 site saves one in the project's .claude/settings.local.json, which counts in a session started
 at the project's root); otherwise Claude uses Claude Code's own WebFetch, which asks
-you as always, and the read-ahead's web step and `fewer web` read nothing, so the web saves only
+you as always, and the read-ahead's web step and `fewer web` read nothing (for a message that names a
+page or asks to search the web, the read-ahead says so before Claude's first reply, so Claude goes
+to WebFetch at once and you get one question, as without Fewer; `web_note = off` turns that line
+off), so the web saves only
 what Fewer's plugin takes off WebFetch's answer (about the VS Code rows' 19% and 14%). A project's committed settings.json never counts for this, and a skill or an
 agent that brings hooks in its own file leaves every read to Claude Code's WebFetch.
 
