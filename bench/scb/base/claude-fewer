@@ -3,22 +3,32 @@
 # mounts (it keeps the harness's own settings and adds Fewer's), its output kept in a log, then
 # Claude Code with the harness's own arguments. The setup is the one the image was built for
 # (/opt/fewer-setup, written by run.sh; without it nothing is started):
-#   default  Fewer as `fewer on` leaves it
-#   deep     deep mode: Fewer's plugin too, the main chat's old tool uses cleared past 60K
-#            (`main_memory = on`), message threads off so Claude Code sends the whole chat
+#   default        Fewer as `fewer on` leaves it
+#   deep           deep mode: Fewer's plugin too, the main chat's old tool uses cleared from
+#                  `main_memory_at` on (`main_memory = on` alone: its default, 40,000 tokens),
+#                  message threads off so Claude Code sends the whole chat
+#   deep-thinking  deep mode, and the main chat's old thinking cleared with its old tool uses, its
+#                  newest thinking turn kept (`main_thinking = 1` too)
+# (The harness sets CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS=1, so Claude Code sends no
+# context-management beta, and deep mode clears only where that beta goes: both deep setups write
+# `main_memory_beta = on` too, the yes that has deep mode's plugin add it itself to the main chat's
+# requests that carry its edit, on api.anthropic.com alone. Choosing the setup is that yes.)
 setup=
 [ -r /opt/fewer-setup ] && read -r setup </opt/fewer-setup
 case "$setup" in
-default | deep) ;;
+default | deep | deep-thinking) ;;
 *)
-  echo "claude-fewer: /opt/fewer-setup must say default or deep (it says: $setup)" >&2
+  echo "claude-fewer: /opt/fewer-setup must say default, deep or deep-thinking (it says: $setup)" >&2
   exit 2
   ;;
 esac
 mkdir -p "$HOME/.fewer"
 fewer on >>"$HOME/.fewer/scb-on.log" 2>&1 || true
-if [ "$setup" = deep ]; then
-  printf 'main_memory = on\n' >>"$HOME/.fewer/config"
+if [ "$setup" = deep ] || [ "$setup" = deep-thinking ]; then
+  printf 'main_memory = on\nmain_memory_beta = on\n' >>"$HOME/.fewer/config"
+  if [ "$setup" = deep-thinking ]; then
+    printf 'main_thinking = 1\n' >>"$HOME/.fewer/config"
+  fi
   export CLAUDE_CODE_TETHER_LIVE=0
   set -- --plugin-dir /opt/fewer-plugin "$@"
 fi

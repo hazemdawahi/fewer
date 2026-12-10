@@ -660,9 +660,10 @@ fn told(input: &Json, text: &str) -> Option<Told> {
         return None;
     }
     let id = resp.get("agentId").or_else(|| resp.get("agent_id")).and_then(Json::str)?;
-    let chat = crate::hook::helper_chat(input.get("transcript_path").and_then(Json::str)?, id)?;
-    let key = key_in(&first_job(&chat)?)?;
-    let t = crate::handoff::helper_tail_within(&chat, JOB_FILES, JOB_FILES)?;
+    // (a chat a /clear split, hook::helper_parts: its job in its first part)
+    let chat = crate::hook::helper_parts(input.get("transcript_path").and_then(Json::str)?, id);
+    let key = key_in(&first_job(chat.first()?)?)?;
+    let t = crate::handoff::helper_tail_parts(&chat, JOB_FILES, JOB_FILES)?;
     let cwd = folder(input)?;
     let at = |p: &String| canonical(&cwd.join(p));
     let (read, changed): (BTreeSet<PathBuf>, BTreeSet<PathBuf>) = (t.reads.iter().map(at).collect(), t.files.iter().map(at).collect());
@@ -970,6 +971,34 @@ mod wired {
         c.says("third", "Use one helper: review ledger/l01.py to ledger/l03.py and report each OWNER.".into());
         let other = c.given("third", AGAIN).unwrap();
         assert!(other.starts_with(ASK) && !other.contains(MARK) && other != asked, "{other}");
+    }
+
+    #[test]
+    fn a_helpers_chat_split_by_a_clear_gives_its_job_from_the_first_part_and_its_reads_from_all() {
+        let c = Case::new("split");
+        c.says("first", MESSAGE.into());
+        let job = format!("{JOB}\n\n{ASK} ({KEY_HEAD}{})", job_key(MESSAGE));
+        // the helper's own chat as `helper` writes it (its job, then a Read of each file), then a
+        // /clear of the main chat after its first read: its job and that read stay under the chat
+        // it started in, the rest goes under the fresh chat, whose first line names the last line
+        // of the part before (hook::helper_parts), and the reply passes in the fresh chat
+        c.helper("first", "sp", &job, &ALL, &[], REPLY);
+        let whole = c.chat("first").with_extension("").join("subagents").join("agent-sp.jsonl");
+        let line = |i: usize, l: &str| {
+            let parent = if i == 0 { "null".to_string() } else { format!("\"u{i}\"") };
+            format!(r#"{{"parentUuid":{parent},"uuid":"u{}",{}"#, i + 1, &l[1..])
+        };
+        let lines: Vec<String> = fs::read_to_string(&whole).unwrap().lines().enumerate().map(|(i, l)| line(i, l)).collect();
+        assert_eq!(lines.len(), 4);
+        let fresh = c.chat("fresh").with_extension("").join("subagents");
+        fs::create_dir_all(&fresh).unwrap();
+        fs::write(&whole, lines[..2].join("\n") + "\n").unwrap();
+        fs::write(fresh.join("agent-sp.jsonl"), lines[2..].join("\n") + "\n").unwrap();
+        // its key from the job in the first part, a note for each file it read in either part
+        assert_eq!(kept(&c.input("fresh", &job, Some(("sp", REPLY))), &c.store(), &[], 1_000), Some(3));
+        // the first part gone: no job, so no key, nothing kept
+        fs::remove_file(&whole).unwrap();
+        assert_eq!(kept(&c.input("fresh", &job, Some(("sp", REPLY))), &c.store(), &[], 1_000), None);
     }
 
     #[test]

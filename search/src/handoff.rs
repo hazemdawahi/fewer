@@ -66,7 +66,9 @@ pub const RECORD_MARK: &str = "fewer's record of the helper before you";
 /// the fresh helper that goes on from its handoff note, in the folder `cwd`: the files it
 /// changed, the files it read, its last commands and where its chat is kept, in RECORD_CHARS at
 /// most (the lines that fit, its chat's place before the lists).
-pub fn helper_record(id: &str, chat: &Path, t: &Tail, cwd: &Path) -> String {
+pub fn helper_record(id: &str, chat: &[PathBuf], t: &Tail, cwd: &Path) -> String {
+    // (a chat a /clear split, hook::helper_parts: each part's place, the first to the last)
+    let chat = chat.iter().map(|p| p.display().to_string()).collect::<Vec<_>>().join(" then ");
     // (the newest of a list that fit, "…" for the older ones left out)
     let list = |label: &str, items: Vec<String>, (n, chars): (usize, usize), sep: &str| {
         let (mut kept, mut used) = (Vec::new(), 0);
@@ -90,7 +92,7 @@ pub fn helper_record(id: &str, chat: &Path, t: &Tail, cwd: &Path) -> String {
         (1, list("Files it changed", paths(&t.files), RECORD_FILES, ", ")),
         (3, list("Files it read", paths(&t.reads), RECORD_READS, ", ")),
         (2, list("Its last commands", t.commands.iter().map(|c| format!("`{}`", cut(c, RECORD_COMMAND_CHARS, false))).collect(), RECORD_COMMANDS, " · ")),
-        (0, Some(format!("Its whole chat, word for word: {} (one JSON line a step: before you redo a step of it, look there with grep -o '.\\{{0,200\\}}WORDS.\\{{0,200\\}}')", chat.display()))),
+        (0, Some(format!("Its whole chat, word for word: {} (one JSON line a step: before you redo a step of it, look there with grep -o '.\\{{0,200\\}}WORDS.\\{{0,200\\}}')", chat))),
     ];
     let mut left = RECORD_CHARS.saturating_sub(head.chars().count());
     let mut fits = [false; 4];
@@ -200,6 +202,32 @@ pub fn helper_tail(path: &Path) -> Option<Tail> {
 /// read and changed, where a card or a record shows only the newest few).
 pub fn helper_tail_within(path: &Path, files: usize, reads: usize) -> Option<Tail> {
     tail(&end_of_file(path, TAIL_BYTES)?, true, (files, reads))
+}
+
+/// helper_tail for a helper's chat in its parts (hook::helper_parts: the first to the last).
+pub fn helper_tail_of(parts: &[PathBuf]) -> Option<Tail> {
+    match parts {
+        [one] => helper_tail(one),
+        _ => helper_tail_parts(parts, FILES, READS),
+    }
+}
+
+/// helper_tail_within for a helper's chat in its parts (hook::helper_parts: the first to the last,
+/// as a /clear of the main chat splits a background helper's): the end of each, read as one text.
+/// One part: helper_tail_within's own; none: None.
+pub fn helper_tail_parts(parts: &[PathBuf], files: usize, reads: usize) -> Option<Tail> {
+    match parts {
+        [] => None,
+        [one] => helper_tail_within(one, files, reads),
+        _ => {
+            let mut text = Vec::new();
+            for p in parts {
+                text.extend(end_of_file(p, TAIL_BYTES)?);
+                text.push(b'\n');
+            }
+            tail(&text, true, (files, reads))
+        }
+    }
 }
 
 /// tail_in's work; with `helper` the text is a helper's own chat (helper_tail): its lines, all off
