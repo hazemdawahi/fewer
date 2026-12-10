@@ -100,11 +100,11 @@ Fewer with its plugin, installed as you install it, used the same tokens within 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/before-after-dark.svg">
-    <img src="assets/before-after-light.svg" alt="One job, before and after: review 20 files one by one (a long chat). Claude Code alone: 1,116,089 tokens, $1.97, 24.1 s, 39 tool calls; With Fewer: 15,948 tokens, $0.011, 5.0 s, 0 tool calls. Same answer under both." width="880">
+    <img src="assets/before-after-light.svg" alt="One job, before and after: review 20 files one by one (a long chat). Claude Code alone: 1,116,089 tokens, $1.97, 24.1 s, 39 tool calls; With Fewer: 15,948 tokens, $0.060, 5.1 s, 0 tool calls. Same answer under both." width="880">
   </picture>
 </p>
 
-This is the same job as the two terminals at the top, in another real run with the same tokens. The dollars differ because one of the two runs found its start in the cache.
+These are the same two runs as the two terminals at the top.
 
 <p align="center">
   <picture>
