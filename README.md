@@ -479,40 +479,22 @@ Fewer itself is built with Fewer on. My own map, from building it, last 30 days:
 <details>
 <summary>A smaller start</summary>
 
-On by default, Fewer keeps two things out of every step, because Claude Code re-reads them each time:
+On by default, Fewer keeps two things out of every step, because Claude Code re-reads them each time. `fewer off` takes it all back.
 
-- **Tools you never use.** The Claude Code tools your chats of the last 30 days never used are left out. `fewer tools` shows which, and `fewer tools all` keeps them all.
-- **Skill descriptions.** Skills are listed by name only. Each still loads by its name and as `/name`, but Claude no longer reaches for it by itself. If you build on the Claude API or make charts, keep `claude-api` and `dataviz` whole: set each to `"on"` under `skillOverrides` in Claude Code's settings.json. `skills = all` in Fewer's config keeps every skill whole.
+**Tools you never use**
 
-`fewer off` takes it all back.
+- The Claude Code tools your chats of the last 30 days never used are left out: ScheduleWakeup (for `/loop`), ReportFindings (for `/code-review`), ListAgents, and Workflow once you have 10 chats.
+- Fewer says which when it turns on. `fewer tools` shows them, and `fewer tools all` keeps them all.
+- TaskStop always stays: Claude Code names it to stop a command it moved to the background. It costs its name alone in a step, or about 210 tokens where Claude Code loads every tool in full.
 
-<details>
-<summary>Every detail</summary>
+**Skill descriptions**
 
-On by default: every step re-reads each tool's description, so Fewer leaves out the Claude Code
-tools your chats of the last 30 days never used (ScheduleWakeup for `/loop`, ReportFindings for
-`/code-review`, ListAgents, and Workflow once you have 10 chats). It says which when it turns on.
-To keep them all: `fewer tools all`. TaskStop always stays: Claude Code names it to stop a
-command it moved to the background (its name alone in a step, or about 210 tokens where Claude
-Code loads every tool in full).
-
-It also lists skills by name only: yours in Claude Code's folder and Claude Code's own (14 in
-2.1.332). Claude Code's own are known from your newest chat; before your first chat only for
-Claude Code 2.1.332, the one version Fewer knows them for (with another version, the `fewer
-update` or `fewer on` after your first chat lists them). Each still loads by its name, with the
-Skill tool and as `/name`, but its description, which tells Claude when to reach for it by
-itself, is not in the listing. Of Claude Code's own, these lose such a line: `claude-api`
-(questions on the Claude API, its models, prices and parameters, answered from its reference
-rather than from memory), `dataviz` (any chart), `update-config` ("from now on when X" made a
-hook), `loop` (a check that repeats), `schedule` (a reminder for later), `run` (launching your
-app, a screenshot), `keybindings-help` and `plugin-authoring`; and `code-review` its line that
-keeps the max level for when you ask for it. If you build on the Claude API or make charts, keep
-those two whole: set one to `"on"` under `skillOverrides` in Claude Code's settings.json (Fewer
-leaves a skill you set alone). To keep every skill whole: `skills = all` in Fewer's config, and
-your next `fewer on` takes back the ones Fewer listed by name only. `fewer off` takes them all
-back.
-
-</details>
+- Skills are listed by name only: yours in Claude Code's folder, and Claude Code's own (14 in 2.1.332).
+- Each still loads by its name, with the Skill tool and as `/name`. Its description, which tells Claude when to reach for it by itself, is not in the listing.
+- Claude Code's own skills are known from your newest chat. Before your first chat they are known only for Claude Code 2.1.332, the one version Fewer knows them for; with another version, the `fewer update` or `fewer on` after your first chat lists them.
+- Of Claude Code's own, these lose such a line: `claude-api` (questions on the Claude API, its models, prices and parameters, answered from its reference rather than from memory), `dataviz` (any chart), `update-config` ("from now on when X" made a hook), `loop` (a check that repeats), `schedule` (a reminder for later), `run` (launching your app, a screenshot), `keybindings-help` and `plugin-authoring`. `code-review` loses its line that keeps the max level for when you ask for it.
+- If you build on the Claude API or make charts, keep those two whole: set one to `"on"` under `skillOverrides` in Claude Code's settings.json. Fewer leaves a skill you set alone.
+- To keep every skill whole: `skills = all` in Fewer's config. Your next `fewer on` takes back the ones Fewer listed by name only.
 
 </details>
 
