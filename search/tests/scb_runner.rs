@@ -33,6 +33,28 @@ const SETUP_FILE: &str = "/opt/fewer-setup";
 const ARGS: [&str; 12] = ["--output-format", "stream-json", "--verbose", "--model", "claude-opus-5-5", "--max-turns", "100", "--permission-mode", "bypassPermissions", "--print", "--", "a task of  two spaces"];
 /// A made-up login (no token of anyone's).
 const LOGIN: &str = "made-up-login-of-this-test-0123";
+/// What run.sh's gather looks for in the plugin's logs, in Fewer's plugin's own words: the main
+/// chat's edit added to a request, the API refusing it, the API taking deep-thinking's old-thinking
+/// edit, the API refusing that one.
+const NOTED: [&str; 4] = [
+    "elephant memory: the main chat: the edit added (",
+    "elephant memory: the API refused the edit (400)",
+    "elephant memory: the main chat: the API took the old-thinking edit",
+    "elephant memory: the API refused the old-thinking edit (400)",
+];
+/// Made-up notes of the plugin's log, as the plugin words them.
+const SEEN: &str = "elephant memory: the main chat: seen (~1200 tokens a request)";
+const ADDED: &str = "elephant memory: the main chat: the edit added (~41000 tokens, point 40000, keep 3 of 4, beta added: yes)";
+const ADDED_THINKING: &str = "elephant memory: the main chat: the edit added (~52000 tokens, point 40000, keep 5 of 6, beta added: yes, thinking turns kept: 1)";
+const TOOK: &str = "elephant memory: the main chat: the API took the old-thinking edit (status 200)";
+const REFUSED: &str = "elephant memory: the API refused the edit (400), none added again this session: a made-up reason";
+const THINKING_REFUSED: &str = "elephant memory: the API refused the old-thinking edit (400), the main chat's thinking kept from now on this session: a made-up reason";
+
+/// A plugin's log as Fewer's plugin writes it (plugin-log.json): one entry a note.
+fn log(notes: &[&str]) -> String {
+    let entries: Vec<String> = notes.iter().enumerate().map(|(i, n)| format!("{{\"at\": {i}, \"what\": \"{n}\"}}")).collect();
+    format!("[{}]", entries.join(", "))
+}
 
 fn repo(path: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join(path)
@@ -154,31 +176,41 @@ fn the_starter_runs_the_setup_the_image_was_built_for() {
     assert!(!home.join(".fewer").join("config").exists() && !home.join(".claude").exists());
     let (o, _) = c.start(Some("default"), "default", 1, 7);
     assert_eq!(o.status.code(), Some(7));
-    // deep: `main_memory = on` in Fewer's config, message threads off, the plugin before the
+    // deep: `main_memory = on` in Fewer's config and `main_memory_beta = on` (the harness turns
+    // Claude Code's experimental betas off: the plugin adds the context-management beta itself,
+    // the yes choosing this setup gives), message threads off, the plugin before the
     // harness's arguments; the plugin's log moved out of the store, into Claude Code's own
     // folder for /workspace (the one folder the harness copies out after a checkpoint)
     let (o, noted) = c.start(Some("deep"), "deep", 1, 0);
     assert_eq!(noted, ["fewer on".to_string(), format!("claude threads=0 args: --plugin-dir /opt/fewer-plugin {asked}")]);
     assert_eq!((o.status.code(), text(&o.stdout), text(&o.stderr)), (Some(0), answer.clone(), String::new()));
     let home = c.base.join("deep");
-    assert_eq!(fs::read_to_string(home.join(".fewer").join("config")).unwrap(), "main_memory = on\n");
+    assert_eq!(fs::read_to_string(home.join(".fewer").join("config")).unwrap(), "main_memory = on\nmain_memory_beta = on\n");
     let logs = home.join(".claude").join("projects").join("-workspace").join("fewer-plugin-log");
     assert!(!home.join(".fewer").join("plugin-log.json").exists());
     assert_eq!(names(&logs), ["plugin-log-1.json"]);
     // the next run of Claude Code (the next checkpoint, or the harness's retry): its own log
     // under the next number, the first one as it was; a failing exit passes through
     let (o, _) = c.start(Some("deep"), "deep", 2, 3);
-    assert_eq!((o.status.code(), text(&o.stdout)), (Some(3), answer));
+    assert_eq!((o.status.code(), text(&o.stdout)), (Some(3), answer.clone()));
     assert_eq!(names(&logs), ["plugin-log-1.json", "plugin-log-2.json"]);
     assert_eq!(fs::read_to_string(logs.join("plugin-log-1.json")).unwrap(), "[{\"at\": 1}]");
     assert_eq!(fs::read_to_string(logs.join("plugin-log-2.json")).unwrap(), "[{\"at\": 2}]");
+    // deep-thinking: deep mode's lines and `main_thinking = 1` after them; the rest as deep's
+    let (o, noted) = c.start(Some("deep-thinking"), "deep-thinking", 1, 0);
+    assert_eq!(noted, ["fewer on".to_string(), format!("claude threads=0 args: --plugin-dir /opt/fewer-plugin {asked}")]);
+    assert_eq!((o.status.code(), text(&o.stdout), text(&o.stderr)), (Some(0), answer, String::new()));
+    let home = c.base.join("deep-thinking");
+    assert_eq!(fs::read_to_string(home.join(".fewer").join("config")).unwrap(), "main_memory = on\nmain_memory_beta = on\nmain_thinking = 1\n");
+    assert!(!home.join(".fewer").join("plugin-log.json").exists());
+    assert_eq!(names(&home.join(".claude").join("projects").join("-workspace").join("fewer-plugin-log")), ["plugin-log-1.json"]);
     // no setup named, an empty name, a name it does not know: refused, with nothing started
     // (never the default in place of what was asked for)
-    for (i, setup) in [None, Some(""), Some("plugin")].into_iter().enumerate() {
+    for (i, setup) in [None, Some(""), Some("plugin"), Some("thinking"), Some("deep-thinking-1")].into_iter().enumerate() {
         let home = format!("refused-{i}");
         let (o, noted) = c.start(setup, &home, 1, 0);
         assert_eq!((o.status.code(), noted.len(), text(&o.stdout)), (Some(2), 0, String::new()), "{setup:?}");
-        assert!(text(&o.stderr).contains("must say default or deep") && !c.base.join(&home).join(".fewer").exists(), "{setup:?}: {}", text(&o.stderr));
+        assert!(text(&o.stderr).contains("must say default, deep or deep-thinking") && !c.base.join(&home).join(".fewer").exists(), "{setup:?}: {}", text(&o.stderr));
     }
     let _ = fs::remove_dir_all(&c.base);
 }
@@ -198,14 +230,15 @@ fn run_sh_refuses_before_it_removes_or_fetches_anything() {
         c.output().unwrap()
     };
     let refused = |o: &Output, said: &str| !o.status.success() && o.stdout.is_empty() && text(&o.stderr).contains(said) && names(&work) == ["stays"];
-    let cases: [(&[&str], &str); 7] = [
+    let cases: [(&[&str], &str); 8] = [
         (&[], "alone or fewer"),
         (&["both"], "side: alone or fewer"),
         (&["fewer", "0"], "checkpoints: 1 to 8"),
         (&["fewer", "9"], "checkpoints: 1 to 8"),
         (&["fewer", "12"], "checkpoints: 1 to 8"),
         (&["fewer", "all"], "checkpoints: 1 to 8"),
-        (&["fewer", "8", "plugin"], "setup: default or deep"),
+        (&["fewer", "8", "plugin"], "setup: default, deep or deep-thinking"),
+        (&["fewer", "8", "thinking"], "setup: default, deep or deep-thinking"),
     ];
     for (args, said) in cases {
         let o = run(args, &[]);
@@ -213,8 +246,10 @@ fn run_sh_refuses_before_it_removes_or_fetches_anything() {
     }
     // what it could run, but without Fewer's programs, then without a login: stopped at each
     // (the two are never given together here: with both it would go on to fetch the harness)
-    let o = run(&["fewer", "8", "deep"], &[]);
-    assert!(refused(&o, "FEWER_BIN"), "{:?} {}", o.status, text(&o.stderr));
+    for setup in ["deep", "deep-thinking"] {
+        let o = run(&["fewer", "8", setup], &[]);
+        assert!(refused(&o, "FEWER_BIN"), "{setup}: {:?} {}", o.status, text(&o.stderr));
+    }
     let o = run(&["alone", "8", "default"], &[("FEWER_BIN", base.to_str().unwrap())]);
     assert!(refused(&o, "CLAUDE_CODE_OAUTH_TOKEN"), "{:?} {}", o.status, text(&o.stderr));
     let _ = fs::remove_dir_all(&base);
@@ -241,7 +276,15 @@ fn the_files_agree_with_each_other() {
     // the starter finds the setup's name and the plugin where the image has them
     let starter = read(STARTER);
     assert!(docker.contains(&format!("\nCOPY fewer-setup {SETUP_FILE}\n")) && docker.contains("\nCOPY fewer-plugin /opt/fewer-plugin\n") && starter.contains("set -- --plugin-dir /opt/fewer-plugin \"$@\"\n"));
-    assert!(run_sh.contains("printf '%s\\n' \"$setup\" >ctx/fewer-setup\n") && run_sh.contains("case \"$setup\" in default | deep) ;;") && starter.contains("\ndefault | deep) ;;\n"));
+    assert!(run_sh.contains("printf '%s\\n' \"$setup\" >ctx/fewer-setup\n") && run_sh.contains("case \"$setup\" in default | deep | deep-thinking) ;;") && starter.contains("\ndefault | deep | deep-thinking) ;;\n"));
+    // what run.sh's gather looks for in the plugin's logs: the plugin's own words, each as the
+    // made-up notes of the tests word it
+    let plugin = read("plugin/hooks/fewer.mjs");
+    for said in NOTED {
+        assert!(run_sh.contains(&format!("\"{said}\"")) && plugin.contains(said), "{said}");
+    }
+    assert!(ADDED.starts_with(NOTED[0]) && ADDED_THINKING.starts_with(NOTED[0]) && REFUSED.starts_with(NOTED[1]) && TOOK.starts_with(NOTED[2]) && THINKING_REFUSED.starts_with(NOTED[3]));
+    assert!(plugin.contains("thinking turns kept: ${plan.thinking}") &&plugin.contains("the API took the old-thinking edit (status ${status})"));
     // the two sides: one agent file each, alike but for the program that starts Claude Code
     let settings = |path: &str| -> Vec<String> { read(path).lines().filter(|l| !l.trim_start().starts_with('#') && !l.starts_with("binary: ")).map(str::to_string).collect() };
     assert_eq!(settings(AGENT_ALONE), settings(AGENT_FEWER));
@@ -269,7 +312,8 @@ fn the_workflow_runs_by_hand_and_uploads_only_checked_results() {
     let head = flow.split("\npermissions:\n").next().unwrap();
     let inputs: Vec<&str> = head.lines().filter(|l| l.starts_with("      ") && !l.starts_with("       ") && l.ends_with(':')).map(str::trim).collect();
     assert_eq!(inputs, ["setup:", "checkpoints:"]);
-    assert!(head.contains("\n        type: choice\n        options:\n          - default\n          - deep\n        default: default\n") && head.ends_with("\n        default: \"8\""));
+    assert!(head.contains("\n        type: choice\n        options:\n          - default\n          - deep\n          - deep-thinking\n        default: default\n") && head.ends_with("\n        default: \"8\""));
+    assert!(flow.contains("\n          case \"$SCB_SETUP\" in default | deep | deep-thinking) ;; *) echo \"::error::setup must be default, deep or deep-thinking\"; exit 1 ;; esac\n"));
     // both sides, at the same hour
     assert!(flow.contains("\n        side: [alone, fewer]\n"));
     // the login: in three steps' own settings (its check, the run, the clean step), never the
@@ -340,20 +384,60 @@ fn the_python_parts_cut_the_problem_gather_the_logs_and_clean_the_results() {
     let out = base.join("scb").join("out");
     let run = out.join("outputs").join("opus-5.5").join("claude_code-just-solve_none_20261209T1500").join("circuit_eval");
     let logs_of = |checkpoint: &str| run.join(checkpoint).join("agent").join("workspace").join("projects").join("-workspace").join("fewer-plugin-log");
-    put(&logs_of("checkpoint_1").join("plugin-log-1.json"), b"[1]", 0o644);
-    put(&logs_of("checkpoint_2").join("plugin-log-2.json"), b"[2]", 0o644);
-    put(&logs_of("checkpoint_2").join("plugin-log-3.json"), b"[3]", 0o644);
+    put(&logs_of("checkpoint_1").join("plugin-log-1.json"), log(&[SEEN]).as_bytes(), 0o644);
+    put(&logs_of("checkpoint_2").join("plugin-log-2.json"), log(&[SEEN, ADDED]).as_bytes(), 0o644);
+    put(&logs_of("checkpoint_2").join("plugin-log-3.json"), log(&[SEEN, ADDED_THINKING, TOOK, ADDED_THINKING]).as_bytes(), 0o644);
     put(&run.join("checkpoint_3").join("agent").join("stdout.jsonl"), b"{}\n", 0o644);
     let gathered = |where_: &Path, side: &str, setup: &str, status: &str| python(&gather, &[where_.to_str().unwrap(), side, setup, status], None);
-    let o = gathered(&out, "fewer", "deep", "0");
-    assert_eq!((o.status.code(), text(&o.stdout), text(&o.stderr)), (Some(0), "plugin logs saved: 3\n".to_string(), String::new()));
+    // (deep and deep-thinking: what the logs show of the edits said too; the others as before)
+    let cleared = "plugin logs saved: 3\nthe main chat's clearing edit: added to 3 requests, refused by the API 0 times\n";
+    // (deep-thinking: "taken" said for what it is, the API's answer without a refusal; that any
+    // thinking was cleared is not seen, and the log says so)
+    let thought = "the main chat's old-thinking edit: taken by the API in 1 runs of Claude Code, refused 0 times\n(taken: the API answered without refusing it; how many thinking turns it cleared is not seen, so this run does not show that any old thinking was cleared: Claude Code streams the answer, a plugin gets a streamed answer without its body, and Claude Code keeps the API's own count of what it cleared only for an edit Claude Code made itself)\n";
+    for (side, setup, said) in [("fewer", "deep", cleared.to_string()), ("fewer", "deep-thinking", format!("{cleared}{thought}")), ("fewer", "default", "plugin logs saved: 3\n".to_string()), ("alone", "deep-thinking", "plugin logs saved: 3\n".to_string())] {
+        let o = gathered(&out, side, setup, "0");
+        assert_eq!((o.status.code(), text(&o.stdout), text(&o.stderr)), (Some(0), said, String::new()), "{side} {setup}");
+    }
     assert_eq!(names(&out.join("plugin-log")), ["checkpoint_1-plugin-log-1.json", "checkpoint_2-plugin-log-2.json", "checkpoint_2-plugin-log-3.json"]);
-    assert_eq!(fs::read(out.join("plugin-log").join("checkpoint_2-plugin-log-3.json")).unwrap(), b"[3]");
+    assert_eq!(fs::read_to_string(out.join("plugin-log").join("checkpoint_2-plugin-log-3.json")).unwrap(), log(&[SEEN, ADDED_THINKING, TOOK, ADDED_THINKING]));
+    // what a deep run's logs must show, each checkpoint's log in turn: then whether deep and
+    // deep-thinking go through (a file that is not a plugin's log shows nothing)
+    let cases: [(&str, Vec<String>, bool, bool); 6] = [
+        ("seen", vec![log(&[SEEN])], false, false),
+        ("refused", vec![log(&[SEEN, ADDED, REFUSED]), log(&[ADDED])], false, false),
+        ("cleared", vec![log(&[ADDED])], true, false),
+        ("thinking-refused", vec![log(&[ADDED_THINKING, THINKING_REFUSED, ADDED]), log(&[ADDED_THINKING, TOOK])], true, false),
+        ("thinking", vec![log(&[SEEN]), log(&[ADDED_THINKING, TOOK])], true, true),
+        ("not-a-log", vec!["not json".to_string(), "{\"what\": 1}".to_string(), "7".to_string(), format!("[1, \"{ADDED}\"]")], false, false),
+    ];
+    for (name, logs, deep_ok, thinking_ok) in cases {
+        let at = base.join(format!("case-{name}")).join("out");
+        for (i, l) in logs.iter().enumerate() {
+            let folder = at.join("outputs").join("x").join("circuit_eval").join(format!("checkpoint_{}", i + 1)).join("agent").join("workspace").join("projects").join("-workspace").join("fewer-plugin-log");
+            put(&folder.join("plugin-log-1.json"), l.as_bytes(), 0o644);
+        }
+        let saved = format!("plugin logs saved: {}\n", logs.len());
+        let thinking_said = if deep_ok { "no old-thinking edit the API took" } else { "show no clearing of the main chat" };
+        for (setup, ok, said) in [("deep", deep_ok, "show no clearing of the main chat"), ("deep-thinking", deep_ok && thinking_ok, thinking_said)] {
+            let o = gathered(&at, "fewer", setup, "0");
+            assert_eq!(o.status.code(), Some(if ok { 0 } else { 1 }), "{name} {setup}: {}", text(&o.stderr));
+            assert_eq!(text(&o.stderr).contains(said), !ok, "{name} {setup}: {}", text(&o.stderr));
+            assert!(text(&o.stdout).starts_with(&format!("{saved}the main chat's clearing edit: added to ")), "{name} {setup}: {}", text(&o.stdout));
+            // (a run that failed by itself: the same said, not judged)
+            let o = gathered(&at, "fewer", setup, "1");
+            assert_eq!((o.status.code(), text(&o.stderr)), (Some(0), String::new()), "{name} {setup}");
+        }
+        // the default setup and Claude Code alone: not judged, nothing more said
+        for (side, setup) in [("fewer", "default"), ("alone", "deep"), ("alone", "deep-thinking")] {
+            let o = gathered(&at, side, setup, "0");
+            assert_eq!((o.status.code(), text(&o.stdout), text(&o.stderr)), (Some(0), saved.clone(), String::new()), "{name} {side} {setup}");
+        }
+    }
     // no log anywhere: a deep run that went through fails (nothing shows deep mode was on); a
     // run that failed by itself, the default setup and Claude Code alone are not judged by it
     let none = base.join("none").join("out");
     put(&none.join("outputs").join("x").join("circuit_eval").join("checkpoint_1").join("agent").join("stdout.jsonl"), b"{}\n", 0o644);
-    for (side, setup, status, code) in [("fewer", "deep", "0", 1), ("fewer", "deep", "1", 0), ("fewer", "default", "0", 0), ("alone", "deep", "0", 0)] {
+    for (side, setup, status, code) in [("fewer", "deep", "0", 1), ("fewer", "deep-thinking", "0", 1), ("fewer", "deep", "1", 0), ("fewer", "deep-thinking", "1", 0), ("fewer", "default", "0", 0), ("alone", "deep", "0", 0)] {
         let o = gathered(&none, side, setup, status);
         assert_eq!((o.status.code(), text(&o.stdout)), (Some(code), "plugin logs saved: 0\n".to_string()), "{side} {setup} {status}");
         assert_eq!(text(&o.stderr).contains("nothing shows that deep mode was on"), code == 1, "{side} {setup} {status}");
@@ -384,7 +468,7 @@ fn the_python_parts_cut_the_problem_gather_the_logs_and_clean_the_results() {
     assert_eq!(names(&out), ["bytes.bin", "link-in", "link-to-nothing", "outputs", "plugin-log", "run.log", "run.txt"]);
     // (what the links pointed at outside is as it was, and so is a file without the login)
     assert!(fs::read_to_string(&outside).unwrap().contains(LOGIN) && base.join("outside").join("file").exists());
-    assert_eq!(fs::read(out.join("plugin-log").join("checkpoint_1-plugin-log-1.json")).unwrap(), b"[1]");
+    assert_eq!(fs::read_to_string(out.join("plugin-log").join("checkpoint_1-plugin-log-1.json")).unwrap(), log(&[SEEN]));
     // a second pass finds nothing left; no results folder at all (run.sh never started) and no
     // login set both pass
     for (folder, login) in [(out.clone(), Some(LOGIN)), (base.join("no-such-folder"), Some(LOGIN)), (out.clone(), None)] {

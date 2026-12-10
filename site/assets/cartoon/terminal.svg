@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="240" height="240" viewBox="0 0 240 240" role="img" aria-labelledby="terminal-t terminal-d">
+  <title id="terminal-t">Claude Code, drawn as a terminal window with a goldfish for a brain</title>
+  <desc id="terminal-d">A cartoon of a small terminal window with a friendly face on its screen, waving. The top of its head is a glass dome shaped like a brain, with folds, full of water, and a goldfish swims in it where a brain would be: our drawing of Claude Code, which forgets.</desc>
+  <defs>
+    <clipPath id="skull"><path d="M-100 -60V-84A34 34 0 0 1 -86.6 -133A34 34 0 0 1 -50 -169A34 34 0 0 1 0 -182A34 34 0 0 1 50 -169A34 34 0 0 1 86.6 -133A34 34 0 0 1 100 -84V-60Z"/></clipPath>
+  </defs>
+  <!-- a light edge around the whole figure: unseen on a light page, it keeps the outline on a dark one -->
+  <g id="edge" transform="translate(116 160) scale(0.76)" fill="#FFFFFF" stroke="#FFFFFF" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M-94 20C-120 24 -128 42 -124 60M94 10C120 6 132 -14 132 -36" fill="none" stroke-width="38"/>
+    <circle cx="-124" cy="68" r="14" stroke-width="17"/>
+    <circle cx="133" cy="-44" r="14" stroke-width="17"/>
+    <rect x="-100" y="-78" width="200" height="156" rx="20" stroke-width="17"/>
+    <rect x="-108" y="-86" width="216" height="40" rx="14" stroke-width="17"/>
+    <path d="M-100 -60V-84A34 34 0 0 1 -86.6 -133A34 34 0 0 1 -50 -169A34 34 0 0 1 0 -182A34 34 0 0 1 50 -169A34 34 0 0 1 86.6 -133A34 34 0 0 1 100 -84V-60Z" stroke-width="17"/>
+  </g>
+  <g id="terminal" transform="translate(116 160) scale(0.76)" stroke="#1E1B4B" stroke-linecap="round" stroke-linejoin="round">
+    <g id="arm-left">
+      <path d="M-94 20C-120 24 -128 42 -124 60" fill="none" stroke-width="28"/>
+      <path d="M-94 20C-120 24 -128 42 -124 60" fill="none" stroke="#C7D2FE" stroke-width="15"/>
+      <circle cx="-124" cy="68" r="14" fill="#C7D2FE" stroke-width="6.5"/>
+    </g>
+    <g id="arm-right">
+      <path d="M94 10C120 6 132 -14 132 -36" fill="none" stroke-width="28"/>
+      <path d="M94 10C120 6 132 -14 132 -36" fill="none" stroke="#C7D2FE" stroke-width="15"/>
+      <circle cx="133" cy="-44" r="14" fill="#C7D2FE" stroke-width="6.5"/>
+    </g>
+    <rect id="window" x="-100" y="-78" width="200" height="156" rx="20" fill="#C7D2FE" stroke-width="7"/>
+    <!-- the head: a glass dome with a brain's bumps and folds, full of water, built into the body; the goldfish is the brain -->
+    <g id="goldfish">
+      <path id="bowl" d="M-100 -60V-84A34 34 0 0 1 -86.6 -133A34 34 0 0 1 -50 -169A34 34 0 0 1 0 -182A34 34 0 0 1 50 -169A34 34 0 0 1 86.6 -133A34 34 0 0 1 100 -84V-60Z" fill="#FFFFFF" stroke="none"/>
+      <path id="water" clip-path="url(#skull)" d="M-112 -166q8 -6 16 0t16 0t16 0t16 0t16 0t16 0t16 0t16 0t16 0t16 0t16 0t16 0t16 0t16 0V-50H-112Z" fill="#2DD4BF" stroke="none"/>
+      <g id="folds" clip-path="url(#skull)" fill="none" stroke-width="6" opacity="0.75">
+        <path d="M-86.6 -133q10 0 14 8M-50 -169q11 4 11 20M0 -182q-7 11 0 22M50 -169q-11 4 -11 20M86.6 -133q-10 0 -14 8"/>
+        <path d="M-92 -106q9 -9 19 -3M74 -150q-4 8 -14 8"/>
+      </g>
+      <g id="bubbles" fill="#FFFFFF" stroke-width="2.6">
+        <circle id="bubble-1" cx="-52" cy="-110" r="4"/>
+        <circle id="bubble-2" cx="-60" cy="-125" r="5.5"/>
+        <circle id="bubble-3" cx="-52" cy="-142" r="3.5"/>
+      </g>
+      <g id="fish" transform="translate(-4 -121) scale(1.1)" stroke-width="3.6">
+        <path id="tail" d="M12.5 11.3C22.5 -1.3 31.3 -8.8 38.8 -7.5C35 3.8 35 18.8 38.8 30C31.3 31.3 22.5 23.8 12.5 11.3Z" fill="#FB923C"/>
+        <path id="fin-top" d="M-15 -2C-10 -16 5 -17 11 -3Z" fill="#EA580C"/>
+        <ellipse cx="-5" cy="11.3" rx="25" ry="17.5" fill="#FB923C"/>
+        <path id="fin-side" d="M-1 12C5 7 13 9 16 16C10 19 3 18 -1 12Z" fill="#EA580C"/>
+        <g id="fish-eye"><circle cx="-15" cy="5" r="8.5" fill="#FFFFFF"/><circle cx="-16.5" cy="5" r="4.6" fill="#1E1B4B" stroke="none"/><circle cx="-14.8" cy="3.3" r="1.6" fill="#FFFFFF" stroke="none"/></g>
+        <circle id="fish-mouth" cx="-28" cy="15" r="2.6" fill="#EA580C" stroke-width="2.4"/>
+      </g>
+      <path id="glint" d="M88.6 -119.7Q98.7 -110 94.9 -96.5" fill="none" stroke="#FFFFFF" stroke-width="6" opacity="0.85"/>
+      <path id="glass-edge" d="M-100 -60V-84A34 34 0 0 1 -86.6 -133A34 34 0 0 1 -50 -169A34 34 0 0 1 0 -182A34 34 0 0 1 50 -169A34 34 0 0 1 86.6 -133A34 34 0 0 1 100 -84V-60" fill="none" stroke-width="7"/>
+    </g>
+    <!-- the rim where the glass meets the body: the title bar and its dots -->
+    <rect id="title-bar" x="-108" y="-86" width="216" height="40" rx="14" fill="#A5B4FC" stroke-width="7"/>
+    <g id="dots" stroke-width="3">
+      <circle cx="-82" cy="-66" r="6" fill="#FB923C"/>
+      <circle cx="-62" cy="-66" r="6" fill="#FFFFFF"/>
+      <circle cx="-42" cy="-66" r="6" fill="#2DD4BF"/>
+    </g>
+    <rect id="screen" x="-86" y="-32" width="172" height="98" rx="12" fill="#1E1B4B" stroke="none"/>
+    <g id="face" stroke="#2DD4BF">
+      <path id="prompt" d="M-74 -24l8 6-8 6" fill="none" stroke="#818CF8" stroke-width="4"/>
+      <g id="term-eye-left"><rect x="-42" y="-14" width="16" height="26" rx="5" fill="#2DD4BF" stroke="none"/><rect x="-37" y="-10" width="4" height="7" rx="2" fill="#FFFFFF" stroke="none"/></g>
+      <g id="term-eye-right"><rect x="26" y="-14" width="16" height="26" rx="5" fill="#2DD4BF" stroke="none"/><rect x="31" y="-10" width="4" height="7" rx="2" fill="#FFFFFF" stroke="none"/></g>
+      <path id="term-mouth" d="M-18 28Q0 44 18 28" fill="none" stroke-width="5"/>
+    </g>
+  </g>
+</svg>
