@@ -318,6 +318,15 @@ It asks before it deletes what Fewer saved.
 clean machines; your chats are your own mix of work. Your numbers are the ones the token card
 (`fewer tokens`) and the Fewer map (`fewer analyze`) count on your computer, from your own chats.
 
+**Can a run with no person in it pay less for the cache?** Yes, with Claude Code's own switch: logged
+in with a plan, Claude Code marks its main chat's cache to live 1 hour (a write costs 2 times the
+input price, 1.25 times for 5 minutes; its helpers, a workflow's agents and a paid API key already
+get 5 minutes), so for a script or a benchmark whose requests follow each other within seconds,
+`CLAUDE_CODE_MESSAGES_PROMPT_CACHE_TTL=5m` (the messages 5 minutes, the shared start still 1 hour)
+or `CLAUDE_CODE_PROMPT_CACHE_TTL=5m` (all of it) would have cut our short benchmark jobs' dollars by
+about 10 to 12% (counted from their records, not run), the same tokens. Leave them unset where a person thinks between messages: each wait past 5 minutes
+writes the whole chat again. Fewer sets neither.
+
 **What about pure coding?** On SlopCodeBench, a coding benchmark that is not ours, Fewer used
 <!--n:scb-5-tokens-->36% and 65%<!--/n--> fewer tokens over checkpoints 1 to 5 in each of two runs (<!--n:scb-5-dollars-->3% more and 28% less<!--/n--> in dollars),
 and <!--n:scb-8-tokens-->54%<!--/n--> fewer tokens and <!--n:scb-8-dollars-->22%<!--/n--> less in dollars over all 8 checkpoints in one run.
