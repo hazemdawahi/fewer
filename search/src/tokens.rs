@@ -1396,6 +1396,15 @@ impl Saved {
         }
     }
 
+    /// True when what was saved, or lost, is more than none but under 0.1% of what the chats would
+    /// have re-read without Fewer (pct_text's "less than 0.1%"): no difference a count can tell
+    /// from the timing of one compaction (as 407K re-read more of 5.4 billion, on real records).
+    pub fn unmeasured(&self) -> bool {
+        let part = self.saved.max(self.lost);
+        let all = (self.used + self.saved).max(1) as f64;
+        part > 0 && part as f64 * 100.0 / all < 0.1
+    }
+
     /// "the last 7 days".
     fn days_words(&self) -> String {
         if self.days == 1 { "the last day".to_string() } else { format!("the last {} days", self.days) }
@@ -1426,7 +1435,11 @@ fn saved_lines(m: &Saved, after: &Totals) -> String {
     if m.chats == 0 || m.used == 0 {
         return format!("  fewer has no chat of yours to count in {days} yet: use Claude Code as usual, then look again\n");
     }
-    let mut out = if m.lost > 0 {
+    // (under 0.1% either way: no difference that can be told, said plainly; a real loss or saving
+    // as it is)
+    let mut out = if m.unmeasured() {
+        format!("  fewer made no difference you can measure in {days}: your chats re-read about the same with it as without it (within 0.1%)\n")
+    } else if m.lost > 0 {
         format!("  fewer saved you no tokens in {days}: your chats re-read {} more than they would have without it ({})\n", human(m.lost), m.pct_text())
     } else {
         format!("  fewer saved you {} tokens in {days}: {} of what your chats would have re-read without it\n", human(m.saved), m.pct_text())
@@ -1443,7 +1456,9 @@ fn saved_lines(m: &Saved, after: &Totals) -> String {
         if m.fresh == 0 && m.handoff == 0 {
             why.push("no chat was moved to a fresh one and no agent started afresh in those days".to_string());
         }
-        if m.lost > 0 {
+        // (a loss's reason, for a real loss only: under 0.1% the first line says no difference can
+        // be told, and this would read as a cost)
+        if m.lost > 0 && !m.unmeasured() {
             why.push("a chat Fewer kept smaller reached Claude Code's own compaction later, and re-read more until then".to_string());
         }
         if after.own.busy_tokens > 0 {
@@ -1651,7 +1666,9 @@ pub fn line_with(periods: &[(String, Option<String>)], before: &Totals, after: &
     };
     if let Some(m) = counted {
         let days = if m.days == 1 { "a day".to_string() } else { format!("{} days", m.days) };
-        if m.lost > 0 {
+        if m.unmeasured() {
+            tries.push(format!("Fewer: no difference you can measure in {days}"));
+        } else if m.lost > 0 {
             tries.push(format!("Fewer: no tokens saved in {days}"));
         } else {
             tries.push(format!("Fewer: saved {} tokens in {days}, {}", human(m.saved), m.pct_text()));
@@ -3208,7 +3225,9 @@ mod tests {
         let lines: Vec<&str> = c.lines().collect();
         let at = lines.iter().position(|l| *l == want[0]).unwrap_or_else(|| panic!("{c}"));
         assert_eq!(&lines[at..at + 3], want, "{c}");
-        assert!(lines[1].starts_with("  fewer saved you 1,000 tokens") && at > 2, "{c}");
+        // (1,000 of 2,001,000: under 0.1%, so no difference that can be told; it said "fewer saved you
+        // 1,000 tokens" before 1.3's card said such a total plainly)
+        assert!(lines[1].starts_with("  fewer made no difference you can measure in the last 7 days") && at > 2, "{c}");
         // (what is in their chats already is not said: a fresh chat of Fewer's, busy set, a
         // compaction of Fewer's, a fresh helper; fresh chats turned off: how to turn them on)
         let has = |s: &Saved| card_with("all projects", &on, &before, &after, true, Some(s));
@@ -3279,18 +3298,39 @@ mod tests {
         // (under a whole percent: the number it is, never "about 0"; and why, in counts)
         let tiny = Saved { saved: 490_079, agents_saved: 0, more: Vec::new(), fresh: 0, compact: 0, handoff: 0, short: 31, ..m.clone() };
         let c = card_with("all projects", &on, &before, &after, true, Some(&tiny));
-        assert!(c.starts_with("fewer: your Claude Code tokens, all projects\n  fewer saved you 490K tokens in the last 7 days: less than 0.1% of what your chats would have re-read without it\n  counted from your chats' own records: 0 fresh chats, 0 chats made small, 0 fresh helpers, 31 outputs given short\n  why so little: no chat was moved to a fresh one and no agent started afresh in those days\n"), "{c}");
+        // (under 0.1% either way: no difference that can be told, said plainly; the lines under it as
+        // they were)
+        assert!(c.starts_with("fewer: your Claude Code tokens, all projects\n  fewer made no difference you can measure in the last 7 days: your chats re-read about the same with it as without it (within 0.1%)\n  counted from your chats' own records: 0 fresh chats, 0 chats made small, 0 fresh helpers, 31 outputs given short\n  why so little: no chat was moved to a fresh one and no agent started afresh in those days\n"), "{c}");
         assert!(!c.contains("about 0") && !c.contains("agents for the price"), "{c}");
-        assert_eq!(line_with(&on, &before, &after, true, Some(&tiny)), "Fewer: saved 490K tokens in 7 days, less than 0.1%");
+        assert_eq!(line_with(&on, &before, &after, true, Some(&tiny)), "Fewer: no difference you can measure in 7 days");
+        assert_eq!(line_with(&on, &before, &after, true, Some(&Saved { days: 1, ..tiny.clone() })), "Fewer: no difference you can measure in a day");
         let half = Saved { used: 9_951, saved: 49, ..tiny.clone() };
         assert!(card_with("all projects", &on, &before, &after, true, Some(&half)).contains("  fewer saved you 49 tokens in the last 7 days: 0.4% of what"));
+        // (0.1% is a real saving: its own words, on the card and the line)
+        let tenth = Saved { used: 9_990, saved: 10, ..tiny.clone() };
+        assert!(!tenth.unmeasured() && !half.unmeasured() && tiny.unmeasured());
+        assert!(card_with("all projects", &on, &before, &after, true, Some(&tenth)).contains("  fewer saved you 10 tokens in the last 7 days: 0.1% of what your chats would have re-read without it\n"));
+        assert_eq!(line_with(&on, &before, &after, true, Some(&tenth)), "Fewer: saved 10 tokens in 7 days, 0.1%");
         // (none saved: 0%, with why; below zero: what the chats re-read more, and why)
         let zero = Saved { saved: 0, ..tiny.clone() };
         assert!(card_with("all projects", &on, &before, &after, true, Some(&zero)).contains("  fewer saved you 0 tokens in the last 7 days: 0% of what your chats would have re-read without it\n"));
         let lost = Saved { saved: 0, lost: 2_000_000, ..tiny.clone() };
         let c = card_with("all projects", &on, &before, &after, true, Some(&lost));
-        assert!(c.contains(&format!("  fewer saved you no tokens in the last 7 days: your chats re-read {} more than they would have without it (less than 0.1%)\n", human(2_000_000))) && c.contains("; a chat Fewer kept smaller reached Claude Code's own compaction later"), "{c}");
-        assert_eq!(line_with(&on, &before, &after, true, Some(&lost)), "Fewer: no tokens saved in 7 days");
+        // (2M re-read more of 6.5 billion, under 0.1%: no difference that can be told, said plainly;
+        // it said "fewer saved you no tokens ... re-read 2M more" before. Its why reads as no cost
+        // either: a loss's reason, a later compaction that re-read more, is not given for it)
+        assert!(c.contains("  fewer made no difference you can measure in the last 7 days: your chats re-read about the same with it as without it (within 0.1%)\n") && c.contains("\n  why so little: no chat was moved to a fresh one and no agent started afresh in those days\n"), "{c}");
+        assert!(!c.contains("compaction later"), "{c}");
+        assert!(!c.contains("saved you no tokens") && !c.contains(" more than they would have without it"), "{c}");
+        assert_eq!(line_with(&on, &before, &after, true, Some(&lost)), "Fewer: no difference you can measure in 7 days");
+        // (a real loss, 0.1% or more: today's words, on the card and the line)
+        let real = Saved { saved: 0, lost: 65_000_000, ..tiny.clone() };
+        let c = card_with("all projects", &on, &before, &after, true, Some(&real));
+        assert!(c.contains("  fewer saved you no tokens in the last 7 days: your chats re-read 65M more than they would have without it (1%)\n") && c.contains("; a chat Fewer kept smaller reached Claude Code's own compaction later"), "{c}");
+        assert_eq!(line_with(&on, &before, &after, true, Some(&real)), "Fewer: no tokens saved in 7 days");
+        let small = Saved { saved: 0, lost: 6_500_000, ..tiny.clone() };
+        let c = card_with("all projects", &on, &before, &after, true, Some(&small));
+        assert!(c.contains("  fewer saved you no tokens in the last 7 days: your chats re-read 6.5M more than they would have without it (0.1%)\n") && c.contains("; a chat Fewer kept smaller reached Claude Code's own compaction later, and re-read more until then\n"), "{c}");
         // (no chat in those days: said; the line as before)
         let empty = Saved { chats: 0, used: 0, saved: 0, ..m.clone() };
         assert!(card_with("all projects", &on, &before, &after, true, Some(&empty)).contains("\n  fewer has no chat of yours to count in the last 7 days yet: "));
