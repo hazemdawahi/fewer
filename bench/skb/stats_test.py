@@ -103,6 +103,64 @@ class Report(unittest.TestCase):
         self.assertIn("$16.70 over 9 trials", text)
         self.assertIn("- d (run 1): fewer: agent execution timed out (AgentTimeoutError)\n- e (run 1): plain: not run\n", text)
 
+    def test_requests_ends_starts_and_the_warmup(self):
+        # the requests above the turns; a session that ended three times named under the table;
+        # the starts a side (Fewer's a written cold, plain's b read less than plain's most); the
+        # warm-up's two records in no pair and out of the bill, their dollars apart
+        recs = [rec("a", "plain", 1.0), rec("a", "fewer", 0.8), rec("b", "plain", 2.0), rec("b", "fewer", 1.5), rec("c", "plain", 0.5), rec("c", "fewer", 0.4)]
+        for r, n, got in zip(recs, (20, 16, 12, 9, 6, 6), ((25387, 0.854), (0, 0.0), (20183, 0.68), (14893, 0.75), (25387, 0.86), (14893, 0.709))):
+            r.update(requests=n, results=1, start_read=got[0], start_cached=got[1])
+        recs[3].update(results=3, turns=32)
+        warm = [dict(rec("a", s, d), run="warmup", requests=1) for s, d in (("plain", 0.11), ("fewer", 0.09))]
+        text = stats.report(recs + warm)
+        self.assertIn("3 clean pairs, 0 left out.", text)
+        # (requests: plain 20, 12, 6, Fewer 16, 9, 6: the changes -20%, -25%, 0)
+        self.assertLess(text.index("| Re-read (cache) tokens |"), text.index("| Requests | 3 | 12 | 9 | -20.0% |"))
+        self.assertLess(text.index("| Requests | 3 | 12 | 9 | -20.0% |"), text.index("| Turns | 3 | 10 | 10 |"))
+        self.assertIn("\nSessions that ended more than once (Claude Code took the session up again, as when a command it had sent to the background ended): "
+                      "Turns adds up the turns of every end, Requests counts each model call once: b (Fewer, run 1: 3 ends).\n", text)
+        self.assertIn("Starts, plain: the first request's share read from the cache, median 0.854; started cold (read nothing: its start written at the cache-write price) 0 of 3; "
+                      "partly (read less than the side's most, 25,387 tokens) 1 (b).", text)
+        self.assertIn("Starts, Fewer: the first request's share read from the cache, median 0.709; started cold (read nothing: its start written at the cache-write price) 1 of 3 (a); "
+                      "partly (read less than the side's most, 14,893 tokens) 0.", text)
+        self.assertIn("Warm-up, in no pair (one request a side before the trials, in the first trial's task: it warms Fewer's start for every task, plain's only for the tasks "
+                      "in that task's working folder, so the starts above may still name plain trials partly cold): plain $0.110 (1 requests), Fewer $0.090 (1 requests).", text)
+        # (the six trials only: 1.0 + 0.8 + 2.0 + 1.5 + 0.5 + 0.4)
+        self.assertIn("$6.20 over 6 trials", text)
+        self.assertEqual(stats.pairs(recs + warm), stats.pairs(recs))
+        # records from before these counts: the rows and lines say so
+        text = stats.report([rec("a", "plain", 1.0), rec("a", "fewer", 0.8)])
+        self.assertIn("| Requests | 0 | - | - | - | - | - |", text)
+        self.assertNotIn("Sessions that ended more than once", text)
+        self.assertIn("Starts, plain: not counted in these records.\nStarts, Fewer: not counted in these records.\n", text)
+        self.assertIn("Warm-up: none in these records (a side's first trial may have started cold: the starts above say).", text)
+
+    def test_both_prices_on_a_real_record(self):
+        # glm-lake-mendota's two trials in the run of 2026-12-10 with the tasks' skills (their
+        # record.json: tokens by kind, Claude Code's own total): the list prices give those totals
+        # exactly with every write at the one-hour price ($4 a million), the plan's login's; as a
+        # paid key pays ($2.50 a write) they are $0.2007538 and $0.3361248
+        plain = dict(rec("glm-lake-mendota", "plain", 0.2279968), tokens=dict(input=30, cache_write=18162, cache_read=549694, output=4535), cache_write_1h=18162)
+        fewer = dict(rec("glm-lake-mendota", "fewer", 0.3786108000000001), tokens=dict(input=54, cache_write=28324, cache_read=919784, output=8125), cache_write_1h=28324)
+        for r in (plain, fewer):
+            self.assertAlmostEqual(stats.priced(r, "write_1h"), r["dollars"], places=12)
+        self.assertAlmostEqual(stats.priced(plain, "write_5m"), 0.2007538, places=12)
+        self.assertAlmostEqual(stats.priced(fewer, "write_5m"), 0.3361248, places=12)
+        text = stats.report([plain, fewer])
+        self.assertIn("plain $0.23, Fewer $0.38 (+66.1%).\n\nThis run used a plan's login (CLAUDE_CODE_OAUTH_TOKEN): its records do not name it, but 46,486 of their cache-write tokens "
+                      "had the one-hour life, which only a plan's login gets. With it Claude Code wrote the main chat's cache with the one-hour life, at 2 times the input price, "
+                      "and the dollars above are that; a paid key (ANTHROPIC_API_KEY, as JetBrains ran) pays the five-minute price, 1.25 times the input price, for every write: the line below.\n\n"
+                      "As a paid key pays (every cache write at the five-minute price; re-priced from each trial's tokens by kind at claude-sonnet-5's list prices, a million tokens: "
+                      "$2.00 input, $2.50 a cache write, $0.20 a re-read, $10.00 output), over the same 1 pairs: cost per task, median plain $0.201, Fewer $0.336, "
+                      "change per task, median +67.4% (Wilcoxon p = 1.000, exact, 1 nonzero of 1); totals plain $0.20, Fewer $0.34 (+67.4%).\n", text)
+        # the login named by run.sh; a paid key's run; a model without prices here
+        self.assertIn("This run used a plan's login (CLAUDE_CODE_OAUTH_TOKEN). With it", stats.report([dict(plain, login="token"), dict(fewer, login="token")]))
+        keyed = [dict(plain, login="key", cache_write_1h=0), dict(fewer, login="key", cache_write_1h=0)]
+        self.assertIn("This run used a paid key (ANTHROPIC_API_KEY, as JetBrains ran): every cache write had the five-minute price already", stats.report(keyed))
+        self.assertIn("Which login this run used is not in its records", stats.report([rec("a", "plain", 1.0), rec("a", "fewer", 0.8)]))
+        other = [dict(plain, model="claude-other-1"), dict(fewer, model="claude-other-1")]
+        self.assertIn("As a paid key pays: not re-priced (no list prices or tokens here for claude-other-1).", stats.report(other))
+
     def test_equal_changes_in_dollars_tie(self):
         # 0.8 - 1.0 and 2.2 - 2.0 are -0.2 and +0.2, but not in binary floating point: rounded,
         # they tie (rank 2.5 each): W+ = 2.5, and the normal method for the tie
@@ -196,6 +254,9 @@ class Lists(unittest.TestCase):
         got = plan.plan(env)["include"]
         self.assertEqual(got[:2], [dict(task=ten[0], side="plain", run=1), dict(task=ten[0], side="fewer", run=1)])
         self.assertEqual(len(got), 20)
+        # the warm-ups run in the first trial's task
+        self.assertEqual(plan.warmup(plan.plan(env)), ten[0])
+        self.assertEqual(plan.warmup(plan.plan(dict(env, SKB_TASKS="lean4-proof edit-pdf"))), "lean4-proof")
         self.assertEqual(len(plan.plan(dict(env, SKB_STEP="ten3"))["include"]), 60)
         self.assertEqual(len(plan.plan(dict(env, SKB_STEP="pass"))["include"]), 174)
         self.assertEqual(plan.plan(dict(env, SKB_STEP="oracle", SKB_TASKS=" lean4-proof  edit-pdf "))["include"],

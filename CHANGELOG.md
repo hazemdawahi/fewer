@@ -212,8 +212,22 @@
   for a brain (its glass head, shaped like a brain, holds it), buried in chat papers, and the
   elephant (Fewer) hands back the one exact page. The top picture carries a Claude Code name
   tag with Anthropic's logo as they made it, and the README's last line says that Fewer is an
-  independent project, not affiliated with or endorsed by Anthropic.
-  <!-- LEAD: the story GIF (assets/cartoon.gif and README.md line 16's alt text still show the goldfish in a bowl) follows the new cast: lane G4 -->
+  independent project, not affiliated with or endorsed by Anthropic. The story GIF tells it
+  with the same cast: papers pile up, the goldfish in Claude Code's head goes dizzy, the elephant
+  vacuums the pile and hands back the one page. The race GIF carries the two figures in a still
+  band above the replay, which nothing covers. In both, the name tag stands still in every
+  frame, with its mark in its own colour. One command makes the race's video and GIF from a
+  folder of results (`python3 bench/race/render.py`, in bench/README.md). The README's
+  benchmark part opens with the race and one small table, the rest one click away, and how
+  Fewer works is one picture: without Fewer, Claude Code is buried in chat papers; with Fewer,
+  the elephant hands it a short version while the full text stays on your computer.
+- New, off unless set and being measured: two sentences for the main chat's rules, each a line
+  in Fewer's config that takes effect at the first new chat after the next `fewer on`.
+  `one_message = on`: changes to several files go in one message with the command that checks
+  them, unless the job asks otherwise. `one_copy = on`: a program written in the chat is
+  changed where it is, never copied under a new name, unless the job asks for a copy or the old
+  one is still running. A helper's and a workflow agent's rules never change, and with both
+  lines off the rules are byte for byte as before.
 - The README answers "Can a run with no person in it make its cache writes cheaper?": with a plan's
   login Claude Code gives the main chat's cache a one-hour life, which costs more to write than
   the five-minute one; Claude Code has its own switch for the messages' cache life, worth about
@@ -424,8 +438,12 @@
   task's own skills are given to both sides, and a trial counts only when Claude Code listed
   every one of them; the Fewer side must hold the same skill files, byte for byte. The steps
   are `oracle` (free), `ten`, `ten3` and `pass`; what it costs and what cannot be the same as
-  JetBrains' own runs is in bench/README.md.
-  <!-- LEAD: the measured result of the JetBrains-style test, from the runs kept in the notes: the first look without skills, the ten with skills, ten3, the pass -->
+  JetBrains' own runs is in bench/README.md. Its report counts requests (each call of the model
+  once), adds up the turns of a session that ended more than once, says how each side's first
+  request started (read from the cache, or written), and prices every run a second time as a
+  paid key pays (the five-minute cache price), under the dollars as billed. A warm-up before the
+  trials is there and off unless asked: it warms Fewer's whole start but plain Claude Code's
+  only in one working folder.
 
 ## 1.2.20 (2026-12-04)
 
