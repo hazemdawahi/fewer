@@ -17,6 +17,11 @@ python3 bench/bench.py run ~/fewer-bench
 For a clean run without your own Claude Code settings, first make a login token with
 `claude setup-token` and set it as `CLAUDE_CODE_OAUTH_TOKEN`.
 
+A run cannot ask before a tool, so every setup is allowed the same tools without asking (`allowed`
+in `bench.py`: Read, Edit, Write and Bash commands such as `python3` and `git`, and `fewer` in
+Fewer's setups); on Windows each Bash rule also has its PowerShell twin (`PowerShell(git:*)` beside
+`Bash(git:*)`), since Claude there often runs the same command in its PowerShell tool.
+
 It uses your Claude usage: with Opus 5.5, about 6 million tokens alone, under 1 million with
 Fewer. To try it small first:
 
