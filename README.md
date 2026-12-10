@@ -296,6 +296,13 @@ tools your chats of the last 30 days never used (ScheduleWakeup for `/loop`, Rep
 `/code-review`, ListAgents, and Workflow once you have 10 chats). It says which when it turns on.
 To keep them all: `fewer tools all`.
 
+It also lists skills by name only: yours in Claude Code's folder and Claude Code's own (14 in
+2.1.332, known from your newest chat, or before your first chat from Claude Code's version). Each
+still loads by its name, with the Skill tool and as `/name`, but its description, which tells
+Claude when to reach for it by itself, is not in the listing. To keep one whole, set it to `"on"`
+under `skillOverrides` in Claude Code's settings.json (Fewer leaves a skill you set alone);
+`fewer off` takes them all back.
+
 </details>
 
 ## FAQ

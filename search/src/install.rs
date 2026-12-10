@@ -2259,7 +2259,10 @@ fn tenx_step(s: &Setup, o: Opts, t: &mut Talk, me: &Path, plan_shown: Plan) -> i
     let old_start = s.home.as_ref().ok().and_then(|h| config::get(&config::read(h), "savers.start").map(str::to_string)).unwrap_or_default();
     let (retired_start, kept_start) = savers::retired_start(&old_start);
     let features_back = !savers::remove_start(&mut after, &retired_start).is_empty() || !retired_start.is_empty();
-    let skills = savers::start_skills(&dir);
+    // (and Claude Code's own bundled skills where no chat has listed them yet: known by the
+    // version of the claude found, read from where it lies, as savers::BUNDLED_SKILLS names them)
+    let version = s.claude.as_ref().and_then(|c| c.as_ref().ok()).and_then(|p| crate::defaults::claude_version(p));
+    let skills = savers::start_skills_of(&dir, version.as_deref());
     // (a time the person set on fewer's read-ahead hook, which fewer off or uninstall kept: the
     // hook gets it back)
     let own_time = s.home.as_ref().ok().and_then(|h| config::get(&config::read(h), "savers.ahead_time").filter(|v| !v.is_empty()).map(str::to_string));
@@ -4136,6 +4139,55 @@ mod tests {
         let cfg = config_text(&d).unwrap_or_default();
         assert!(cfg.contains("savers.start = \n") && cfg.contains("savers.lean = \n"), "{cfg}");
         fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn with_no_chat_yet_claude_codes_own_skills_by_name_only_too() {
+        // Claude Code as its installer lays it out (claude/versions/VERSION, the claude found a
+        // link to it), no chat yet, a skill in its folder and the developer's own override
+        let (d, s) = setup("bundled");
+        let versions = d.join("share").join("claude").join("versions");
+        fs::create_dir_all(&versions).unwrap();
+        let link = d.join("stub").join("claude");
+        let lay_out = |version: &str| {
+            let real = versions.join(version);
+            let was = fs::read_link(&link).unwrap_or_else(|_| link.clone());
+            fs::rename(&was, &real).unwrap();
+            let _ = fs::remove_file(&link);
+            std::os::unix::fs::symlink(&real, &link).unwrap();
+        };
+        let file = d.join("claude").join("settings.json");
+        fs::create_dir_all(d.join("claude").join("skills").join("verify")).unwrap();
+        fs::write(d.join("claude").join("skills").join("verify").join("SKILL.md"), "---\nname: verify\ndescription: Checks.\n---\n").unwrap();
+        fs::write(&file, "{\"skillOverrides\":{\"dataviz\":\"on\"}}\n").unwrap();
+        let overrides = || crate::json::parse(&fs::read(&file).unwrap()).unwrap().get("skillOverrides").map(|o| o.to_string());
+        let record = || config::get(&config::read(&d.join("home")), "savers.start").map(str::to_string);
+        let yes = Opts { dry_run: false, yes: true, ..Opts::default() };
+        // a version fewer does not know: the folder's skill alone, as the fewer before this change
+        // lists it (its record)
+        lay_out("2.1.999");
+        let (code, out, err) = talk(install, &s, yes, false, "y\ny\n");
+        assert_eq!((code, err.as_str()), (0, ""), "{out}");
+        assert_eq!((overrides(), record()), (Some(r#"{"dataviz":"on","verify":"name-only"}"#.to_string()), Some("skill:verify".to_string())));
+        // 2.1.332 (an update over that install): its 14 bundled skills too, but the one the
+        // developer set; added to the record
+        lay_out("2.1.332");
+        let (code, out, err) = talk(install, &s, yes, false, "y\ny\n");
+        assert_eq!((code, err.as_str()), (0, ""), "{out}");
+        assert!(flat(&out).contains("13 skills listed by name only (each still works)"), "{out}");
+        let bundled: Vec<&str> = savers::bundled_skills(Some("2.1.332")).iter().copied().filter(|n| *n != "dataviz").collect();
+        let named: Vec<String> = bundled.iter().map(|n| format!("\"{n}\":\"name-only\"")).collect();
+        assert_eq!(overrides(), Some(format!("{{\"dataviz\":\"on\",\"verify\":\"name-only\",{}}}", named.join(","))));
+        let rec: Vec<String> = bundled.iter().map(|n| format!("skill:{n}")).collect();
+        assert_eq!(record(), Some(format!("skill:verify,{}", rec.join(","))));
+        // on already: nothing more
+        let (code, out, _) = talk(install, &s, yes, false, "y\ny\n");
+        assert!(code == 0 && overrides().is_some_and(|o| o.matches("name-only").count() == 14) && record().is_some_and(|r| r.matches("skill:").count() == 14), "{out}");
+        // fewer off takes back exactly what fewer put there, the developer's own stays
+        let (code, _, _) = talk(|s, _, t| tenx_off(s, false, t), &s, Opts::default(), false, "");
+        assert_eq!((code, overrides(), record()), (0, Some(r#"{"dataviz":"on"}"#.to_string()), Some(String::new())));
+        let _ = fs::remove_dir_all(&d);
     }
 
     #[test]
