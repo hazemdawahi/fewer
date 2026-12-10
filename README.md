@@ -213,9 +213,11 @@ Each one is a line you add to Fewer's config, `~/.fewer/config`.
   </picture>
 </p>
 
-The two web rows are measured with Claude Code's web tools allowed for every site on both sides, as
-the benchmark starts its runs; with no WebFetch rule for a site, Fewer reads nothing ahead and
-Claude Code asks first.
+The two web rows stand for a person whose settings allow Claude Code's WebFetch for every site.
+Their rounds ran before Fewer's web gate: Claude Code alone had its web tools allowed for every
+site (`--allowedTools`), Fewer's side had no WebFetch rule, and Fewer then read pages without one.
+The benchmark now gives both sides those rules; with no WebFetch rule for a site, Fewer reads
+nothing ahead and Claude Code asks first.
 
 </details>
 

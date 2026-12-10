@@ -271,7 +271,9 @@ The exact wording of each task is at the top of `bench.py`. The web tasks (T21, 
 Claude Code's web tools allowed for every site on both sides: Claude Code alone by
 `--allowedTools`, Fewer's setups by the same rules in the settings each run starts with. Their rows
 stand for a person whose settings allow WebFetch for every site; with no WebFetch rule for a site,
-Fewer reads nothing ahead and Claude Code asks first.
+Fewer reads nothing ahead and Claude Code asks first. The published rounds in `results/` ran
+before this: Fewer's side had no WebFetch rule then, and Fewer, which had no web gate yet, read
+pages without one.
 
 ## SCBench: a coding benchmark that is not ours
 
