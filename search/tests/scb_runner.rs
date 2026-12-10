@@ -238,6 +238,39 @@ fn the_starter_runs_the_setup_the_image_was_built_for() {
 }
 
 #[test]
+fn the_starter_carries_fewers_own_model_runs_out_for_the_count() {
+    // With an API key `fewer look`, `fewer web`, a helper's and a workflow's runs log in and spend:
+    // each writes a line into the store's helpers.jsonl, which bench/scb/count.py adds to the Fewer
+    // side from the folder the harness copies out after a checkpoint
+    let c = Container::new("own-runs");
+    let home = c.base.join("cli");
+    let store = home.join(".fewer").join("helpers.jsonl");
+    let projects = home.join(".claude").join("projects").join("-workspace");
+    let out = projects.join("fewer-helpers-log");
+    put(&store, b"{\"kind\":\"look\"}\n", 0o644);
+    let (o, _) = c.start(Some("cli"), "cli", 1, 0);
+    assert_eq!(o.status.code(), Some(0));
+    assert!(!store.exists());
+    assert_eq!(names(&out), ["helpers-1.log"]);
+    // the next run of Claude Code: its own lines under the next number, the first file as it
+    // was; a failing exit passes through
+    put(&store, b"{\"kind\":\"web\"}\n", 0o644);
+    let (o, _) = c.start(Some("cli"), "cli", 2, 5);
+    assert_eq!(o.status.code(), Some(5));
+    assert_eq!(names(&out), ["helpers-1.log", "helpers-2.log"]);
+    assert_eq!(fs::read_to_string(out.join("helpers-1.log")).unwrap(), "{\"kind\":\"look\"}\n");
+    assert_eq!(fs::read_to_string(out.join("helpers-2.log")).unwrap(), "{\"kind\":\"web\"}\n");
+    // (run.sh takes every file of a folder fewer-plugin-log for a plugin's log: these are in none,
+    // and no name of theirs ends as a chat's does)
+    assert_eq!(names(&projects), ["fewer-helpers-log"]);
+    assert!(read("bench/scb/count.py").contains("RUNS = \"fewer-helpers-log\"\n"), "count.py reads the folder the starter fills");
+    // a run that wrote no such line: nothing moved, no folder made
+    let (o, _) = c.start(Some("cli"), "plain", 1, 0);
+    assert_eq!(o.status.code(), Some(0));
+    assert!(!c.base.join("plain").join(".claude").exists());
+}
+
+#[test]
 fn run_sh_refuses_before_it_removes_or_fetches_anything() {
     let base = scratch("refusals");
     // (run.sh empties its work folder when it starts: this one must stay as it is)
@@ -365,9 +398,9 @@ fn the_workflow_runs_by_hand_and_uploads_only_checked_results() {
     let login: Vec<&str> = flow.lines().filter(|l| l.contains("secrets.")).map(str::trim).collect();
     let key = "ANTHROPIC_API_KEY: ${{ inputs.login == 'key' && secrets.SKB_ANTHROPIC_API_KEY || '' }}";
     let token = "CLAUDE_CODE_OAUTH_TOKEN: ${{ inputs.login == 'token' && secrets.CLAUDE_CODE_OAUTH_TOKEN || '' }}";
-    assert_eq!(login, ["SCB_KEY_SET: ${{ secrets.SKB_ANTHROPIC_API_KEY != '' }}", "SCB_TOKEN_SET: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN != '' }}", key, token, token]);
-    // (the clean step: the token only, while the first step refuses a key's run; it runs after a
-    // failure too, and would be handed the key of a run that never started: bench_login.rs)
+    assert_eq!(login, ["SCB_KEY_SET: ${{ secrets.SKB_ANTHROPIC_API_KEY != '' }}", "SCB_TOKEN_SET: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN != '' }}", key, token, key, token]);
+    // (the clean step: the run's login, the key too now that the first step lets a key's run
+    // through; the two are held together in bench_login.rs)
     assert!(!flow.lines().any(|l| l == "env:" || l == "    env:"));
     // nothing GitHub fills in is written into a script: each such value is a step's variable,
     // a step's name or the upload's

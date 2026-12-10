@@ -59,4 +59,17 @@ if [ -f "$log" ]; then
   while [ -e "$out/plugin-log-$n.json" ]; do n=$((n + 1)); done
   mkdir -p "$out" && mv "$log" "$out/plugin-log-$n.json"
 fi
+# Fewer's own model runs go out the same way, for bench/scb/count.py: helpers.jsonl in Fewer's store
+# holds one line for each run of `fewer look`, `fewer web`, a helper or a workflow, which start a
+# Claude Code of their own (it logs in only with an API key: Claude Code gives a key to the commands
+# it runs, and the plan's token to none), and their dollars are in no total of the main chat's. Moved
+# under the next free number as helpers-N.log, a name neither Claude Code nor Fewer takes for a chat,
+# in a folder of its own (run.sh takes every file of fewer-plugin-log for a plugin's log).
+runs="$HOME/.fewer/helpers.jsonl"
+if [ -f "$runs" ]; then
+  out="$HOME/.claude/projects/-workspace/fewer-helpers-log"
+  n=1
+  while [ -e "$out/helpers-$n.log" ]; do n=$((n + 1)); done
+  mkdir -p "$out" && mv "$runs" "$out/helpers-$n.log"
+fi
 exit "$status"

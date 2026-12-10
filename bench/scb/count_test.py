@@ -118,6 +118,48 @@ class Count(unittest.TestCase):
             self.assertIn("its login line must name key or token, once", str(stop.exception))
             self.assertNotIn("sk-ant", str(stop.exception))
 
+    def carried(self, sub, checkpoint, lines):
+        """The store's helpers.jsonl as claude-fewer carries it out of a checkpoint: fewer-helpers-log/helpers-1.log."""
+        d = os.path.join(self.run, sub, "outputs", "opus-5.5", "claude_code-9.9.9_just-solve_none_1", "toy", "checkpoint_%d" % checkpoint,
+                         "agent", "workspace", "projects", "-workspace", "fewer-helpers-log")
+        os.makedirs(d)
+        with open(os.path.join(d, "helpers-1.log"), "w") as fh:
+            fh.write("".join((x if isinstance(x, str) else json.dumps(x)) + "\n" for x in lines))
+
+    def test_fewers_own_model_runs_are_counted_on_the_fewer_side_alone(self):
+        line = lambda kind, tokens, output, usd, session: dict(time="2026-12-10T00:00:00", kind=kind, ok=True, turns=1, tokens=tokens, output=output, cost_usd=usd,
+                                                               cwd="/workspace", input=tokens, cache_write=0, cache_read=0, session=session, parent="")
+        before = count.count(self.run, "42")
+        table = count.table(before)
+        self.assertNotIn("own_runs", before["fewer"])
+        lines = [line("look", 1000, 50, 0.01, "s-look"),     # no chat file: its tokens, its output, one reply and its dollars
+                 line("helper", 5000, 70, 0.02, "c"),         # its chat file (c.jsonl) is among the records: its dollars only
+                 line("web", 0, 0, 0, ""),                    # spent nothing (it could not log in): no model run
+                 line("made-up", 9, 9, 9.0, "x"),             # not a kind Fewer writes
+                 dict(line("look", 7, 7, 0.5, "y"), cost_usd=float("inf")), "not json"]
+        # the plain side holds no such run: a file of that name there is not read, and every number is as before
+        self.carried("scb-alone", 1, lines)
+        self.assertEqual(count.count(self.run, "42"), before)
+        self.assertEqual(count.table(count.count(self.run, "42")), table)
+        self.carried("scb-fewer", 1, lines)
+        c = count.count(self.run, "42")
+        a, f = c["alone"], c["fewer"]
+        self.assertEqual(a, before["alone"])
+        self.assertEqual((f["tokens"], f["output"], f["replies"]), ([1400, 700], [70, 30], [2, 1]))
+        self.assertEqual(f["usd"], [0.25 + 0.03, 0.5])
+        self.assertEqual(f["own_runs"], dict(runs=[2, 0], usd=[0.03, 0.0], tokens=[1000, 0], not_fewers=3))
+        self.assertEqual((f["totals"]["tokens"], f["totals"]["usd"]), (2100, 0.78))
+        # (the chat's records are compared with the harness's before the runs are added: no note of a difference)
+        self.assertEqual(len(c["notes"]), 3)
+        self.assertEqual(c["notes"][1], "Fewer: 2 of Fewer's own model runs (`fewer look`, `fewer web`, a helper's, a workflow's: each a Claude Code of its own, which logs in only "
+                                        "with an API key), $0.03 in all, added to this side's dollars; the 1,000 tokens of those that left no chat file are added to its tokens "
+                                        "(a checkpoint each: 2, 0 runs)")
+        self.assertEqual(c["notes"][2], "Fewer: 3 lines of the store's helpers.jsonl not counted: not a line Fewer writes")
+        self.assertTrue(c["counted"].endswith("; Fewer's own model runs (the store's helpers.jsonl): their dollars, and the tokens of those that left no chat file"))
+        said = count.table(c)
+        self.assertIn("| 1 | 1,000 | $0.50 | 9 of 10 | 1,400 | $0.28 | 10 of 10 |", said)
+        self.assertIn("\nNote: Fewer: 2 of Fewer's own model runs", said)
+
     def test_more_dollars_is_said_as_more(self):
         self.assertEqual(count.less_say(count.less(2.26, 2.32), "dollars"), "2.7% MORE in dollars")
         self.assertEqual(count.less_say(count.less(100, 120), "tokens"), "20.0% MORE tokens")

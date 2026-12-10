@@ -102,6 +102,25 @@ class Login(unittest.TestCase):
                 self.assertIn("report them apart", said)
 
 
+class TheCount(unittest.TestCase):
+    """With an API key a command's own Claude Code logs in: `fewer look`, `fewer web`, a helper's and a
+    workflow's runs then spend, each a line of the store's helpers.jsonl (a result's _helpers). The
+    count holds every one of them."""
+
+    def test_a_result_with_a_look_line_counts_it(self):
+        usage = dict(inputTokens=10, cacheCreationInputTokens=90, cacheReadInputTokens=900, outputTokens=40)
+        plain = dict(modelUsage={"claude-opus-5-5": usage}, total_cost_usd=0.5, _helpers=[])
+        self.assertEqual((bench.tokens(plain), bench.cost(plain)), (1000, 0.5))
+        # the line `fewer look` writes (search/src/ondemand.rs usage_line): its tokens and its dollars are the run's too
+        look = dict(time="2026-12-10T00:00:00", kind="look", ok=True, turns=1, tokens=2000, output=60, cost_usd=0.02, cwd="/x",
+                    input=2000, cache_write=0, cache_read=0, session="", parent="")
+        with_look = dict(plain, _helpers=[look])
+        self.assertEqual((bench.tokens(with_look), bench.cost(with_look)), (3000, 0.52))
+        # and each further one (a web run's, a helper's); a line that spent nothing, as under the plan's token, adds nothing
+        more = dict(plain, _helpers=[look, dict(look, kind="web", tokens=500, cost_usd=0.005), dict(look, kind="helper", tokens=0, output=0, cost_usd=0)])
+        self.assertEqual((bench.tokens(more), round(bench.cost(more), 6)), (3500, 0.525))
+
+
 class Reach(unittest.TestCase):
     """Where the login does not go: the code a run leaves behind, which is the model's by then."""
 

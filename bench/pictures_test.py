@@ -547,6 +547,11 @@ class Pictures(unittest.TestCase):
         self.assertEqual((k["rounds"], k["runs_each"], k["runs"]), (["helpers-1", "helpers-2", "m2-1", "m2-2"], 2, 12))
 
 
+# (the main README's sentence that names the model, as a made-up page has it, and the piece a key's page gets)
+SENTENCE = "Each job ran in Claude Code <!--n:claude-code-version-->0<!--/n--> with <!--n:model-name-->X<!--/n-->. We checked each answer.\n"
+KEY_PIECE = "<!--n:login--> The runs were logged in with an API key, so the dollars are at the API's list prices.<!--/n-->"
+
+
 class Logins(unittest.TestCase):
     """The login a round was made with, by name (setup.json's login): an API key's rounds and the plan's are
     priced apart (a key's cache writes at the five-minute price, the plan's at the one-hour price), so no
@@ -573,7 +578,7 @@ class Logins(unittest.TestCase):
             self.assertIn("refused: headline: not drawn again", said)
             self.assertNotIn("bench-tasks: drawn from", said)
             self.assertNotIn("green:", said)
-            self.assertTrue(said.endswith("refused (an API key's rounds are never in one picture or number with the plan's, and are drawn only with --key): nothing is %s\n" % end), said[-200:])
+            self.assertTrue(said.endswith("refused (an API key's rounds are never in one picture or number with the plan's, and a part of another login than the page says so in its own words): nothing is %s\n" % end), said[-200:])
             self.assertEqual((self.read("assets/bench-tasks-light.svg"), self.read("README.md")), (drawn, readme))
         # the website's numbers come from the same rounds: refused as well
         import importlib.util
@@ -585,19 +590,33 @@ class Logins(unittest.TestCase):
         self.assertIn("refused: the rounds of Opus 5.5 were made with different logins, an API key (k) and the plan's (a, b, c, d)", str(stop.exception))
 
     def test_a_keys_rounds_alone_are_drawn_and_said(self):
+        # (changed on purpose, lane KL3: no --key any more. Rounds all of one login are drawn whichever it
+        # is, and README.md says a key's in one marked piece, in the sentence that names the model)
         res = os.path.join(self.tmp, "key-results")
         for n in ("a", "b"):
             folder(res, n, ROUNDS[n], login="key")
-        code, said = run(res, self.work, "--key")
+        self.readme(README + SENTENCE)
+        code, said = run(res, self.work)
         self.assertEqual(code, 0)
         self.assertNotIn("refused", said)
         self.assertIn("bench-tasks: drawn from Opus 5.5 (2 rounds, 8 runs: a, b; Fewer not named in setup.json); made with an API key: "
                       "the dollars are at the key's prices (cache writes at the five-minute price), not the plan's\n", said)
-        # the same runs in folders that name no login: the same picture, and no word of a login
+        written = self.read("README.md")
+        self.assertIn("in Claude Code <!--n:claude-code-version-->9.9.9<!--/n--> with <!--n:model-name-->Opus 5.5<!--/n-->." + KEY_PIECE + " We checked each answer.\n", written)
+        # --check holds the piece: green as written, and not once its words are another's
+        self.assertEqual(run(res, self.work, "--check")[0], 0)
+        self.readme(written.replace("the API's list prices", "our plan's prices"))
+        code, said = run(res, self.work, "--check")
+        self.assertEqual(code, 1)
+        self.assertIn("differs from the results: README.md\n", said)
+        # the same runs in folders that name no login: the same picture, no word of a login, and the
+        # piece taken out whole, mark and all: the page a plan's rounds give from the start
         key = self.read("assets/bench-tasks-light.svg")
         code, said = run(self.res, self.work)
         self.assertEqual((code, self.read("assets/bench-tasks-light.svg")), (0, key))
         self.assertNotIn("API key", said)
+        self.assertEqual(self.read("README.md"), written.replace(KEY_PIECE, ""))
+        self.assertNotIn("login", self.read("README.md"))
 
     def test_the_controls_the_vs_code_table_and_scbench_are_of_one_login_too(self):
         for n, login in (("k1", dict()), ("k2", dict(login="key"))):
@@ -619,29 +638,44 @@ class Logins(unittest.TestCase):
         self.assertIn("refused: vscode: the table's rounds were made with different logins, an API key (%s2) and the plan's (%s1): " % (v["prefix"], v["prefix"]), said)
         self.assertIn("refused: scb: the runs' summaries were made with different logins, an API key (run 2) and the plan's (run 1): ", said)
         self.assertIn(marks, self.read("README.md"))
-        # each of one login: made, and a key's said in its line (the pictures' own rounds, a and b, are the plan's still)
+        # each of one login, and that login not the page's (the pictures' own rounds, a and b, are the plan's
+        # still): a part the page shows is made only where its own words say its login beside its dollars
+        # (changed on purpose, lane KL3: no --key; before, a key's parts were refused unless it asked)
         for d in ("k1", v["prefix"] + "1"):
             shutil.rmtree(os.path.join(self.res, d))
         os.remove(os.path.join(scb, "scbench-1.json"))
-        # (not asked for: a key's rounds and a key's summary are refused, the page left as it was)
         code, said = run(self.res, self.work)
         self.assertEqual(code, 1)
-        self.assertIn("refused: the results hold rounds made with an API key (k2, %s2): the main page's numbers are the plan's token's" % v["prefix"], said)
-        self.assertIn("refused: scb: the runs' summaries were made with an API key (run 2): the main page's numbers are the plan's token's", said)
+        own = "its rounds were logged in with an API key and the main page's with a plan, and README.md has no words of this part's own to say so beside its dollars"
+        self.assertIn("refused: controls a1: %s (no <!--n:a1-dollars--> mark to put them after): keep this part's rounds on the page's login\n" % own, said)
+        self.assertIn("refused: scb: %s: keep this part's rounds on the page's login\n" % own, said)
+        self.assertNotIn("refused: vscode", said)
         self.assertIn(marks, self.read("README.md"))
-        code, said = run(self.res, self.work, "--key")
+        # the control's dollars on the page, and SlopCodeBench's summary the plan's: made, each key's part
+        # with its own words at the end of the paragraph that holds its dollars, and --check holds them
+        with open(os.path.join(scb, "scbench-2.json"), "w") as fh:
+            json.dump(dict(run="2", checkpoints=5, alone=side, fewer=side), fh)
+        self.readme(README + "A1: <!--n:a1-plugin-->x<!--/n-->, in dollars <!--n:a1-dollars-->x<!--/n-->, as\nsaid.\n\nThe table: <!--n:vscode-->x<!--/n-->\n\nscb: <!--n:scb-5-tokens-->x<!--/n-->\n")
+        code, said = run(self.res, self.work)
         self.assertEqual(code, 0)
         self.assertNotIn("refused", said)
-        self.assertNotIn(marks, self.read("README.md"))
-        self.assertIn("scb: from bench/scb/count.py's summaries (run 2, 5 checkpoints, an API key)", said)
+        words = " These runs were logged in with an API key: their dollars are at the API's list prices.<!--/n-->"
+        text = self.read("README.md")
+        self.assertIn(", as\nsaid.<!--n:login-a1-->" + words + "\n\nThe table: ", text)
+        self.assertIn("|\n\n<!--/n--><!--n:login-vscode-->" + words + "\n\nscb: ", text)
+        self.assertNotIn("<!--n:login-->", text)
+        self.assertEqual(run(self.res, self.work, "--check")[0], 0)
+        self.readme(text.replace("<!--n:login-a1-->" + words, ""))
+        self.assertEqual(run(self.res, self.work, "--check")[0], 1)
+        self.assertIn("scb: from bench/scb/count.py's summaries (run 2, 5 checkpoints)", said)
         self.assertRegex(said, r"controls a1: from Opus 5\.5 \(one round, 2 runs: k2;[^\n]*; made with an API key: the dollars are at the key's prices")
         self.assertRegex(said, r"vscode: the table from [^\n]*; made with an API key: the dollars are at the key's prices")
         self.assertIn("bench-tasks: drawn from Opus 5.5 (2 rounds, 8 runs: a, b; Fewer not named in setup.json)\n", said)
 
-    def test_a_keys_rounds_are_drawn_only_when_key_asks(self):
-        # (the review's finding: bench.py's report, benchmark.yml and bench/README.md say the main page's numbers
-        # are the plan's token's, and nothing held pictures.py to it: two rounds both made with a key were drawn
-        # into README.md and the pictures, exit 0, and --check called them green)
+    def test_a_keys_page_with_no_place_for_its_words_is_refused_and_the_site_says_a_keys(self):
+        # (changed on purpose, lane KL3: this test held that a key's rounds are refused unless --key asks.
+        # Now they are drawn with no flag, but never without the login said: a README.md whose sentence
+        # is not there has no place for the piece, and the whole is refused, nothing rewritten)
         self.assertEqual(run(self.res, self.work)[0], 0)
         drawn, readme = self.read("assets/bench-tasks-light.svg"), self.read("README.md")
         res = os.path.join(self.tmp, "key-results")
@@ -650,22 +684,30 @@ class Logins(unittest.TestCase):
         for flags, end in (((), "rewritten"), (("--check",), "checked")):
             code, said = run(res, self.work, *flags)
             self.assertEqual(code, 1)
-            self.assertIn("refused: the results hold rounds made with an API key (a, b): the main page's numbers are the plan's token's "
-                          "(a key's cache writes are priced at the five-minute price, the plan's main chat's at the one-hour price), "
-                          "so a key's rounds are drawn only when asked: keep them in a folder of their own (--results) and say --key\n", said)
+            self.assertIn("refused: login: the main page's rounds were logged in with an API key, and README.md has no place to say so: "
+                          "its sentence that ends \"with <!--n:model-name-->MODEL<!--/n-->.\" is not there\n", said)
             self.assertNotIn("green:", said)
             self.assertNotIn("rewritten:", said)
-            self.assertTrue(said.endswith("1 refused (an API key's rounds are never in one picture or number with the plan's, and are drawn only with --key): nothing is %s\n" % end), said[-200:])
+            self.assertTrue(said.endswith("1 refused (an API key's rounds are never in one picture or number with the plan's, and a part of another login than the page says so in its own words): nothing is %s\n" % end), said[-200:])
             self.assertEqual((self.read("assets/bench-tasks-light.svg"), self.read("README.md")), (drawn, readme))
-        # the website's numbers are the main page's too: site/build.py refuses them by the same rule
-        with self.assertRaises(SystemExit) as stop:
-            site_build().build_data(res, self.work)
-        self.assertIn("site/build.py: refused: the rounds of Opus 5.5 were made with an API key (a, b): the main page's numbers are the plan's token's", str(stop.exception))
-        # asked for: drawn
-        code, said = run(res, self.work, "--key")
+        # with the sentence: drawn with no flag, the piece written
+        self.readme(README + SENTENCE)
+        code, said = run(res, self.work)
         self.assertEqual(code, 0)
         self.assertNotIn("refused", said)
         self.assertNotEqual(self.read("assets/bench-tasks-light.svg"), drawn)
+        self.assertIn(KEY_PIECE, self.read("README.md"))
+        # the website: a key's rounds are its page's with no flag, named in source.login and said in its
+        # source line; the plan's add nothing to either (data.json's source as it was)
+        site = site_build()
+        head = re.search(r'<h3 align="center">.*?</h3>', pictures.slurp(os.path.join(REPO, "README.md")), re.S).group(0)
+        self.readme(head + "\n## Install\n```sh\nx\n```\n")
+        data = site.build_data(res, self.work)
+        self.assertEqual(data["source"]["login"], "key")
+        self.assertTrue(site.parts(data, [], self.work)["source"].endswith(" machines. Logged in with an API key: the dollars are at the API's list prices."))
+        data = site.build_data(self.res, self.work)
+        self.assertNotIn("login", data["source"])
+        self.assertTrue(site.parts(data, [], self.work)["source"].endswith(" machines."))
 
     def test_the_sites_refusal_comes_before_anything_is_written(self):
         # (the review's finding: the helpers' rounds made with a key beside the plan's main rounds. No picture
@@ -685,27 +727,36 @@ class Logins(unittest.TestCase):
         os.makedirs(site)
         with open(os.path.join(site, "build.py"), "w", encoding="utf-8") as fh:
             fh.write("open(%r, 'w').close()\n" % started)
-        for flags, end in ((("--key",), "rewritten"), (("--key", "--check"), "checked")):
+        for flags, end in (((), "rewritten"), (("--check",), "checked")):
             code, said = run(self.res, self.work, *flags)
             self.assertEqual(code, 1)
             self.assertIn("refused: site: not built again: the rounds of Opus 5.5 were made with different logins, an API key (helpers-1, helpers-2) and the plan's (a, b, c): ", said)
             self.assertNotIn("green:", said)
             self.assertNotIn("rewritten:", said)
-            self.assertTrue(said.endswith("1 refused (an API key's rounds are never in one picture or number with the plan's, and are drawn only with --key): nothing is %s\n" % end), said[-200:])
+            self.assertTrue(said.endswith("1 refused (an API key's rounds are never in one picture or number with the plan's, and a part of another login than the page says so in its own words): nothing is %s\n" % end), said[-200:])
             self.assertEqual([self.read(f) for f in kept], before)
             self.assertFalse(os.path.exists(os.path.join(self.work, "assets", "bench-agents-light.svg")))
             self.assertFalse(os.path.exists(started))
         # it is site/build.py's own rule and words: what the site itself says of these rounds
         with self.assertRaises(SystemExit) as stop:
-            site_build().build_data(self.res, self.work, True)
+            site_build().build_data(self.res, self.work)
         self.assertIn("site/build.py: refused: the rounds of Opus 5.5 were made with different logins, an API key (helpers-1, helpers-2) and the plan's (a, b, c): ", str(stop.exception))
-        # a root without a site: each picture is of one login, so --key draws them, the key's said in its line
+        # a root without a site: each picture is of one login, and this README.md does not show the helpers'
+        # picture, so it is drawn, the key's said in its line (changed on purpose, lane KL3: no --key)
         shutil.rmtree(site)
-        code, said = run(self.res, self.work, "--key")
+        code, said = run(self.res, self.work)
         self.assertEqual(code, 0)
         self.assertNotIn("refused", said)
         self.assertRegex(said, r"bench-agents: drawn from [^\n]*; made with an API key: the dollars are at the key's prices")
         self.assertNotEqual([self.read(f) for f in kept], before)
+        # a README.md that shows that picture beside the plan's page has no words for its login: refused by name
+        shown = self.read("README.md")
+        self.readme(shown + '<img src="assets/bench-agents-light.svg" alt="x">\n')
+        code, said = run(self.res, self.work)
+        self.assertEqual(code, 1)
+        self.assertIn("refused: bench-agents: its rounds were logged in with an API key and the main page's with a plan, and README.md has no words "
+                      "of this part's own to say so beside its dollars: keep this part's rounds on the page's login\n", said)
+        self.readme(shown)
         # and a site whose rounds are of one login is started as ever
         for n in ("helpers-1", "helpers-2"):
             shutil.rmtree(os.path.join(self.res, n))
@@ -779,6 +830,32 @@ class TheMedianRun(unittest.TestCase):
 
 
 class TheRealReadme(unittest.TestCase):
+    def test_the_logins_words_on_the_committed_page(self):
+        path = os.path.join(REPO, "README.md")
+        text = pictures.slurp(path)
+        # today's committed rounds are all the plan's: no piece at all, nothing refused, and the page is
+        # what the results give, byte for byte
+        self.assertNotIn("<!--n:login", text)
+        files, msgs = pictures.build(os.path.join(HERE, "results"), REPO)
+        self.assertEqual(files[path], text)
+        self.assertEqual([m for m in msgs if m.startswith(pictures.REFUSED)], [])
+        # a key's page: the one piece, in the sentence that names the model, and nothing else changed
+        key, refused = pictures.login_words(text, "key", [])
+        self.assertEqual(refused, [])
+        self.assertIn("with <!--n:model-name-->Opus 5.5<!--/n-->." + KEY_PIECE + " We checked each answer.", key)
+        self.assertEqual(key.replace(KEY_PIECE, ""), text)
+        # beside a key's page, the parts with words of their own say the plan's beside their dollars; the
+        # others the page shows are refused by name; a control the page does not show needs none
+        parts = [("bench-tools", "plan"), ("vscode", "plan"), ("controls a1", "plan"), ("scb", "plan"), ("bench-agents", "plan"), ("bench-models", "key"), ("controls window", "plan")]
+        mixed, refused = pictures.login_words(text, "key", parts)
+        plan = " These runs were logged in with a Claude plan, not an API key: their dollars are Claude Code's own count, the main chat's cache writes at the one-hour price.<!--/n-->\n"
+        self.assertIn("had a wrong fact in round 1.<!--n:login-tools-->" + plan, mixed)
+        self.assertIn("<!--/n--><!--n:login-vscode-->" + plan, mixed)
+        self.assertIn("answers right against 5 of 6<!--/n-->.<!--n:login-a1-->" + plan, mixed)
+        self.assertEqual([r.split(":")[1].strip() for r in refused], ["scb", "bench-agents"])
+        # and back, every part the plan's again: the committed page, byte for byte
+        self.assertEqual(pictures.login_words(mixed, "plan", parts[:5]), (text, []))
+
     def test_the_sentence_under_the_before_and_after_picture(self):
         # (the race at the top and the picture under More show one job: the reader is told they are the same two
         # runs, and the test below holds that they are: the picture's two, race.py's two, and the two that the GIF

@@ -482,9 +482,13 @@
   only to the step that starts Claude Code and to the step that cuts it out of every result
   before the upload; each run's record names its login (never the login itself), and rounds
   of two logins are never drawn or counted together. The tests a run leaves behind are started
-  without the login. An API key's login is switched off there for now: Claude Code gives an
-  API key to every command, hook and MCP server it starts (a plan's token to none), and
-  bench/README.md says what was measured. And setups that measure 1.3's switches beside the defaults:
+  without the login. With `-f login=key` the runs log in with an API key, for Fewer's own
+  setups only (the five other tools are refused with a key): Claude Code gives an API key to
+  every command, hook and MCP server it starts (a plan's token to none), and bench/README.md
+  says what was measured; what Fewer's own commands then spend is counted. The pictures and
+  the website are made from rounds of one login, whichever, and the page says so when the
+  runs were logged in with an API key. The JetBrains-style runner's arms are `defer` and
+  `defer-nolist`. And setups that measure 1.3's switches beside the defaults:
   `fewer-handoff100`, `fewer-nosplit`, `fewer-nothreads`, `fewer-deep`, `fewer-remember`,
   `fewer-report`, `fewer-learn`, `fewer-pick`, `fewer-compact`, `fewer-helpers-haiku`,
   `fewer-window`, `fewer-busy`, `fewer-busy-fresh`. The race (`bench/race/race.py`) replays two
