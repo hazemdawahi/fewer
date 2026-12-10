@@ -1353,7 +1353,11 @@ export const COMPACT_TOOLS_DEFAULT = 'on'
 // account and secrets; destructive commands and git; limits; what a tool returns.
 //
 // COMPACT_LINES: each tool's known lines (Claude Code 2.1.332) by length and hash (lineHash),
-// with the line sent in its place ('': the line goes)
+// with the line sent in its place ('': the line goes). Claude Code 2.1.332 words its tools two
+// ways by the model: one way for Claude Opus 5.5, Fable 5.2, Sonnet 5.5 and Haiku 5.5 (Claude
+// Code's own aliases); the other for Claude Sonnet 5, Sonnet 4.5 and Haiku 4.5, whose texts name
+// the system's messages <system-reminder> (SkillsBench's runs, with Sonnet 5): both are known,
+// each line sent in that model's own words
 const COMPACT_LINES = {
   Agent: {
     '293:kbxf9q6ifn': '`subagent_type` selects the agent: `"fork"` forks yourself (your full conversation context, always your model: a `model` override is ignored); any other type, or none, starts a fresh agent (general-purpose by default).',
@@ -1381,9 +1385,13 @@ const COMPACT_LINES = {
   },
   Skill: {
     '759:21wavpfj0dq': "A skill is a packaged set of instructions the user or project has set up for a particular kind of task. Available skills appear in a listing from the system. When the task at hand is one a listed skill covers, call this tool first — its instructions load into the turn for you to follow in place of your default approach; some skills instead run in a subagent and return the finished result. A skill that runs in the background returns only the agent's name — its result arrives later as a task notification, so don't wait on it or invoke it again in the meantime. Users may also ask for one by name (`/<name>`, or \"slash command\"); that's a request to invoke it.",
+    // (the same line as Sonnet 5's text words it: "a system-reminder listing")
+    '759:1b3bjy8az0k': "A skill is a packaged set of instructions the user or project has set up for a particular kind of task. Available skills appear in a system-reminder listing. When the task at hand is one a listed skill covers, call this tool first — its instructions load into the turn for you to follow in place of your default approach; some skills instead run in a subagent and return the finished result. A skill that runs in the background returns only the agent's name — its result arrives later as a task notification, so don't wait on it or invoke it again in the meantime. Users may also ask for one by name (`/<name>`, or \"slash command\"); that's a request to invoke it.",
   },
   ToolSearch: {
     '435:1aavm8hf7d9': "Deferred tools appear by name in a message from the system; until fetched, one has no parameter schema and cannot be invoked. This tool matches a query against the deferred tool list and returns the matched tools' complete JSONSchema definitions inside a <functions> block. Once a tool's schema appears in that result, it is callable exactly like any tool defined at the top of the prompt.",
+    // (the same line as Sonnet 5's text words it: "in <system-reminder> messages")
+    '436:21kqt9oxn2f': "Deferred tools appear by name in <system-reminder> messages; until fetched, one has no parameter schema and cannot be invoked. This tool matches a query against the deferred tool list and returns the matched tools' complete JSONSchema definitions inside a <functions> block. Once a tool's schema appears in that result, it is callable exactly like any tool defined at the top of the prompt.",
     // (its "Result format" line, what the tool returns, goes word for word)
   },
   Workflow: {
@@ -1412,14 +1420,18 @@ const COMPACT_LINES = {
 }
 
 // COMPACT_FRAMES: each description of a tool above that Fewer knows whole (Claude Code 2.1.332,
-// as each kind of chat gets it), by length and hash: only one of these is sent compact
+// as each kind of chat gets it), by length and hash: only one of these is sent compact. Each
+// tool's first ones are the texts of Opus 5.5 and its kind, the ones after them Sonnet 5's and
+// its kind's (ScheduleWakeup's is the same for both). In Sonnet 5's Agent text only the line on
+// `subagent_type` is sent shorter: its lines on running in the background, on not racing an
+// agent's result and its examples go word for word
 const COMPACT_FRAMES = {
   // (a helper's SendMessage line, or the one of a chat that cannot continue one)
-  Agent: ['3175:62uf2ux4ds', '3225:1dm0ol7cwrr'],
+  Agent: ['3175:62uf2ux4ds', '3225:1dm0ol7cwrr', '8227:ylwxzur361', '8146:t1y40osq46'],
   ScheduleWakeup: ['3396:g5t3ty7rql'],
-  Skill: ['1417:1ql8cfz26fu'],
-  ToolSearch: ['952:o6auscc0rj'],
-  Workflow: ['3496:pwnmhiveu6'],
+  Skill: ['1417:1ql8cfz26fu', '1417:rzma21t3sc'],
+  ToolSearch: ['952:o6auscc0rj', '953:27ty00p8ewl'],
+  Workflow: ['3496:pwnmhiveu6', '3480:a2plk35wnh'],
 }
 
 // A text's length and hash, as the tables above name a line or a description
@@ -1529,8 +1541,10 @@ function members(s, i, each) {
 // change: not a POST to the messages API, a body that does not read as a JSON object, no tool
 // list, no line the table knows. The body is its own text with each new description written in
 // the old one's place: not a character of the rest changes (the messages, a schema, a number
-// JavaScript cannot hold exactly), and nothing but the tool list decides whether it changes
-export function withCompactTools(e) {
+// JavaScript cannot hold exactly), and nothing but the tool list decides whether it changes.
+// `unknown` (an array, when given): each tool the table names whose description is not one Fewer
+// knows whole, as `NAME (N characters)`, which went as it came
+export function withCompactTools(e, unknown) {
   const init = e?.init ?? {}
   if (typeof init.body !== 'string' || String(init.method ?? 'POST').toUpperCase() !== 'POST' || !messagesUrl(e.url)) return e
   const text = init.body
@@ -1554,6 +1568,7 @@ export function withCompactTools(e) {
       // (not an object, a name that is no text, no description that is one: as it came)
       if (text[at] !== '{' || tool < 0 || typeof name !== 'string' || !where) return
       const description = JSON.parse(text.slice(where[0], where[1]))
+      if (Array.isArray(unknown) && Object.hasOwn(COMPACT_LINES, name) && !(COMPACT_FRAMES[name] ?? []).includes(lineKey(description))) unknown.push(`${name} (${description.length} characters)`)
       const compact = compactDescription(name, description)
       if (compact !== description) anew.push([where[0], where[1], JSON.stringify(compact)])
     })
@@ -1578,13 +1593,28 @@ export function compactToolsSwitchOn(cfg) {
 }
 
 // The switch as the first request found it (a promise, asked for once: session.start reads its
-// own switches too late for a chat's first request); whether the API refused a request sent
+// own switches too late for a chat's first request: '' where the start is sent compact, else
+// startOffNote's note, logged once: compactOffNoted); whether the API refused a request sent
 // compact (none sent so again this session); whose compact requests were noted
 let compactToolsOn = null
+let compactOffNoted = false
 let compactRefused = false
 const compactNoted = new Set()
 // (turned off in Fewer's config since the first request: Fewer off or `compact_tools = off`)
 let compactOff = false
+// (the tools whose description went whole because Fewer did not know it, noted once a session)
+const compactUnknownNoted = new Set()
+
+// The plugin's note on the tools of a request whose description it sent whole because it is not
+// one this version knows (withCompactTools' `unknown`), each tool once a session (`noted`, the
+// names said before, gets the new ones); '' when there is no new one. A start that is not
+// shortened says why, never silent
+export function unknownStartNote(unknown, noted) {
+  const fresh = (unknown ?? []).filter((u) => !noted.has(u.split(' ')[0]))
+  if (fresh.length === 0) return ''
+  for (const u of fresh) noted.add(u.split(' ')[0])
+  return `the start: not shortened, sent whole as Claude Code wrote it (not one this version of Fewer knows): the description of ${fresh.join(', the description of ')}`
+}
 
 // Whether the start is still on by Fewer's config, looked at with each request while it is on:
 // Fewer off, `compact_tools = off` or no config any more, off; a read that fails, on, as it was
@@ -1599,16 +1629,30 @@ async function compactStillOn($) {
   }
 }
 
+// The plugin's note on a session whose start goes as Claude Code wrote it from its first request,
+// by Fewer's config as that request found it (`cfg`, null where there is none) and whether the
+// session is guarded (asked only with the switch on); '' where the start is sent compact. A
+// start that is not shortened says why, never silent
+const START_OFF = "the start: Claude Code's own tool descriptions go as it wrote them this session: "
+export function startOffNote(cfg, isGuarded) {
+  const why = cfg === null || cfg === undefined ? "Fewer's config is not there"
+    : stateOf(cfg) !== 'on' ? 'Fewer is not on'
+    : !compactToolsSwitchOn(cfg) ? "compact_tools = off in Fewer's config"
+    : isGuarded ? 'guarded (managed settings or a managed MCP file on this machine, or a session Fewer started)'
+    : ''
+  return why ? START_OFF + why : ''
+}
+
 async function compactToolsRead($) {
   try {
     // (the first request may come before session.start has named the system)
     if (!system) system = (await $.session.info().catch(() => ({})))?.platform ?? ''
     const dir = await store($)
     const file = dir ? join(dir, 'config') : ''
-    if (!file || !(await $.fs.exists(file)) || !compactToolsSwitchOn(await $.fs.read(file))) return false
-    return !(await guarded($, system))
+    const cfg = file && (await $.fs.exists(file)) ? await $.fs.read(file) : null
+    return startOffNote(cfg, compactToolsSwitchOn(cfg) && (await guarded($, system)))
   } catch {
-    return false
+    return START_OFF + "Fewer's config could not be read"
   }
 }
 
@@ -1618,7 +1662,15 @@ async function compactStart($, e, next) {
   if (next.origin?.plugin !== 'engine') return e
   try {
     compactToolsOn ??= compactToolsRead($)
-    if (compactRefused || compactOff || !(await compactToolsOn)) return e
+    if (compactRefused || compactOff) return e
+    const off = await compactToolsOn
+    if (off) {
+      if (!compactOffNoted) {
+        compactOffNoted = true
+        await logNote($, off)
+      }
+      return e
+    }
     // (turned off since: this request and every later one as Claude Code wrote it, until Claude
     // Code starts again; turned on again, from the next session)
     if (!(await compactStillOn($))) {
@@ -1628,13 +1680,16 @@ async function compactStart($, e, next) {
       }
       return e
     }
-    const sent = withCompactTools(e)
+    const unknown = []
+    const sent = withCompactTools(e, unknown)
     const agent = Object.keys(e.init?.headers ?? {}).some((h) => h.toLowerCase() === 'x-claude-code-agent-id')
     const who = agent ? 'a helper' : 'the main chat'
     if (sent !== e && !compactNoted.has(who)) {
       compactNoted.add(who)
       await logNote($, `the start: ${who}'s tool descriptions are sent compact (a request of ${e.init.body.length} characters: ${sent.init.body.length})`)
     }
+    const why = unknownStartNote(unknown, compactUnknownNoted)
+    if (why) await logNote($, why)
     return sent
   } catch {
     return e

@@ -79,9 +79,9 @@ one after another, each when the one before has reported; before each message bu
 speaks, an ALERT line or a helper's report, and the chat answers it in a turn of its own, 11 notices
 in all; the questions are W1's kinds, the last three on what the chat was told early; without Fewer
 the chat ends re-reading more than 300K tokens a reply), add `--tasks W2 --setups
-claude,fewer-plugin,fewer-busy` in a new folder. In Fewer's setups its runs keep the Monitor and
-TaskStop tools, as Fewer keeps them for a person whose chats call them (a run's made-up store has
-no chats, so its install would leave them out).
+claude,fewer-plugin,fewer-busy` in a new folder. In Fewer's setups its runs keep the Monitor
+tool, as Fewer keeps it for a person whose chats call it (a run's made-up store has no chats, so
+its install would leave it out), and TaskStop, which every install keeps.
 
 `fewer-plugin` is Fewer with its Claude Code plugin, and so is every setup named beside it below.
 Their runs load the plugin as you install it: `claude plugin marketplace add` of this checkout's

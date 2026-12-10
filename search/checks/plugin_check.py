@@ -86,7 +86,12 @@ stand-in on PATH, which prints a stand-in install script (or fails as curl does 
   not set, where each request
   starts or continues its thread as without the plugin. In every run each request of the main
   chat holds one tool list, character for character, and each request of the helper another,
-  whatever the chat holds; the first requests' sizes before and after are printed;
+  whatever the chat holds; the first requests' sizes before and after are printed. The plugin's
+  log says why a start goes as Claude Code wrote it: with `compact_tools = off`, once; with
+  background tasks off (CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1, which words Agent and Bash
+  otherwise), Agent's and Bash's descriptions go whole, as without the plugin, the log names
+  Agent's once (Bash's the plugin never shortens), and the others go as compact as with
+  background tasks on;
 - the marketplace from its folder, in the made-up HOME: `plugin marketplace add`, `plugin install
   fewer@fewer`, a session loads fewer@fewer, `plugin uninstall` keeps Fewer's store;
 - the line from Fewer (SEARCH): `fewer tokens` writes line.json, the card's words in under 60
@@ -1788,11 +1793,33 @@ COMPACT_KEPT = (("Agent", "Never fabricate or predict a pending agent's results"
 # (the plugin's own note of the first request it sent compact, the main chat's and a helper's:
 # what bench.py's setup fewer-compact looks for after each of its runs)
 COMPACT_NOTE = "tool descriptions are sent compact"
+# (Claude Sonnet 5, as SkillsBench's runs start Claude Code: 2.1.332 words its tools for Sonnet 5,
+# Sonnet 4.5 and Haiku 4.5 otherwise, the system's messages named <system-reminder>, and the
+# plugin knows those texts too; and a list of agents of the user's own, which Claude Code names
+# in the chat's messages, not in the Agent tool's text: the same compact tools)
+COMPACT_AGENTS = json.dumps({"plugin-check-auditor": dict(description="Audits the made-up project", prompt="You audit."), "plugin-check-scribe": dict(description="Writes notes", prompt="You write notes.")})
 COMPACT_RUNS = (("plain", "without the plugin", [], COMPACT_ON, dict()),
                 ("off", "compact_tools = off", PLUG, COMPACT_ON + "compact_tools = off\n", dict()),
                 ("on", "the switch not set (on by default)", PLUG, COMPACT_ON, dict()),
                 ("threads-plain", "message threads on, without the plugin", [], COMPACT_ON, dict(CLAUDE_CODE_TETHER_LIVE="1")),
-                ("threads", "the switch not set, message threads on", PLUG, COMPACT_ON, dict(CLAUDE_CODE_TETHER_LIVE="1")))
+                ("threads", "the switch not set, message threads on", PLUG, COMPACT_ON, dict(CLAUDE_CODE_TETHER_LIVE="1")),
+                ("sonnet-plain", "Claude Sonnet 5, without the plugin", ["--model", "claude-sonnet-5"], COMPACT_ON, dict()),
+                ("sonnet", "Claude Sonnet 5, the switch not set", PLUG + ["--model", "claude-sonnet-5"], COMPACT_ON, dict()),
+                ("agents", "agents of the user's own (--agents), the switch not set", PLUG + ["--agents", COMPACT_AGENTS], COMPACT_ON, dict()),
+                ("nobg-plain", "background tasks off, without the plugin", [], COMPACT_ON, dict(CLAUDE_CODE_DISABLE_BACKGROUND_TASKS="1")),
+                ("nobg", "background tasks off, the switch not set", PLUG, COMPACT_ON, dict(CLAUDE_CODE_DISABLE_BACKGROUND_TASKS="1")))
+# (what stays word for word in Sonnet 5's texts the plugin sends compact)
+COMPACT_KEPT_SONNET = (("Agent", "Never fabricate or predict them in any format"), ("Agent", "do NOT sleep, poll, or proactively check on its progress"), ("Agent", "Trust but verify"),
+                       ("Agent", "</example>"), ("Agent", "the prompt must be self-contained"), ("Skill", "Only names from the listing (or that the user typed explicitly) are valid."),
+                       ("Skill", "a system-reminder listing"), ("ToolSearch", "Result format: each matched tool appears as one <function>"), ("ToolSearch", "<system-reminder> messages"),
+                       ("Workflow", "ONLY call this tool when the user has explicitly opted into multi-agent orchestration."), ("Workflow", "(a system-reminder confirms it)"),
+                       ("Workflow", "(shown in the permission dialog)"), ("Workflow", "load the `workflow-authoring` skill"), ("Workflow", "this tool returns immediately with a task ID"),
+                       ("ScheduleWakeup", "Do NOT schedule a short-interval wakeup to poll for background work you started"))
+# (the plugin's note on a start it did not shorten: none where it knows every text)
+COMPACT_UNKNOWN = "the start: not shortened"
+# (the plugin's note on a session whose start goes as Claude Code wrote it from its first request,
+# and why: fewer.mjs startOffNote)
+COMPACT_OFF_WHY = "the start: Claude Code's own tool descriptions go as it wrote them this session: "
 compact_ran = dict()
 with open(os.path.join(proj, COMPACT_FILE), "w") as f:
     f.write("a line of the made-up project\n")
@@ -1854,7 +1881,7 @@ for name, what, plug, config, env in COMPACT_RUNS:
         ok(len(texts) >= 2 and None not in texts and len(set(texts)) == 1, "compact tool descriptions, %s: every request of %s holds the same tool list, character for character (as written, in characters: %r)" % (what, whose, [t and len(t) for t in texts]))
     kinds = [[(x[1].get("thread") or dict()).get("type") for x in r[who]] for who in ("main", "helper")]
     asked = [compact_asked(x[1]) for x in r["helper"]]
-    if env:
+    if env.get("CLAUDE_CODE_TETHER_LIVE"):
         # (the request that brings a result continues the thread with that message alone. After
         # ToolSearch's answer Claude Code 2.1.332 starts the helper's thread anew, the whole chat
         # in its third request, without the plugin too: so that request holds the number here as
@@ -1868,6 +1895,9 @@ for name, what, plug, config, env in COMPACT_RUNS:
 # compact_tools = off: the requests Claude Code makes without the plugin
 ok(compact_differs("off", "plain") == [] and all([x[3] for x in compact_ran["off"][who]] == [x[3] for x in compact_ran["plain"][who]] for who in ("main", "helper")) and not [n for n in compact_ran["off"]["notes"] if COMPACT_NOTE in n],
    "compact tool descriptions, compact_tools = off: each request has the tools, character for character, the system and every other field it has without the plugin, and the plugin notes no compact start: %r %r" % (compact_differs("off", "plain"), compact_ran["off"]["notes"][:4]))
+offwhy = dict((name, [n for n in compact_ran[name]["notes"] if COMPACT_OFF_WHY in n]) for name in ("off", "on", "sonnet", "agents", "threads", "nobg"))
+ok(offwhy == dict(offwhy, off=[COMPACT_OFF_WHY + "compact_tools = off in Fewer's config"]) and not any(v for k, v in offwhy.items() if k != "off"),
+   "compact tool descriptions, compact_tools = off: the plugin's log says once why the start goes as Claude Code wrote it, and says nothing so where the switch is on: %r" % offwhy)
 # the switch not set (on by default): the same tools, five descriptions whole and the others shorter
 ok(compact_differs("on", "plain") == [], "compact tool descriptions, the switch on: each request has the system and every field but its tools as without the plugin: %r" % compact_differs("on", "plain"))
 for who, whose in (("main", "the main chat"), ("helper", "the helper")):
@@ -1888,12 +1918,49 @@ for who, whose in (("main", "the main chat"), ("helper", "the helper")):
     ok(None not in (full[3], short[3]) and full[2] - short[2] == len(full[3]) - len(short[3]) > 0, "compact tool descriptions, the switch on: %s's first request is shorter by what its tool list is shorter, and by nothing else: %r %r" % (whose, (full[2], short[2]), (full[3] and len(full[3]), short[3] and len(short[3]))))
 noted = [n for n in compact_ran["on"]["notes"] if COMPACT_NOTE in n]
 ok(len(noted) == 2 and "the main chat's" in noted[0] + noted[1] and "a helper's" in noted[0] + noted[1], "compact tool descriptions, the switch on: the plugin notes the first request it sent compact, the main chat's and a helper's (what bench.py's fewer-compact looks for): %r" % noted)
+# Claude Sonnet 5: Claude Code's own texts for it (<system-reminder>), each the plugin knows, compact
+ok(compact_differs("sonnet", "sonnet-plain") == [], "compact tool descriptions, Claude Sonnet 5: each request has the system and every field but its tools as without the plugin: %r" % compact_differs("sonnet", "sonnet-plain"))
+for who, whose in (("main", "the main chat"), ("helper", "the helper")):
+    was, now = (compact_first(run, who)[1].get("tools") or [] for run in ("sonnet-plain", "sonnet"))
+    rest = lambda tools: [[(k, v) for k, v in t.items() if k != "description"] for t in tools]
+    a, b = (dict((t.get("name"), t.get("description") or "") for t in tools) for tools in (was, now))
+    ok(was and rest(now) == rest(was) and "<system-reminder>" in a.get("ToolSearch", "") and a != dict((t.get("name"), t.get("description") or "") for t in compact_first("plain", who)[1].get("tools") or []),
+       "compact tool descriptions, Claude Sonnet 5: %s has every tool, each with its name, its input schema and every field but the description as without the plugin, and Claude Code wrote Sonnet 5's own texts (<system-reminder>) (%d tools, %d)" % (whose, len(was), len(now)))
+    whole = [n for n in COMPACT_WHOLE if n in a]
+    ok(whole and all(b.get(n) == a[n] for n in whole), "compact tool descriptions, Claude Sonnet 5: %s's descriptions that stay whole are the ones without the plugin: %r" % (whose, [n for n in whole if b.get(n) != a.get(n)]))
+    others = dict((n, (len(a[n]), len(b.get(n, "")))) for n in a if n not in COMPACT_WHOLE)
+    ok(others and all(short < full for full, short in others.values()), "compact tool descriptions, Claude Sonnet 5: each other description of %s is shorter: %r" % (whose, others))
+    lost = [(n, s) for n, s in COMPACT_KEPT_SONNET if n in a and (s not in a[n] or s not in b.get(n, ""))]
+    ok((who != "main" or all(n in a for n, _ in COMPACT_KEPT_SONNET)) and not lost, "compact tool descriptions, Claude Sonnet 5: what guards the user's work and Sonnet 5's own words are in %s's descriptions word for word: lost %r" % (whose, lost))
+    full, short = compact_first("sonnet-plain", who), compact_first("sonnet", who)
+    ok(None not in (full[3], short[3]) and full[2] - short[2] == len(full[3]) - len(short[3]) > 0, "compact tool descriptions, Claude Sonnet 5: %s's first request is shorter by what its tool list is shorter, and by nothing else: %r %r" % (whose, (full[2], short[2]), (full[3] and len(full[3]), short[3] and len(short[3]))))
+noted = [n for n in compact_ran["sonnet"]["notes"] if COMPACT_NOTE in n]
+unknown = [n for run in ("on", "sonnet", "agents") for n in compact_ran[run]["notes"] if COMPACT_UNKNOWN in n]
+ok(len(noted) == 2 and "the main chat's" in noted[0] + noted[1] and "a helper's" in noted[0] + noted[1] and not unknown, "compact tool descriptions, Claude Sonnet 5: the plugin notes the first request it sent compact, the main chat's and a helper's, and no description it did not know (nor with Opus 5.5 or agents of the user's own): %r %r" % (noted, unknown))
+# agents of the user's own: named in the chat (the system's messages), not in a tool's text: the
+# same compact tool list in every request as with Claude Code's agents alone
+listed = [json.dumps(dict((k, v) for k, v in compact_first("agents", "main")[1].items() if k != "tools")).count(n) for n in ("plugin-check-auditor", "plugin-check-scribe")]
+ok(all(compact_ran["agents"][who] and [x[3] for x in compact_ran["agents"][who]] == [compact_first("on", who)[3]] * len(compact_ran["agents"][who]) for who in ("main", "helper")) and all(listed),
+   "compact tool descriptions, agents of the user's own: the main chat's first request names them (%r) and every request holds the compact tool list of the run without them, character for character: %r" % (listed, [[x[3] and len(x[3]) for x in compact_ran["agents"][who]] for who in ("main", "helper")]))
 # message threads on: the compact tool list of the run with the switch on, in the threads Claude
 # Code makes without the plugin
 ok(all(compact_ran["threads"][who] and [x[3] for x in compact_ran["threads"][who]] == [compact_first("on", who)[3]] * len(compact_ran["threads"][who]) for who in ("main", "helper")),
    "compact tool descriptions, message threads on: every request holds the compact tool list it holds with threads off, character for character: %r" % [[x[3] and len(x[3]) for x in compact_ran["threads"][who]] for who in ("main", "helper")])
 refusals = [n for n in compact_ran["threads"]["notes"] if "refused: true" in n or "the API refused" in n]
 ok(compact_differs("threads", "threads-plain") == [] and not refusals, "compact tool descriptions, message threads on: each request starts or continues its thread as without the plugin, with as many messages and every field but its tools the same; none is sent twice and the plugin notes no refusal: %r %r" % (compact_differs("threads", "threads-plain"), refusals))
+# background tasks off: Claude Code words Agent and Bash otherwise, texts the plugin does not know:
+# those two go whole, as without the plugin, the log names Agent's once (Bash's it never
+# shortens), and the others go compact
+ok(compact_differs("nobg", "nobg-plain") == [], "compact tool descriptions, background tasks off: each request has the system and every field but its tools as without the plugin: %r" % compact_differs("nobg", "nobg-plain"))
+for who, whose in (("main", "the main chat"), ("helper", "the helper")):
+    plain, short, now = (dict((t.get("name"), t.get("description") or "") for t in compact_first(run, who)[1].get("tools") or []) for run in ("nobg-plain", "on", "nobg"))
+    whole = [n for n in ("Agent", "Bash") if n in plain]
+    same = [n for n in now if n not in ("Agent", "Bash")]
+    ok(now and list(now) == list(plain) and "Bash" in whole and (who != "main" or whole == ["Agent", "Bash"]) and all(now[n] == plain[n] != short.get(n) for n in whole) and all(now[n] == short.get(n) for n in same),
+       "compact tool descriptions, background tasks off: %s has every tool, Agent's and Bash's descriptions whole as without the plugin (%r) and each other as compact as with background tasks on: %r" % (whose, whole, [n for n in same if now[n] != short.get(n)]))
+unknown = [n for n in compact_ran["nobg"]["notes"] if COMPACT_UNKNOWN in n]
+ok(len(unknown) == 1 and unknown[0].count("the description of ") == 1 and "the description of Agent (" in unknown[0],
+   "compact tool descriptions, background tasks off: the plugin's log names the description it would shorten but sent whole (Agent's; Bash's it never shortens), once a session: %r" % unknown)
 # refused: the main chat's first request goes compact, is refused (400) and goes again as Claude
 # Code made it; every later request of the run, the main chat's and the helper's, as it came, and
 # the plugin notes the refusal. Fewer turned off once the main chat's first request (compact) came:
@@ -1917,6 +1984,9 @@ with open(os.path.join(WORK, "compact-requests.jsonl"), "w") as f:
 sizes = [compact_first(run, who)[2] for who in ("main", "helper") for run in ("plain", "on")]
 print("plugin_check: compact tool descriptions: the main chat's first request %d characters (about %d tokens), compact %d (about %d): %d fewer, about %d tokens a request; a helper's %d (about %d), compact %d (about %d): %d fewer, about %d tokens a request"
       % (sizes[0], round(sizes[0] / 4), sizes[1], round(sizes[1] / 4), sizes[0] - sizes[1], round((sizes[0] - sizes[1]) / 4), sizes[2], round(sizes[2] / 4), sizes[3], round(sizes[3] / 4), sizes[2] - sizes[3], round((sizes[2] - sizes[3]) / 4)))
+sizes = [compact_first(run, who)[2] for who in ("main", "helper") for run in ("sonnet-plain", "sonnet")]
+print("plugin_check: compact tool descriptions, Claude Sonnet 5: the main chat's first request %d characters, compact %d: %d fewer; a helper's %d, compact %d: %d fewer"
+      % (sizes[0], sizes[1], sizes[0] - sizes[1], sizes[2], sizes[3], sizes[2] - sizes[3]))
 
 # ---------------------------------------------------------------------------- the marketplace, from its folder
 mstore = os.path.join(WORK, "market-store")

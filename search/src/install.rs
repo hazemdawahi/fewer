@@ -197,8 +197,9 @@ usage: fewer tools [all|lean]
 Claude Code's tool descriptions are most of a chat's start, and every step reads them again.
 A smaller start: fewer leaves out of its lean agent the ones your chats never use, from
 ScheduleWakeup (/loop), ReportFindings (/code-review's list of findings), ListAgents and
-SendMessage (other Claude sessions), Monitor, the Cron tools, TaskStop and a few account tools,
-and, once your chats of those days are 10 or more, Workflow, the worktree tools and NotebookEdit.
+SendMessage (other Claude sessions), Monitor, the Cron tools and a few account tools, and, once
+your chats of those days are 10 or more, Workflow, the worktree tools and NotebookEdit. TaskStop
+always stays: Claude Code names it to stop a command it moved to the background.
 It decides when fewer is turned on, from your chats of the last 30 days on this computer. It
 writes only fewer's own agent's file (fewer off takes it out): your Claude Code settings stay as
 you set them. It sets tools in the store's config (FEWER_HOME's, default ~/.fewer/config).";
@@ -3811,10 +3812,10 @@ mod tests {
     /// chats (Workflow kept: under TOOLS_HISTORY chats): the line said when it turns on, and the
     /// line in a list of what an update would change.
     fn tools_said() -> String {
-        format!("{}\n", wrapped("  ", "  ", "A smaller start: fewer leaves 12 of Claude Code's tools out of Claude's start from the next new chat, as your chats of the last 30 days never used them (about 2,520 tokens less each step; more where Claude Code loads every tool in full). To see them: fewer tools; to bring them back: fewer tools all"))
+        format!("{}\n", wrapped("  ", "  ", "A smaller start: fewer leaves 11 of Claude Code's tools out of Claude's start from the next new chat, as your chats of the last 30 days never used them (about 2,520 tokens less each step; more where Claude Code loads every tool in full). To see them: fewer tools; to bring them back: fewer tools all"))
     }
     fn tools_bullet() -> String {
-        format!("{}\n", wrapped("  - ", "    ", "A smaller start: 12 of Claude Code's tools left out, as your chats of the last 30 days never used them (fewer tools lists them; fewer tools all brings them back)."))
+        format!("{}\n", wrapped("  - ", "    ", "A smaller start: 11 of Claude Code's tools left out, as your chats of the last 30 days never used them (fewer tools lists them; fewer tools all brings them back)."))
     }
 
     #[test]

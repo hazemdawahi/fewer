@@ -494,7 +494,11 @@ mod tests {
         assert_eq!(left("tools = all\n"), Some(vec![]));
         // what to leave out: the never-used ones; Workflow, the worktree tools and NotebookEdit only
         // after TOOLS_HISTORY chats
-        let fresh = ["ScheduleWakeup", "ReportFindings", "ListAgents", "Monitor", "SendMessage", "CronCreate", "CronDelete", "CronList", "TaskStop", "RemoteTrigger", "PushNotification", "DesignSync"];
+        // (TaskStop never, since 1.3.0: kept with Bash, which names it for a command it moved to
+        // the background; a record an earlier version wrote with it leaves it out no more)
+        let fresh = ["ScheduleWakeup", "ReportFindings", "ListAgents", "Monitor", "SendMessage", "CronCreate", "CronDelete", "CronList", "RemoteTrigger", "PushNotification", "DesignSync"];
+        assert_eq!(left("savers.tools = Monitor, CronList, TaskStop, RemoteTrigger\n").unwrap(), ["Monitor", "CronList", "RemoteTrigger"]);
+        assert!(RARE_TOOLS.iter().all(|t| t.name != "TaskStop"));
         let later = ["Workflow", "EnterWorktree", "ExitWorktree", "NotebookEdit"];
         assert_eq!(tools_to_leave_out(0, &[]), fresh);
         assert_eq!(tools_to_leave_out(TOOLS_HISTORY - 1, &["ListAgents", "Monitor"]), fresh.iter().filter(|n| !["ListAgents", "Monitor"].contains(n)).map(|n| n.to_string()).collect::<Vec<_>>());
@@ -2195,7 +2199,18 @@ pub const LEAN_LEAVES_OUT: &str = "mcp__fewer";
 /// as SlopCodeBench's harness sets, and some providers): there a request's start held 21 tools in
 /// full, ~61,000 characters (S/probes/scb_start_probe.py, 2.1.332). Those a new person may want
 /// soon (the worktree tools, NotebookEdit for notebooks) wait for TOOLS_HISTORY chats, as Workflow.
-pub const RARE_TOOLS: [RareTool; 16] = [
+/// 1.3.0: not TaskStop, kept in the lean agent (the main chat) whatever its history: Claude Code's
+/// Bash names it when it moves a command past its time limit to the background ("If it is no
+/// longer needed, stop it with TaskStop"; a SkillsBench trial without it searched for it). Its
+/// cost: its name (10 characters) where tool search is on, 790 characters (~210 tokens) a request
+/// where it is off (2.1.332, S/lane-T3/tool_probe.py). Not in a helper's or a workflow agent's
+/// own list (WORKER_TOOLS, workflow_agent_text), though Claude Code names it to them too: they
+/// have no ToolSearch, so there it would load in full in every request, tool search on or off,
+/// +790 characters each (2.1.332, S/lane-T3/repair/hprobe.py), on every helper job Fewer measures. Monitor stays here: its name (9 characters) where tool search is on,
+/// but 7,569 characters (~2,000 tokens) a request where it is off, and which a session has, Claude
+/// Code decides at its start (its environment, settings, provider and model): only its requests
+/// show it, after this file has fixed the agent's tools, so no list written here can tell.
+pub const RARE_TOOLS: [RareTool; 15] = [
     RareTool { name: "ScheduleWakeup", tokens: 1_320, deferred: false, history: false },
     RareTool { name: "ReportFindings", tokens: 670, deferred: false, history: false },
     RareTool { name: "ListAgents", tokens: 530, deferred: false, history: false },
@@ -2205,7 +2220,6 @@ pub const RARE_TOOLS: [RareTool; 16] = [
     RareTool { name: "CronCreate", tokens: 1_310, deferred: true, history: false },
     RareTool { name: "CronDelete", tokens: 120, deferred: true, history: false },
     RareTool { name: "CronList", tokens: 80, deferred: true, history: false },
-    RareTool { name: "TaskStop", tokens: 210, deferred: true, history: false },
     // (seen in a logged-in account's tool list, not measured: 0)
     RareTool { name: "RemoteTrigger", tokens: 0, deferred: true, history: false },
     RareTool { name: "PushNotification", tokens: 0, deferred: true, history: false },
