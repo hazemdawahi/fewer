@@ -1,7 +1,10 @@
 # The race (bench/race/race.py): a replay of two measured benchmark runs, recorded with VHS.
-# It runs nothing but race.py. From the repository's root, the video and the GIF again:
-#   vhs bench/race/race.tape -o race.mp4 && ffmpeg -v error -y -i race.mp4 -vf "fps=10,scale=800:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=64:stats_mode=diff[p];[b][p]paletteuse=dither=none:diff_mode=rectangle" assets/race.gif
-# Another work folder than bench/results/main-linux-1: RACE_RESULTS=bench/results/NAME vhs ...
+# It runs nothing but race.py. The video and the GIF again, from the repository's root, for a work
+# folder of bench.py (it records this tape, then lays the cast in a band above the recording, never
+# on it: Claude Code, the little terminal whose glass head holds the goldfish, over the left pane,
+# the Claude Code name tag beside it, standing still, and the elephant over the right pane):
+#   python3 bench/race/render.py bench/results/NAME --mp4 race.mp4   (the GIF: assets/race.gif)
+# The recording alone, without the cast: RACE_RESULTS=bench/results/NAME vhs bench/race/race.tape -o race.mp4
 Output race.mp4
 
 Set Shell bash
