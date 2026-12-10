@@ -379,6 +379,16 @@ Fewer itself is built with Fewer on. My own map, from building it, last 30 days:
 <details>
 <summary>A smaller start</summary>
 
+On by default, Fewer keeps two things out of every step, because Claude Code re-reads them each time:
+
+- **Tools you never use.** The Claude Code tools your chats of the last 30 days never used are left out. `fewer tools` shows which, and `fewer tools all` keeps them all.
+- **Skill descriptions.** Skills are listed by name only. Each still loads by its name and as `/name`, but Claude no longer reaches for it by itself. If you build on the Claude API or make charts, keep `claude-api` and `dataviz` whole: set each to `"on"` under `skillOverrides` in Claude Code's settings.json. `skills = all` in Fewer's config keeps every skill whole.
+
+`fewer off` takes it all back.
+
+<details>
+<summary>Every detail</summary>
+
 On by default: every step re-reads each tool's description, so Fewer leaves out the Claude Code
 tools your chats of the last 30 days never used (ScheduleWakeup for `/loop`, ReportFindings for
 `/code-review`, ListAgents, and Workflow once you have 10 chats). It says which when it turns on.
@@ -404,48 +414,31 @@ back.
 
 </details>
 
+</details>
+
 ## FAQ
 
-**Is my code sent anywhere?** No. Fewer has no server, no account and no telemetry. What it saves stays in a folder on your computer (`~/.fewer`).
+**Is my code sent anywhere?** No. Fewer has no server, no account and no telemetry. What it saves stays in a folder on your computer (`~/.fewer`). Claude Code talks to Anthropic as it always does; Fewer only makes what it sends shorter. `fewer --help all` lists what Fewer itself reads from the network.
 
 **How do I remove it?** `fewer uninstall`. It asks before it deletes what Fewer saved.
 
-**Why are my numbers different from the benchmark's?** The benchmark runs the same jobs on clean machines. Your chats are your own mix of work, and `fewer tokens` counts those.
+**Why are my numbers different from the benchmark's?** The benchmark runs the same jobs on clean machines. Your chats are your own mix of work. `fewer tokens` and the Fewer map (`fewer analyze`) count those, on your computer.
 
-**Why not just `/clear`?** Do, when you switch tasks: Fewer carries over where you were. With Fewer's plugin, a long chat moves to a fresh one by itself.
+**Why not just `/clear`?** Do, when you switch tasks: Fewer carries over where you were, and the new chat costs far less than a long one. With Fewer's plugin, a long chat does it by itself: once it re-reads 80K tokens a reply, your next message goes to a fresh chat, also while work still runs in the background (`fewer autoclear off` to stop). [How it treats work in the background](plugin/README.md#fresh-chats-by-themselves-on-unless-you-turn-it-off).
 
-**Does Fewer read a web page that Claude Code would ask me about?** No. Fewer reads a site by itself only where your settings already let Claude Code read it without asking. Otherwise Claude Code asks you, as always.
+**Does Fewer read a web page that Claude Code would ask me about?** No. Fewer reads a site by itself only where your settings already let Claude Code read it without asking. Otherwise Claude Code asks you, as always. [The exact rule](plugin/README.md#web-pages-and-searches-in-short-on-unless-you-turn-it-off).
 
 **What about pure coding?** It saves less there, because coding has little long output to shrink. The SlopCodeBench row in the table above is that case.
 
-**How is it different from Caveman or RTK?** Each was measured on the same jobs, in the same runs as Fewer. The picture is in the long answers below.
+**How is it different from Caveman or RTK?** Each was measured on the same jobs, in the same runs as Fewer. The picture is just below, under More questions.
 
 <details>
-<summary>The long answers, and three more questions</summary>
+<summary>More questions, with the numbers</summary>
 
-**Is my code sent anywhere?** No. Fewer has no server, no account and no telemetry: what it saves
-stays in a folder on your computer (`~/.fewer`). Claude Code talks to Anthropic as it always does;
-Fewer only makes what it sends shorter. `fewer --help all` lists what Fewer itself reads from the
-network: the web pages and web questions Claude asks it for, and its own update.
+**Can a run with no person in it make its cache writes cheaper?** Sometimes: in Claude Code's own estimate of dollars, with one of Claude Code's own switches, and only when every request comes within 5 minutes of the one before. Fewer sets no such switch.
 
-**Does Fewer read a web page Claude Code would ask me about?** No. Inside a session Fewer reads a
-site by itself only when a rule that session surely loads already allows Claude Code's WebFetch
-for it (`WebFetch` or `WebFetch(domain:HOST)`; Claude Code's "Yes, and don't ask again" for a
-site saves one in the project's .claude/settings.local.json, which counts in a session started
-at the project's root); otherwise Claude uses Claude Code's own WebFetch, which asks
-you as always, and the read-ahead's web step and `fewer web` read nothing (for a message that names a
-page or asks to search the web, the read-ahead says so before Claude's first reply, so Claude goes
-to WebFetch at once and you get one question, as without Fewer; `web_note = off` turns that line
-off), so the web saves only
-what Fewer's plugin takes off WebFetch's answer (about the VS Code rows' 19% and 14%). A project's committed settings.json never counts for this, and a skill or an
-agent that brings hooks in its own file leaves every read to Claude Code's WebFetch.
-
-**How do I remove it?** `fewer uninstall` takes Fewer out of Claude Code and removes its programs.
-It asks before it deletes what Fewer saved.
-
-**Why are my numbers different from the benchmark's?** The benchmark runs the same 9 tasks on
-clean machines; your chats are your own mix of work. Your numbers are the ones the token card
-(`fewer tokens`) and the Fewer map (`fewer analyze`) count on your computer, from your own chats.
+<details>
+<summary>The full answer</summary>
 
 **Can a run with no person in it make its cache writes cheaper?** In Claude Code's own estimate of
 dollars (`total_cost_usd`), with Claude Code's own switch. Logged in with a plan, Claude Code marks
@@ -464,6 +457,8 @@ saving. Do not use `CLAUDE_CODE_PROMPT_CACHE_TTL=5m`: it gives the shared start 
 runs 5 to 60 minutes apart write it again, and a chat of yours that starts the same way within 5
 minutes can pay for its whole start as a 1-hour write instead of a read. Fewer sets neither.
 
+</details>
+
 **What about pure coding?** On SlopCodeBench, a coding benchmark that is not ours, Fewer
 used <!--n:scb-5-tokens-->36% and 65%<!--/n--> fewer tokens over checkpoints 1 to 5 in each of two runs (<!--n:scb-5-dollars-->3% more and 28% less<!--/n--> in dollars),
 and <!--n:scb-8-tokens-->54%<!--/n--> fewer tokens and <!--n:scb-8-dollars-->22%<!--/n--> less in dollars over all 8 checkpoints in one run.
@@ -475,18 +470,6 @@ a chat whose background work never ends (the benchmark's job W2, with `busy = co
 switches that are off unless you set them: they have no benchmark row yet, but for `busy = fresh`,
 measured the VS Code way ([its folders](bench/README.md#our-runs)).
 
-**Why not just `/clear`?** Do, when you switch tasks: Fewer carries over where you were, and the
-new chat costs far less than a long one. With Fewer's plugin, a long chat does it by itself: once
-it re-reads 80K tokens a reply, your next message goes to a fresh chat (`fewer autoclear off` to
-stop). It does so while a command, a workflow, a helper or a monitor still runs in the
-background too: the work reports into the fresh chat, which is told of each task (of a monitor,
-the latest its time limit stops it; a helper that hands off there brings the job it was given).
-A workflow's agents report to their workflow, which carries them. The message stays in the chat
-while a helper runs whose job Fewer did not note (a named helper, a fork, a helper's own), a
-monitor whose time limit it was not given, a helper's
-handoff held for the helpers started with it, or work started with no task named, and until
-Claude Code's list of the work still running names each task ([the plugin's README](plugin/README.md));
-`busy = off` in Fewer's config waits for all work.
 **How is it different from Caveman or RTK?** Measured on the same 9 jobs, each tool on its own
 defaults, in the same runs as Claude Code alone and Fewer:
 
