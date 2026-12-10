@@ -207,6 +207,11 @@ struct Col {
     last: Option<String>,
     /// a whole number written with leading zeros (000123): an id, not an amount
     padded: bool,
+    /// cells written as numbers in a form Dec::parse does not take (other_number_form), and the
+    /// first with a decimal comma and the first in e-notation
+    other: u64,
+    comma_eg: Option<String>,
+    exp_eg: Option<String>,
 }
 
 fn less(a: Dec, b: Dec) -> bool {
@@ -761,6 +766,12 @@ pub fn hide_columns(p: &Path, text: &str) -> Option<(String, u64)> {
 
 /// The summary of one table file.
 fn summarize(p: &Path, numbers: &mut HashMap<String, usize>) -> Result<String, String> {
+    summarize_with(p, numbers, !crate::config::off("number_forms"))
+}
+
+/// summarize, with or without the line on numbers written in other forms (`number_forms = off`
+/// in the store's config: without, as before).
+fn summarize_with(p: &Path, numbers: &mut HashMap<String, usize>, forms: bool) -> Result<String, String> {
     let meta = std::fs::metadata(p).map_err(|e| e.to_string())?;
     if meta.is_dir() {
         return Err("a folder: give the files in it".into());
@@ -786,7 +797,73 @@ fn summarize(p: &Path, numbers: &mut HashMap<String, usize>) -> Result<String, S
         t
     };
     hide_secrets(&mut t, &extras, numbers);
-    Ok(describe(p, &t))
+    Ok(describe(p, &t, forms))
+}
+
+/// Whether a value is written as a number in a form Dec::parse does not take (on purpose: its
+/// test holds that 1e5 is not a number): ',' for a decimal comma (18,6), 'e' for e-notation
+/// (1.2110e+02, 2E-3). An optional sign, digits, at most one comma or one dot with digits after
+/// it, an optional e-part (e or E, an optional sign, digits). It only looks at the characters:
+/// no value is ever made of it, so no sum, smallest or largest can come of it.
+fn other_number_form(v: &str) -> Option<char> {
+    let b = v.trim().as_bytes();
+    let digits = |i: &mut usize| {
+        let s = *i;
+        while *i < b.len() && b[*i].is_ascii_digit() {
+            *i += 1;
+        }
+        *i > s
+    };
+    let mut i = usize::from(matches!(b.first(), Some(b'+' | b'-')));
+    if !digits(&mut i) {
+        return None;
+    }
+    let mut comma = false;
+    if i < b.len() && (b[i] == b',' || b[i] == b'.') {
+        comma = b[i] == b',';
+        i += 1;
+        if !digits(&mut i) {
+            return None;
+        }
+    }
+    let mut exp = false;
+    if i < b.len() && (b[i] == b'e' || b[i] == b'E') {
+        i += 1;
+        if i < b.len() && (b[i] == b'+' || b[i] == b'-') {
+            i += 1;
+        }
+        if !digits(&mut i) {
+            return None;
+        }
+        exp = true;
+    }
+    if i < b.len() {
+        None
+    } else if exp {
+        Some('e')
+    } else if comma {
+        Some(',')
+    } else {
+        None
+    }
+}
+
+/// The line after the columns for those shown as text although most of their values are numbers
+/// written with a decimal comma or in e-notation (2026-12-09: 62 lab columns of a CSV shown as
+/// text with their most common values, and no line said that their sums and ranges were not
+/// there): one line for all of them, with an example of each form.
+fn number_forms_line(cols: &[&Col]) -> String {
+    let comma = cols.iter().find_map(|c| c.comma_eg.as_deref()).map(|v| cut(&shown_value(v), 30));
+    let exp = cols.iter().find_map(|c| c.exp_eg.as_deref()).map(|v| cut(&shown_value(v), 30));
+    let how = match (&comma, &exp) {
+        (Some(c), Some(e)) => format!("with a decimal comma or in e-notation (as in {c}; {e})"),
+        (Some(c), None) => format!("with a decimal comma (as in {c})"),
+        (None, Some(e)) => format!("in e-notation (as in {e})"),
+        (None, None) => String::new(),
+    };
+    let names = if cols.len() <= 3 { format!(" ({})", cols.iter().map(|c| cut(&c.name, 40)).collect::<Vec<_>>().join(", ")) } else { String::new() };
+    let (hold, are, theirs) = if cols.len() == 1 { ("holds", "is", "its sum and range are") } else { ("hold", "are", "their sums and ranges are") };
+    format!("{}{names} {hold} numbers written {how} and {are} shown as text: {theirs} not worked out here\n", plural_of(cols.len() as u64, "column"))
 }
 
 /// "1 row", "2 rows".
@@ -794,13 +871,14 @@ fn plural_of(n: u64, one: &str) -> String {
     if n == 1 { format!("1 {one}") } else { format!("{n} {one}s") }
 }
 
-/// What a table holds: its columns, sums, and counts by category.
-fn describe(p: &Path, t: &Table) -> String {
+/// What a table holds: its columns, sums, and counts by category. With `forms`, a line after the
+/// columns for those shown as text that hold numbers in other forms (number_forms_line).
+fn describe(p: &Path, t: &Table, forms: bool) -> String {
     // first pass: each column on its own
     let mut cols: Vec<Col> = t
         .names
         .iter()
-        .map(|n| Col { name: n.clone(), filled: 0, empty: 0, numbers: 0, not_numbers: Vec::new(), not_number_count: 0, sum: Sum::new(), min: None, max: None, whole: true, values: HashMap::new(), many: false, first: None, last: None, padded: false })
+        .map(|n| Col { name: n.clone(), filled: 0, empty: 0, numbers: 0, not_numbers: Vec::new(), not_number_count: 0, sum: Sum::new(), min: None, max: None, whole: true, values: HashMap::new(), many: false, first: None, last: None, padded: false, other: 0, comma_eg: None, exp_eg: None })
         .collect();
     for (r, fields) in t.rows.iter().enumerate() {
         for (i, c) in cols.iter_mut().enumerate() {
@@ -828,6 +906,17 @@ fn describe(p: &Path, t: &Table) -> String {
                     }
                 }
                 None => {
+                    match other_number_form(v) {
+                        Some(',') => {
+                            c.other += 1;
+                            c.comma_eg.get_or_insert_with(|| v.to_string());
+                        }
+                        Some(_) => {
+                            c.other += 1;
+                            c.exp_eg.get_or_insert_with(|| v.to_string());
+                        }
+                        None => {}
+                    }
                     c.not_number_count += 1;
                     if c.not_numbers.len() < 3 {
                         c.not_numbers.push((r as u64 + 2, v.to_string()));
@@ -930,6 +1019,15 @@ fn describe(p: &Path, t: &Table) -> String {
             let top: Vec<String> = v.iter().take(TOP).map(|(k, n)| format!("{} ({n})", cut(k, 40))).collect();
             let n = if c.many { format!("more than {TRACK_VALUES} different values") } else { format!("{} different values", c.values.len()) };
             out.push_str(&format!("{}: text, {} filled{empty}, {n}; the most common: {}\n", c.name, c.filled, top.join(", ")));
+        }
+    }
+    // (the columns shown as text although most of their values are numbers written with a decimal
+    // comma or in e-notation: one line for all of them, the line that says their sums and ranges
+    // are not here)
+    if forms {
+        let odd: Vec<&Col> = cols.iter().enumerate().filter(|&(i, c)| t.secret.get(i) != Some(&true) && c.filled > 0 && !is_number(c) && c.other > 0 && (c.numbers + c.other) * 2 > c.filled).map(|(_, c)| c).collect();
+        if !odd.is_empty() {
+            out.push_str(&number_forms_line(&odd));
         }
     }
     // second pass: each measure's sums by each category, and each pair of categories' counts
@@ -1170,6 +1268,56 @@ units by product: dowel 55 (most), easel 38\n\
 amount_cents by product: dowel 62,897 (628.97); easel 67,736 (677.36) (most)\n\
 counts of product by region: east: dowel 1, easel 1; north: dowel 1, easel 1; west: easel 1\n"
         );
+    }
+
+    #[test]
+    fn numbers_in_other_forms_said_in_one_line() {
+        for (v, want) in [("18,6", Some(',')), ("-3,25", Some(',')), (" 7,5 ", Some(',')), ("1.2110e+02", Some('e')), ("1e5", Some('e')), ("2E-3", Some('e')), ("+4,1e2", Some('e'))] {
+            assert_eq!(other_number_form(v), want, "{v}");
+        }
+        for v in ["12", "1.5", "-0.05", "1,2,3", "1,", ",5", "e5", "1.5e", "1e+", "a,b", "", "1,5 mg", "1.2.3", "--1,5"] {
+            assert_eq!(other_number_form(v), None, "{v}");
+        }
+        // (Dec::parse as it was: neither form is a number to it)
+        assert!(Dec::parse("18,6").is_none() && Dec::parse("1.2110e+02").is_none());
+        let d = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target").join("test-tmp").join(format!("{}-table-forms", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let both = |name: &str, text: Option<&str>| -> (String, String) {
+            let p = match text {
+                Some(t) => {
+                    let p = d.join(name);
+                    std::fs::write(&p, t).unwrap();
+                    p
+                }
+                None => std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests").join("data").join("made_up").join(name),
+            };
+            (summarize_with(&p, &mut HashMap::new(), true).unwrap(), summarize_with(&p, &mut HashMap::new(), false).unwrap())
+        };
+        // hb and ldl: most values in those forms, shown as text; city: text; note: one such value
+        let csv = "id,hb,ldl,city,note\n1,\"13,2\",\"2,5\",Paris,ok\n2,12.5,\"3,1\",Lyon,\"1,5\"\n3,1.4e+01,\"2,9\",Paris,late\n4,14,\"4,0\",Nice,ok\n5,\"11,8\",\"2,2\",Lyon,ok\n6,\"12,9\",\"3,3\",Paris,redo\n";
+        let (on, off) = both("labs.csv", Some(csv));
+        let line = "2 columns (hb, ldl) hold numbers written with a decimal comma or in e-notation (as in 13,2; 1.4e+01) and are shown as text: their sums and ranges are not worked out here\n";
+        assert_eq!(on.matches(line).count(), 1, "{on}");
+        // (after the columns, the rest as without it)
+        assert_eq!(on.replace(line, ""), off);
+        assert!(on.split(line).next().unwrap().contains("\nnote: text, "), "{on}");
+        let (one, _) = both("one.csv", Some("k,v\na,1e3\nb,2e3\nc,x\n"));
+        assert!(one.contains("1 column (v) holds numbers written in e-notation (as in 1e3) and is shown as text: its sum and range are not worked out here\n"), "{one}");
+        // a table with no such column: the same with the line on or off, byte for byte (the
+        // fixtures, and the tables of the tests above)
+        for (name, text) in [
+            ("events.csv", None),
+            ("events.tsv", None),
+            ("t.csv", Some("name,price,note\n\"Smith, J\",0.1,\"say \"\"hi\"\"\"\nLee,0.2,x\nAli,N/A,\nKim,1.25,y\nRay,2,z\nBo,3,w\nJo,4,v\nAl,5,u\nEd,6,t\nOz,7,s\nIo,8\n")),
+            ("g.csv", Some("k,v\na,1\na,2\nb,x\nb,\nc,3\nc,4\nc,5\nd,6\nd,7\ne,8\ne,9\nf,10\nf,11\ng,12\ng,13\nh,14\nh,15\ni,16\ni,17\nj,18\nj,19\n")),
+            ("s.csv", Some("a;b\nx;1\ny;2\n")),
+        ] {
+            let (on, off) = both(name, text);
+            assert_eq!(on, off, "{name}");
+            assert!(!on.contains("shown as text: "), "{name}");
+        }
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]
