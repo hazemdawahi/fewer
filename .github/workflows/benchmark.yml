@@ -98,8 +98,12 @@ jobs:
               # anything is fetched, and again in bench.py. Claude Code's own switch
               # CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1 is not set: it refuses commands that hold a
               # loop, so the run would not be what a person gets, and it is no wall.)
+              # (the names in any case: RTK or Headroom stops here too, as GitHub's own contains()
+              # below would take them; bench.py knows only the small letters and stops such a
+              # name later, after the build)
+              small=$(printf '%s' "$BENCH_SETUPS" | tr '[:upper:]' '[:lower:]')
               for other in concise rtk caveman headroom context-mode; do
-                if [[ "$BENCH_SETUPS" == *"$other"* ]]; then
+                if [[ "$small" == *"$other"* ]]; then
                   echo "::error::login key: the setup $other is not run with an API key (Claude Code gives a key to every hook and MCP server it starts, the other tools' own too): run it with login token"
                   exit 1
                 fi

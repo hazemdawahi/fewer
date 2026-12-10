@@ -132,7 +132,11 @@ fn the_login_is_one_and_reaches_only_the_run_and_the_cut() {
                 assert!(o.status.success() && o.stdout.is_empty(), "{path} key {setups}: {}{}", text(&o.stdout), text(&o.stderr));
             }
             for other in ["concise", "rtk", "caveman", "headroom", "context-mode"] {
-                for setups in [other.to_string(), format!("claude,fewer,{other}"), format!("claude, {other} ,fewer-plugin")] {
+                // (in any case too: RTK, Headroom: the review of the key's path found that the
+                // first step let a name in capitals through to the build)
+                let caps = other.to_uppercase();
+                let first_cap = format!("{}{}", &caps[..1], &other[1..]);
+                for setups in [other.to_string(), format!("claude,fewer,{other}"), format!("claude, {other} ,fewer-plugin"), caps.clone(), format!("claude,fewer,{caps}"), first_cap] {
                     let o = first("key", "true", token, &setups);
                     if p == "BENCH" {
                         assert!(!o.status.success() && text(&o.stdout).starts_with(&format!("::error::login key: the setup {other} is not run with an API key (Claude Code gives a key to every hook and MCP server it starts, the other tools' own too)")), "{path} key {setups}: {}", text(&o.stdout));
