@@ -51,6 +51,22 @@ class Login(unittest.TestCase):
             self.assertNotIn(KEY, said)
             self.assertNotIn(TOKEN, said)
 
+    def test_by_hand_a_key_takes_no_other_tool_and_a_login_set_to_nothing_is_no_name(self):
+        with tempfile.TemporaryDirectory() as work:
+            # (Claude Code gives a key to every hook and MCP server it starts, the other tools' too)
+            for setups in ("concise", "rtk", "caveman", "headroom", "context-mode", "claude,fewer,rtk"):
+                with env(ANTHROPIC_API_KEY=KEY):
+                    said = refused(bench.run, work, ["--setups", setups])
+                    self.assertIn("are not run with an API key", said)
+                    self.assertNotIn(KEY, said)
+            # (GitHub's workflow sets the login it was not asked for to nothing: the run takes the
+            # empty name out of its own environment, so nothing it starts inherits it)
+            for logins, other in ((dict(ANTHROPIC_API_KEY="", CLAUDE_CODE_OAUTH_TOKEN=TOKEN), "ANTHROPIC_API_KEY"), (dict(ANTHROPIC_API_KEY=KEY, CLAUDE_CODE_OAUTH_TOKEN=""), "CLAUDE_CODE_OAUTH_TOKEN")):
+                with env(**logins):
+                    self.assertIsNotNone(refused(bench.run, work, ["--setups", "rtk"]))
+                    self.assertNotIn(other, os.environ)
+                    self.assertEqual(sorted(k for k in bench.LOGINS if k in os.environ), sorted(k for k, v in logins.items() if v))
+
     def test_the_record_names_it_and_a_keys_runs_are_never_mixed(self):
         with tempfile.TemporaryDirectory() as d, mock.patch.object(bench, "claude_version", lambda claude: "9.9.9"):
             new, old, keyed = (os.path.join(d, n) for n in ("new", "old", "keyed"))

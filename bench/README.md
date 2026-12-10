@@ -53,16 +53,28 @@ The login on GitHub: the benchmark workflow and SCBench's take `-f login=token` 
 and start by hand only. `token`, unless you say, is the repository's secret
 `CLAUDE_CODE_OAUTH_TOKEN` (`claude setup-token`): the run draws on that plan's usage, and the main
 page's numbers are made this way. `key` is an API key, the repository's secret
-`SKB_ANTHROPIC_API_KEY`, given as `ANTHROPIC_API_KEY`: the same tokens, paid in real dollars on the
-key's account (set a spend limit on it), with nothing of the plan used. A run has one login, never
+`SKB_ANTHROPIC_API_KEY`, given as `ANTHROPIC_API_KEY`: real dollars on the key's account (set a
+spend limit on it), with nothing of the plan used. `key` is switched off for now: both workflows
+stop a `key` run in its first step. Claude Code 2.1.332 gives an API key to every command, hook
+and MCP server it starts, and the plan's token to none (measured on a Mac, with a made-up key and
+a made-up API). So in a key's run every task's command, every other tool's hook and, in SCBench,
+every program the model writes would hold the key, and a command could start a Claude Code of its
+own that logs in and is billed outside the run's count, which under the plan's token it cannot.
+Claude Code's own switch `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1` hid the key from all three on the
+Mac; that is not shown on GitHub's machines, and `bench.py` does not pass the switch on. By hand,
+`bench.py` still takes a key (`ANTHROPIC_API_KEY`), with that same reach, but not for the five
+other tools. A run has one login, never
 both, and a `key` run whose secret is not set stops in its first step. The login reaches only the
 step that starts Claude Code and the step that cuts it out of the results. Before the upload, every
 file is read and the login is cut out: as it is, in base64, and any piece of 16 characters or
 more. A file that cannot be read, a compressed one, one named with the login and a link that
-points outside the results are not uploaded. `-f login=key` is not for the setup `headroom`, which
-is not checked with a key: the run stops in its first step.
+points outside the results are not uploaded. The cut does not find a piece under 16 characters,
+another writing of the login (UTF-16, hex, percent signs, base32, base64 twice) or a compressed
+part inside a file: it guards against an accident, not against a program that holds the login.
 
-What a key costs against the plan: the tokens are the same; the dollars are not. Claude Code keeps
+What a key costs against the plan: the dollars are not the same, and the tokens are not shown to
+be (no key's round is in [results](results), and under a key a command can start a Claude Code of
+its own, logged in). Claude Code keeps
 its cached start an hour with a plan's login and five minutes with a key, so with a key each cache
 write is priced at the five-minute price (1.25 times the input price) and with the plan at the
 one-hour price (2 times). A key's cache is gone after five minutes without a request, so a run
@@ -270,7 +282,8 @@ python3 bench/bench.py run ~/fewer-bench-tools --setups claude,fewer,concise,rtk
 
 `tools WORK [SETUPS]` puts them in the folder's `tools`: all of them, or only those the setups
 you name need (`tools ~/fewer-bench-tools rtk,headroom`). They run only with a login token
-(`CLAUDE_CODE_OAUTH_TOKEN`, as above, or an `ANTHROPIC_API_KEY`): none of your own Claude Code is
+(`CLAUDE_CODE_OAUTH_TOKEN`, as above; not with an `ANTHROPIC_API_KEY`, which Claude Code gives to
+every hook and MCP server it starts): none of your own Claude Code is
 loaded then, so nothing of yours is touched. Each of their runs' results names its tool
 (`_tool`, such as `RTK 1.3.0`).
 

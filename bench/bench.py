@@ -2614,10 +2614,19 @@ def run(work, argv):
             die("unknown argument %s" % a)
     if bad := [t for t in tasks if t not in TASKS and t not in LONG] + [s for s in setups if s not in ALL_SETUPS]:
         die("unknown task or setup: %s (tasks: %s; setups: %s)" % (", ".join(bad), ", ".join(list(TASKS) + list(LONG)), ", ".join(ALL_SETUPS)))
+    # (a login set to nothing is no login: GitHub's workflow sets the one it was not asked for to
+    # nothing. It is taken out here, so that nothing a run starts inherits the empty name.)
+    for k in LOGINS:
+        if os.environ.get(k) == "":
+            del os.environ[k]
     login()
     if others := [s for s in setups if s in OTHERS]:
+        if login() == "key":
+            # (Claude Code gives an API key to every hook and MCP server it starts, the other
+            # tools' own too, and the plan's token to none; none of them was run with a key)
+            die("the other tools (%s) are not run with an API key: Claude Code gives a key to every hook and MCP server it starts, theirs too, and a login token to none. Run them with CLAUDE_CODE_OAUTH_TOKEN (claude setup-token)" % ", ".join(others))
         if not clean_claude(work):
-            die("the other tools run only with a login token (CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_API_KEY), so that none of your own Claude Code is touched")
+            die("the other tools run only with a login token (CLAUDE_CODE_OAUTH_TOKEN), so that none of your own Claude Code is touched")
         tp = tool_paths(work)
         here = {"rtk": tp["rtk_md"], "caveman": tp["caveman"], "headroom": os.path.join(work, "tools", "headroom", "installed"), "context-mode": tp["context-mode"]}
         if missing := [s for s in others if s != "concise" and not os.path.exists(here[s])]:

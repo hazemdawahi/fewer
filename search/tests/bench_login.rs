@@ -106,22 +106,25 @@ fn the_login_is_one_and_reaches_only_the_run_and_the_cut() {
             }
         }
         // the job's first step, before the checkout: the login asked for must be set (the secret
-        // named), a key's run takes no setup that is not checked with a key, and no other name
-        assert!(steps[0].starts_with("      - name: The login") && steps[1] == "      - uses: actions/checkout@v4\n", "{path}");
+        // named), and no other name; a key's run is switched off whatever its setups (Claude Code
+        // gives a key to every program it starts), after the line that names an unset secret. The
+        // benchmark's job token can only read and its checkout does not leave it in .git/config
+        // (scbench.yml's could only read before)
+        let checkout = if p == "BENCH" { "      - uses: actions/checkout@v4\n        with:\n          persist-credentials: false\n" } else { "      - uses: actions/checkout@v4\n" };
+        assert!(steps[0].starts_with("      - name: The login") && steps[1] == checkout && flow.contains("\npermissions:\n  contents: read\njobs:\n"), "{path}");
         let check = script(&steps[0]);
         let first = |login: &str, key: &str, token: &str, setups: &str| bash(&check, &[(&format!("{p}_LOGIN"), login), (&format!("{p}_KEY_SET"), key), (&format!("{p}_TOKEN_SET"), token), (&format!("{p}_SETUPS"), setups), ("SCB_SETUP", "default"), ("SCB_CHECKPOINTS", "8")]);
-        for (login, key, token) in [("token", "false", "true"), ("key", "true", "false"), ("key", "true", "true")] {
-            let o = first(login, key, token, "claude,fewer,concise,rtk,caveman,context-mode");
-            assert!(o.status.success() && o.stdout.is_empty(), "{path} {login}: {}{}", text(&o.stdout), text(&o.stderr));
+        for setups in ["claude,fewer", "claude,fewer,concise,rtk,caveman,headroom,context-mode"] {
+            let o = first("token", "false", "true", setups);
+            assert!(o.status.success() && o.stdout.is_empty(), "{path} token: {}{}", text(&o.stdout), text(&o.stderr));
+            for token in ["false", "true"] {
+                let o = first("key", "true", token, setups);
+                assert!(!o.status.success() && text(&o.stdout).starts_with("::error::login key is switched off: Claude Code 2.1.332 gives an API key to every command, hook and MCP server it starts (the plan's token to none)"), "{path} key {setups}: {}", text(&o.stdout));
+            }
         }
         for (login, key, token, said) in [("key", "false", "true", "::error::login key: set the repository secret SKB_ANTHROPIC_API_KEY first"), ("key", "", "true", "SKB_ANTHROPIC_API_KEY"), ("token", "true", "false", "::error::Set the repository secret CLAUDE_CODE_OAUTH_TOKEN first"), ("", "true", "true", "::error::login must be token or key"), ("both", "true", "true", "::error::login must be token or key")] {
             let o = first(login, key, token, "claude,fewer");
             assert!(!o.status.success() && text(&o.stdout).starts_with(said) || text(&o.stdout).contains(said) && !o.status.success(), "{path} {login}: {}", text(&o.stdout));
-        }
-        if p == "BENCH" {
-            let o = first("key", "true", "false", "claude,fewer,headroom");
-            assert!(!o.status.success() && text(&o.stdout).starts_with("::error::login key: the setup headroom is not checked with an API key"), "{}", text(&o.stdout));
-            assert!(first("token", "false", "true", "claude,fewer,headroom").status.success());
         }
     }
 }
@@ -129,11 +132,13 @@ fn the_login_is_one_and_reaches_only_the_run_and_the_cut() {
 #[test]
 fn the_tokens_run_is_the_run_before_the_key() {
     // benchmark.yml: the job as it was but for its own `env:` (the token for every step, gone);
-    // the checkout and the ten steps up to the run, and the table: each as it was
+    // the checkout and the ten steps up to the run, and the table: each as it was, but that the
+    // checkout no longer leaves the job's token in .git/config (its two lines, taken out here)
     let flow = read(".github/workflows/benchmark.yml");
+    assert_eq!(flow.matches("        with:\n          persist-credentials: false\n").count(), 1);
     let head = flow.split_once("\njobs:\n").unwrap().1.split_once("    steps:\n").unwrap().0;
     assert_eq!(fnv(&head.replace("        shell: bash\n", "        shell: bash\n    env:\n      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}\n")), 0xec9018a8991ade8d);
-    let now: Vec<u64> = steps(&flow).iter().map(|s| fnv(s)).collect();
+    let now: Vec<u64> = steps(&flow).iter().map(|s| fnv(&s.replace("        with:\n          persist-credentials: false\n", ""))).collect();
     let was: [u64; 12] = [0x85bf87f93fe7cc5e, 0xc821b46cda498302, 0x8e3de605411fb637, 0x13e3cb934c33f3c5, 0x7109e6195d9d7802, 0xcbc58cd4ae5aab46, 0xb42cc62e5bd4338b, 0x4239b04f22beea9b, 0xd53a2986dc2cb71a, 0x1472d07595f4c624, 0x4d361ec487bb3ff1, 0x2590c9da90c32063];
     assert_eq!([&now[1..12], &now[13..14]].concat(), was);
     assert_eq!(now.len(), 16);
@@ -226,7 +231,10 @@ fn the_readme_says_the_login_what_a_key_costs_and_the_free_check() {
         "`SKB_ANTHROPIC_API_KEY`, given as `ANTHROPIC_API_KEY`",
         "A run has one login, never both, and a `key` run whose secret is not set stops in its first step",
         "The login reaches only the step that starts Claude Code and the step that cuts it out of the results",
-        "the tokens are the same; the dollars are not",
+        "the dollars are not the same, and the tokens are not shown to be",
+        "`key` is switched off for now: both workflows stop a `key` run in its first step",
+        "gives an API key to every command, hook and MCP server it starts, and the plan's token to none",
+        "The cut does not find a piece under 16 characters",
         "priced at the five-minute price (1.25 times the input price) and with the plan at the one-hour price (2 times)",
         "a folder that names none is the plan's token",
         "refuse, changing nothing, when the rounds of one picture or number were made with both",
