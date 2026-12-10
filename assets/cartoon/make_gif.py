@@ -3,8 +3,12 @@
 
 loop.html?t=SECONDS draws that moment of the 8 s loop and runs no timer, so each frame is one
 headless Chrome screenshot (1280 x 720, Chrome in profile folders of its own, never yours), and
-ffmpeg joins them: the GIF 800 px wide on one palette (palettegen, paletteuse), at most 3 MB, and
-with --mp4 a video for the posts (1280 x 720, H.264, yuv420p, no sound). Standard library only.
+ffmpeg joins them: the GIF 800 px wide on one palette, at most 3 MB, and with --mp4 a video for
+the posts (1280 x 720, H.264, yuv420p, no sound). The palette holds the page's own colours
+exactly (each #RRGGBB in loop.html) beside the ones palettegen picks, and paletteuse does not
+dither, so the name tag's mark is #D97757 itself; the video is coded as bench/race/render.py
+codes the race's (one quantizer, one key frame, no psychovisual noise), so the still name tag
+is the same in every frame. Standard library only.
 
   python3 assets/cartoon/make_gif.py --work DIR                    the GIF
   python3 assets/cartoon/make_gif.py --work DIR --mp4 cartoon.mp4  the GIF and the video
@@ -16,9 +20,12 @@ import argparse
 import os
 import pathlib
 import queue
+import re
 import shutil
+import struct
 import subprocess
 import sys
+import zlib
 from concurrent.futures import ThreadPoolExecutor
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -32,6 +39,10 @@ SIZE = (1280, 720)
 QUIET = ["--disable-background-networking", "--disable-component-update", "--disable-sync",
          "--disable-domain-reliability", "--no-pings", "--no-first-run", "--no-default-browser-check",
          "--disable-extensions", "--metrics-recording-only"]
+# (one quantizer, one key frame, no psychovisual noise, as bench/race/render.py: the still parts
+# are coded once and then copied, so the name tag's pixels are the same in every frame)
+MP4 = ["-c:v", "libx264", "-preset", "slow", "-qp", "18", "-x264-params", "psy=0:aq-mode=0:keyint=infinite:scenecut=0",
+       "-pix_fmt", "yuv420p", "-movflags", "+faststart", "-an"]
 
 
 def parse():
@@ -42,7 +53,8 @@ def parse():
     a.add_argument("--mp4", help="also this MP4 (1280 x 720, H.264, yuv420p, 25 frames a second, no sound)")
     a.add_argument("--fps", type=float, default=12.5, help="frames a second (default 12.5: 8/100 s each, 100 frames)")
     a.add_argument("--width", type=int, default=800, help="the GIF's width (default 800)")
-    a.add_argument("--colors", type=int, default=128, help="the GIF's palette (default 128)")
+    a.add_argument("--colors", type=int, default=128,
+                   help="the colours palettegen picks, in steps of 16 (default 128), beside the page's own")
     a.add_argument("--jobs", type=int, default=4, help="Chromes at once (default 4)")
     a.add_argument("--profiles", help="where Chrome's own profile folders go (default: WORK/chrome)")
     a.add_argument("--chrome", default=os.environ.get("CHROME", CHROME), help="the Chrome program")
@@ -85,6 +97,42 @@ def ffmpeg(o, *args):
     subprocess.run([o.ffmpeg, "-y", "-v", "error", *args], check=True)
 
 
+def page_colors():
+    """The page's own colours: each #RRGGBB in loop.html, once, in order."""
+    got = []
+    for c in re.findall(r"#[0-9A-Fa-f]{6}\b", PAGE.read_text(encoding="utf-8")):
+        if c.upper() not in got:
+            got.append(c.upper())
+    return got
+
+
+def strip_png(colors, path):
+    """A PNG of the COLORS, 16 to a row (the last one repeated to fill the row): its rows."""
+    rows = -(-len(colors) // 16)
+    cs = colors + [colors[-1]] * (rows * 16 - len(colors))
+    raw = b"".join(b"\x00" + b"".join(bytes.fromhex(c[1:]) + b"\xff" for c in cs[r * 16:r * 16 + 16]) for r in range(rows))
+
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    with open(path, "wb") as f:
+        f.write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 16, rows, 8, 6, 0, 0, 0))
+                + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b""))
+    return rows
+
+
+def graph(width, colors, rows):
+    """The GIF's filters: WIDTH px wide (each pixel the mean of what it covers: no lanczos ringing
+    that darkens an edge into a colour the page never drew), one palette without dithering. The
+    palette: the first
+    COLORS // 16 rows of what palettegen picks, then the page's own colours exactly (the input
+    1: ROWS rows of 16), then the rest of palettegen's palette (its transparent entry, which the
+    frames use for what did not change)."""
+    k = colors // 16
+    return ("[0:v]scale=%d:-2:flags=area,split[a][b];[a]palettegen=max_colors=%d:stats_mode=full,split[pa][pb];"
+            "[pa]crop=16:%d:0:0[q1];[pb]crop=16:%d:0:%d[q3];[q1][1:v][q3]vstack=inputs=3[p];"
+            "[b][p]paletteuse=dither=none:diff_mode=rectangle") % (width, k * 16, k, 16 - k - rows, k + rows)
+
+
 def main():
     o = parse()
     work = pathlib.Path(o.work)
@@ -107,16 +155,19 @@ def main():
     if not o.reuse:
         shoot_all(o, frames)
     pattern = str(work / "f%04d.png")
-    graph = ("scale=%d:-2:flags=lanczos,split[a][b];[a]palettegen=max_colors=%d:stats_mode=full[p];"
-             "[b][p]paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle" % (o.width, o.colors))
-    ffmpeg(o, "-framerate", str(o.fps), "-i", pattern, "-lavfi", graph, "-loop", "0", o.out)
+    strip = work / "colors.png"
+    rows = strip_png(page_colors(), strip)
+    if not 1 <= o.colors // 16 <= 15 - rows:
+        print("--colors: from 16 to %d, in steps of 16 (the page's own colours take %d rows of the 16)"
+              % (16 * (15 - rows), rows), file=sys.stderr)
+        return 2
+    ffmpeg(o, "-framerate", str(o.fps), "-i", pattern, "-i", str(strip), "-lavfi", graph(o.width, o.colors, rows),
+           "-loop", "0", o.out)
     size = os.path.getsize(o.out)
     print("%s: %d frames, %.1f frames a second, %d px wide, %d colours at most, %.2f MB"
           % (o.out, n, o.fps, o.width, o.colors, size / 1048576))
     if o.mp4:
-        ffmpeg(o, "-framerate", str(o.fps), "-i", pattern, "-vf", "scale=%d:%d:flags=lanczos,fps=25" % SIZE,
-               "-c:v", "libx264", "-preset", "slow", "-crf", "18", "-pix_fmt", "yuv420p", "-movflags", "+faststart",
-               "-an", o.mp4)
+        ffmpeg(o, "-framerate", str(o.fps), "-i", pattern, "-vf", "scale=%d:%d:flags=lanczos,fps=25" % SIZE, *MP4, o.mp4)
         print("%s: %.2f MB" % (o.mp4, os.path.getsize(o.mp4) / 1048576))
     if size > MAX_GIF:
         print("over 3 MB: try --colors 64, then --fps 12 or --width 720", file=sys.stderr)

@@ -38,8 +38,9 @@ COPY = ["logo-light.svg", "logo-dark.svg", "logo-mark-light.svg", "logo-mark-dar
         # the cartoon: the scene at the top, Claude Code (a terminal with a goldfish for a brain) and the elephant at the calculator's cards, the GIF in "How it works"
         "cartoon/hero-light.svg", "cartoon/hero-dark.svg", "cartoon/terminal.svg", "cartoon/elephant.svg", "cartoon.gif"]
 # The GIF's words, for whoever cannot see it (the page shows the GIF only once assets/cartoon.gif is there).
-GIF_ALT = ("A goldfish forgets and Claude Code, a small terminal, is buried in chat papers; the elephant, Fewer, "
-           "vacuums the papers up with its trunk, then sneezes back the one exact page.")
+GIF_ALT = ("Chat papers pile up on Claude Code, a small terminal whose glass head holds a goldfish for a brain; the "
+           "goldfish goes dizzy. The elephant, Fewer, vacuums the papers up with its trunk, then sneezes back the "
+           "one exact page.")
 
 MARK = re.compile(r"<!--g:([a-z-]+)-->(.*?)<!--/g-->", re.S)
 # The scene at the top of the page: the cartoon's own two pictures, inline, so they stay the one source and the
