@@ -10,6 +10,11 @@ name: benchmark
 # The five other tools (not the main page's numbers), each on its defaults, in the version
 # bench.py names, fetched here by `bench.py tools`: -f systems=linux
 # -f setups=claude,fewer,concise,rtk,caveman,headroom,context-mode (checked on a Mac only so far)
+# The login: -f login=token (the default: the secret above, the plan's usage) or -f login=key (an
+# API key, the repository's secret SKB_ANTHROPIC_API_KEY: real dollars on the key's account, cache
+# writes at the five-minute price), never both. It reaches only the step that runs the benchmark
+# and the step that cuts it out of the results before the upload; setup.json names it (key or
+# token), and the report says it.
 on:
   workflow_dispatch:
     inputs:
@@ -37,6 +42,13 @@ on:
       sdk:
         description: "yes: every setup's Claude Code is started as a program starts it (the VS Code extension, the Agent SDK: stream-json on its input and output), so that Fewer's web answers in short are measured; its results are named apart (not the main page's numbers)"
         default: "no"
+      login:
+        description: "token (the secret CLAUDE_CODE_OAUTH_TOKEN: the plan's usage, the main page's runs) or key (the secret SKB_ANTHROPIC_API_KEY: an API key, real dollars on its account; not with the setup headroom, which is not checked with a key)"
+        type: choice
+        options:
+          - token
+          - key
+        default: token
 jobs:
   bench:
     strategy:
@@ -50,16 +62,37 @@ jobs:
     defaults:
       run:
         shell: bash
-    env:
-      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
     steps:
-      - uses: actions/checkout@v4
       - name: The login
+        env:
+          BENCH_LOGIN: ${{ inputs.login }}
+          BENCH_SETUPS: ${{ inputs.setups }}
+          # (whether each secret is set, never the secret itself: no login reaches this step)
+          BENCH_KEY_SET: ${{ secrets.SKB_ANTHROPIC_API_KEY != '' }}
+          BENCH_TOKEN_SET: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN != '' }}
         run: |
-          if [ -z "$CLAUDE_CODE_OAUTH_TOKEN" ]; then
-            echo "::error::Set the repository secret CLAUDE_CODE_OAUTH_TOKEN first (claude setup-token, then gh secret set CLAUDE_CODE_OAUTH_TOKEN)"
-            exit 1
-          fi
+          # (the job's first step, before anything is fetched or started; every input as an
+          # environment variable: none is written into the script itself)
+          case "$BENCH_LOGIN" in
+            key)
+              if [ "$BENCH_KEY_SET" != true ]; then
+                echo "::error::login key: set the repository secret SKB_ANTHROPIC_API_KEY first (an API key, then gh secret set SKB_ANTHROPIC_API_KEY)"
+                exit 1
+              fi
+              # (Headroom's proxy sees every request and sends it on itself: it has run with the
+              # plan's token only, so it is not run with a key until it is checked with one)
+              if [[ "$BENCH_SETUPS" == *headroom* ]]; then
+                echo "::error::login key: the setup headroom is not checked with an API key (its proxy sends every request on itself, and has run with the plan's token only): run it with login token"
+                exit 1
+              fi ;;
+            token)
+              if [ "$BENCH_TOKEN_SET" != true ]; then
+                echo "::error::Set the repository secret CLAUDE_CODE_OAUTH_TOKEN first (claude setup-token, then gh secret set CLAUDE_CODE_OAUTH_TOKEN)"
+                exit 1
+              fi ;;
+            *) echo "::error::login must be token or key"; exit 1 ;;
+          esac
+      - uses: actions/checkout@v4
       - name: The Claude Code version
         env:
           BENCH_CLAUDE_CODE: ${{ inputs.claude_code }}
@@ -138,7 +171,12 @@ jobs:
           fewer --version
           python3 --version
       - name: Run the benchmark
+        # (the login reaches this step, which starts Claude Code, and the step that cuts it out of
+        # the results, only, and only the one asked for; bench.py takes the one set to nothing out
+        # of Claude Code's environment, and names the other in setup.json)
         env:
+          ANTHROPIC_API_KEY: ${{ inputs.login == 'key' && secrets.SKB_ANTHROPIC_API_KEY || '' }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ inputs.login == 'token' && secrets.CLAUDE_CODE_OAUTH_TOKEN || '' }}
           CLAUDE_CODE_GIT_BASH_PATH: ${{ runner.os == 'Windows' && 'C:\Program Files\Git\bin\bash.exe' || '' }}
           BENCH_MODEL: ${{ inputs.model }}
           BENCH_SETUPS: ${{ inputs.setups }}
@@ -163,27 +201,106 @@ jobs:
             python3 bench/bench.py report "$RUNNER_TEMP/bench"
           } >> "$GITHUB_STEP_SUMMARY"
           python3 bench/bench.py report "$RUNNER_TEMP/bench"
-      - name: The Headroom proxy's log without the login token
-        if: (success() || failure()) && contains(inputs.setups, 'headroom')
+      - name: The results without the login
+        id: clean
+        if: success() || failure()
+        env:
+          ANTHROPIC_API_KEY: ${{ inputs.login == 'key' && secrets.SKB_ANTHROPIC_API_KEY || '' }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ inputs.login == 'token' && secrets.CLAUDE_CODE_OAUTH_TOKEN || '' }}
         run: |
-          # (the log is uploaded below, where anyone signed in to GitHub can download it, and the
-          # proxy sees the token in every request: should it have written it down, it is cut out)
-          python3 - "$RUNNER_TEMP/bench/tools/headroom-proxy.log" <<'EOF'
-          import os, sys
-          path, token = sys.argv[1], os.environ.get("CLAUDE_CODE_OAUTH_TOKEN", "")
-          if token and os.path.exists(path):
-              text = open(path, encoding="utf-8", errors="replace").read()
-              if token in text:
-                  with open(path, "w", encoding="utf-8") as f:
-                      f.write(text.replace(token, "(the login token)"))
-                  print("::warning::Headroom's proxy wrote the login token into its log: cut out before the upload")
+          # (what is uploaded below, where anyone signed in to GitHub can download it: the runs'
+          # results, setup.json, facts.json and the Headroom proxy's log, gathered into a folder of
+          # their own, laid out as the upload always had them. Claude Code ran with the login in
+          # its environment, and Headroom's proxy sees it in every request: should a result or a
+          # log hold it, it is cut out, by skillsbench.yml's own step, word for word: the login as
+          # it is, in base64, and any piece of these of 16 characters or more. Every file is read
+          # first: one that cannot be read, a compressed one, a file or folder named with the
+          # login, and a link that points outside the folder or names it, is not uploaded. The
+          # upload takes this folder alone, and waits for this step.)
+          out="$RUNNER_TEMP/bench-out"
+          rm -rf "$out" && mkdir -p "$out"
+          for name in results setup.json facts.json; do
+            if [ -e "$RUNNER_TEMP/bench/$name" ]; then cp -R "$RUNNER_TEMP/bench/$name" "$out/"; fi
+          done
+          if [ -e "$RUNNER_TEMP/bench/tools/headroom-proxy.log" ]; then
+            mkdir -p "$out/tools" && cp "$RUNNER_TEMP/bench/tools/headroom-proxy.log" "$out/tools/"
+          fi
+          python3 - "$out" <<'EOF'
+          import base64, os, shutil, sys
+          root = os.path.realpath(sys.argv[1])
+          logins = [v.encode() for v in (os.environ.get("ANTHROPIC_API_KEY", ""), os.environ.get("CLAUDE_CODE_OAUTH_TOKEN", "")) if v]
+          PIECE, CUT = 16, b"(the login)"
+          COMPRESSED = (b"\x1f\x8b", b"BZh", b"\xfd7zXZ\x00", b"PK\x03\x04", b"PK\x05\x06", b"\x28\xb5\x2f\xfd", b"7z\xbc\xaf\x27\x1c", b"\x04\x22\x4d\x18")
+          forms = set(logins)
+          for login in logins:
+              for k in range(3):
+                  for encode in (base64.b64encode, base64.urlsafe_b64encode):
+                      # (the characters that are the login's alone, k bytes into a stream)
+                      core = encode(b"\0" * k + login)[(8 * k + 5) // 6 : (8 * k + 8 * len(login)) // 6]
+                      if len(core) >= 8:
+                          forms.add(core)
+          def cut(data):
+              """DATA with each piece of a form of PIECE characters or more (the whole form when it
+              is shorter) cut out, and how many were."""
+              n = 0
+              for form in sorted(forms):
+                  size = min(PIECE, len(form))
+                  # (windows of half that size, side by side: a piece of SIZE holds one whole)
+                  w = max(1, size // 2)
+                  for i in sorted(set(list(range(0, len(form) - w + 1, w)) + [len(form) - w])):
+                      at = data.find(form[i : i + w])
+                      while at >= 0:
+                          a, s, b, e = at, i, at + w, i + w
+                          while a > 0 and s > 0 and data[a - 1] == form[s - 1]:
+                              a, s = a - 1, s - 1
+                          while b < len(data) and e < len(form) and data[b] == form[e]:
+                              b, e = b + 1, e + 1
+                          if b - a >= size:
+                              data, n = data[:a] + CUT + data[b:], n + 1
+                              at = data.find(form[i : i + w], a + len(CUT))
+                          else:
+                              at = data.find(form[i : i + w], at + 1)
+              return data, n
+          def drop(path):
+              if os.path.isdir(path) and not os.path.islink(path):
+                  shutil.rmtree(path)
+              else:
+                  os.remove(path)
+              return 1
+          changed = dropped = 0
+          for folder, folders, names in os.walk(root):
+              for name in list(folders) + names:
+                  path = os.path.join(folder, name)
+                  gone = 0
+                  if cut(os.fsencode(name))[1]:
+                      gone = drop(path)
+                  elif os.path.islink(path):
+                      if not os.path.realpath(path).startswith(root + os.sep) or cut(os.fsencode(os.readlink(path)))[1]:
+                          gone = drop(path)
+                  elif os.path.isfile(path):
+                      try:
+                          data = open(path, "rb").read()
+                          if data.startswith(COMPRESSED):
+                              gone = drop(path)
+                          else:
+                              data, n = cut(data)
+                              if n:
+                                  with open(path, "wb") as f:
+                                      f.write(data)
+                                  changed += 1
+                      except OSError:
+                          gone = drop(path)
+                  dropped += gone
+                  if gone and name in folders:
+                      folders.remove(name)
+          if changed:
+              print("::warning::the login was in %d of the results' files: cut out before the upload" % changed)
+          if dropped:
+              print("::warning::%d of the results' files could not be checked for the login (unreadable, compressed, named with it, or a link that points outside the results or names it): not uploaded" % dropped)
+          print("checked for the login: %s" % root)
           EOF
       - uses: actions/upload-artifact@v4
-        if: success() || failure()
+        if: (success() || failure()) && steps.clean.outcome == 'success'
         with:
           name: bench-${{ matrix.system }}-claude-code-${{ inputs.claude_code }}${{ inputs.sdk == 'yes' && '-sdk' || '' }}
-          path: |
-            ${{ runner.temp }}/bench/results
-            ${{ runner.temp }}/bench/setup.json
-            ${{ runner.temp }}/bench/facts.json
-            ${{ runner.temp }}/bench/tools/headroom-proxy.log
+          path: ${{ runner.temp }}/bench-out

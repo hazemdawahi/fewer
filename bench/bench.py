@@ -1637,7 +1637,28 @@ def clean_env():
     this may run inside (CLAUDE_CONFIG_DIR, where your login is, stays; so do a login token and
     where Git Bash is on Windows)."""
     keep = LOGINS + ("CLAUDE_CODE_GIT_BASH_PATH",)
-    return {k: v for k, v in os.environ.items() if k in keep or not (k.startswith(("FEWER_", "CLAUDE_CODE_")) or k == "CLAUDECODE")}
+    # (a login set to nothing is no login: GitHub's workflow sets the one it was not asked for to
+    # nothing, and Claude Code then starts as without it)
+    return {k: v for k, v in os.environ.items() if (k in keep or not (k.startswith(("FEWER_", "CLAUDE_CODE_")) or k == "CLAUDECODE")) and (v or k not in LOGINS)}
+
+
+def login():
+    """The login the runs are made with, by its name only, never the login itself: "key"
+    (ANTHROPIC_API_KEY: real dollars on the key's account, cache writes at the five-minute price),
+    "token" (CLAUDE_CODE_OAUTH_TOKEN: the plan's usage) or "own" (neither is set: your own Claude
+    Code's login). With both set there is no run: a folder's record names one login, and the two
+    are priced apart."""
+    if all(os.environ.get(k) for k in LOGINS):
+        die("both logins are set (CLAUDE_CODE_OAUTH_TOKEN and ANTHROPIC_API_KEY): a run uses one, never both; unset the other")
+    return "key" if os.environ.get("ANTHROPIC_API_KEY") else "token" if os.environ.get("CLAUDE_CODE_OAUTH_TOKEN") else "own"
+
+
+def login_of(work):
+    """The login WORK's runs were made with, as its setup.json names it ("key", "token", "own").
+    A folder from before setup.json named it counts as the plan's token, as every folder in
+    bench/results is; so does one without a setup.json."""
+    sp = os.path.join(work, "setup.json")
+    return (json.load(open(sp)).get("login") if os.path.exists(sp) else None) or "token"
 
 
 def clean_claude(work):
@@ -2203,10 +2224,14 @@ def setup_of(work, claude, model, claude_md=False, fewer=None, sdk=False):
     now = {"claude_code": claude_version(claude), "model": model, "clean": bool(clean_claude(work)), "system": platform.system(), "claude_md": claude_md}
     if sdk:
         now["sdk"] = True
+    # (the login by its name, key, token or own: a later run with another does not go in)
+    now["login"] = login()
     which = which_fewer(fewer) if fewer else None
     p = os.path.join(work, "setup.json")
     if os.path.exists(p):
         was = json.load(open(p))
+        if "key" in (login_of(work), now["login"]) and login_of(work) != now["login"]:
+            die("the runs in %s were made with the login named %s, and this one is %s: an API key's runs and the plan's are priced apart (cache writes at the five-minute price, and at the one-hour price), so they are never in one folder; use a new folder" % (work, login_of(work), now["login"]))
         if was.get("claude_code") != now["claude_code"]:
             die("the runs in %s were made with Claude Code %s, and this is %s: each Claude Code version's runs go in a folder of their own (use a new folder)" % (work, was.get("claude_code"), now["claude_code"]))
         if (was.get("model"), was.get("clean"), bool(was.get("claude_md"))) != (now["model"], now["clean"], now["claude_md"]):
@@ -2589,6 +2614,7 @@ def run(work, argv):
             die("unknown argument %s" % a)
     if bad := [t for t in tasks if t not in TASKS and t not in LONG] + [s for s in setups if s not in ALL_SETUPS]:
         die("unknown task or setup: %s (tasks: %s; setups: %s)" % (", ".join(bad), ", ".join(list(TASKS) + list(LONG)), ", ".join(ALL_SETUPS)))
+    login()
     if others := [s for s in setups if s in OTHERS]:
         if not clean_claude(work):
             die("the other tools run only with a login token (CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_API_KEY), so that none of your own Claude Code is touched")
@@ -3711,6 +3737,19 @@ def report(*works):
         die("some of these folders hold --sdk runs (Claude Code started as a program starts it: %s) and some do not (%s): the two kinds are never in one row, so report them apart" % (", ".join(kinds[True]), ", ".join(kinds[False])))
     if True in kinds:
         print("--sdk runs: Claude Code was started as a program starts it (the VS Code extension, the Agent SDK: stream-json on its input and output), in %s. Not the main page's numbers." % ", ".join(kinds[True]))
+    # (the login, by its name: an API key's rounds are never in one row with the plan's, and a
+    # report of a key's rounds says so; a folder that does not name its login says nothing, as before)
+    logins = dict()
+    for w in works:
+        logins.setdefault(login_of(w), []).append(os.path.basename(os.path.normpath(w)))
+    if "key" in logins and len(logins) > 1:
+        die("some of these folders hold runs made with an API key (%s) and some with the plan's login (%s): a key's cache writes are priced at the five-minute price and the plan's at the one-hour price, so the two are never in one row; report them apart"
+            % (", ".join(logins["key"]), ", ".join(n for k, ns in logins.items() if k != "key" for n in ns)))
+    named = [w for w in works if os.path.exists(os.path.join(w, "setup.json")) and json.load(open(os.path.join(w, "setup.json"))).get("login")]
+    if named:
+        say = dict(key="an API key (ANTHROPIC_API_KEY): real dollars on the key's account, cache writes at the five-minute price. Not the main page's numbers, which are the plan's token's", token="the plan's token (CLAUDE_CODE_OAUTH_TOKEN)", own="your own Claude Code's")
+        for k in sorted(set(login_of(w) for w in named)):
+            print("Login: %s, in %s." % (say.get(k, k), ", ".join(os.path.basename(os.path.normpath(w)) for w in named if login_of(w) == k)))
     for line in fewer_lines(works):
         print(line)
     each = [(w, load(w)) for w in works]

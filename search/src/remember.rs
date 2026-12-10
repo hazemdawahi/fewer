@@ -1314,7 +1314,8 @@ for ws in ([two], [one], [one, two], [old], [nothing], [two, old]):
         let lines: Vec<&str> = said.lines().collect();
         assert_eq!(lines[0], "version fewer 9.9.9 commit ok True clean True", "{said}{err}");
         assert_eq!(lines[1], "github aaaaaaaaaaaa1111 no fewer unknown");
-        assert_eq!(lines[2], "keys claude_code claude_md clean commit fewer model system tree_clean commit aaaaaaaaaaaa1111 fewer fewer 9.9.9");
+        // (`login`: the login's name, key, token or own, since the benchmark's runs can log in with a key)
+        assert_eq!(lines[2], "keys claude_code claude_md clean commit fewer login model system tree_clean commit aaaaaaaaaaaa1111 fewer fewer 9.9.9");
         assert_eq!(lines[3], "same again: also 0");
         // (another commit of the same folder: saved once, said, not stopped; the first stays)
         let at = lines.iter().position(|l| l.starts_with("another commit")).unwrap();

@@ -2,11 +2,12 @@ name: scbench
 # SlopCodeBench (github.com/SprocketLab/slop-code-bench), a coding benchmark that is not ours:
 # circuit_eval's checkpoints with Claude Code 2.1.332 alone and with Fewer (this commit's build),
 # Claude Opus 5.5, the two sides on two machines at the same hour, logged in with the repository's
-# secret CLAUDE_CODE_OAUTH_TOKEN (made with `claude setup-token`). It uses that login's Claude
-# usage: all 8 checkpoints took about $14 for the two sides at Claude API list prices
-# (bench/README.md), and a side starts no further checkpoint once it has spent $7
-# (bench/scb/agents). It runs only by hand:
-# gh workflow run scbench [-f setup=deep] [-f setup=deep-thinking] [-f checkpoints=3]
+# secret CLAUDE_CODE_OAUTH_TOKEN (made with `claude setup-token`; login=token, the default: the
+# plan's usage) or with an API key, the secret SKB_ANTHROPIC_API_KEY (login=key: real dollars on
+# the key's account), never both. It uses that login's Claude usage: all 8 checkpoints took about
+# $14 for the two sides at Claude API list prices (bench/README.md), and a side starts no further
+# checkpoint once it has spent $7 (bench/scb/agents). It runs only by hand:
+# gh workflow run scbench [-f setup=deep] [-f setup=deep-thinking] [-f checkpoints=3] [-f login=key]
 on:
   workflow_dispatch:
     inputs:
@@ -21,6 +22,13 @@ on:
       checkpoints:
         description: "circuit_eval's first checkpoints, 1 to 8 (8, all of them: about $14 for the two sides; 5: about $4.50; 3: about $2.30)"
         default: "8"
+      login:
+        description: "token (the secret CLAUDE_CODE_OAUTH_TOKEN: the plan's usage) or key (the secret SKB_ANTHROPIC_API_KEY: an API key, real dollars on its account)"
+        type: choice
+        options:
+          - token
+          - key
+        default: token
 permissions:
   contents: read
 jobs:
@@ -32,21 +40,33 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 150
     steps:
-      - uses: actions/checkout@v4
       - name: The login and the inputs
         env:
-          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          SCB_LOGIN: ${{ inputs.login }}
+          # (whether each secret is set, never the secret itself: no login reaches this step)
+          SCB_KEY_SET: ${{ secrets.SKB_ANTHROPIC_API_KEY != '' }}
+          SCB_TOKEN_SET: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN != '' }}
           SCB_SETUP: ${{ inputs.setup }}
           SCB_CHECKPOINTS: ${{ inputs.checkpoints }}
         run: |
-          # (before anything is built; every input as an environment variable: none is written
-          # into the script itself)
-          if [ -z "$CLAUDE_CODE_OAUTH_TOKEN" ]; then
-            echo "::error::Set the repository secret CLAUDE_CODE_OAUTH_TOKEN first (claude setup-token, then gh secret set CLAUDE_CODE_OAUTH_TOKEN)"
-            exit 1
-          fi
+          # (the job's first step, before anything is fetched or built; every input as an
+          # environment variable: none is written into the script itself)
+          case "$SCB_LOGIN" in
+            key)
+              if [ "$SCB_KEY_SET" != true ]; then
+                echo "::error::login key: set the repository secret SKB_ANTHROPIC_API_KEY first (an API key, then gh secret set SKB_ANTHROPIC_API_KEY)"
+                exit 1
+              fi ;;
+            token)
+              if [ "$SCB_TOKEN_SET" != true ]; then
+                echo "::error::Set the repository secret CLAUDE_CODE_OAUTH_TOKEN first (claude setup-token, then gh secret set CLAUDE_CODE_OAUTH_TOKEN)"
+                exit 1
+              fi ;;
+            *) echo "::error::login must be token or key"; exit 1 ;;
+          esac
           case "$SCB_SETUP" in default | deep | deep-thinking) ;; *) echo "::error::setup must be default, deep or deep-thinking"; exit 1 ;; esac
           case "$SCB_CHECKPOINTS" in [1-8]) ;; *) echo "::error::checkpoints must be a number from 1 to 8"; exit 1 ;; esac
+      - uses: actions/checkout@v4
       - name: Build Fewer
         run: |
           cargo build --release --locked
@@ -59,52 +79,103 @@ jobs:
           curl -LsSf https://astral.sh/uv/install.sh | sh
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - name: SlopCodeBench, ${{ matrix.side }}
-        # (the login reaches this step and the next only)
+        # (the login reaches this step and the next only, and only the one asked for)
         env:
-          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          ANTHROPIC_API_KEY: ${{ inputs.login == 'key' && secrets.SKB_ANTHROPIC_API_KEY || '' }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ inputs.login == 'token' && secrets.CLAUDE_CODE_OAUTH_TOKEN || '' }}
+          SCB_LOGIN: ${{ inputs.login }}
           FEWER_BIN: ${{ runner.temp }}/fewer-bin
           SCB_SIDE: ${{ matrix.side }}
           SCB_SETUP: ${{ inputs.setup }}
           SCB_CHECKPOINTS: ${{ inputs.checkpoints }}
         run: bash bench/scb/run.sh "$SCB_SIDE" "$SCB_CHECKPOINTS" "$SCB_SETUP"
-      - name: The results without the login token
+      - name: The results without the login
         id: clean
         if: always()
         env:
-          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          ANTHROPIC_API_KEY: ${{ inputs.login == 'key' && secrets.SKB_ANTHROPIC_API_KEY || '' }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ inputs.login == 'token' && secrets.CLAUDE_CODE_OAUTH_TOKEN || '' }}
         run: |
           # (the results are uploaded below, where anyone signed in to GitHub can download them,
-          # and Claude Code ran with the token in its environment: should a transcript or a log
-          # hold it, it is cut out. Every file is read first: one that cannot be read, and a link
-          # that points outside the results, is not uploaded. The upload waits for this step.)
+          # and Claude Code ran with the login in its environment: should a transcript or a log
+          # hold it, it is cut out, by skillsbench.yml's own step, word for word: the login as it
+          # is, in base64, and any piece of these of 16 characters or more. Every file is read
+          # first: one that cannot be read, a compressed one, a file or folder named with the
+          # login, and a link that points outside the results or names it, is not uploaded. The
+          # upload waits for this step.)
           python3 - "$RUNNER_TEMP/scb/out" <<'EOF'
-          import os, sys
-          root, token = os.path.realpath(sys.argv[1]), os.environ.get("CLAUDE_CODE_OAUTH_TOKEN", "").encode()
-          cut = dropped = 0
+          import base64, os, shutil, sys
+          root = os.path.realpath(sys.argv[1])
+          logins = [v.encode() for v in (os.environ.get("ANTHROPIC_API_KEY", ""), os.environ.get("CLAUDE_CODE_OAUTH_TOKEN", "")) if v]
+          PIECE, CUT = 16, b"(the login)"
+          COMPRESSED = (b"\x1f\x8b", b"BZh", b"\xfd7zXZ\x00", b"PK\x03\x04", b"PK\x05\x06", b"\x28\xb5\x2f\xfd", b"7z\xbc\xaf\x27\x1c", b"\x04\x22\x4d\x18")
+          forms = set(logins)
+          for login in logins:
+              for k in range(3):
+                  for encode in (base64.b64encode, base64.urlsafe_b64encode):
+                      # (the characters that are the login's alone, k bytes into a stream)
+                      core = encode(b"\0" * k + login)[(8 * k + 5) // 6 : (8 * k + 8 * len(login)) // 6]
+                      if len(core) >= 8:
+                          forms.add(core)
+          def cut(data):
+              """DATA with each piece of a form of PIECE characters or more (the whole form when it
+              is shorter) cut out, and how many were."""
+              n = 0
+              for form in sorted(forms):
+                  size = min(PIECE, len(form))
+                  # (windows of half that size, side by side: a piece of SIZE holds one whole)
+                  w = max(1, size // 2)
+                  for i in sorted(set(list(range(0, len(form) - w + 1, w)) + [len(form) - w])):
+                      at = data.find(form[i : i + w])
+                      while at >= 0:
+                          a, s, b, e = at, i, at + w, i + w
+                          while a > 0 and s > 0 and data[a - 1] == form[s - 1]:
+                              a, s = a - 1, s - 1
+                          while b < len(data) and e < len(form) and data[b] == form[e]:
+                              b, e = b + 1, e + 1
+                          if b - a >= size:
+                              data, n = data[:a] + CUT + data[b:], n + 1
+                              at = data.find(form[i : i + w], a + len(CUT))
+                          else:
+                              at = data.find(form[i : i + w], at + 1)
+              return data, n
+          def drop(path):
+              if os.path.isdir(path) and not os.path.islink(path):
+                  shutil.rmtree(path)
+              else:
+                  os.remove(path)
+              return 1
+          changed = dropped = 0
           for folder, folders, names in os.walk(root):
-              for name in folders + names:
+              for name in list(folders) + names:
                   path = os.path.join(folder, name)
-                  if os.path.islink(path):
-                      if not os.path.realpath(path).startswith(root + os.sep):
-                          os.remove(path)
-                          dropped += 1
-                      continue
-                  if not os.path.isfile(path):
-                      continue
-                  try:
-                      data = open(path, "rb").read()
-                      if token and token in data:
-                          with open(path, "wb") as f:
-                              f.write(data.replace(token, b"(the login token)"))
-                          cut += 1
-                  except OSError:
-                      os.remove(path)
-                      dropped += 1
-          if cut:
-              print("::warning::the login token was in %d of the results' files: cut out before the upload" % cut)
+                  gone = 0
+                  if cut(os.fsencode(name))[1]:
+                      gone = drop(path)
+                  elif os.path.islink(path):
+                      if not os.path.realpath(path).startswith(root + os.sep) or cut(os.fsencode(os.readlink(path)))[1]:
+                          gone = drop(path)
+                  elif os.path.isfile(path):
+                      try:
+                          data = open(path, "rb").read()
+                          if data.startswith(COMPRESSED):
+                              gone = drop(path)
+                          else:
+                              data, n = cut(data)
+                              if n:
+                                  with open(path, "wb") as f:
+                                      f.write(data)
+                                  changed += 1
+                      except OSError:
+                          gone = drop(path)
+                  dropped += gone
+                  if gone and name in folders:
+                      folders.remove(name)
+          if changed:
+              print("::warning::the login was in %d of the results' files: cut out before the upload" % changed)
           if dropped:
-              print("::warning::%d of the results' files could not be checked for the login token (unreadable, or a link that points outside the results): not uploaded" % dropped)
-          print("checked for the login token: %s" % root)
+              print("::warning::%d of the results' files could not be checked for the login (unreadable, compressed, named with it, or a link that points outside the results or names it): not uploaded" % dropped)
+          print("checked for the login: %s" % root)
           EOF
       - uses: actions/upload-artifact@v4
         if: always() && steps.clean.outcome == 'success'
