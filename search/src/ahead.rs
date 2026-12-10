@@ -178,8 +178,15 @@ pub fn ahead(j: &Json) -> Option<String> {
 /// read-ahead does not read (Claude Code's own, a slash command, a very long one, `ahead = off`).
 pub fn first_mark_of(j: &Json) -> bool {
     let Some(prompt) = own_prompt(j) else { return false };
-    let places = asked_in(&prompt, j).is_some_and(|a| a.jobs.iter().any(|x| !matches!(x, Job::Web)));
+    let places = asked_in(&prompt, j).is_some_and(|a| places_in(&a.jobs));
     first_mark_sure(&prompt, places)
+}
+
+/// Whether read-ahead's jobs for a message (`jobs`) hold a place of the project (first_mark_of):
+/// a job but a web page alone or a line on what it left out (Job::Unread), so that the first mark
+/// goes as it did before those lines.
+fn places_in(jobs: &[Job]) -> bool {
+    jobs.iter().any(|x| !matches!(x, Job::Web | Job::Unread(..)))
 }
 
 /// The card a message (`prompt`, its own words) gets in this config: card_for's, none with
@@ -4410,6 +4417,14 @@ mod tests {
         // git is not asked for the rest)
         assert_eq!(jobs_of("Read the modules in calc/ and say what each returns.", &g, &g, "default"), [Job::Files(vec!["calc/n01.py".into(), "calc/n02.py".into(), "calc/n03.py".into(), "calc/pricing.py".into()])]);
         assert_eq!(folder_files("many/", &g, false), (vec!["many/t1.py".to_string(), "many/t2.py".to_string()], Vec::new()));
+        // (a folder whose files are all below three levels: its line alone, and it is no place for
+        // the first mark, as before the lines; a folder with files read is one)
+        std::fs::create_dir_all(g.join("fresh/a/b/c")).unwrap();
+        std::fs::write(g.join("fresh/a/b/c/new.py"), "x = 1\n").unwrap();
+        let fresh = jobs_of("Fix the bug in fresh/.", &g, &g, "default");
+        assert!(matches!(fresh.as_slice(), [Job::Unread(..)]), "{fresh:?}");
+        assert!(!places_in(&fresh) && !places_in(&[Job::Web]));
+        assert!(places_in(&jobs_of("Fix the bug in many/.", &g, &g, "default")));
         let _ = std::fs::remove_dir_all(g);
     }
 
