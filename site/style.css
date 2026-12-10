@@ -143,7 +143,6 @@ th, td { padding: 7px 6px; border-bottom: 2px solid var(--soft); text-align: lef
 .foot .logo { display: block; width: 64px; height: 64px; margin: 0 auto; }
 .foot .button { font-size: 1.3rem; padding: 11px 30px; background: var(--orange); color: #1E1B4B; border-color: #1E1B4B; box-shadow: 0 6px 0 #1E1B4B; }
 .foot p { margin: 14px 0 0; color: var(--mute); font-weight: 600; }
-.foot .legal { font-size: .8rem; font-weight: 400; max-width: 44em; margin: 18px auto 0; }
 
 @media (max-width: 720px) {
   .tag { display: none; }

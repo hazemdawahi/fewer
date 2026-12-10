@@ -440,5 +440,3 @@ Free and open source, Apache 2.0: see [LICENSE](LICENSE).
 ---
 
 <p align="center">If Fewer saved you tokens, a ⭐ helps others find it.</p>
-
-Fewer is an independent project, not affiliated with or endorsed by Anthropic. Claude and Claude Code are trademarks of Anthropic, PBC.

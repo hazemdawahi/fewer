@@ -116,10 +116,9 @@ assert.ok(/Savings depend on your own work/.test(html), "the honest line is miss
 const table = html.slice(html.indexOf('<details class="all">'), html.indexOf("</details>", html.indexOf('<details class="all">')));
 assert.strictEqual((table.match(/<tr>/g) || []).length, data.rows.length + 1, "the table behind the click does not hold every row");
 assert.ok(/Every number is measured: <!--g:source-->/.test(html), "the line that every number is measured, and where");
-// the cartoon's new cast: no sentence says bowl; the footer says once that Fewer is not Anthropic's
+// the cartoon's new cast: no sentence says bowl; the footer's line on Anthropic is gone (the founder's word, 2026-12-10)
 assert.ok(!/\bbowl/i.test(visible), "a sentence on the page still says bowl");
-const legal = "Fewer is an independent project, not affiliated with or endorsed by Anthropic. Claude and Claude Code are trademarks of Anthropic, PBC.";
-assert.strictEqual(html.split(legal).length, 2, "the footer's line, once and exactly");
+assert.ok(!/affiliated with|endorsed by|trademarks of Anthropic/i.test(html), "the footer's line on Anthropic is back on the page");
 
 // The review's findings on the scene (rel13-s2), each held here.
 // The install command breaks only after a slash on a narrow screen (a <wbr> there), never inside a word, and is whole.

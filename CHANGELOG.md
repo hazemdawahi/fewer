@@ -208,8 +208,7 @@
 - The README and the website wear the cartoon: Claude Code is a small terminal with a goldfish
   for a brain (its glass head, shaped like a brain, holds it), buried in chat papers, and the
   elephant (Fewer) hands back the one exact page. The top picture carries a Claude Code name
-  tag with Anthropic's logo as they made it, and the README's last line says that Fewer is an
-  independent project, not affiliated with or endorsed by Anthropic. The story GIF tells it
+  tag with Anthropic's logo as they made it. The story GIF tells it
   with the same cast: papers pile up, the goldfish in Claude Code's head goes dizzy, the elephant
   vacuums the pile and hands back the one page. The race GIF carries the two figures in a still
   band above the replay, which nothing covers. In both, the name tag stands still in every
