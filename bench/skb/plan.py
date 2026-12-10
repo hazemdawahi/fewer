@@ -31,9 +31,10 @@ ARM_NAME = re.compile(r"[a-z0-9_-]+")
 # no space (so the line is what every reader of the config reads), nothing that a shell reads
 ARM_LINE = re.compile(r"[a-z0-9_]+ = [A-Za-z0-9_,](?:[A-Za-z0-9_, ]*[A-Za-z0-9_,])?")
 # keys `fewer install` itself writes or reads to write its files (search/src/install.rs, and the
-# switches of savers.rs it reads to write the agents' files: helper_model, helper_window, tools):
-# an arm's lines go in after the install, so an arm of these would not be what it says
-INSTALL_KEYS = ("sessions", "claude_md", "subagents_claude_md", "helper_model", "helper_window", "tools", "autoclear")
+# switches of savers.rs it reads to write the agents' files: helper_model, helper_window, tools,
+# one_message, one_copy): an arm's lines go in after the install, so an arm of these would not be
+# what it says
+INSTALL_KEYS = ("sessions", "claude_md", "subagents_claude_md", "helper_model", "helper_window", "tools", "one_message", "one_copy", "autoclear")
 # the plugin of this checkout, the one run.sh copies into the Fewer side's tree (the build under
 # test), and how it reads a key of Fewer's config as a session runs: setting(cfg, 'KEY'). An arm
 # may set only a key it reads: else the arm's trials would be Fewer as shipped, counted as the arm.
