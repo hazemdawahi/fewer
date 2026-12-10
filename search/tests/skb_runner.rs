@@ -432,8 +432,10 @@ fn the_python_parts_gather_plan_count_and_clean() {
         eprintln!("no python3 in /usr/bin or /bin: the SkillsBench runner's Python parts not run");
         return;
     };
-    // collect.py, plan.py and stats.py: their own tests (worked examples with known answers)
-    for test in ["bench/skb/stats_test.py", "bench/skb/collect_test.py"] {
+    // collect.py, plan.py and stats.py: their own tests (worked examples with known answers); the
+    // arms: plan.py's sides and dollars with and without them, a bad arm refused before anything
+    // else, arm-check.sh on made-up Fewer configs (a line missing, twice, another value)
+    for test in ["bench/skb/stats_test.py", "bench/skb/collect_test.py", "bench/skb/arms_test.py"] {
         let o = Command::new(py).arg("-I").arg(repo(test)).env_clear().env("PATH", SYSTEM_PATH).stdin(Stdio::null()).output().unwrap();
         assert!(o.status.success() && text(&o.stderr).contains("\nOK\n"), "{test}: {}", text(&o.stderr));
     }
