@@ -2370,13 +2370,12 @@ test("a request's shape: where it goes, the model, its messages and tools, its h
 // The start: Claude Code's tool descriptions sent compact (on unless compact_tools = off)
 import { COMPACT_TOOLS_DEFAULT, compactDescription, compactToolsSwitchOn, passCompact, withCompactTools } from '../hooks/fewer.mjs'
 
-// (Claude Code 2.1.332's own Bash and Workflow descriptions as a chat gets them with Opus 5.5;
-// two of Bash's lines compact; two lines of ScheduleWakeup's; one of a user's setup)
+// (Claude Code 2.1.332's own Bash and Workflow descriptions as a chat gets them with Opus 5.5:
+// Bash goes whole, its lines on `cd` and on a background command's timeout word for word; two
+// lines of ScheduleWakeup's; one of a user's setup)
 const BASH_CD = "- `cd` carries to the next call only in the main session, if the command succeeds and ends inside the working directories. Outside them the shell returns to the start folder; otherwise it stays where it was. Prefer absolute paths — `cd` in a compound command can trigger a permission prompt. Shell state (env vars, functions) does not persist; the shell is initialized from the user's profile."
-const BASH_CD_COMPACT = '- `cd` carries to the next call only in the main session, if the command succeeds and ends inside the working directories. Prefer absolute paths — `cd` in a compound command can trigger a permission prompt. Shell state (env vars, functions) does not persist.'
 const BASH_AVOID = '- IMPORTANT: Avoid using this tool to run `cat`, `head`, `tail`, `sed`, `awk`, or `echo` commands, unless explicitly instructed or after you have verified that a dedicated tool cannot accomplish your task. Instead, use the appropriate dedicated tool as this will provide a much better experience for the user.'
 const BASH_BG = '- `run_in_background` runs the command detached: it keeps running across turns and re-invokes you when it exits. With it, `timeout` is how long the command may run in the background (default 600000, max 7200000); at that limit it is stopped and you are re-invoked. No `&` needed. Foreground `sleep` is blocked; use Monitor with an until-loop to wait on a condition.'
-const BASH_BG_COMPACT = '- `run_in_background` runs the command detached and re-invokes you when it exits; `timeout` is then how long it may run in the background (default 600000, max 7200000). No `&` needed. Foreground `sleep` is blocked; use Monitor with an until-loop to wait on a condition.'
 const BASH_HEAD = ['Executes a bash command and returns its output.', '', BASH_CD, BASH_AVOID, '- Command output is displayed to you, not reliably to the user.', '- `timeout` is in milliseconds: default 120000, max 600000 for a foreground command.', BASH_BG, '']
 const BASH_GIT = [
   '# Git',
@@ -2450,19 +2449,13 @@ test('the start: on with Fewer unless compact_tools = off (COMPACT_TOOLS_DEFAULT
 
 test("the start: a description Fewer knows whole goes compact, what asks for the yes, guards, limits and returns word for word; any other, whole; a tool the table does not know is untouched", async () => {
   expect([BASH_CD.length, BASH_TEXT.length, WORKFLOW_TEXT.length, WAKE_CLAMP.length, WAKE_THINK.length]).toEqual([393, 2151, 3496, 70, 216])
-  const compact = compactDescription('Bash', BASH_TEXT)
-  expect(compact).toBe([...BASH_HEAD.slice(0, 2), BASH_CD_COMPACT, ...BASH_HEAD.slice(3, 6), BASH_BG_COMPACT, '', ...BASH_GIT].join('\n'))
-  expect(BASH_TEXT.length - compact.length).toBe(231)
-  for (const kept of ['`cd` in a compound command can trigger a permission prompt', BASH_AVOID, '- Command output is displayed to you, not reliably to the user.', 'default 120000, max 600000', '(default 600000, max 7200000)', 'Foreground `sleep` is blocked', `\n\n${BASH_GIT.join('\n')}`]) expect(compact).toContain(kept)
-  // (the same each time; and what is compact already has nothing left to change)
-  expect(compactDescription('Bash', BASH_TEXT)).toBe(compact)
-  expect(compactDescription('Bash', compact)).toBe(compact)
-  // (Bash's part from "# Git" on names the model and the user's own attribution: never compared,
-  // never changed)
+  // (Bash as Claude Code wrote it, whatever the model and the attribution after "# Git": where the
+  // shell runs after a `cd` that does not carry over, and that a background command is stopped at
+  // its timeout, word for word)
   const fable = BASH_TEXT.replace('Claude Opus 5.5', 'Claude Fable 5.2')
-  expect(compactDescription('Bash', fable)).toBe(compact.replace('Claude Opus 5.5', 'Claude Fable 5.2'))
   const attributed = [...BASH_HEAD, '# Git', '- End git commit messages and PR bodies with the attribution lines given in the conversation\'s system-reminder, when one is present.'].join('\n')
-  expect(compactDescription('Bash', attributed)).toBe(compact.split('\n# Git\n')[0] + '\n# Git\n' + attributed.split('\n# Git\n')[1])
+  for (const bash of [BASH_TEXT, fable, attributed]) expect(compactDescription('Bash', bash)).toBe(bash)
+  for (const kept of ['Outside them the shell returns to the start folder; otherwise it stays where it was.', "the shell is initialized from the user's profile", 'it keeps running across turns', 'at that limit it is stopped and you are re-invoked']) expect(compactDescription('Bash', BASH_TEXT)).toContain(kept)
   // (Workflow: the example script and the line before it go, and the hint at /workflows; the
   // opt-in, the permission dialog, the skill to load and the size guideline word for word)
   const flow = compactDescription('Workflow', WORKFLOW_TEXT)
@@ -2514,8 +2507,8 @@ test("the start: a request's tools keep their names, schemas and order, the same
   const e = request(first)
   const sent = withCompactTools(e)
   const got = JSON.parse(sent.init.body)
-  expect(got.tools[0]).toEqual({ name: 'Bash', description: compactDescription('Bash', BASH_TEXT), input_schema: schema })
-  expect(got.tools[0].description.length < BASH_TEXT.length).toBe(true)
+  // (Bash whole, as an MCP server's and a plugin's tools of its name are)
+  expect(got.tools[0]).toEqual({ name: 'Bash', description: BASH_TEXT, input_schema: schema })
   expect(Object.keys(got.tools[0])).toEqual(['name', 'description', 'input_schema'])
   expect(got.tools.slice(1, 4)).toEqual(tools.slice(1, 4))
   expect(got.tools[4]).toEqual({ ...tools[4], description: compactDescription('Workflow', WORKFLOW_TEXT) })
@@ -2575,10 +2568,10 @@ test('the start: refused (400) with its start compact, the request as Claude Cod
 })
 
 test("the start: only a description's own text is written anew, so nothing a chat holds decides how its tools are sent: a long fraction, a number JavaScript cannot hold, the body's own spacing and escapes", async () => {
-  const tools = [{ name: 'Bash', description: BASH_TEXT, input_schema: { type: 'object', properties: { timeout: { type: 'number', maximum: 9007199254740991 } } } }]
+  const tools = [{ name: 'Workflow', description: WORKFLOW_TEXT, input_schema: { type: 'object', properties: { timeout: { type: 'number', maximum: 9007199254740991 } } } }]
   const sent = (body: string) => withCompactTools({ url: 'https://api.anthropic.com/v1/messages', init: { method: 'POST', body } } as any).init.body as string
-  const was = JSON.stringify(BASH_TEXT)
-  const now = JSON.stringify(compactDescription('Bash', BASH_TEXT))
+  const was = JSON.stringify(WORKFLOW_TEXT)
+  const now = JSON.stringify(compactDescription('Workflow', WORKFLOW_TEXT))
   expect(now.length < was.length).toBe(true)
   const first = JSON.stringify({ model: 'claude-opus-5-5', messages: [{ role: 'user', content: 'go' }], tools })
   expect(sent(first)).toBe(first.replace(was, now))
@@ -2597,9 +2590,9 @@ test("the start: only a description's own text is written anew, so nothing a cha
   // the last; a description inside the schema; a quote, a backslash before a closing quote and
   // brackets inside a text)
   const escaped = was.replace('—', '\\u2014')
-  const own = `{ "messages" : [ { "role" : "user", "content" : "a \\"tools\\": [ } text \\\\" } ] ,\n "tools" : [ ],\n "tools" : [ { "name" : "Bash" , "input_schema" : { "description" : ${was} } , "description" : "old", "description" : ${escaped} } ] }`
+  const own = `{ "messages" : [ { "role" : "user", "content" : "a \\"tools\\": [ } text \\\\" } ] ,\n "tools" : [ ],\n "tools" : [ { "name" : "Workflow" , "input_schema" : { "description" : ${was} } , "description" : "old", "description" : ${escaped} } ] }`
   expect(escaped).not.toBe(was)
-  expect(JSON.parse(own).tools[0].description).toBe(BASH_TEXT)
+  expect(JSON.parse(own).tools[0].description).toBe(WORKFLOW_TEXT)
   expect(JSON.parse(own).messages[0].content).toBe('a "tools": [ } text \\')
   expect(sent(own)).toBe(own.replace(`"description" : ${escaped}`, `"description" : ${now}`))
 })

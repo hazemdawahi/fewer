@@ -153,6 +153,10 @@ def usage_of(req):
 # are sent the helper's third request holds that number. With message threads on, a later request
 # holds the newest message alone: whose it is, only the header says)
 COMPACT_SENT = []
+# (the compact start's own runs: `refuse`, each request whose tool list is compact refused (400);
+# `off`, the run's config, where the main chat's first request turns Fewer off)
+COMPACT_MODE = dict()
+COMPACT_MARK = "Deferred tools appear by name in a message from the system; until fetched, one has no parameter schema"
 COMPACT_FILE = "compact-check.txt"
 COMPACT_NUMBER = 2.0000000000000004
 COMPACT_CALLS = dict(helper="toolu_01CompactCheckHelperCall001", read="toolu_01CompactCheckReadCall00001", search="toolu_01CompactCheckSearchCall001")
@@ -318,6 +322,11 @@ class Api(http.server.BaseHTTPRequestHandler):
             req = dict()
         REQS.append(req)
         COMPACT_SENT.append((self.headers.get("x-claude-code-agent-id"), req, len(body), compact_tools_text(body, req.get("tools"))))
+        if COMPACT_MODE.get("refuse") and COMPACT_MARK in body:
+            return self.answer(400, "application/json", json.dumps(dict(type="error", error=dict(type="invalid_request_error", message="tools.1.custom.description: refused by the made-up API"))).encode())
+        if COMPACT_MODE.get("off") and not self.headers.get("x-claude-code-agent-id"):
+            with open(COMPACT_MODE.pop("off"), "a") as f:
+                f.write("savers.off = 2026-12-09T00:00:00\n")
         model = req.get("model", "m")
         # (an agent's own compaction point: its chats answered by window_reply alone, each reply
         # with an id of its own, as the API gives them: Claude Code takes replies with one id for
@@ -1175,14 +1184,25 @@ reset()
 # chat asks twice (for a helper, then with its report) and the helper three times (a Read, a
 # ToolSearch for a number of results with 16 digits after its point, the end). Each request's
 # tool list is compared as its body wrote it, character for character. The made-up API refuses
-# nothing: that no request was refused is read from what Claude Code sent, the same requests in
-# the same threads as without the plugin, none of them twice.
+# nothing in these: that no request was refused is read from what Claude Code sent, the same
+# requests in the same threads as without the plugin, none of them twice. Two runs more: one
+# where it refuses (400) each request sent compact, one where the main chat's first request
+# turns Fewer off in the run's config.
 COMPACT_PROMPT = "PLUGIN-CHECK-COMPACT COMPACT-SPAWN: ask a helper to read the file"
 COMPACT_ON = "savers.on = 2026-11-30T21:00:00\n"
 # (the tools whose descriptions the plugin leaves whole; and, in the ones it sends compact, what
 # stays word for word: what asks for the user's yes and what guards the user's work)
-COMPACT_WHOLE = ("DeferredToolPlaceholder", "Edit", "ListAgents", "Read", "Write")
+COMPACT_WHOLE = ("Bash", "DeferredToolPlaceholder", "Edit", "ListAgents", "Read", "ReportFindings", "Write")
 COMPACT_KEPT = (("Agent", "Never fabricate or predict a pending agent's results"), ("Bash", "can trigger a permission prompt"), ("Bash", "Foreground `sleep` is blocked"),
+                ("Agent", "don't delegate a check you could run inline"), ("Agent", "You can't watch it work, only wait or cancel"), ("Agent", "both handoffs drop detail"),
+                ("Agent", "Weigh those tokens against the accuracy they buy"), ("Agent", "otherwise background it so the user can interject"),
+                ("Bash", "Outside them the shell returns to the start folder; otherwise it stays where it was."), ("Bash", "the shell is initialized from the user's profile"),
+                ("Bash", "it keeps running across turns"), ("Bash", "at that limit it is stopped and you are re-invoked"),
+                ("ReportFindings", "otherwise follow whatever output format those instructions specify"),
+                ("ScheduleWakeup", "Goes to telemetry"), ("ScheduleWakeup", "the loop ends immediately and no further wakeups fire"),
+                ("ScheduleWakeup", "ticks are collapsed in the user's terminal view"), ("ScheduleWakeup", "the user can always interrupt if they need you sooner"),
+                ("ScheduleWakeup", "Don't think in round-number minutes"), ("ScheduleWakeup", "sleep ~270s twice instead"),
+                ("ToolSearch", "Result format: each matched tool appears as one <function>"),
                 ("Bash", "Commit or push only when the user asks. If on the default branch, branch first."),
                 ("Workflow", "ONLY call this tool when the user has explicitly opted into multi-agent orchestration."), ("Workflow", "do NOT call this tool."),
                 ("Workflow", "(shown in the permission dialog)"), ("Workflow", "load the `workflow-authoring` skill"), ("Workflow", "this tool returns immediately with a task ID"),
@@ -1297,6 +1317,20 @@ ok(all(compact_ran["threads"][who] and [x[3] for x in compact_ran["threads"][who
    "compact tool descriptions, message threads on: every request holds the compact tool list it holds with threads off, character for character: %r" % [[x[3] and len(x[3]) for x in compact_ran["threads"][who]] for who in ("main", "helper")])
 refusals = [n for n in compact_ran["threads"]["notes"] if "refused: true" in n or "the API refused" in n]
 ok(compact_differs("threads", "threads-plain") == [] and not refusals, "compact tool descriptions, message threads on: each request starts or continues its thread as without the plugin, with as many messages and every field but its tools the same; none is sent twice and the plugin notes no refusal: %r %r" % (compact_differs("threads", "threads-plain"), refusals))
+# refused: the main chat's first request goes compact, is refused (400) and goes again as Claude
+# Code made it; every later request of the run, the main chat's and the helper's, as it came, and
+# the plugin notes the refusal. Fewer turned off once the main chat's first request (compact) came:
+# every later request as Claude Code made it, and the plugin notes it
+own = dict((who, compact_first("plain", who)[3]) for who in ("main", "helper"))
+for name, mode, main, said in (("refusal", dict(refuse=True), [compact_first("on", "main")[3], own["main"], own["main"]], "the API refused the compact tool descriptions (400)"),
+                               ("turned-off", dict(off=os.path.join(WORK, "compact-store-turned-off", "config")), [compact_first("on", "main")[3], own["main"]], "turned off in Fewer's config")):
+    COMPACT_MODE.clear()
+    COMPACT_MODE.update(mode)
+    r = compact_ran[name] = compact_run(name, PLUG, COMPACT_ON)
+    COMPACT_MODE.clear()
+    texts = dict((who, [x[3] for x in r[who]]) for who in ("main", "helper"))
+    ok(r["code"] == 0 and r["out"].strip() == "ok" and not r["bad"] and None not in own.values() and main[0] != own["main"] and texts == dict(main=main, helper=[own["helper"]] * 3) and len([n for n in r["notes"] if said in n]) == 1,
+       "compact tool descriptions, %s: the main chat's first request compact, every later one's tool list, the main chat's and the helper's, as without the plugin, and the plugin says so once: %d %r %r, %r, %r" % (name, r["code"], r["out"][-200:], r["bad"][:3], [[t and len(t) for t in texts[who]] for who in ("main", "helper")], [n for n in r["notes"] if "the start" in n][:4]))
 # (what each request of this part was, for reading after a failure: a line each)
 with open(os.path.join(WORK, "compact-requests.jsonl"), "w") as f:
     for name in compact_ran:

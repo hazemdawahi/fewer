@@ -1021,8 +1021,10 @@ export const COMPACT_TOOLS_DEFAULT = 'on'
 // one, the main chat's and a helper's alike: a description that changed between two requests of
 // one chat would lose its prompt cache (and, with message threads on, its thread: Claude Code
 // compares the tools before it continues one). So the new text depends on a tool's name and
-// description alone, and the switch is read once, by the first request, for as long as the
-// plugin runs: never again on the 30-second timer. Only a description's own text is written
+// description alone, and the switch is read by the first request for as long as the plugin
+// runs; each later request only looks whether it was turned off since (Fewer off, `compact_tools
+// = off`: from then on every request as Claude Code wrote it, one prompt-cache write a chat, until
+// Claude Code starts again; turned on again, from the next session). Only a description's own text is written
 // anew, in its place in the request's text: every other character goes on as it came, so
 // nothing a chat holds decides how its tools are sent (while the whole request was written
 // anew, a helper's third request, which held a number with 16 digits after its point, went as
@@ -1038,39 +1040,34 @@ export const COMPACT_TOOLS_DEFAULT = 'on'
 const COMPACT_LINES = {
   Agent: {
     '293:kbxf9q6ifn': '`subagent_type` selects the agent: `"fork"` forks yourself (your full conversation context, always your model: a `model` override is ignored); any other type, or none, starts a fresh agent (general-purpose by default).',
-    '603:247fbeg4ccn': "A fresh agent costs more than it looks: it knows only what you put in the prompt, and you see only the summary it sends back. Its mistakes come back as confident as its findings, an agent handed your hypothesis tends to return it confirmed, and several at once spend tokens the user didn't ask for. The user pays for agents you did not need, and pays again for work you redo because you skipped one.",
     '263:d5h107tj4r': "Reach for this for independent work to run in parallel, a side quest that shouldn't block your main thread, or an answer that means reading across several files: you keep the conclusion, not the file dumps.",
-    '370:1jt4atx5qa0': "Do the work yourself when it is a handful of tool calls or a lookup whose target you already know. Delegate review only for a read that isn't anchored on yours: give it the code, not your conclusion. Once you've delegated something, don't also run it yourself; wait for the result. When in doubt, don't spawn.",
     '404:1bzi3mf0m9o': 'Brief it like the peer it is: the goal, what you have already ruled out, the files and docs worth reading, a scope explicit and narrow. That brief is the only context it will have: if you cannot write a clear one, you do not understand the task well enough to hand it off.',
     '200:uwd1r450bo': "- SendMessage with the agent's ID or name continues a spawned agent with its context intact; a new Agent call starts fresh (a `fork` inherits your context).",
-    '447:1kodl90gpev': "- Subagents run in the background by default; you'll be notified when one completes. Pass `run_in_background: false` only when your very next action depends on the result and nothing else could usefully happen while it runs. Never fabricate or predict a pending agent's results — the notification is never something you write yourself; if the user asks before it arrives, say it's still running.",
+    // (its lines on what a fresh agent costs, on when not to delegate and on running in the
+    // background so the user can interject go word for word: they are why Claude spawns fewer)
   },
-  Bash: {
-    '393:10s6givx1jc': '- `cd` carries to the next call only in the main session, if the command succeeds and ends inside the working directories. Prefer absolute paths — `cd` in a compound command can trigger a permission prompt. Shell state (env vars, functions) does not persist.',
-    '365:1rifeboyxsx': '- `run_in_background` runs the command detached and re-invokes you when it exits; `timeout` is then how long it may run in the background (default 600000, max 7200000). No `&` needed. Foreground `sleep` is blocked; use Monitor with an until-loop to wait on a condition.',
-  },
-  ReportFindings: {
-    '574:1c03gz6ef7z': 'Report code-review findings as a typed list so the host UI can render them. Use this only when the active code-review instructions tell you to report findings with this tool. Call it once with the verified findings ranked most-severe first (empty array if nothing survived verification) and do not also print the findings as text. When re-reporting after applying fixes (only if the apply instructions ask for it), set `outcome` on each finding to what actually happened.',
-  },
+  // (Bash and ReportFindings go as they came: their lines that went shorter held where the next
+  // command runs after a `cd`, that a background command is stopped at its timeout, and which
+  // format to follow when the review's instructions do not ask for this tool)
   ScheduleWakeup: {
     '437:721vjwh02o': 'Do NOT schedule a short-interval wakeup to poll for background work you started — when harness-tracked work finishes, you are re-invoked automatically. Schedule a long fallback (1200s+) in case the work hangs; for external work the harness cannot track (a CI run, a deploy, a remote queue), pick a delay matched to how fast that state changes.',
-    '589:us0xc5htoy': 'Pass the same /loop prompt back via `prompt` each turn; for an autonomous /loop (no user prompt), pass the literal sentinel `<<autonomous-loop-dynamic>>` instead (never `<<autonomous-loop>>`: that one is for CronCreate). To end the loop, call this tool with `stop: true` and no other field.',
-    '461:18o8k4mdl8c': 'Set `noop: true` if you checked and nothing changed, `noop: false` if something happened worth keeping (a file edited, a message posted, a finding); omit it when stopping.',
+    '589:us0xc5htoy': 'Pass the same /loop prompt back via `prompt` each turn; for an autonomous /loop (no user prompt), pass the literal sentinel `<<autonomous-loop-dynamic>>` instead (never `<<autonomous-loop>>`: that one is for CronCreate). To end the loop, call this tool with `stop: true` and no other field: the loop ends immediately and no further wakeups fire.',
+    '461:18o8k4mdl8c': "Set `noop: true` if you checked and nothing changed, `noop: false` if something happened worth keeping (a file edited, a message posted, a finding); omit it when stopping. Consecutive `noop: true` ticks are collapsed in the user's terminal view and tracked as a streak.",
     '228:yahdhnqycp': 'The prompt cache lasts 5 minutes here: sleeping past 300 seconds, the next wake-up reads your full conversation context uncached (slower and more expensive).',
     '166:153ralktgd6': "- **60s–270s**: the cache stays warm. Right for polling external state the harness can't notify you about.",
     '254:55a3lv01ut': "- **300s–3600s**: pay the cache miss. Right when there's no point checking sooner, or as the long fallback when something else is the wake signal.",
-    '289:er1fshga0y': "**Don't pick 300s**: you pay the cache miss without amortizing it. Drop to 270s (stay in cache) or commit to 1200s+.",
-    '216:1ngq1faqabt': 'For idle ticks with no specific signal to watch, default to **1200s–1800s**.',
-    '216:1pewo9yzerh': '',
+    '289:er1fshga0y': "**Don't pick 300s**: you pay the cache miss without amortizing it. Drop to 270s (stay in cache) or commit to 1200s+. Don't think in round-number minutes — think in cache windows.",
+    '216:1ngq1faqabt': 'For idle ticks with no specific signal to watch, default to **1200s–1800s**; the user can always interrupt if they need you sooner.',
+    // (the line on what you are waiting for, a CI run of ~8 minutes polled at 270s, goes word for word)
     '70:dpoaopudwb': 'The runtime clamps to [60, 3600].',
-    '251:plqvi08wtx': 'One short, specific sentence on what you chose and why, shown back to the user: "watching CI run" beats "waiting."',
+    '251:plqvi08wtx': 'One short, specific sentence on what you chose and why. Goes to telemetry and is shown back to the user: "watching CI run" beats "waiting."',
   },
   Skill: {
     '759:21wavpfj0dq': "A skill is a packaged set of instructions the user or project has set up for a particular kind of task. Available skills appear in a listing from the system. When the task at hand is one a listed skill covers, call this tool first — its instructions load into the turn for you to follow in place of your default approach; some skills instead run in a subagent and return the finished result. A skill that runs in the background returns only the agent's name — its result arrives later as a task notification, so don't wait on it or invoke it again in the meantime. Users may also ask for one by name (`/<name>`, or \"slash command\"); that's a request to invoke it.",
   },
   ToolSearch: {
     '435:1aavm8hf7d9': "Deferred tools appear by name in a message from the system; until fetched, one has no parameter schema and cannot be invoked. This tool matches a query against the deferred tool list and returns the matched tools' complete JSONSchema definitions inside a <functions> block. Once a tool's schema appears in that result, it is callable exactly like any tool defined at the top of the prompt.",
-    '225:553filq1gz': '',
+    // (its "Result format" line, what the tool returns, goes word for word)
   },
   Workflow: {
     '263:1kg0vx1mwwb': 'Execute a workflow script that orchestrates multiple subagents deterministically. Workflows run in the background — this tool returns immediately with a task ID, and a <task-notification> arrives when the workflow completes.',
@@ -1098,20 +1095,15 @@ const COMPACT_LINES = {
 }
 
 // COMPACT_FRAMES: each description of a tool above that Fewer knows whole (Claude Code 2.1.332,
-// as each kind of chat gets it), by length and hash: only one of these is sent compact. Bash's
-// is its part before its "# Git" line (COMPACT_TAIL): from there on it names the model and the
-// user's own attribution settings, and goes as it came, never compared, never changed
+// as each kind of chat gets it), by length and hash: only one of these is sent compact
 const COMPACT_FRAMES = {
   // (a helper's SendMessage line, or the one of a chat that cannot continue one)
   Agent: ['3175:62uf2ux4ds', '3225:1dm0ol7cwrr'],
-  Bash: ['1268:18ctwz42dea'],
-  ReportFindings: ['574:1c03gz6ef7z'],
   ScheduleWakeup: ['3396:g5t3ty7rql'],
   Skill: ['1417:1ql8cfz26fu'],
   ToolSearch: ['952:o6auscc0rj'],
   Workflow: ['3496:pwnmhiveu6'],
 }
-const COMPACT_TAIL = { Bash: '# Git' }
 
 // A text's length and hash, as the tables above name a line or a description
 function lineKey(s) {
@@ -1132,27 +1124,21 @@ function lineHash(s) {
   return 4294967296 * (2097151 & h2) + (h1 >>> 0)
 }
 
-// A tool's description, compact: when it is exactly one Fewer knows whole (COMPACT_FRAMES; Bash's
-// part before its tail), each line the table knows for that tool replaced or taken out, every
-// other line as it came (then no more than one empty line in a row, none at its ends), and the
-// tail after it as it came. A tool the table does not name, or any other description: the
-// description itself, untouched
+// A tool's description, compact: when it is exactly one Fewer knows whole (COMPACT_FRAMES), each
+// line the table knows for that tool replaced or taken out, every other line as it came (then no
+// more than one empty line in a row, none at its ends). A tool the table does not name, or any
+// other description: the description itself, untouched
 export function compactDescription(name, description) {
   if (typeof name !== 'string' || typeof description !== 'string' || !Object.hasOwn(COMPACT_LINES, name)) return description
+  if (!(COMPACT_FRAMES[name] ?? []).includes(lineKey(description))) return description
   const known = COMPACT_LINES[name]
-  const all = description.split('\n')
-  const cut = Object.hasOwn(COMPACT_TAIL, name) ? all.indexOf(COMPACT_TAIL[name]) : -1
-  if (cut < 0 && Object.hasOwn(COMPACT_TAIL, name)) return description
-  const head = cut < 0 ? all : all.slice(0, cut)
-  if (!(COMPACT_FRAMES[name] ?? []).includes(lineKey(head.join('\n')))) return description
   const lines = []
-  for (const l of head) {
+  for (const l of description.split('\n')) {
     const key = lineKey(l)
     if (!Object.hasOwn(known, key)) lines.push(l)
     else if (known[key]) lines.push(known[key])
   }
-  const short = lines.join('\n').replace(/\n{3,}/g, '\n\n').trim()
-  return cut < 0 ? short : `${short}\n\n${all.slice(cut).join('\n')}`
+  return lines.join('\n').replace(/\n{3,}/g, '\n\n').trim()
 }
 
 // JSON text read in place, no value built. The index after the text in double quotes that
@@ -1280,6 +1266,21 @@ export function compactToolsSwitchOn(cfg) {
 let compactToolsOn = null
 let compactRefused = false
 const compactNoted = new Set()
+// (turned off in Fewer's config since the first request: Fewer off or `compact_tools = off`)
+let compactOff = false
+
+// Whether the start is still on by Fewer's config, looked at with each request while it is on:
+// Fewer off, `compact_tools = off` or no config any more, off; a read that fails, on, as it was
+async function compactStillOn($) {
+  try {
+    const dir = await store($)
+    const file = dir ? join(dir, 'config') : ''
+    if (!file || !(await $.fs.exists(file))) return false
+    return compactToolsSwitchOn(await $.fs.read(file))
+  } catch {
+    return true
+  }
+}
 
 async function compactToolsRead($) {
   try {
@@ -1300,7 +1301,16 @@ async function compactStart($, e, next) {
   if (next.origin?.plugin !== 'engine') return e
   try {
     compactToolsOn ??= compactToolsRead($)
-    if (compactRefused || !(await compactToolsOn)) return e
+    if (compactRefused || compactOff || !(await compactToolsOn)) return e
+    // (turned off since: this request and every later one as Claude Code wrote it, until Claude
+    // Code starts again; turned on again, from the next session)
+    if (!(await compactStillOn($))) {
+      if (!compactOff) {
+        compactOff = true
+        await logNote($, "the start: turned off in Fewer's config, Claude Code's own tool descriptions from this request on")
+      }
+      return e
+    }
     const sent = withCompactTools(e)
     const agent = Object.keys(e.init?.headers ?? {}).some((h) => h.toLowerCase() === 'x-claude-code-agent-id')
     const who = agent ? 'a helper' : 'the main chat'
