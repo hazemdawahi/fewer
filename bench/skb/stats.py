@@ -10,7 +10,13 @@ correction); the score: better, worse and tied, with a two-sided exact sign test
 on a second line (one runaway trial can flip a total). Its first line says whether the trials had
 the tasks' skills (a record without `skills`, from before they were given, had none); records that
 mix trials with and without them are refused. A line a side counts the calls of the Skill tool and
-of `fewer skill`. The report is Markdown, on the standard output. Python 3.9 and the standard
+of `fewer skill`. The requests (one model call each: what the bill follows) above the turns; under
+the table, the trials whose session ended more than once (their turns added up). Under the totals,
+which login the run used and the same medians and totals as a paid key pays (every cache write at
+the five-minute price, from each trial's tokens by kind at its model's list prices: PRICES). A line
+a side for the starts (how many trials' first request read nothing from the cache, or less than the
+side's most) and one for the warm-up (run=warmup: one request a side before the trials, in no pair,
+its dollars apart). The report is Markdown, on the standard output. Python 3.9 and the standard
 library only."""
 
 import csv
@@ -27,11 +33,19 @@ MEASURES = (
     ("input", "New input tokens"),
     ("cache_write", "Cache-write tokens"),
     ("cache_read", "Re-read (cache) tokens"),
+    ("requests", "Requests"),
     ("turns", "Turns"),
     ("seconds", "Agent time (s)"),
 )
 SIDES = ("plain", "fewer")
 SIDE_NAMES = dict(plain="plain", fewer="Fewer")
+# a warm-up's record (run.sh SIDE TASK warmup): in no pair, its dollars apart
+WARMUP = "warmup"
+# list prices, dollars a million tokens, as Claude Code's own totals bill them (they give every
+# trial's total of the two runs of 2026-12-10 from its tokens): input, a cache write with the
+# one-hour life (a plan's login gives it to the main chat), one with the five-minute life (a paid
+# key: every write), a cache read, output
+PRICES = {"claude-sonnet-5": dict(input=2.0, write_1h=4.0, write_5m=2.5, read=0.2, output=10.0)}
 
 
 def value(rec, key):
@@ -114,7 +128,7 @@ def pairs(recs):
     run, the reason), each in the order of task and run."""
     by = dict()
     for r in recs:
-        if r.get("side") in SIDES:
+        if r.get("side") in SIDES and r.get("run") != WARMUP:
             by.setdefault((r.get("task"), int(r.get("run") or 1)), dict()).setdefault(r["side"], []).append(r)
     kept, dropped = [], []
     for key in sorted(by):
@@ -190,7 +204,90 @@ def skill_lines(kept):
     return lines
 
 
+def priced(rec, write):
+    """The trial's dollars from its tokens by kind at its model's list prices, every cache write at
+    the price WRITE (write_5m: as a paid key pays; write_1h); None without the prices or tokens."""
+    price = PRICES.get(rec.get("model"))
+    got = [value(rec, k) for k in ("input", "cache_write", "cache_read", "output")]
+    if not price or None in got:
+        return None
+    return (got[0] * price["input"] + got[1] * price[write] + got[2] * price["read"] + got[3] * price["output"]) / 1e6
+
+
+def login_line(recs):
+    """Which login the run used (run.sh's `login`; else what the writes' life shows) and what a
+    paid key pays."""
+    logins = sorted(set(r.get("login") for r in recs if r.get("login")))
+    hours = [r.get("cache_write_1h") for r in recs]
+    known = [h for h in hours if isinstance(h, int)]
+    key = "a paid key (ANTHROPIC_API_KEY, as JetBrains ran) pays the five-minute price, 1.25 times the input price, for every write"
+    if logins == ["token"] or (not logins and sum(known) > 0):
+        said = "" if logins else ": its records do not name it, but %s of their cache-write tokens had the one-hour life, which only a plan's login gets" % "{:,}".format(sum(known))
+        return ("This run used a plan's login (CLAUDE_CODE_OAUTH_TOKEN)%s. With it Claude Code wrote the main chat's cache with the one-hour life, "
+                "at 2 times the input price, and the dollars above are that; %s: the line below." % (said, key))
+    if logins == ["key"] or (not logins and recs and len(known) == len(hours)):
+        return "This run used a paid key (ANTHROPIC_API_KEY, as JetBrains ran): every cache write had the five-minute price already, so the line below is the dollars above, re-priced from the tokens."
+    return "Which login this run used is not in its records: a plan's login pays the one-hour price (2 times the input price) for the main chat's cache writes; %s: the line below." % key
+
+
+def at_key_price(kept):
+    """The cost row's pairs (a dollar total on both sides) re-priced as a paid key pays: the
+    medians, the change per task, the Wilcoxon test and the totals, in one line."""
+    paid = [(a, b) for _, _, a, b in kept if value(a, "dollars") is not None and value(b, "dollars") is not None]
+    both = [(priced(a, "write_5m"), priced(b, "write_5m")) for a, b in paid]
+    unpriced = sorted(set(str(r.get("model")) for a, b in paid for r in (a, b) if priced(r, "write_5m") is None))
+    if not both or unpriced:
+        return "As a paid key pays: not re-priced (%s)." % ("no pairs with a dollar total" if not both else "no list prices or tokens here for " + " ".join(unpriced))
+    pcts = [c for c in (change(a, b) for a, b in both) if c is not None]
+    w = wilcoxon([b - a for a, b in both])
+    how = "%s, %d nonzero of %d" % (w["method"], w["n"], len(both)) if w["n"] else "all %d differences zero" % len(both)
+    tp, tf = sum(a for a, _ in both), sum(b for _, b in both)
+    model = paid[0][0].get("model")
+    p = PRICES[model]
+    return ("As a paid key pays (every cache write at the five-minute price; re-priced from each trial's tokens by kind at %s's list prices, a million tokens: "
+            "$%.2f input, $%.2f a cache write, $%.2f a re-read, $%.2f output), over the same %d pairs: cost per task, median plain $%.3f, Fewer $%.3f, "
+            "change per task, median %s (Wilcoxon p = %s, %s); totals plain $%.2f, Fewer $%.2f (%s)." % (
+                model, p["input"], p["write_5m"], p["read"], p["output"], len(both), statistics.median(a for a, _ in both), statistics.median(b for _, b in both),
+                "%+.1f%%" % statistics.median(pcts) if pcts else "-", p_text(w["p"]), how, tp, tf, "%+.1f%%" % change(tp, tf) if tp else "-"))
+
+
+def start_lines(kept):
+    """A line a side: the clean pairs' trials whose first request read nothing from the cache
+    (cold: its start written at the cache-write price) or less than the side's most (partly)."""
+    lines = []
+    for i, s in enumerate(SIDES):
+        got = [(k[0], k[1], k[2 + i]) for k in kept]
+        got = [(t, run, r) for t, run, r in got if isinstance(r.get("start_read"), int) and value(r, "start_cached") is not None]
+        if not got:
+            lines.append("Starts, %s: not counted in these records." % SIDE_NAMES[s])
+            continue
+        most = max(r["start_read"] for _, _, r in got)
+        named = lambda ts: " (%s)" % ", ".join("%s%s" % (t, "" if run == 1 else " run %d" % run) for t, run in ts) if ts else ""  # noqa: E731
+        cold = [(t, run) for t, run, r in got if r["start_read"] == 0]
+        partly = [(t, run) for t, run, r in got if 0 < r["start_read"] < most]
+        lines.append("Starts, %s: the first request's share read from the cache, median %.3f; started cold (read nothing: its start written at the cache-write price) %d of %d%s; partly (read less than the side's most, %s tokens) %d%s." % (
+            SIDE_NAMES[s], statistics.median(value(r, "start_cached") for _, _, r in got), len(cold), len(got), named(cold), "{:,}".format(most), len(partly), named(partly)))
+    return lines
+
+
+def warmup_line(warm):
+    """The warm-up's dollars a side, apart: in no pair."""
+    if not warm:
+        return "Warm-up: none in these records (a side's first trial may have started cold: the starts above say)."
+    parts = []
+    for s in SIDES:
+        rs = [r for r in warm if r.get("side") == s]
+        d = [value(r, "dollars") for r in rs]
+        n = [value(r, "requests") for r in rs]
+        parts.append("%s %s (%s)" % (SIDE_NAMES[s], "$%.3f" % sum(x for x in d if x is not None) if any(x is not None for x in d) else "no dollar total",
+                                     "%d requests" % sum(x for x in n if x is not None) if any(x is not None for x in n) else "not run" if not rs else "requests not counted"))
+    return ("Warm-up, in no pair (one request a side before the trials, in the first trial's task: it warms Fewer's start for every task, plain's only for the tasks "
+            "in that task's working folder, so the starts above may still name plain trials partly cold): %s." % ", ".join(parts))
+
+
 def report(recs):
+    warm = [r for r in recs if r.get("run") == WARMUP]
+    recs = [r for r in recs if r.get("run") != WARMUP]
     if any(r.get("side") == "oracle" for r in recs) and not any(r.get("side") in SIDES for r in recs):
         return "\n".join(["# SkillsBench, the JetBrains-style test: the oracle step"] + oracle(recs)) + "\n"
     skills = skills_of(recs)
@@ -219,6 +316,11 @@ def report(recs):
         lines.append("| %s | %d | %s | %s | %s | %s (%s) | %s |" % (
             name, len(both), number(statistics.median(a for a, _ in both), key), number(statistics.median(b for _, b in both), key),
             "%+.1f%%" % statistics.median(pcts) if pcts else "-", p_text(w["p"]), how, reading))
+    again = sorted((str(r.get("task")), SIDE_NAMES[r["side"]], r.get("run") or 1, r["results"]) for r in recs
+                   if r.get("side") in SIDES and isinstance(r.get("results"), int) and r["results"] > 1)
+    if again:
+        lines += ["", "Sessions that ended more than once (Claude Code took the session up again, as when a command it had sent to the background ended): "
+                  "Turns adds up the turns of every end, Requests counts each model call once: %s." % "; ".join("%s (%s, run %s: %d ends)" % a for a in again)]
     lines += ["", "How to read it: Pairs, the clean pairs with the measure on both sides. A p below 0.05: a difference shows; else "
               "no difference shows means this test cannot tell, not that the two sides are the same. The change that would likely "
               "show (80% of the time at p < 0.05) is a rough guide: 2.8 times the standard deviation of the changes per task, over "
@@ -238,6 +340,7 @@ def report(recs):
     paid = [(a, b) for a, b in paid if a is not None and b is not None]
     tp, tf = sum(a for a, _ in paid), sum(b for _, b in paid)
     lines += ["", "Totals over the %d clean pairs with a dollar total on both sides (a second line only: one runaway trial can flip a total): plain $%.2f, Fewer $%.2f (%s)." % (len(paid), tp, tf, "%+.1f%%" % change(tp, tf) if tp else "-")]
+    lines += ["", login_line(recs), "", at_key_price(kept)]
     # a side that ended early in a way Harbor still scores (collect.py's `ended`) counts as it
     # scored: named here, and where Claude Code gave no dollar total, out of the cost row only
     early = ["- %s (run %d): %s: %s%s" % (task, run, s, r["ended"], "" if value(r, "dollars") is not None else "; no dollar total from Claude Code, so out of the cost row and the totals only")
@@ -246,6 +349,7 @@ def report(recs):
         lines += ["", "Kept, though a side ended early (Harbor still runs the task's tests and holds the score valid: it counts against that side):"] + early
     bill = [value(r, "dollars") for r in recs if r.get("side") in SIDES]
     lines += ["", "The bill, every trial of these records with a dollar total (the left-out ones too): $%.2f over %d trials." % (sum(b for b in bill if b is not None), len(bill))]
+    lines += [""] + start_lines(kept) + ["", warmup_line(warm)]
     lines += ["", "Left out (a pair that did not run clean on either side is left out of both):" if dropped else "Left out: none."]
     lines += ["- %s (run %d): %s" % d for d in dropped]
     return "\n".join(lines) + "\n"
