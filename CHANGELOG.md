@@ -446,11 +446,12 @@
   limit, in place of their first lines (`ahead_fit_whole = off`); the benchmark's own 81 messages
   get byte for byte what they got.
 - The read-ahead on data jobs, also from those records. A path written with braces, such as
-  paper{1-3}.pdf, is read as the files it names (`ahead_braces = off`). Every file, command or
-  test run a message names that the read-ahead leaves out, for room, time or a Read rule, now
-  gets a line with its command, its size and why, so its promise holds that nothing is left out
-  unless a line says so; a named folder whose files are not all read (past 300, three levels
-  down, or not held by git) gets one too (`ahead_folder_lines = off`). `fewer table` says in one
+  paper{1-3}.pdf, is read as the files it names (`ahead_braces = off`). Every file, table or
+  commit a message names that the read-ahead leaves out, for room, time or a Read rule, now
+  gets a line with its command, its size and why, and so does a named command its time did not
+  reach (a command that finds no room gets none, as before); a named folder whose files are
+  not all read (past 300, three levels down, or not held by git) gets one too
+  (`ahead_folder_lines = off`). `fewer table` says in one
   line that a workbook, a PDF or a picture holds no table it can read, and how to read it,
   where it printed the file's raw bytes. New, on (`machine_line = off`): a job on spreadsheets,
   Office files, PDFs, pictures or captures gets one or two lines on what the machine has: which
@@ -458,7 +459,9 @@
   which of 10 programs are on PATH, and whether `pip install` needs --break-system-packages
   there. Fewer runs nothing for it: it looks in folders, each under your Read rules (outside the
   project only where a rule or the session's mode lets it read), and where it is not sure it
-  writes no line. Off unless set (`ahead_small_first = on`): small named tables whole before a
+  writes no line. A CSV or TSV alone brings those lines only when the message surely orders a
+  change, never a question about the table (`machine_line = tables` gives them to every
+  message that names one). Off unless set (`ahead_small_first = on`): small named tables whole before a
   big file's table takes the room; it can push out code and a test run, so it is no default.
 - The benchmark (`bench/`). The report says tokens, dollars and time in every row, each beside
   Claude Code alone's, and first the Fewer it measured: each run's `setup.json` names its version,
@@ -475,7 +478,13 @@
   `python3 bench/pictures.py` writes the README's numbers and every benchmark picture from them
   (`--check` says what differs); a folder of `--sdk` runs, or one made with the project's
   CLAUDE.md loaded, is in none. The SCBench runner is one workflow, run by hand
-  (`gh workflow run scbench`). And setups that measure 1.3's switches beside the defaults:
+  (`gh workflow run scbench`). The benchmark's and SlopCodeBench's workflows give the login
+  only to the step that starts Claude Code and to the step that cuts it out of every result
+  before the upload; each run's record names its login (never the login itself), and rounds
+  of two logins are never drawn or counted together. The tests a run leaves behind are started
+  without the login. An API key's login is switched off there for now: Claude Code gives an
+  API key to every command, hook and MCP server it starts (a plan's token to none), and
+  bench/README.md says what was measured. And setups that measure 1.3's switches beside the defaults:
   `fewer-handoff100`, `fewer-nosplit`, `fewer-nothreads`, `fewer-deep`, `fewer-remember`,
   `fewer-report`, `fewer-learn`, `fewer-pick`, `fewer-compact`, `fewer-helpers-haiku`,
   `fewer-window`, `fewer-busy`, `fewer-busy-fresh`. The race (`bench/race/race.py`) replays two
@@ -504,7 +513,10 @@
   only in one working folder. A switch that is off unless set can be measured as an arm
   (`-f arms=defer`): one more side, Fewer with the arm's lines in its config, checked before
   Claude Code starts and compared with plain and with Fewer; an arm is refused when the plugin
-  under test does not read its key, or when `fewer install` reads it first.
+  under test does not read its key, or when `fewer install` reads it first. With a paid key
+  Fewer's own commands can start a Claude Code of their own (`fewer look`, `fewer web`, a
+  helper or a workflow command): what they spend is counted in the Fewer trial's dollars,
+  tokens and requests, and the report says how many such runs there were.
 - New, off unless set and being measured (`defer_tools = on`, with Fewer's plugin): Claude
   Code's Agent tool goes by name only, behind Claude Code's own ToolSearch, as its other rarely
   used tools do, through Claude Code's own hook for it: Claude loads it when a job needs it, and
@@ -512,7 +524,11 @@
   from the next chat once a chat calls it, and in a chat whose first message asks for helpers.
   Workflow always goes whole. Each chat decides as it starts, and a resumed chat keeps how it
   began. Nothing is removed, and no request is rewritten for it; where Claude Code's tool search
-  is off, every tool goes whole.
+  is off, every tool goes whole. The list of agent types that Claude Code puts into a chat's
+  first message then rides at the end of the Agent tool's description, where Claude reads it
+  the moment it loads Agent: only in a new chat whose types are all Claude Code's own, in its
+  own words, or Fewer's (`defer_list = off` keeps the list in the first message). Measured so
+  far only where a program runs Claude Code, not in the terminal's own window.
 
 ## 1.2.20 (2026-12-04)
 

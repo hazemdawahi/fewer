@@ -22,8 +22,15 @@ those two sides only as before (its bill line then says it counts plain and Fewe
 by task and run, both trials clean: an arm's trial is clean only with its check's good verdict);
 then the sizes, a line a side, and the sure part (arithmetic on the recorded tokens). Records that
 mix trials of a run with arms (collect.py's `arms`) and trials without, or an arm's trial without
-its check, are refused. Without arms the report is what it was before arms, byte for byte. Python
-3.9 and the standard library only."""
+its check, are refused. Without arms the report is what it was before arms, byte for byte. Where a
+side's trials ran commands of Fewer's that start a Claude Code of their own (collect.py's
+`fewer_runs`: `fewer look`, `fewer web`, `fewer helper`, `fewer workflow`), a line under the
+totals says how many, in how many trials, their dollars, and that the dollars, tokens and requests
+above count them (and how the line "As a paid key pays" prices them), and names the trials whose
+chats hold more calls of such a command than their store has lines (`no_line`: a run that ended
+without a result writes none, and is in no number); with no such run or call in the records the
+report is what it was before them, byte for byte. Python 3.9 and the standard library
+only."""
 
 import csv
 import json
@@ -217,14 +224,102 @@ def skill_lines(kept):
     return lines
 
 
+def runs_of(rec):
+    """A trial's count of Fewer's own model runs (collect.py's `fewer_runs`: one for each line of
+    its store's helpers.jsonl), or None when it ran none."""
+    got = rec.get("fewer_runs")
+    return got if isinstance(got, dict) and value(got, "runs") else None
+
+
+def no_line_of(rec):
+    """By kind, a trial's Bash calls of `fewer look`, `fewer helper` and `fewer workflow` more than
+    the lines of that kind in its store's helpers.jsonl (collect.py's `fewer_runs`, `no_line`), or
+    None when it has none."""
+    got = rec.get("fewer_runs")
+    got = got.get("no_line") if isinstance(got, dict) else None
+    got = dict((k, n) for k, n in got.items() if k in ("look", "helper", "workflow") and isinstance(n, int) and not isinstance(n, bool) and n > 0) if isinstance(got, dict) else None
+    return got or None
+
+
 def priced(rec, write):
     """The trial's dollars from its tokens by kind at its model's list prices, every cache write at
-    the price WRITE (write_5m: as a paid key pays; write_1h); None without the prices or tokens."""
+    the price WRITE (write_5m: as a paid key pays; write_1h); None without the prices or tokens.
+    Fewer's own runs are in those tokens (collect.py's `fewer_runs`): a `look` run is one step on
+    the chat's model, priced with them; a run of another kind that left no chat file (its `other`:
+    a line of helpers.jsonl names no model and adds up every model its run used) keeps its own
+    dollars, its tokens taken out first."""
     price = PRICES.get(rec.get("model"))
     got = [value(rec, k) for k in ("input", "cache_write", "cache_read", "output")]
     if not price or None in got:
         return None
-    return (got[0] * price["input"] + got[1] * price[write] + got[2] * price["read"] + got[3] * price["output"]) / 1e6
+    other = (runs_of(rec) or dict()).get("other")
+    other = other if isinstance(other, dict) and value(other, "runs") else None
+    if other:
+        got = [g - (value(other, k) or 0) for g, k in zip(got, ("input", "cache_write", "cache_read", "output"))]
+    dollars = (got[0] * price["input"] + got[1] * price[write] + got[2] * price["read"] + got[3] * price["output"]) / 1e6
+    return dollars + (value(other, "dollars") or 0) if other else dollars
+
+
+def runs_lines(kept, names, recs, sides, price=False):
+    """Under a table's totals, a line for each of its two sides (NAMES in the report, SIDES in the
+    records) whose trials ran commands of Fewer's that start a Claude Code of their own (`fewer
+    look`, `fewer web`, `fewer helper`, `fewer workflow`: with a paid key, which Claude Code gives
+    to the commands it runs): how many runs, by kind, in how many of the clean pairs' trials (KEPT),
+    their dollars, and how the numbers above count them (collect.py's `fewer_runs`); then the same
+    for the side's trials of RECS out of those pairs, which only a bill counts. PRICE: also how
+    the line "As a paid key pays" prices them. Last, the side's trials of RECS whose chats hold more
+    calls of `fewer look`, `fewer helper` or `fewer workflow` than their store has lines of that
+    kind (collect.py's `no_line`): how many calls, and the trials by name (the first five). A side
+    whose trials ran none and have no such call has no line: the report is then what it was before
+    these runs were counted."""
+    lines = []
+
+    def said(rs):
+        runs, kinds = [runs_of(r) for r in rs], dict()
+        for g in runs:
+            for k, n in (g.get("kinds") or dict()).items():
+                kinds[k] = kinds.get(k, 0) + n
+        n = sum(g["runs"] for g in runs)
+        return "%d run%s (%s)" % (n, "" if n == 1 else "s", ", ".join("%s %d" % kn for kn in sorted(kinds.items()))), sum(value(g, "dollars") or 0 for g in runs)
+    for i, (name, side) in enumerate(zip(names, sides)):
+        mine = [pair[2 + i] for pair in kept]
+        had = [r for r in mine if runs_of(r)]
+        rest = [r for r in recs if r.get("side") == side and runs_of(r) and not any(r is m for m in mine)]
+        gone = [r for r in recs if r.get("side") == side and no_line_of(r)]
+        if not had and not rest and not gone:
+            continue
+        line = "Fewer's own model runs, %s (`fewer look`, `fewer web`, a helper or workflow command: each starts a Claude Code of its own, as a paid key's login lets it): " % name
+        if had:
+            runs = [runs_of(r) for r in had]
+            total, chats = sum(g["runs"] for g in runs), sum(value(g, "in_chats") or 0 for g in runs)
+            how = "each run's own dollars, its tokens by kind and one request" if not chats else (
+                "each run's own dollars; the tokens by kind and one request of each of the %d that left no chat file "
+                "(the other %d left one, which the chat files' count holds)" % (total - chats, chats))
+            line += "%s in %d of the %d clean pairs' trials, $%.3f, counted in the dollars, tokens and requests above: %s." % (said(had)[0], len(had), len(mine), said(had)[1], how)
+            lost = [r for r in had if value(r, "dollars") is None]
+            if lost:
+                line += " Not in the dollars: the $%.3f of %d of these trials with no dollar total from Claude Code." % (said(lost)[1], len(lost))
+            if price:
+                others = [g["other"] for g in runs if isinstance(g.get("other"), dict) and value(g["other"], "runs")]
+                line += (" As a paid key pays (below), a run's tokens are priced with the trial's, at its model's list prices, where the run is one step on the chat's model (`look`) "
+                         "or left a chat file%s." % ("" if not others else "; the other %d keep their own dollars, $%.3f (a line of Fewer's adds up every model its run used, and names none)" % (
+                             sum(o["runs"] for o in others), sum(value(o, "dollars") or 0 for o in others))))
+        else:
+            line += "none in the %d clean pairs' trials." % len(mine)
+        if rest:
+            line += " In this side's trials out of the clean pairs (a bill counts them, no table): %s in %d trial%s, $%.3f." % (said(rest)[0], len(rest), "" if len(rest) == 1 else "s", said(rest)[1])
+        if gone:
+            kinds = dict()
+            for r in gone:
+                for k, n in no_line_of(r).items():
+                    kinds[k] = kinds.get(k, 0) + n
+            n = sum(kinds.values())
+            line += (" Not counted: %d call%s of such a command (%s) in %d of this side's trials (%s%s) left no line in Fewer's helpers.jsonl. A run that ended without a result "
+                     "(stopped at its time limit, or from outside) writes none, and what it spent is in no number here; a call that started no run (a file it refused) writes none either." % (
+                         n, "" if n == 1 else "s", ", ".join("%s %d" % kn for kn in sorted(kinds.items())), len(gone),
+                         ", ".join("%s run %s" % (r.get("task"), r.get("run")) for r in gone[:5]), "" if len(gone) <= 5 else ", and %d more" % (len(gone) - 5)))
+        lines.append(line)
+    return lines
 
 
 def login_line(recs):
@@ -334,6 +429,10 @@ def report(recs):
     paid = [(a, b) for a, b in paid if a is not None and b is not None]
     tp, tf = sum(a for a, _ in paid), sum(b for _, b in paid)
     lines += ["", "Totals over the %d clean pairs with a dollar total on both sides (a second line only: one runaway trial can flip a total): plain $%.2f, Fewer $%.2f (%s)." % (len(paid), tp, tf, "%+.1f%%" % change(tp, tf) if tp else "-")]
+    # (a line a side whose trials ran commands of Fewer's that start a Claude Code of their own;
+    # none ran: nothing here)
+    for line in runs_lines(kept, [SIDE_NAMES[s] for s in SIDES], recs, SIDES, price=True):
+        lines += ["", line]
     # (the login of plain's and Fewer's trials: an arm's trials are in their own part)
     lines += ["", login_line([r for r in recs if not str(r.get("side") or "").startswith(ARM)]), "", at_key_price(kept)]
     # a side that ended early in a way Harbor still scores (collect.py's `ended`) counts as it
@@ -425,6 +524,7 @@ def arm_section(recs, name):
         ta, tb = sum(a for a, _ in paid), sum(b for _, b in paid)
         lines += ["", "Quality: with the arm %d better, %d worse, %d tied (sign test p = %s). Totals over the %d pairs with a dollar total on both sides: %s $%.2f, %s $%.2f (%s)." % (
             better, worse, tied, p_text(p), len(paid), side_name(other), ta, side_name(side), tb, "%+.1f%%" % change(ta, tb) if ta else "-")]
+        lines += runs_lines(kept, (side_name(other), side_name(side)), recs, (other, side))
         lines += ["Left out: none." if not dropped else "Left out:"] + ["- %s (run %d): %s" % d for d in dropped]
     bill = [value(r, "dollars") for r in rs]
     lines += ["", "The arm's bill, every trial of it with a dollar total (the left-out ones too): $%.2f over %d trials." % (sum(b for b in bill if b is not None), len(bill))]

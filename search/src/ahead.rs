@@ -209,8 +209,9 @@ fn context(prompt: &str, a: Option<&Asked>) -> Option<String> {
 }
 
 /// context with the card `card` ("": none, as before 1.3). And for a message that names a data,
-/// office or media file or a table, the machine line after what is read and run (machine_for),
-/// its room taken from theirs; for any other, what it got before, byte for byte.
+/// office or media file, or a table in a message that surely orders a change (data_named_in), the
+/// machine line after what is read and run (machine_for), its room taken from theirs; for any
+/// other, a question about a table too, what it got before, byte for byte.
 fn context_with(a: Option<&Asked>, card: &str) -> Option<String> {
     let text = match a {
         Some(a) => {
@@ -236,12 +237,13 @@ fn card_for(prompt: &str) -> &'static str {
     if workflow_asked(prompt) { crate::ondemand::WORKFLOW_AHEAD } else { "" }
 }
 
-/// The machine line (machine.rs) for a message whose jobs name a data, office or media file or a
-/// table (data_named): what python3 and the programs a data job asks for are on this machine, by
-/// looking only, in folders the session's Read rules let fewer read (one outside the project: a
-/// Read allow rule's, or any in bypassPermissions mode, where Claude Code asks nothing). "" for
-/// any other message, with
-/// `machine_line = off` in Fewer's config, or when fewer is not sure of PATH's folders.
+/// The machine line (machine.rs) for a message whose jobs name a data, office or media file, or a
+/// table in a message that surely orders a change (data_named_in): what python3 and the programs
+/// a data job asks for are on this machine, by looking only, in folders the session's Read rules
+/// let fewer read (one outside the project: a Read allow rule's, or any in bypassPermissions
+/// mode, where Claude Code asks nothing). "" for any other message (a question about a table
+/// alone is one), with `machine_line = off` in Fewer's config, or when fewer is not sure of
+/// PATH's folders.
 fn machine_for(a: &Asked) -> String {
     if !machine_wanted(a) {
         return String::new();
@@ -249,10 +251,12 @@ fn machine_for(a: &Asked) -> String {
     machine_scan(a)
 }
 
-/// Whether a message gets the machine line: `machine_line` not off (asked first: no file is
-/// looked at when it is), and data_named.
+/// Whether a message gets the machine line: `machine_line` not off in Fewer's config (asked
+/// first: no file is looked at when it is), and data_named_in, for which `machine_line = tables`
+/// makes a table count in any message.
 fn machine_wanted(a: &Asked) -> bool {
-    !crate::config::off("machine_line") && data_named(&a.jobs, &a.cwd, &a.rules, &a.prompt)
+    let set = crate::store::home().ok().and_then(|h| crate::config::get(&crate::config::read(&h), "machine_line").map(str::to_string));
+    set.as_deref() != Some("off") && data_named_in(&a.jobs, &a.cwd, &a.rules, &a.prompt, set.as_deref() == Some("tables"))
 }
 
 /// The most seconds read-ahead waits for the machine line: past them, no line.
@@ -274,12 +278,29 @@ fn machine_scan(a: &Asked) -> String {
     rx.recv_timeout(Duration::from_secs(MACHINE_SECS)).unwrap_or_default()
 }
 
-/// Whether `jobs` name a CSV or TSV read-ahead tables, or a file that is data, office or media by
-/// its first bytes (machine::data_file), each one the Read rules let fewer read; MAX_FILES files
-/// looked at at most. A file of a folder the message names (`prompt`), not named itself, is not
-/// looked at: a picture in a code folder makes no data job.
-fn data_named(jobs: &[Job], cwd: &Path, rules: &crate::perms::Rules, prompt: &str) -> bool {
+/// Whether `jobs` name a file that is data, office or media by its first bytes
+/// (machine::data_file), or a CSV or TSV read-ahead tables in a message (`prompt`) that surely
+/// orders a change in the project (first_mark_sure, the judgement the first mark goes by: an
+/// order to fix, update, remove or the like with what to change, nothing asked for in the reply
+/// and no change denied; the table is its place of the project), or, with `tables`
+/// (`machine_line = tables` in Fewer's config, off unless that line is there), in any message;
+/// each one the Read rules let fewer read; MAX_FILES files looked at at most. A table alone in
+/// any other message makes no data job: a question that `fewer table`'s summary answers in one
+/// reply needs no python3 (bench T5, "In data/sales.csv, what is the total amount for each region
+/// ...?": the line was 267 characters more in a job that is measured), and where the judgement
+/// cannot tell, no line. It cannot for a job that writes or runs a program on a table in other
+/// words ("Write clean.py that loads ...", "Plot ... with matplotlib and save the chart"): a
+/// reply can hold a "write", an "add" or a "create" (ORDER_WORDS), and change_asked, which
+/// counts every word of change it cannot rule out, gave the line to questions ("Add up the
+/// totals in data/sales.csv", "what is the percent change ...?", a table named data/updates.csv)
+/// and none to such a job without one of its words (the review of 2026-12-10). The switch is for
+/// a setup whose messages are such jobs. A file of a folder the message names, not named itself,
+/// is not looked at: a picture in a code folder makes no data job.
+fn data_named_in(jobs: &[Job], cwd: &Path, rules: &crate::perms::Rules, prompt: &str, tables: bool) -> bool {
     let ok = |f: &str| crate::perms::refused_read(f, &rules.read(Path::new(f), cwd)).is_none() && cwd.join(f).is_file();
+    // (whether the message surely orders a change: judged once, and only when it names such a
+    // table and the switch does not make every table count)
+    let mut sure: Option<bool> = None;
     let words: Vec<&str> = prompt.split_whitespace().map(|w| w.trim_matches(|c: char| "`'\"()[]<>,;:!?".contains(c)).trim_end_matches('.').trim_start_matches("./").trim_end_matches('/')).collect();
     let in_folder = |f: &str| {
         !words.contains(&f)
@@ -293,7 +314,7 @@ fn data_named(jobs: &[Job], cwd: &Path, rules: &crate::perms::Rules, prompt: &st
         let files: Vec<&String> = match job {
             Job::Table(f) => {
                 let e = Path::new(f).extension().and_then(|e| e.to_str()).unwrap_or("").to_lowercase();
-                if (e == "csv" || e == "tsv") && ok(f) {
+                if (e == "csv" || e == "tsv") && ok(f) && (tables || *sure.get_or_insert_with(|| first_mark_sure(prompt, true))) {
                     return true;
                 }
                 vec![f]
@@ -312,6 +333,13 @@ fn data_named(jobs: &[Job], cwd: &Path, rules: &crate::perms::Rules, prompt: &st
         }
     }
     false
+}
+
+/// data_named_in without `machine_line = tables`, as Fewer's config is unless that line is there
+/// (the tests').
+#[cfg(test)]
+fn data_named(jobs: &[Job], cwd: &Path, rules: &crate::perms::Rules, prompt: &str) -> bool {
+    data_named_in(jobs, cwd, rules, prompt, false)
 }
 
 /// The room a card takes in the first hook's ROOM: its characters and a line end, or none.
@@ -1458,7 +1486,8 @@ fn give(prompt: &str, jobs: &[Job], cwd: &Path, rules: &crate::perms::Rules, mod
 /// that did not finish) gets a line at the end with its command and size (with_left_out): HEAD
 /// promises that nothing is left out unless a line says so (SkillsBench lab-unit-harmonization,
 /// 2026-12-09: the table of a 1.2 MB CSV took the room and the 5.9 KB file of its column names
-/// was left out with no line). And `first`, when a table the message names was left out for
+/// was left out with no line). A named command or a test run that finds no room gets none, as
+/// before 1.3 (give_pass). And `first`, when a table the message names was left out for
 /// room beside a big file, under `ahead_small_first = on` (off by default): the tables it names
 /// under SMALL_WHOLE bytes given whole first, then the rest (give_with's `small_first`).
 #[allow(clippy::too_many_arguments)]
@@ -1633,7 +1662,13 @@ fn give_pass(prompt: &str, jobs: &[Job], cwd: &Path, rules: &crate::perms::Rules
         if room < 400 {
             let rest = rest(k);
             short |= rest.iter().any(|j| matches!(j, Job::Table(_)));
-            left.extend(not_reached(&rest, cwd, me, "no room left", rules, mode));
+            // (a named command or a test run that finds no room gets no line, as before 1.3: the
+            // message names it, or says its tests fail, and Claude runs it when the job needs it.
+            // Its line was 121 characters more in bench A1 and A1L and 110 in the workday's last
+            // message, three measured jobs (the review of 2026-12-10). A named file, table or
+            // commit left out the same way keeps its line)
+            let said: Vec<Job> = rest.into_iter().filter(|j| !matches!(j, Job::Run(_) | Job::Test(..))).collect();
+            left.extend(not_reached(&said, cwd, me, "no room left", rules, mode));
             break;
         }
         let mut whole: Vec<String> = Vec::new();
@@ -4457,8 +4492,11 @@ mod tests {
     #[test]
     #[cfg(unix)]
     fn the_machine_line_comes_after_what_a_data_message_names_and_never_with_code_alone() {
-        // (machine.rs, on a made-up machine: a PDF, a picture or a table named gets its two
-        // lines at the end; a message naming only code and text files gets what it got)
+        // (machine.rs, on a made-up machine: a PDF or a picture named gets its two lines at the
+        // end; a message naming only code and text files gets what it got; a table named gets
+        // them only where the message surely orders a change, or with `machine_line = tables`:
+        // the asserts at the end, and a_table_alone_gets_the_machine_line_only_where_a_change_
+        // is_surely_ordered below)
         use std::os::unix::fs::PermissionsExt;
         let d = project("machine");
         std::fs::write(d.join("data/report.pdf"), "%PDF-1.7\n\0x").unwrap();
@@ -4487,15 +4525,166 @@ mod tests {
             }
         }
         crate::machine::TEST_SEEN.with(|t| *t.borrow_mut() = None);
-        // (a CSV or TSV tabled is data; a log, or a CSV the Read rules deny, is not)
+        // (a CSV or TSV tabled is data in a message that surely orders a change, and only there,
+        // or in any message with `machine_line = tables`; a log, or a CSV the Read rules deny,
+        // is not, in such a message or with the switch either)
         let rules = crate::perms::Rules::default();
         let table = |f: &str| vec![Job::Table(f.into())];
-        assert!(data_named(&table("data/sales.csv"), &d, &rules, ""));
+        let job = "Fix the tax column of the table.";
+        assert!(data_named(&table("data/sales.csv"), &d, &rules, job));
+        assert!(!data_named(&table("data/sales.csv"), &d, &rules, ""));
+        // (an order a reply can hold, which change_asked counted: no data job without the switch)
+        assert!(change_asked("Add a tax column to the table.") && !data_named(&table("data/sales.csv"), &d, &rules, "Add a tax column to the table."));
+        assert!(data_named_in(&table("data/sales.csv"), &d, &rules, "", true) && data_named_in(&table("data/sales.csv"), &d, &rules, "Add a tax column to the table.", true));
         std::fs::write(d.join("data/app.log"), "a=1\n").unwrap();
-        assert!(!data_named(&table("data/app.log"), &d, &rules, ""));
-        assert!(!data_named(&table("data/sales.csv"), &d, &crate::perms::Rules::of(&["Read(./data/sales.csv)"], &[], &d), ""));
+        assert!(!data_named(&table("data/app.log"), &d, &rules, job) && !data_named_in(&table("data/app.log"), &d, &rules, job, true));
+        let denied = crate::perms::Rules::of(&["Read(./data/sales.csv)"], &[], &d);
+        assert!(!data_named(&table("data/sales.csv"), &d, &denied, job) && !data_named_in(&table("data/sales.csv"), &d, &denied, job, true));
         assert!(!data_named(&[Job::Files(vec!["notes.md".into(), "calc/pricing.py".into()])], &d, &rules, ""));
+        // (the switch is about tables: code and text alone make no data job with it either)
+        assert!(!data_named_in(&[Job::Files(vec!["notes.md".into(), "calc/pricing.py".into()])], &d, &rules, job, true));
         assert!(data_named(&[Job::Files(vec!["notes.md".into(), "data/report.pdf".into()])], &d, &rules, ""));
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn a_run_that_finds_no_room_gets_no_line_as_before_and_a_named_file_keeps_its_line() {
+        // (the review of 2026-12-10. Since 9006236 a named command or a test run that found no
+        // room got a line, "$ fewer run --short -- CMD: left out, no room left (run it if the
+        // job needs it)": 121 characters more in bench A1 and A1L and 110 in the workday's last
+        // message, three measured jobs, for a command the message itself names. As before 1.3
+        // it gets none; a named file, table or commit left out the same way keeps its line)
+        let d = project("left-run");
+        let free = crate::perms::Rules::default();
+        let me = crate::savers::me();
+        let p = "Read calc/n01.py, run `ls` and the tests, then data/sales.csv, the last commit and calc/n03.py";
+        let jobs =
+            [Job::Files(vec!["calc/n01.py".into()]), Job::Run(vec!["ls".into()]), Job::Test(vec!["cargo".into(), "test".into()], d.clone()), Job::Table("data/sales.csv".into()), Job::Changes("HEAD".into()), Job::Files(vec!["calc/n03.py".into()])];
+        // (the first job is the one the next hooks give whole: its line alone, nothing read)
+        let moved = Some((0, 1));
+        let first = give_in(p, &jobs[..1], &d, &free, "bypassPermissions", moved, ROOM, true);
+        assert!(first.starts_with("$ ") && first.ends_with("no need to read it again)\n"), "{first}");
+        // (399 characters left after it: no room for the next job, so nothing is run; the command
+        // and the test run are ones read-ahead would have run in this mode: not_reached names
+        // them, as it still does for one its time was up for)
+        let total = HEAD.len() + 1 + first.len() + 399;
+        assert_eq!(not_reached(&jobs[1..3], &d, &me, "no room left", &free, "bypassPermissions").len(), 2);
+        let got = give_in(p, &jobs, &d, &free, "bypassPermissions", moved, total, true);
+        let said = format!(
+            "$ {me} table data/sales.csv: left out, 21 bytes, no room left (run it if the job needs it)\n$ {me} changes HEAD: left out, no room left (run it if the job needs it)\n$ {me} read calc/n03.py: left out, 22 bytes, no room left (run it if the job needs it)\n"
+        );
+        assert_eq!(got, format!("{first}{said}"));
+        // (a command and a test run alone after it: what the message got before 1.3, nothing more)
+        assert_eq!(give_in(p, &jobs[..3], &d, &free, "bypassPermissions", moved, total, true), first);
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_table_alone_gets_the_machine_line_only_where_a_change_is_surely_ordered() {
+        // (1.3, the machine line's table trigger. Bench T5's question, which `fewer table`'s
+        // summary answers in one reply, got the line's 267 characters wherever the session may
+        // read outside the project: the benchmark's bare Read rule, bypassPermissions mode. A CSV
+        // or TSV tabled counts only in a message that surely orders a change in the project
+        // (first_mark_sure, the judgement the first mark goes by: where it cannot tell, no
+        // line). The review of 2026-12-10: with change_asked, which counts every word of change
+        // it cannot rule out, a question with such a word in any sense got the line ("Add up the
+        // totals", "the percent change", a table named data/updates.csv). A file that is data by
+        // its first bytes counts as before, in a question too. On a made-up machine, in
+        // bypassPermissions mode; no table is run here (a unit test's own program is not fewer):
+        // tests/machine_line_cli.rs holds the hook's own output, byte for byte against
+        // `machine_line = off`, and with `machine_line = tables`)
+        use std::os::unix::fs::PermissionsExt;
+        let d = project("machine-table");
+        std::fs::write(d.join("data/sales.csv"), "date,region,product,units,amount\n2026-03-02,east,widget,3,29.97\n2026-03-02,west,gadget,1,19.99\n").unwrap();
+        std::fs::write(d.join("data/updates.csv"), "date,row\n2026-03-02,1\n").unwrap();
+        std::fs::write(d.join("data/events.tsv"), "timestamp\tseverity\tmessage\n2026-11-18 10:15:02\tINFO\tstarted\n").unwrap();
+        std::fs::write(d.join("data/report.pdf"), "%PDF-1.7\n\0x").unwrap();
+        std::fs::write(d.join("data/book.xlsx"), b"PK\x03\x04\x14\0\x06\0").unwrap();
+        let m = d.join("machine");
+        std::fs::create_dir_all(m.join("bin")).unwrap();
+        std::fs::write(m.join("bin/ffmpeg"), "").unwrap();
+        std::fs::set_permissions(m.join("bin/ffmpeg"), std::fs::Permissions::from_mode(0o755)).unwrap();
+        let seen = crate::machine::Seen { path: Some(m.join("bin").into_os_string()), home: Some(m.join("home")), vars: Vec::new(), etc: m.join("etc"), cwd: d.clone(), linux: true };
+        let line = crate::machine::lines(&seen, &|_| true);
+        assert!(line.starts_with("fewer's hook looked at this machine as this message came in (it ran nothing): no python3 on the hook's PATH\n"), "{line}");
+        crate::machine::TEST_SEEN.with(|t| *t.borrow_mut() = Some(seen.clone()));
+        let asked = |p: &str| Asked { prompt: p.into(), cwd: d.clone(), mode: "bypassPermissions".into(), jobs: jobs_of(p, &d, &d, "bypassPermissions"), rules: std::sync::Arc::new(crate::perms::Rules::default()) };
+        let tables = |a: &Asked| a.jobs.iter().filter(|j| matches!(j, Job::Table(_))).count();
+        // bench T5's own message (bench/bench.py's text), alone and as the workday's fifth task:
+        // the table and nothing else, so no line, and machine_for's "" is what `machine_line =
+        // off` gives context_with
+        let t5 = bench_jobs().into_iter().find(|(id, _)| id == "T5").expect("bench.py's T5").1;
+        assert_eq!(t5, "In data/sales.csv, what is the total amount for each region (to the cent), and which product sold the most units in all?");
+        assert_eq!(asked(&t5).jobs, [Job::Table("data/sales.csv".into())]);
+        // a table alone in a message that does not surely order a change: no line
+        let none = [
+            // a question; a job that asks for no change ("Summarize"); a word of change that is
+            // denied, is part of a name, or is a "write" of the reply
+            t5.as_str(),
+            "In data/sales.csv, the total for each region?",
+            "Summarize data/sales.csv by region.",
+            "How many rows of data/events.tsv are INFO?",
+            "Which region of data/sales.csv has the highest total? Do not change any file.",
+            "What would update_totals() make of data/sales.csv?",
+            "Read data/sales.csv and write one line per region with its total.",
+            // the review's questions, each with a word of change in another sense: an order a
+            // reply can hold (bench.py's own name for T5 is the first), a noun, a past form in a
+            // question, a table's own name
+            "Add up the totals in data/sales.csv",
+            "Add up the amount for each region in data/sales.csv, to the cent, and tell me which product sold the most units in all.",
+            "In data/sales.csv, what is the percent change in total amount between the east and the west region?",
+            "How many rows of data/sales.csv were added on 2026-03-02?",
+            "How many rows are in data/updates.csv?",
+            "Write me the three largest amounts in data/sales.csv",
+            // an order with a way out in the reply, one asked as a question, one that is no order
+            "Fix the dates in data/sales.csv, or tell me there is none to fix.",
+            "Replace the tabs in data/sales.csv with commas?",
+            "Update me on the totals of data/sales.csv.",
+            // jobs it cannot tell from a question by their words (a reply can hold a "write", an
+            // "add" or a "create"; "plot", "convert" and "train" are no words of change): no line
+            // unless `machine_line = tables` (tests/machine_line_cli.rs)
+            "Write clean.py that loads data/sales.csv and saves the totals per region to out.csv",
+            "Add a column tax (8% of amount) to data/sales.csv.",
+            "Create a chart of the totals per region in data/sales.csv and save it as totals.png.",
+            "In data/events.tsv, replace INFO with info in the severity column.",
+            "Plot the monthly totals of data/sales.csv with matplotlib and save the chart as totals.png",
+            "Convert data/sales.csv to an Excel workbook sales.xlsx with one sheet per region, using openpyxl",
+            "Train a linear regression on data/sales.csv with pandas and scikit-learn",
+        ];
+        for p in none {
+            let a = asked(p);
+            assert_eq!(tables(&a), 1, "{p}: {:?}", a.jobs);
+            assert!(!first_mark_sure(p, true) && !data_named(&a.jobs, &d, &a.rules, p) && !machine_wanted(&a), "{p}");
+            assert_eq!(machine_for(&a), "", "{p}");
+        }
+        // the same table in a message that surely orders a change: the line
+        let sure = [
+            "Fix the dates in data/sales.csv: they must be ISO dates.",
+            "Update data/sales.csv: every amount in cents.",
+            "Please replace the tabs in data/sales.csv with commas.",
+            "In data/events.tsv the severity is in capitals. Replace it with small letters.",
+        ];
+        for p in sure {
+            let a = asked(p);
+            assert_eq!(tables(&a), 1, "{p}: {:?}", a.jobs);
+            assert!(first_mark_sure(p, true) && data_named(&a.jobs, &d, &a.rules, p), "{p}");
+            assert_eq!(machine_for(&a), line, "{p}");
+        }
+        // a file that is data by its first bytes: the line as before, in a question too, alone
+        // or beside a table
+        for (p, with_table) in [
+            ("What is the total of the amount column in data/book.xlsx?", false),
+            ("Summarize data/report.pdf", false),
+            ("In data/sales.csv and data/book.xlsx, what is the total amount for each region?", true),
+            ("Do the totals of data/report.pdf match data/sales.csv?", true),
+        ] {
+            let a = asked(p);
+            assert_eq!(tables(&a), usize::from(with_table), "{p}");
+            assert!(!first_mark_sure(p, true) && data_named(&a.jobs, &d, &a.rules, p), "{p}");
+            assert_eq!(machine_for(&a), line, "{p}");
+        }
+        crate::machine::TEST_SEEN.with(|t| *t.borrow_mut() = None);
         let _ = std::fs::remove_dir_all(d);
     }
 }
