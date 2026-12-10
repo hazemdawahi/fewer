@@ -131,7 +131,18 @@ command runs as before.
 ## Web pages and searches in short (on unless you turn it off)
 
 In a terminal, Claude reads the web with `fewer web`, which shows the part of a page that
-answers and keeps the whole. In the VS Code extension, and in any session a program runs,
+answers and keeps the whole. Inside a session Fewer reads a site by itself (`fewer web`, and the
+page your message names before Claude's first reply) only when a rule that session surely loads
+already allows Claude Code's WebFetch for it: `WebFetch` or `WebFetch(domain:HOST)` on the
+command line, in the managed settings, in your own settings.json, or in the start folder's
+.claude/settings.local.json (never a project's committed settings.json); otherwise Claude uses
+Claude Code's own WebFetch, which asks you as always. Answering its "Yes, and don't ask again"
+for a site saves such a rule in the project's local settings (it counts in a session started at
+the project's root). `fewer web` typed by hand in your own shell reads as before. A
+Bash rule that allows `fewer web` lets a helper agent run it too, past that agent's own tool
+limits, as Bash allows curl. Your organization's policy holds there too (its MDM profile and
+server-managed settings), and when a skill, an agent or a command brings hooks in its own file (or
+a skill folder is a plugin of its own), Fewer leaves the read to Claude Code's WebFetch. In the VS Code extension, and in any session a program runs,
 `fewer web` reads nothing (it cannot see that program's permission answers), so Claude uses
 Claude Code's own WebFetch and WebSearch there, and reads a long answer of theirs again with
 every later reply. There the plugin does what `fewer web` does, after the call: Claude Code

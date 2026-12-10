@@ -88,6 +88,30 @@
 - In a session a program drives (the VS Code extension, the Agent SDK), Fewer's start now says
   once that `fewer web` cannot run there, so Claude goes to WebFetch and WebSearch at once instead
   of spending a reply on a refused call. Measured: the web jobs, below.
+- Fewer's own web reading now holds to Claude Code's WebFetch permission. Until now, inside a
+  session, the read-ahead read a page your message named wherever no rule denied it or asked
+  about it: also where Claude Code's own WebFetch would have asked you first (its default for a
+  site it has no rule for) or refused (`claude -p`, plan mode, dontAsk). Now Fewer reads a site
+  by itself only when a rule that session surely loads already allows Claude Code's WebFetch
+  for it: `WebFetch` or `WebFetch(domain:HOST)` on the command line, in managed settings, in
+  your own settings.json, or in the start folder's untracked .claude/settings.local.json, where
+  Claude Code's "Yes, and don't ask again" saves one; never a project's committed settings.json.
+  It searches the web only where a WebSearch rule allows it. It holds to `--setting-sources`,
+  `--tools`, the folder after `/cd` and your organization's policy (its MDM profile and
+  server-managed settings), and it leaves the read to Claude Code's WebFetch when a skill, an
+  agent or a command brings hooks in its own file. Otherwise nothing is read ahead: the
+  read-ahead tells Claude at once that `fewer web` cannot read the site there (`web_note = off`
+  turns that line off), Claude uses Claude Code's own WebFetch, and you get one question, as
+  without Fewer. What this costs: in a terminal with no WebFetch rule for a site, the web
+  saving is what Fewer's plugin takes off WebFetch's answer, not the terminal web rows' saving,
+  until you allow the site. `fewer web` typed by hand in your own shell reads as before, but
+  that your organization's policy now holds there too. No switch turns this off: the way to
+  widen it is a WebFetch allow rule of your own.
+  <!-- LEAD: the terminal web rows measured again, the web tools allowed on both sides; lane V2's last findings -->
+- Not built, on purpose: Fewer's own page reading in a session a program drives (the VS Code
+  extension, the Agent SDK). Every way of handing Claude Fewer's reading there either skipped
+  Claude Code's permission check or read the page a second time without saving anything, so
+  there Claude Code's own WebFetch reads, and Fewer's plugin shortens its answer as before.
 - New, opt-in: `fewer threads off`. With Claude Code's message threads on, only a chat's newest
   message is sent after its first request, and Anthropic's API then refuses to leave old tool
   outputs out of a long chat. `fewer threads off` writes `CLAUDE_CODE_TETHER_LIVE=0` into the
