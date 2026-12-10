@@ -213,6 +213,10 @@ Each one is a line you add to Fewer's config, `~/.fewer/config`.
   </picture>
 </p>
 
+The two web rows are measured with Claude Code's web tools allowed for every site on both sides, as
+the benchmark starts its runs; with no WebFetch rule for a site, Fewer reads nothing ahead and
+Claude Code asks first.
+
 </details>
 
 <details>
