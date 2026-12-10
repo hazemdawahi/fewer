@@ -195,16 +195,31 @@
   a small picture made on your computer, and prints the line of Markdown that shows it; the file
   is yours to commit. No badge service is asked and nothing is sent anywhere. Where the card has
   no saving to say, it says so and makes no badge. Fewer never runs it by itself.
-- The new logo: the elephant holding up the goldfish in its bowl, in the README, the plugin's
-  icon, the Fewer map and the headline picture, with a small form for 32 px and under.
-- A website with a savings calculator, from the benchmark's measured rows only (`site/`, GitHub
-  Pages; the page's workflow fails when its numbers differ from `bench/results`).
+- The new logo: the elephant holds up one page, one line on it lit: the exact piece it
+  remembered. In the README, the plugin's icon and the website; the small form, for 32 px and
+  under and for a browser's tab, is the elephant's face alone. (The Fewer map's pictures are
+  screenshots of 1.2.20 and still show the logo before it.)
+- A website, from the benchmark's measured rows only (`site/`, GitHub Pages; the page's
+  workflow fails when its numbers differ from `bench/results`). Its first screen is one cartoon
+  scene that plays the story within about five seconds and then rests: chat papers bury Claude
+  Code, the elephant vacuums them up and hands back the one page, with the long review's two
+  measured prices under it, the headline number and the install command. Below: one slider
+  (what you spend a month, what it would be with Fewer, on an even mix of the measured kinds of
+  work or your own mix), how it works in three cards, and all 13 measured jobs, the weak ones
+  too, one click away. Nothing moves for a reader who asked for reduced motion, and the page
+  works with scripts off; it loads nothing from another site.
 - The README and the website wear the cartoon: Claude Code is a small terminal with a goldfish
   for a brain (its glass head, shaped like a brain, holds it), buried in chat papers, and the
   elephant (Fewer) hands back the one exact page. The top picture carries a Claude Code name
   tag with Anthropic's logo as they made it, and the README's last line says that Fewer is an
   independent project, not affiliated with or endorsed by Anthropic.
-  <!-- LEAD: the story GIF, the logo mark (still the elephant with the bowl) and the website follow the new cast: lanes G4 and S3 -->
+  <!-- LEAD: the story GIF (assets/cartoon.gif and README.md line 16's alt text still show the goldfish in a bowl) follows the new cast: lane G4 -->
+- The README answers "Can a run with no person in it make its cache writes cheaper?": with a plan's
+  login Claude Code gives the main chat's cache a one-hour life, which costs more to write than
+  the five-minute one; Claude Code has its own switch for the messages' cache life, worth about
+  11% in Claude Code's own cost estimate on the JetBrains-style test's records, and the answer
+  says when it costs more instead (any wait past five minutes) and which switch not to use.
+  Fewer sets no such switch, and a run billed by the token already pays the five-minute price.
 - CONTRIBUTING.md: how to build and test Fewer, the rules a change keeps, and how to report a
   problem.
 - New, off unless set (`remember = on` in Fewer's config): a helper's notes are kept. A helper
