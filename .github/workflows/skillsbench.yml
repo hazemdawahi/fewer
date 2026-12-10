@@ -1,0 +1,227 @@
+name: skillsbench
+# SkillsBench (github.com/benchflow-ai/skillsbench), the JetBrains-style test (bench/README.md):
+# each task run once in its own Docker container by the Harbor harness, with Claude Code 2.1.332
+# plain and with Fewer as shipped (this commit's build), compared task by task (bench/skb). One
+# step a run, its report read before the next (JetBrains' steps): oracle (each task's own
+# solution: no model, no login, free; which tasks build and pass on GitHub's machines), ten
+# (bench/skb/ten.txt once on each side: about $9 at low effort on Claude Sonnet 5), ten3 (the same
+# ten three times: about $26), pass (the 87 tasks on each side: about $76). The dollars are the
+# login's: an API key of its own with a spend limit (the repository secret SKB_ANTHROPIC_API_KEY;
+# that limit is the hard stop: no trial has a cap of its own, as in JetBrains' runs) or a plan's
+# token (CLAUDE_CODE_OAUTH_TOKEN). It runs only by hand:
+# gh workflow run skillsbench -f step=oracle
+# gh workflow run skillsbench -f step=ten [-f effort=low] [-f model=claude-sonnet-5] [-f login=key]
+on:
+  workflow_dispatch:
+    inputs:
+      step:
+        description: "oracle (free), ten (about $9), ten3 (about $26) or pass (about $76): the dollars at low effort on claude-sonnet-5"
+        type: choice
+        options:
+          - oracle
+          - ten
+          - ten3
+          - pass
+        default: oracle
+      effort:
+        description: "Claude Code's effort on both sides: low (JetBrains' Caveman test), medium or high"
+        type: choice
+        options:
+          - low
+          - medium
+          - high
+        default: low
+      model:
+        description: "the model of both sides (JetBrains: claude-sonnet-5)"
+        default: claude-sonnet-5
+      tasks:
+        description: "blank: the step's own list; else names of bench/skb/tasks.txt, split by spaces"
+        default: ""
+      login:
+        description: "key (the secret SKB_ANTHROPIC_API_KEY, advised: a key of its own with a spend limit) or token (the secret CLAUDE_CODE_OAUTH_TOKEN)"
+        type: choice
+        options:
+          - key
+          - token
+        default: key
+permissions:
+  contents: read
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: The inputs and the trials
+        id: plan
+        env:
+          SKB_STEP: ${{ inputs.step }}
+          SKB_EFFORT: ${{ inputs.effort }}
+          SKB_MODEL: ${{ inputs.model }}
+          SKB_TASKS: ${{ inputs.tasks }}
+          SKB_LOGIN: ${{ inputs.login }}
+        run: python3 bench/skb/plan.py >>"$GITHUB_OUTPUT"
+      - name: Build Fewer (Linux, static, as the release builds it)
+        if: inputs.step != 'oracle'
+        run: |
+          sudo apt-get update && sudo apt-get install -y musl-tools
+          rustup target add x86_64-unknown-linux-musl
+          cargo build --release --locked --target x86_64-unknown-linux-musl
+          (cd search && cargo build --release --locked --target x86_64-unknown-linux-musl)
+          mkdir -p "$RUNNER_TEMP/fewer-bin"
+          cp target/x86_64-unknown-linux-musl/release/fewer-pack search/target/x86_64-unknown-linux-musl/release/fewer "$RUNNER_TEMP/fewer-bin/"
+          "$RUNNER_TEMP/fewer-bin/fewer" --version
+      - uses: actions/upload-artifact@v4
+        if: inputs.step != 'oracle'
+        with:
+          name: fewer-bin
+          path: ${{ runner.temp }}/fewer-bin
+  trial:
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    name: ${{ matrix.task }} ${{ matrix.side }} ${{ matrix.run }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        if: matrix.side == 'fewer'
+        with:
+          name: fewer-bin
+          path: ${{ runner.temp }}/fewer-bin
+      - name: uv
+        run: |
+          curl -LsSf https://astral.sh/uv/install.sh | sh
+          echo "$HOME/.local/bin" >>"$GITHUB_PATH"
+      - name: SkillsBench, ${{ matrix.task }}, ${{ matrix.side }}, run ${{ matrix.run }}
+        # (the login reaches this step and the next only, only the one asked for, and never the
+        # oracle's)
+        env:
+          ANTHROPIC_API_KEY: ${{ inputs.step != 'oracle' && inputs.login == 'key' && secrets.SKB_ANTHROPIC_API_KEY || '' }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ inputs.step != 'oracle' && inputs.login == 'token' && secrets.CLAUDE_CODE_OAUTH_TOKEN || '' }}
+          FEWER_BIN: ${{ runner.temp }}/fewer-bin
+          SKB_TASK: ${{ matrix.task }}
+          SKB_SIDE: ${{ matrix.side }}
+          SKB_RUN: ${{ matrix.run }}
+          SKB_STEP: ${{ inputs.step }}
+          SKB_EFFORT: ${{ inputs.effort }}
+          SKB_MODEL: ${{ inputs.model }}
+        run: bash bench/skb/run.sh "$SKB_SIDE" "$SKB_TASK" "$SKB_RUN"
+      - name: The results without the login
+        id: clean
+        if: always()
+        env:
+          ANTHROPIC_API_KEY: ${{ inputs.step != 'oracle' && inputs.login == 'key' && secrets.SKB_ANTHROPIC_API_KEY || '' }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ inputs.step != 'oracle' && inputs.login == 'token' && secrets.CLAUDE_CODE_OAUTH_TOKEN || '' }}
+        run: |
+          # (the results are uploaded below, where anyone signed in to GitHub can download them,
+          # and Claude Code ran with the login in its environment: should a transcript or a log
+          # hold it, it is cut out: as it is, in base64 (each of the three ways it can sit in a
+          # stream, both alphabets), and any piece of these of 16 characters or more (a login cut
+          # in two by a line's end, a "\n" or a message kept in part; a shorter piece is no
+          # login). Every file is read first: one that cannot be read, a compressed one (what is
+          # in it cannot be read as it is), a file or folder named with the login, and a link
+          # that points outside the results or names it, is not uploaded. This is for a login
+          # that lands in the results by accident: a task's own files can take it anyway
+          # (bench/README.md). The upload waits for this step.)
+          python3 - "$RUNNER_TEMP/skb/out" <<'EOF'
+          import base64, os, shutil, sys
+          root = os.path.realpath(sys.argv[1])
+          logins = [v.encode() for v in (os.environ.get("ANTHROPIC_API_KEY", ""), os.environ.get("CLAUDE_CODE_OAUTH_TOKEN", "")) if v]
+          PIECE, CUT = 16, b"(the login)"
+          COMPRESSED = (b"\x1f\x8b", b"BZh", b"\xfd7zXZ\x00", b"PK\x03\x04", b"PK\x05\x06", b"\x28\xb5\x2f\xfd", b"7z\xbc\xaf\x27\x1c", b"\x04\x22\x4d\x18")
+          forms = set(logins)
+          for login in logins:
+              for k in range(3):
+                  for encode in (base64.b64encode, base64.urlsafe_b64encode):
+                      # (the characters that are the login's alone, k bytes into a stream)
+                      core = encode(b"\0" * k + login)[(8 * k + 5) // 6 : (8 * k + 8 * len(login)) // 6]
+                      if len(core) >= 8:
+                          forms.add(core)
+          def cut(data):
+              """DATA with each piece of a form of PIECE characters or more (the whole form when it
+              is shorter) cut out, and how many were."""
+              n = 0
+              for form in sorted(forms):
+                  size = min(PIECE, len(form))
+                  # (windows of half that size, side by side: a piece of SIZE holds one whole)
+                  w = max(1, size // 2)
+                  for i in sorted(set(list(range(0, len(form) - w + 1, w)) + [len(form) - w])):
+                      at = data.find(form[i : i + w])
+                      while at >= 0:
+                          a, s, b, e = at, i, at + w, i + w
+                          while a > 0 and s > 0 and data[a - 1] == form[s - 1]:
+                              a, s = a - 1, s - 1
+                          while b < len(data) and e < len(form) and data[b] == form[e]:
+                              b, e = b + 1, e + 1
+                          if b - a >= size:
+                              data, n = data[:a] + CUT + data[b:], n + 1
+                              at = data.find(form[i : i + w], a + len(CUT))
+                          else:
+                              at = data.find(form[i : i + w], at + 1)
+              return data, n
+          def drop(path):
+              if os.path.isdir(path) and not os.path.islink(path):
+                  shutil.rmtree(path)
+              else:
+                  os.remove(path)
+              return 1
+          changed = dropped = 0
+          for folder, folders, names in os.walk(root):
+              for name in list(folders) + names:
+                  path = os.path.join(folder, name)
+                  gone = 0
+                  if cut(os.fsencode(name))[1]:
+                      gone = drop(path)
+                  elif os.path.islink(path):
+                      if not os.path.realpath(path).startswith(root + os.sep) or cut(os.fsencode(os.readlink(path)))[1]:
+                          gone = drop(path)
+                  elif os.path.isfile(path):
+                      try:
+                          data = open(path, "rb").read()
+                          if data.startswith(COMPRESSED):
+                              gone = drop(path)
+                          else:
+                              data, n = cut(data)
+                              if n:
+                                  with open(path, "wb") as f:
+                                      f.write(data)
+                                  changed += 1
+                      except OSError:
+                          gone = drop(path)
+                  dropped += gone
+                  if gone and name in folders:
+                      folders.remove(name)
+          if changed:
+              print("::warning::the login was in %d of the results' files: cut out before the upload" % changed)
+          if dropped:
+              print("::warning::%d of the results' files could not be checked for the login (unreadable, compressed, named with it, or a link that points outside the results or names it): not uploaded" % dropped)
+          print("checked for the login: %s" % root)
+          EOF
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.clean.outcome == 'success'
+        with:
+          name: skb-${{ matrix.task }}-${{ matrix.side }}-${{ matrix.run }}
+          path: ${{ runner.temp }}/skb/out
+  report:
+    needs: [plan, trial]
+    if: always() && needs.plan.result == 'success'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: skb-*
+          path: ${{ runner.temp }}/trials
+      - name: The report, task by task
+        run: |
+          mkdir -p "$RUNNER_TEMP/report"
+          python3 bench/skb/stats.py --csv "$RUNNER_TEMP/report/pairs.csv" "$RUNNER_TEMP/trials" | tee "$RUNNER_TEMP/report/report.md"
+          cat "$RUNNER_TEMP/report/report.md" >>"$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: skillsbench-report
+          path: ${{ runner.temp }}/report

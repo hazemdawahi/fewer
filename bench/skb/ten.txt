@@ -1,0 +1,18 @@
+# The 10 tasks of JetBrains' first two steps (10 tasks once, the same 10 three times), picked
+# before any run by a seeded draw from the tasks this runner can run as they ask (GitHub's Linux
+# runner: 4 CPUs, 16 GB, 14 GB disk, the internet on). The pool: tasks.txt's 87 in its order,
+# without the 10 that cannot: bike-rebalance (internet off), fix-druid-loophole-cve (24 GB of
+# memory, 8 CPUs, 20 GB of disk), earthquake-phase-association fix-erlang-ssh-cve
+# gravitational-wave-detection parallel-tfidf-search setup-fuzzing-py (5 to 8 CPUs),
+# latex-formula-extraction organize-messy-files syzkaller-ppdev-syzlang (20 GB of disk).
+# The draw: sorted(random.Random(20261209).sample(pool, 10)) (Python 3; stats_test.py draws it again).
+azure-bgp-oscillation-route-leak
+financial-modeling-qa
+glm-lake-mendota
+jpg-ocr-stat
+lab-unit-harmonization
+manufacturing-fjsp-optimization
+paper-anonymizer
+pptx-reference-formatting
+spring-boot-jakarta-migration
+suricata-custom-exfil
