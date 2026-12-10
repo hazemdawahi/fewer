@@ -205,6 +205,25 @@ Time depends on the machine and the hour, so compare times within one report onl
 ran one after another on one machine, taking turns going first. With several folders, the report
 also says each folder's own result.
 
+### The race video
+
+The main page's race (`assets/race.gif`) replays two measured runs of one task side by side in
+one terminal (`bench/race/race.py`: the median run of each side by tokens; the totals, the
+seconds and the tool calls are the runs' own). One command records it again from a work folder
+and writes the video and the GIF (it needs VHS, ffmpeg and Google Chrome; `CHROME=` names
+another Chrome):
+
+```sh
+python3 bench/race/render.py bench/results/NAME --mp4 race.mp4   # the GIF: assets/race.gif (--gif PATH)
+```
+
+VHS records `bench/race/race.tape`, which types `race.py` and nothing else. Above the recording,
+never on it, a band holds still pictures from `assets/cartoon/hero-dark.svg`: Claude Code (the
+little terminal whose glass head holds the goldfish, its brain) over the pane of Claude Code
+alone, the Claude Code name tag beside it, and the elephant (Fewer) over the pane with Fewer.
+They stand still from the first frame to the last and cover no number of the replay. The
+recording alone, without the band: `RACE_RESULTS=bench/results/NAME vhs bench/race/race.tape -o race.mp4`.
+
 ## Other tools
 
 The same tasks can be run with five other tools, each on its defaults, in its latest release of

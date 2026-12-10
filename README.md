@@ -64,7 +64,7 @@ chats when one grows long; `--no-plugin` skips it).
 </p>
 
 <p align="center">
-  <img src="assets/race.gif" alt="The same job in two terminals, replayed from two measured benchmark runs: Claude Code alone is still counting tokens long after Claude Code with Fewer has finished, and both give the same answer." width="800">
+  <img src="assets/race.gif" alt="The same job in two terminals, replayed from two measured benchmark runs. Above the left pane, Claude Code alone, drawn as a little terminal whose glass head holds a goldfish for a brain, beside its Claude Code name tag; above the right pane, the elephant, Fewer. Claude Code alone is still counting tokens long after Claude Code with Fewer has finished, and both give the same answer." width="800">
 </p>
 
 <p align="center">
