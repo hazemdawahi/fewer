@@ -634,10 +634,11 @@ fn shown(path: &str) -> String {
 const NOT_TEXT_KINDS: usize = 5;
 
 /// Two files or more that are not text, in one call: one line for all of them, with their
-/// count, their kinds by ending, their size together, the first and the last name, and how to
-/// look at one (2026-12-09: 22 pictures in one read-ahead were 22 lines, 2,047 characters read
-/// again at each of the chat's 64 requests). `fold_not_text = off` in the store's config: a line
-/// each, as before.
+/// count, their kinds by ending, their size together, every name (the folder they all share said
+/// once; 2026-12-09 review: the first and the last alone left Claude an `ls` to run before it
+/// could look at one in the middle), and how to look at one (2026-12-09: 22 pictures in one
+/// read-ahead were 22 lines, 2,047 characters read again at each of the chat's 64 requests).
+/// `fold_not_text = off` in the store's config: a line each, as before.
 fn not_text_line(files: &[(String, u64)], me: &str) -> String {
     let mut kinds: Vec<(String, usize)> = Vec::new();
     for (p, _) in files {
@@ -653,8 +654,17 @@ fn not_text_line(files: &[(String, u64)], me: &str) -> String {
         named.push(format!("{} of other kinds", kinds[NOT_TEXT_KINDS..].iter().map(|(_, n)| n).sum::<usize>()));
     }
     let size = crate::memory::size_words(files.iter().map(|(_, n)| n).sum());
-    let (first, last) = (&files[0].0, &files[files.len() - 1].0);
-    let ends = if files.len() == 2 { format!("{first} and {last}") } else { format!("{first} ... {last}") };
+    // (every name, the folder they all share said once: dir and name together are the path)
+    let ends = if files.len() == 2 {
+        format!(": {} and {}", files[0].0, files[1].0)
+    } else {
+        let cut = |p: &str| p.rfind(['/', '\\']).map_or(0, |k| k + 1);
+        let dir = &files[0].0[..cut(&files[0].0)];
+        let shared = !dir.is_empty() && files.iter().all(|(p, _)| cut(p) == dir.len() && p.starts_with(dir));
+        let at = if shared { dir.len() } else { 0 };
+        let names = files.iter().map(|(p, _)| &p[at..]).collect::<Vec<_>>().join(", ");
+        if shared { format!(", in {dir}: {names}") } else { format!(": {names}") }
+    };
     let looked = files.iter().filter(|(p, _)| crate::look::takes(p)).count();
     let how = if looked == files.len() {
         format!(": {me} look FILE \"question\" reads one")
@@ -663,7 +673,7 @@ fn not_text_line(files: &[(String, u64)], me: &str) -> String {
     } else {
         String::new()
     };
-    format!("== {} files that are not text, not shown ({}, {size}: {ends}){how}\n", group(files.len() as u64), named.join(", "))
+    format!("== {} files that are not text, not shown ({}, {size}{ends}){how}\n", group(files.len() as u64), named.join(", "))
 }
 
 /// A path as a shell word.
@@ -2237,7 +2247,13 @@ mod tests {
         assert_eq!(view(std::slice::from_ref(&j1)).0, format!("== {}: not text (1,000 bytes), not shown\n", s(&j1)));
         assert_eq!(view(&[a.clone(), j1.clone(), b.clone()]).0, format!("{}== {}: not text (1,000 bytes), not shown\n{}", view(std::slice::from_ref(&a)).0, s(&j1), view(std::slice::from_ref(&b)).0));
         // several: one line where the first was; the text files byte for byte, in their order
-        let line = format!("== 3 files that are not text, not shown (3 .jpg, 3 KB: {} ... {}): fewer look FILE \"question\" reads one\n", s(&j1), s(&j3));
+        // (every name, the folder they share said once: 2026-12-09 review, "{first} ... {last}"
+        // before)
+        let dir = s(&j1).strip_suffix("001.jpg").unwrap().to_string();
+        let line = format!("== 3 files that are not text, not shown (3 .jpg, 3 KB, in {dir}: 001.jpg, 050.JPG, 097.jpg): fewer look FILE \"question\" reads one\n");
+        std::fs::create_dir_all(d.join("sub")).unwrap();
+        let inner = f("sub/x.png", &[0u8; 1000]);
+        assert_eq!(view(&[j1.clone(), inner.clone(), j3.clone()]).0, format!("== 3 files that are not text, not shown (2 .jpg, 1 .png, 3 KB: {}, {}, {}): fewer look FILE \"question\" reads one\n", s(&j1), s(&inner), s(&j3)));
         let all = [a.clone(), j1.clone(), b.clone(), j2.clone(), j3.clone()];
         let (v, ok, stopped) = view(&all);
         assert_eq!(v, format!("{}{line}{}", view(std::slice::from_ref(&a)).0, view(std::slice::from_ref(&b)).0));

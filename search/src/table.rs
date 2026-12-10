@@ -804,7 +804,12 @@ fn summarize_with(p: &Path, numbers: &mut HashMap<String, usize>, forms: bool) -
 /// test holds that 1e5 is not a number): ',' for a decimal comma (18,6), 'e' for e-notation
 /// (1.2110e+02, 2E-3). An optional sign, digits, at most one comma or one dot with digits after
 /// it, an optional e-part (e or E, an optional sign, digits). It only looks at the characters:
-/// no value is ever made of it, so no sum, smallest or largest can come of it.
+/// no value is ever made of it, so no sum, smallest or largest can come of it. Not counted
+/// (2026-12-09 review: "1,234" was said to be a decimal comma, a sum worked out by hand from it
+/// off by 1,000, and part codes such as 12e4 were said to be numbers): a comma that may part
+/// thousands (one to three digits before it, the first not 0, and three after it: 1,234; 12,500),
+/// and an e-part with neither a fraction before it nor a sign of its own (12e4, 7E2): programs
+/// write 1.5e3 or 1e+05.
 fn other_number_form(v: &str) -> Option<char> {
     let b = v.trim().as_bytes();
     let digits = |i: &mut usize| {
@@ -814,25 +819,31 @@ fn other_number_form(v: &str) -> Option<char> {
         }
         *i > s
     };
-    let mut i = usize::from(matches!(b.first(), Some(b'+' | b'-')));
+    let sign = usize::from(matches!(b.first(), Some(b'+' | b'-')));
+    let mut i = sign;
     if !digits(&mut i) {
         return None;
     }
-    let mut comma = false;
+    let lead = i - sign;
+    let (mut comma, mut fraction) = (false, false);
     if i < b.len() && (b[i] == b',' || b[i] == b'.') {
         comma = b[i] == b',';
         i += 1;
+        let after = i;
         if !digits(&mut i) {
             return None;
         }
+        if comma && i - after == 3 && lead <= 3 && b[sign] != b'0' {
+            return None;
+        }
+        fraction = true;
     }
     let mut exp = false;
     if i < b.len() && (b[i] == b'e' || b[i] == b'E') {
         i += 1;
-        if i < b.len() && (b[i] == b'+' || b[i] == b'-') {
-            i += 1;
-        }
-        if !digits(&mut i) {
+        let signed = i < b.len() && (b[i] == b'+' || b[i] == b'-');
+        i += usize::from(signed);
+        if !digits(&mut i) || !(fraction || signed) {
             return None;
         }
         exp = true;
@@ -1272,8 +1283,13 @@ counts of product by region: east: dowel 1, easel 1; north: dowel 1, easel 1; we
 
     #[test]
     fn numbers_in_other_forms_said_in_one_line() {
-        for (v, want) in [("18,6", Some(',')), ("-3,25", Some(',')), (" 7,5 ", Some(',')), ("1.2110e+02", Some('e')), ("1e5", Some('e')), ("2E-3", Some('e')), ("+4,1e2", Some('e'))] {
+        for (v, want) in [("18,6", Some(',')), ("-3,25", Some(',')), (" 7,5 ", Some(',')), ("0,125", Some(',')), ("1234,567", Some(',')), ("12,5000", Some(',')), ("1.2110e+02", Some('e')), ("1e+05", Some('e')), ("1.5e3", Some('e')), ("2E-3", Some('e')), ("+4,1e2", Some('e'))] {
             assert_eq!(other_number_form(v), want, "{v}");
+        }
+        // (2026-12-09 review: a comma that may part thousands, and an e-part with neither a
+        // fraction nor a sign, as in codes; 1e5 was Some('e') before)
+        for v in ["1,234", "12,500", "-3,075", "+950,000", "1e5", "12e4", "3E10", "7e2", "15e1"] {
+            assert_eq!(other_number_form(v), None, "{v}");
         }
         for v in ["12", "1.5", "-0.05", "1,2,3", "1,", ",5", "e5", "1.5e", "1e+", "a,b", "", "1,5 mg", "1.2.3", "--1,5"] {
             assert_eq!(other_number_form(v), None, "{v}");
@@ -1302,8 +1318,15 @@ counts of product by region: east: dowel 1, easel 1; north: dowel 1, easel 1; we
         // (after the columns, the rest as without it)
         assert_eq!(on.replace(line, ""), off);
         assert!(on.split(line).next().unwrap().contains("\nnote: text, "), "{on}");
-        let (one, _) = both("one.csv", Some("k,v\na,1e3\nb,2e3\nc,x\n"));
-        assert!(one.contains("1 column (v) holds numbers written in e-notation (as in 1e3) and is shown as text: its sum and range are not worked out here\n"), "{one}");
+        let (one, _) = both("one.csv", Some("k,v\na,1e+03\nb,2e+03\nc,x\n"));
+        assert!(one.contains("1 column (v) holds numbers written in e-notation (as in 1e+03) and is shown as text: its sum and range are not worked out here\n"), "{one}");
+        // (2026-12-09 review) amounts with commas parting thousands, and part codes: no line, the
+        // same as with the line off
+        for (name, text) in [("amounts.csv", "id,amount\n1,\"1,234\"\n2,\"12,500\"\n3,950\n4,\"3,075\"\n"), ("codes.csv", "part,code\na,12e4\nb,3E10\nc,7e2\nd,15e1\n")] {
+            let (on, off) = both(name, Some(text));
+            assert!(!on.contains("numbers written"), "{on}");
+            assert_eq!(on, off);
+        }
         // a table with no such column: the same with the line on or off, byte for byte (the
         // fixtures, and the tables of the tests above)
         for (name, text) in [
