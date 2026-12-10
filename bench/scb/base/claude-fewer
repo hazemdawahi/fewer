@@ -3,7 +3,14 @@
 # mounts (it keeps the harness's own settings and adds Fewer's), its output kept in a log, then
 # Claude Code with the harness's own arguments. The setup is the one the image was built for
 # (/opt/fewer-setup, written by run.sh; without it nothing is started):
-#   default        Fewer as `fewer on` leaves it
+#   default        Fewer as an install leaves it: `fewer on`, the lines `fewer install` writes
+#                  into Fewer's config (`sessions = on`: Claude Code's chats saved and a short
+#                  summary asked for when a chat compacts; every other agent's chats off), and
+#                  Fewer's plugin (`fewer install` adds it by default), nothing more in Fewer's
+#                  config, so the plugin runs with its own defaults
+#   cli            Fewer as `fewer on` leaves it, without the plugin: Fewer's program, rules and
+#                  hooks alone (what `default` was before it loaded the plugin, so earlier runs
+#                  can be repeated)
 #   deep           deep mode: Fewer's plugin too, the main chat's old tool uses cleared from
 #                  `main_memory_at` on (`main_memory = on` alone: its default, 40,000 tokens),
 #                  message threads off so Claude Code sends the whole chat
@@ -16,20 +23,27 @@
 setup=
 [ -r /opt/fewer-setup ] && read -r setup </opt/fewer-setup
 case "$setup" in
-default | deep | deep-thinking) ;;
+default | cli | deep | deep-thinking) ;;
 *)
-  echo "claude-fewer: /opt/fewer-setup must say default, deep or deep-thinking (it says: $setup)" >&2
+  echo "claude-fewer: /opt/fewer-setup must say default, cli, deep or deep-thinking (it says: $setup)" >&2
   exit 2
   ;;
 esac
 mkdir -p "$HOME/.fewer"
 fewer on >>"$HOME/.fewer/scb-on.log" 2>&1 || true
+# (default: what `fewer install` writes besides `fewer on`, its step 6 in install.rs)
+if [ "$setup" = default ]; then
+  printf 'sessions = on\nsessions.codex = off\nsessions.aider = off\nsessions.cline = off\nsessions.cursor = off\n' >>"$HOME/.fewer/config"
+fi
 if [ "$setup" = deep ] || [ "$setup" = deep-thinking ]; then
   printf 'main_memory = on\nmain_memory_beta = on\n' >>"$HOME/.fewer/config"
   if [ "$setup" = deep-thinking ]; then
     printf 'main_thinking = 1\n' >>"$HOME/.fewer/config"
   fi
   export CLAUDE_CODE_TETHER_LIVE=0
+fi
+# (Fewer's plugin: every setup but cli)
+if [ "$setup" != cli ]; then
   set -- --plugin-dir /opt/fewer-plugin "$@"
 fi
 claude "$@"

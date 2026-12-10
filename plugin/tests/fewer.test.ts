@@ -3508,6 +3508,113 @@ test("the start: a description Fewer knows whole goes compact, what asks for the
   expect(compactDescription('Bash', undefined as any)).toBe(undefined)
 })
 
+// Claude Code 2.1.332's texts for Claude Sonnet 5 (and Sonnet 4.5, Haiku 4.5): the system's
+// messages named <system-reminder>, as it sent them in SkillsBench's containers (the made-up API
+// of the runner's wiring check, run 48452632351) and here
+import { unknownStartNote } from '../hooks/fewer.mjs'
+const SONNET_SKILL = [
+  'Invoke a skill.',
+  '',
+  "A skill is a packaged set of instructions the user or project has set up for a particular kind of task (deploy steps, a review checklist, a repo-specific workflow). Available skills appear in a system-reminder listing with one-line descriptions. When the task at hand is one a listed skill covers, call this tool first — the skill's instructions load into the turn for you to follow in place of your default approach; some skills instead run in a subagent and return the finished result. A skill that runs in the background returns only the agent's name — its result arrives later as a task notification, so don't wait on it or invoke it again in the meantime. Users may also ask for one by name (`/<name>`, or \"slash command\"); that's a request to invoke it.",
+  '',
+  "- `skill`: exact name from the listing, no leading slash. Plugin skills use `plugin:skill`. Directory-scoped skills are listed with a path prefix (`apps/web:deploy`); when both scoped and unscoped variants of a name exist, pick the one whose directory contains the files you're working on (most specific wins; unscoped otherwise).",
+  '- `args`: optional arguments to pass through.',
+  '',
+  "Only names from the listing (or that the user typed explicitly) are valid. Built-in CLI commands (`/help`, `/clear`, …) aren't skills. If a `<command-name>` block is already present this turn, the skill is loaded — follow it directly rather than calling again.",
+  '',
+]
+const SONNET_TOOLSEARCH = [
+  'Fetches full schema definitions for deferred tools so they can be called.',
+  '',
+  "Deferred tools appear by name in <system-reminder> messages. Until fetched, only the name is known — there is no parameter schema, so the tool cannot be invoked. This tool takes a query, matches it against the deferred tool list, and returns the matched tools' complete JSONSchema definitions inside a <functions> block. Once a tool's schema appears in that result, it is callable exactly like any tool defined at the top of the prompt.",
+  '',
+  'Result format: each matched tool appears as one <function>{"description": "...", "name": "...", "parameters": {...}}</function> line inside the <functions> block — the same encoding as the tool list at the top of this prompt.',
+  '',
+  'Query forms:',
+  '- "select:Read,Edit,Grep" — fetch these exact tools by name',
+  '- "notebook jupyter" — keyword search, up to max_results best matches',
+  '- "+slack send" — require "slack" in the name, rank by remaining terms',
+]
+// (Workflow's: Opus 5.5's with its two lines on ultracode worded for <system-reminder>)
+const SONNET_WORKFLOW_TEXT = WORKFLOW_TEXT.replace("you'll see a message from the system confirming it", "you'll see a system-reminder confirming it").replace('(a message from the system confirms it)', '(a system-reminder confirms it)')
+
+test("the start: Claude Code's texts for Claude Sonnet 5 (<system-reminder>) go compact too, each line in its own words; one changed anywhere goes whole, and the plugin says once a session which it did not know", async () => {
+  const skill = SONNET_SKILL.join('\n')
+  const search = SONNET_TOOLSEARCH.join('\n')
+  expect([skill.length, search.length, SONNET_WORKFLOW_TEXT.length]).toEqual([1417, 953, 3480])
+  const shortSkill = compactDescription('Skill', skill)
+  expect(shortSkill).toBe([...SONNET_SKILL.slice(0, 2), "A skill is a packaged set of instructions the user or project has set up for a particular kind of task. Available skills appear in a system-reminder listing. When the task at hand is one a listed skill covers, call this tool first — its instructions load into the turn for you to follow in place of your default approach; some skills instead run in a subagent and return the finished result. A skill that runs in the background returns only the agent's name — its result arrives later as a task notification, so don't wait on it or invoke it again in the meantime. Users may also ask for one by name (`/<name>`, or \"slash command\"); that's a request to invoke it.", ...SONNET_SKILL.slice(3)].join('\n').trim())
+  expect(skill.length - shortSkill.length).toBe(97)
+  const shortSearch = compactDescription('ToolSearch', search)
+  expect(shortSearch).toBe([...SONNET_TOOLSEARCH.slice(0, 2), "Deferred tools appear by name in <system-reminder> messages; until fetched, one has no parameter schema and cannot be invoked. This tool matches a query against the deferred tool list and returns the matched tools' complete JSONSchema definitions inside a <functions> block. Once a tool's schema appears in that result, it is callable exactly like any tool defined at the top of the prompt.", ...SONNET_TOOLSEARCH.slice(3)].join('\n'))
+  expect(search.length - shortSearch.length).toBe(46)
+  // (Workflow: the same lines go as in Opus 5.5's, its ultracode lines in Sonnet 5's words)
+  const flow = compactDescription('Workflow', SONNET_WORKFLOW_TEXT)
+  expect(flow).toBe(compactDescription('Workflow', WORKFLOW_TEXT).replace("you'll see a message from the system confirming it", "you'll see a system-reminder confirming it").replace('(a message from the system confirms it)', '(a system-reminder confirms it)'))
+  expect(SONNET_WORKFLOW_TEXT.length - flow.length).toBe(1006)
+  for (const kept of ['Only names from the listing (or that the user typed explicitly) are valid.', "don't wait on it or invoke it again in the meantime", 'Result format: each matched tool appears as one <function>', 'cannot be invoked']) expect(shortSkill + shortSearch).toContain(kept)
+  // (Sonnet 5's Skill text with Opus 5.5's words is Opus 5.5's own, known: its compact text)
+  expect(compactDescription('Skill', skill.replace('a system-reminder listing', 'a listing from the system'))).toBe(shortSkill.replace('a system-reminder listing', 'a listing from the system'))
+  // (a line worded anew, Opus 5.5's line inside Sonnet 5's text, a line of one more or one less,
+  // another size guideline: whole, never half cut)
+  for (const [name, other] of [
+    ['Skill', skill.replace('a system-reminder listing', 'a reminder listing')],
+    ['Skill', skill.replace('\n- `args`', '\n- `args`: twice.\n- `args`')],
+    ['ToolSearch', search.replace('<system-reminder> messages', '<system-note> messages')],
+    ['ToolSearch', SONNET_TOOLSEARCH.slice(0, -1).join('\n')],
+    ['Workflow', SONNET_WORKFLOW_TEXT.replace('medium — keep workflows under 10 agents', 'large — keep workflows under 25 agents')],
+    ['Workflow', WORKFLOW_TEXT.replace("you'll see a message from the system confirming it", "you'll see a system-reminder confirming it")],
+  ]) expect(compactDescription(name, other)).toBe(other)
+  // (a request: the known texts compact, one not known whole, and that one named)
+  const tools = [
+    { name: 'Skill', description: skill, input_schema: { type: 'object' } },
+    { name: 'ToolSearch', description: search.replace('<system-reminder> messages', '<system-note> messages'), input_schema: { type: 'object' } },
+    { name: 'Workflow', description: SONNET_WORKFLOW_TEXT, input_schema: { type: 'object' } },
+    { name: 'mcp__files__Skill', description: 'a server of its own', input_schema: { type: 'object' } },
+    { name: 'Bash', description: BASH_TEXT, input_schema: { type: 'object' } },
+  ]
+  const body = JSON.stringify({ model: 'claude-sonnet-5', messages: [{ role: 'user', content: 'go' }], tools })
+  const unknown: string[] = []
+  const sent = withCompactTools({ url: API, init: { method: 'POST', body } } as any, unknown)
+  expect(JSON.parse(sent.init.body).tools.map((t: any) => t.description)).toEqual([shortSkill, tools[1].description, flow, 'a server of its own', BASH_TEXT])
+  expect(unknown).toEqual(['ToolSearch (949 characters)'])
+  // (without the array: the same request)
+  expect(withCompactTools({ url: API, init: { method: 'POST', body } } as any).init.body).toBe(sent.init.body)
+  // (nothing known: the request itself, and each not known named)
+  const none: string[] = []
+  const odd = { url: API, init: { method: 'POST', body: JSON.stringify({ messages: [], tools: [tools[1], { name: 'Agent', description: 'Launch an agent.\n\n- general-purpose: a type of my own' }] }) } }
+  expect(withCompactTools(odd as any, none)).toBe(odd)
+  expect(none).toEqual(['ToolSearch (949 characters)', 'Agent (53 characters)'])
+  // (the note: each tool once a session; none when all were known)
+  const noted = new Set<string>()
+  expect(unknownStartNote(none, noted)).toBe('the start: not shortened, sent whole as Claude Code wrote it (not one this version of Fewer knows): the description of ToolSearch (949 characters), the description of Agent (53 characters)')
+  expect(unknownStartNote(none, noted)).toBe('')
+  expect(unknownStartNote(['Agent (60 characters)', 'Skill (10 characters)'], noted)).toBe('the start: not shortened, sent whole as Claude Code wrote it (not one this version of Fewer knows): the description of Skill (10 characters)')
+  expect(unknownStartNote([], new Set())).toBe('')
+  // (Opus 5.5's texts: nothing named)
+  const known: string[] = []
+  withCompactTools({ url: API, init: { method: 'POST', body: JSON.stringify({ messages: [], tools: [{ name: 'Workflow', description: WORKFLOW_TEXT }, { name: 'Bash', description: BASH_TEXT }] }) } } as any, known)
+  expect(known).toEqual([])
+})
+
+// (a session whose start goes as Claude Code wrote it from its first request says why: the
+// switch, Fewer not on, no config, the guard; the switch is read before the guard is asked)
+import { startOffNote } from '../hooks/fewer.mjs'
+test("the start: a session whose start is not shortened at all says why in the plugin's log, never silent", () => {
+  const on = 'savers.on = 2026-11-30T21:00:00\n'
+  const why = "the start: Claude Code's own tool descriptions go as it wrote them this session: "
+  expect(startOffNote(on, false)).toBe('')
+  expect(startOffNote(on + 'compact_tools = on # mine\n', false)).toBe('')
+  expect(startOffNote(on + 'compact_tools = off\n', false)).toBe(why + "compact_tools = off in Fewer's config")
+  expect(startOffNote(on + 'compact_tools = off\n', true)).toBe(why + "compact_tools = off in Fewer's config")
+  expect(startOffNote(on + 'savers.off = 2026-12-01\n', false)).toBe(why + 'Fewer is not on')
+  expect(startOffNote('compact_tools = on\n', false)).toBe(why + 'Fewer is not on')
+  expect(startOffNote('', false)).toBe(why + 'Fewer is not on')
+  expect(startOffNote(null, false)).toBe(why + "Fewer's config is not there")
+  expect(startOffNote(undefined, false)).toBe(why + "Fewer's config is not there")
+  expect(startOffNote(on, true)).toBe(why + 'guarded (managed settings or a managed MCP file on this machine, or a session Fewer started)')
+})
+
 test("the start: a request's tools keep their names, schemas and order, the same in every request of a chat; anything else goes as it came", async () => {
   const schema = { type: 'object', properties: { command: { type: 'string', description: BASH_CD } }, required: ['command'] }
   const tools = [
@@ -3672,4 +3779,208 @@ test("the start: only a description's own text is written anew, so nothing a cha
   expect(JSON.parse(own).tools[0].description).toBe(WORKFLOW_TEXT)
   expect(JSON.parse(own).messages[0].content).toBe('a "tools": [ } text \\')
   expect(sent(own)).toBe(own.replace(`"description" : ${escaped}`, `"description" : ${now}`))
+})
+
+// The first mark: a chat's first request with one more cache mark where a second surely follows
+import { FIRST_MARK_DIR, FIRST_MARK_REACH, FIRST_MARK_TAIL, firstMark, firstMarkState, firstMarkSwitchOn, passStart, withFirstMark } from '../hooks/fewer.mjs'
+
+const FM_SESSION = '1d6fe98b-6ce6-4c94-8f1a-6bad5e9fb443'
+const FM_HOUR = { type: 'ephemeral', ttl: '1h' }
+const FM_PROMPT = 'Implement a program that 100% solves the specification. That is all you need to do.'
+// (a chat's first request as Claude Code 2.1.332 writes it with its experimental betas off
+// (CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS=1), as SlopCodeBench's harness sets them (W8_FACTS: a
+// real Claude Code against a made-up API; that variable alone decides it, not stdin or `-p`):
+// the system's two marks, the person's message marked, then its own attachments and Fewer's
+// read-ahead as a message of its own, a text)
+function fmFirst(tail = 'x'.repeat(FIRST_MARK_TAIL * 4 + 400), mark: any = FM_HOUR): any {
+  return {
+    model: 'claude-opus-5-5',
+    messages: [
+      { role: 'user', content: [{ type: 'text', text: FM_PROMPT, cache_control: mark }] },
+      { role: 'system', content: `SessionStart hook additional context: this folder\n${tail}` },
+    ],
+    system: [{ type: 'text', text: 'x-anthropic-billing-header: cc_version=2.1.332' }, { type: 'text', text: 'You are Claude Code.', cache_control: mark }, { type: 'text', text: 'Rules.', cache_control: mark }],
+    tools: [{ name: 'Bash', description: 'Runs a command.', input_schema: { type: 'object', properties: { command: { type: 'string' } } } }],
+    metadata: { user_id: JSON.stringify({ device_id: 'd1', account_uuid: '', session_id: FM_SESSION }) },
+    max_tokens: 64000,
+    stream: true,
+  }
+}
+const fmReq = (body: any, headers: Record<string, string> = {}) => ({ url: 'https://api.anthropic.com/v1/messages', init: { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: typeof body === 'string' ? body : JSON.stringify(body) } })
+const fmMarks = (body: string) => (body.match(/"cache_control"/g) ?? []).length
+// (the chat's second request after a first reply of n tool calls, as Claude Code writes it: the
+// person's message a text again, its last result marked)
+function fmSecond(first: any, n: number): any {
+  const calls = Array.from({ length: n }, (_, i) => ({ type: 'tool_use', id: `toolu_0${i}`, name: 'Bash', input: { command: `echo ${i}` } }))
+  const results = Array.from({ length: n }, (_, i) => ({ type: 'tool_result', tool_use_id: `toolu_0${i}`, content: `${i}`, ...(i === n - 1 ? { cache_control: FM_HOUR } : {}) }))
+  return { ...first, messages: [{ role: 'user', content: FM_PROMPT }, first.messages[1], { role: 'assistant', content: calls }, { role: 'user', content: results }] }
+}
+
+test("the first mark: a chat's first request started SlopCodeBench's way gets exactly one more mark, a copy of Claude Code's own, on its last block; every other character as it came", async () => {
+  const body = fmFirst()
+  const e = fmReq(body)
+  const plan = withFirstMark(e as any, new Map())
+  const want = JSON.stringify({ ...body, messages: [body.messages[0], { role: 'system', content: [{ type: 'text', text: body.messages[1].content, cache_control: FM_HOUR }] }] })
+  expect(plan.e.init.body).toBe(want)
+  expect(fmMarks(e.init.body)).toBe(3)
+  expect(fmMarks(plan.e.init.body)).toBe(4)
+  expect({ ...plan.e, init: { ...plan.e.init, body: '' } }).toEqual({ ...e, init: { ...e.init, body: '' } })
+  expect(plan.session).toBe(FM_SESSION)
+  expect(plan.first.k).toBe(1)
+  // (the last message a list of blocks: the mark after the last block's own keys; a mark of the
+  // 5 minutes copied as it is)
+  const five = { type: 'ephemeral' }
+  const listed = fmFirst(undefined, five)
+  listed.messages[1].content = [{ type: 'text', text: 'a' }, { type: 'text', text: 'x'.repeat(FIRST_MARK_TAIL * 4) }]
+  expect(withFirstMark(fmReq(listed) as any, new Map()).e.init.body).toBe(JSON.stringify({ ...listed, messages: [listed.messages[0], { role: 'system', content: [{ type: 'text', text: 'a' }, { type: 'text', text: 'x'.repeat(FIRST_MARK_TAIL * 4), cache_control: five }] }] }))
+  // (a body with spacing of its own and a number JavaScript cannot hold: only the mark is written in)
+  const spaced = JSON.stringify(body, null, 1).replace('"max_tokens": 64000', '"max_tokens": 12345678901234567890')
+  const text = JSON.stringify(body.messages[1].content)
+  expect(withFirstMark(fmReq(spaced) as any, new Map()).e.init.body).toBe(spaced.replace(text, `[{"type":"text","text":${text},"cache_control":${JSON.stringify(FM_HOUR)}}]`))
+})
+
+test('the first mark: a SkillsBench-shaped first request, four marks already, a short tail, a second or later request, a helper\'s and a workflow agent\'s request, a shorter time to live before a longer: each as it came', async () => {
+  const none = (body: any, headers: Record<string, string> = {}, marked = new Map()) => expect(withFirstMark(fmReq(body, headers) as any, marked)).toBe(undefined)
+  // (the betas on, as SkillsBench and `claude -p` leave them: Claude Code's mark on the last block already)
+  const skb = fmFirst()
+  skb.messages = [{ role: 'user', content: FM_PROMPT }, { role: 'system', content: [{ type: 'text', text: 'x'.repeat(9000), cache_control: FM_HOUR }] }]
+  none(skb)
+  // (four marks: no room for one more)
+  const four = fmFirst()
+  four.tools[0].cache_control = FM_HOUR
+  none(four)
+  // (less than FIRST_MARK_TAIL tokens after Claude Code's mark)
+  none(fmFirst('x'.repeat(FIRST_MARK_TAIL * 4 - 200)))
+  // (a helper's, a workflow agent's: their requests name the agent)
+  none(fmFirst(), { 'x-claude-code-agent-id': 'a1b2' })
+  none(fmFirst(), { 'X-Claude-Code-Agent-Id': 'wf-agent-1' })
+  // (a second request whose first was not marked, and a third: as they came)
+  none(fmSecond(fmFirst(), 12))
+  const marked = new Map([[FM_SESSION, withFirstMark(fmReq(fmFirst()) as any, new Map()).first]])
+  const third = fmSecond(fmFirst(), 1)
+  third.messages.push({ role: 'assistant', content: [{ type: 'text', text: 'ok' }] }, { role: 'user', content: [{ type: 'text', text: 'go on', cache_control: FM_HOUR }] })
+  none(third, {}, marked)
+  // (a shorter time to live before the longer one: the order the API asks is Claude Code's to keep)
+  const mixed = fmFirst()
+  mixed.system[1].cache_control = { type: 'ephemeral' }
+  none(mixed)
+  // (no session named, not the messages API, not a POST, not JSON, no tools)
+  const anon = fmFirst()
+  anon.metadata = {}
+  none(anon)
+  expect(withFirstMark({ ...fmReq(fmFirst()), url: 'https://api.anthropic.com/v1/messages/count_tokens' } as any, new Map())).toBe(undefined)
+  expect(withFirstMark({ ...fmReq(fmFirst()), init: { ...fmReq(fmFirst()).init, method: 'GET' } } as any, new Map())).toBe(undefined)
+  none('not json')
+  const bare = fmFirst()
+  bare.tools = []
+  none(bare)
+})
+
+test(`the first mark: the second request marks the same block again only when its first reply put more than FIRST_MARK_REACH (${FIRST_MARK_REACH}) blocks before Claude Code's last mark`, async () => {
+  const first = fmFirst()
+  const marked = new Map([[FM_SESSION, withFirstMark(fmReq(first) as any, new Map()).first]])
+  // (8 calls and 8 results: 16 blocks, within the API's look back: as it came)
+  expect(withFirstMark(fmReq(fmSecond(first, 1)) as any, marked)).toBe(undefined)
+  expect(withFirstMark(fmReq(fmSecond(first, 8)) as any, marked)).toBe(undefined)
+  // (9 and 9: the same block marked again, a copy of Claude Code's last mark)
+  const far = fmSecond(first, 9)
+  const plan = withFirstMark(fmReq(far) as any, marked)
+  expect(plan.e.init.body).toBe(JSON.stringify({ ...far, messages: [far.messages[0], { role: 'system', content: [{ type: 'text', text: far.messages[1].content, cache_control: FM_HOUR }] }, ...far.messages.slice(2)] }))
+  expect(plan.first).toBe(undefined)
+  // (another chat's: as it came)
+  const other = fmSecond(first, 9)
+  other.messages[1] = { role: 'system', content: 'another chat' }
+  expect(withFirstMark(fmReq(other) as any, marked)).toBe(undefined)
+})
+
+test("the first mark: only with Fewer on, the switch on, no guard, Claude Code's own request, not refused this session, and the read-ahead's note for the session (a question job has none)", async () => {
+  const home = '/h/.fewer'
+  const config = `${home}/config`
+  const note = `${home}/${FIRST_MARK_DIR}/${FM_SESSION}`
+  const files: Record<string, string> = { [config]: 'savers.on = 2026-11-30T21:00:00\n', [note]: '' }
+  const $ = {
+    env: { get: async (k: string) => (k === 'FEWER_HOME' ? home : '') },
+    fs: { exists: async (p: string) => p in files, read: async (p: string) => files[p], write: async () => undefined },
+    settings: { read: async () => ({}) },
+    session: { info: async () => ({ platform: 'linux' }) },
+    clock: { now: async () => 0 },
+  }
+  const engine = { origin: { plugin: 'engine' } }
+  const e = fmReq(fmFirst())
+  const run = async (state = firstMarkState(), next: any = engine) => (await firstMark($, e, next, state)).init.body
+  const want = withFirstMark(e as any, new Map()).e.init.body
+  expect(await run()).toBe(want)
+  // (the state keeps where the mark went, for the second request)
+  const state = firstMarkState()
+  await run(state)
+  expect([...state.marked.keys()]).toEqual([FM_SESSION])
+  // (a question job: read-ahead left no note for the session)
+  delete files[note]
+  expect(await run()).toBe(e.init.body)
+  files[note] = ''
+  // (the switch off; Fewer off; never set up; the switch on)
+  for (const [cfg, marks] of [
+    ['savers.on = 2026-11-30T21:00:00\nfirst_mark = off\n', false],
+    ['savers.on = 2026-11-30T21:00:00\nfirst_mark = OFF # mine\n', false],
+    ['savers.on = 2026-11-30T21:00:00\nsavers.off = 2026-12-01\n', false],
+    ['first_mark = on\n', false],
+    ['savers.on = 2026-11-30T21:00:00\nfirst_mark = on\n', true],
+  ] as const) {
+    files[config] = cfg
+    expect(firstMarkSwitchOn(cfg)).toBe(marks)
+    expect(await run()).toBe(marks ? want : e.init.body)
+  }
+  delete files[config]
+  expect(await run()).toBe(e.init.body)
+  files[config] = 'savers.on = 2026-11-30T21:00:00\n'
+  // (an organization's managed settings: guarded)
+  const managed = ['/etc/claude-code/managed-mcp.json', '/Library/Application Support/ClaudeCode/managed-mcp.json', 'C:\\Program Files\\ClaudeCode\\managed-mcp.json']
+  for (const m of managed) files[m] = '{}'
+  expect(await run()).toBe(e.init.body)
+  for (const m of managed) delete files[m]
+  // (another mod's request; refused once this session)
+  expect(await run(firstMarkState(), { origin: { plugin: 'other' } })).toBe(e.init.body)
+  const refused = firstMarkState()
+  refused.refused = true
+  expect(await run(refused)).toBe(e.init.body)
+  expect(await run()).toBe(want)
+})
+
+test('the first mark: refused for its body (400, 413, 422), the request goes once more as Claude Code wrote it, and none is marked again this session whatever that one gets; the compact start not blamed for it; any other status once, as it came', async () => {
+  const e = fmReq(fmFirst())
+  // (with the start as Claude Code wrote it, and with the start compact)
+  const small = { ...e, init: { ...e.init, body: e.init.body.replace('Runs a command.', 'Runs.') } }
+  for (const compact of [e, small]) {
+    const sent = withFirstMark(compact as any, new Map()).e
+    const run = async (status: (body: string) => number) => {
+      const bodies: string[] = []
+      const notes: string[] = []
+      const refused = { mark: 0, start: 0 }
+      const r = await passStart(e, compact, sent, async (x: any) => {
+        bodies.push(x.init.body === e.init.body ? 'own' : x.init.body === compact.init.body ? 'compact' : 'marked')
+        return { value: { status: status(x.init.body), text: 'cache_control: too many' } }
+      }, { refuseMark: () => refused.mark++, refuseCompact: () => refused.start++, notes })
+      return { status: r.value.status, bodies, refused, said: notes.join('|') }
+    }
+    for (const s of [400, 413, 422]) {
+      // (the mark refused, the request as Claude Code wrote it taken: no mark again, the start
+      // stays on, two sends)
+      expect(await run((b) => (b === e.init.body ? 200 : s))).toEqual({ status: 200, bodies: ['marked', 'own'], refused: { mark: 1, start: 0 }, said: `the first mark: the API refused a request sent with it (${s}), none added again this session: cache_control: too many` })
+      // (refused the same way as Claude Code wrote it: no mark again either, so no later request
+      // is sent twice for it; still two sends)
+      expect(await run(() => s)).toEqual({ status: s, bodies: ['marked', 'own'], refused: { mark: 1, start: 0 }, said: `the first mark: the API refused a request sent with it (${s}), none added again this session, and refused the same way as Claude Code wrote it: cache_control: too many` })
+    }
+    expect(await run((b) => (b === e.init.body ? 200 : 429))).toEqual({ status: 429, bodies: ['marked'], refused: { mark: 0, start: 0 }, said: '' })
+  }
+  // (no mark: passCompact as before the mark, the start refused for its own sake)
+  const bodies: string[] = []
+  const refused = { mark: 0, start: 0 }
+  const r = await passStart(e, small, small, async (x: any) => {
+    bodies.push(x.init.body === e.init.body ? 'own' : 'compact')
+    return { value: { status: x.init.body === e.init.body ? 200 : 400, text: 'tools: bad' } }
+  }, { refuseMark: () => refused.mark++, refuseCompact: () => refused.start++, notes: [] })
+  expect([r.value.status, bodies, refused]).toEqual([200, ['compact', 'own'], { mark: 0, start: 1 }])
+  bodies.length = 0
+  expect((await passStart(e, e, e, async (x: any) => (bodies.push('own'), { value: { status: 400 } }), { refuseMark: () => refused.mark++, refuseCompact: () => refused.start++, notes: [] })).value.status).toBe(400)
+  expect([bodies, refused]).toEqual([['own'], { mark: 0, start: 1 }])
 })

@@ -144,6 +144,47 @@ fn extension_build(folder: &str) -> Option<(Vec<u64>, &str)> {
     Some((version.split('.').map(|n| n.parse().ok()).collect::<Option<Vec<u64>>>()?, built_for))
 }
 
+/// The version of the Claude Code program `program`, read from where it lies, its links followed
+/// (nothing is run, so what fewer asks of claude stays as it was): the native installer's
+/// claude/versions/VERSION (claude.ai/install.sh links ~/.local/bin/claude to
+/// ~/.local/share/claude/versions/2.1.332, as the benchmarks install it), a code editor's extension
+/// folder (anthropic.claude-code-VERSION-platform), Homebrew's cask
+/// (Caskroom/claude-code@latest/VERSION/claude) and npm's package (the package.json of
+/// @anthropic-ai/claude-code in one of the four folders above it). None where it lies anywhere
+/// else: never a guess.
+pub fn claude_version(program: &Path) -> Option<String> {
+    let real = std::fs::canonicalize(program).ok()?;
+    let name = |p: &Path| p.file_name().and_then(|n| n.to_str()).unwrap_or("").to_string();
+    let numbers = |v: &str| {
+        let parts: Vec<&str> = v.split('.').collect();
+        (parts.len() == 3 && parts.iter().all(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))).then(|| v.to_string())
+    };
+    let folder = real.parent()?;
+    let above = folder.parent();
+    if name(folder) == "versions" && above.is_some_and(|a| name(a) == "claude") {
+        let file = name(&real);
+        return numbers(file.strip_suffix(".exe").unwrap_or(&file));
+    }
+    if let Some(cask) = above
+        && (name(cask) == "claude-code" || name(cask).starts_with("claude-code@"))
+        && cask.parent().is_some_and(|c| name(c) == "Caskroom")
+    {
+        return numbers(&name(folder));
+    }
+    for dir in real.ancestors().skip(1).take(4) {
+        if let Some((v, _)) = extension_build(&name(dir)) {
+            return numbers(&v.iter().map(u64::to_string).collect::<Vec<_>>().join("."));
+        }
+        if let Ok(text) = std::fs::read(dir.join("package.json"))
+            && let Ok(j) = crate::json::parse(&text)
+            && j.get("name").and_then(crate::json::Json::str) == Some("@anthropic-ai/claude-code")
+        {
+            return j.get("version").and_then(crate::json::Json::str).and_then(numbers);
+        }
+    }
+    None
+}
+
 /// This machine as VS Code names the platform of an extension's build (darwin-arm64, linux-x64,
 /// alpine-x64, win32-x64...): its system and processor, Alpine for a Linux whose C library is
 /// musl (musl_system).
@@ -185,6 +226,41 @@ mod tests {
         std::fs::write(&p, "#!/bin/sh\n").unwrap();
         std::fs::set_permissions(&p, std::fs::Permissions::from_mode(if run { 0o755 } else { 0o644 })).unwrap();
         p
+    }
+
+    #[test]
+    fn claude_codes_version_from_where_it_lies() {
+        let h = made_up_home("claude-version");
+        let file = |rel: &str, text: &str| {
+            let p = rel.split('/').fold(h.clone(), |p, c| p.join(c));
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(&p, text).unwrap();
+            p
+        };
+        // the native installer's, its link followed; Homebrew's cask; an editor's extension;
+        // npm's package
+        let native = file(".local/share/claude/versions/2.1.332", "#!/bin/sh\n");
+        assert_eq!(claude_version(&native).as_deref(), Some("2.1.332"));
+        #[cfg(unix)]
+        {
+            std::fs::create_dir_all(h.join(".local").join("bin")).unwrap();
+            let link = h.join(".local").join("bin").join("claude");
+            std::os::unix::fs::symlink(&native, &link).unwrap();
+            assert_eq!(claude_version(&link).as_deref(), Some("2.1.332"));
+        }
+        assert_eq!(claude_version(&file(".local/share/claude/versions/2.1.333.exe", "")).as_deref(), Some("2.1.333"));
+        assert_eq!(claude_version(&file("Caskroom/claude-code@latest/2.1.332/claude", "")).as_deref(), Some("2.1.332"));
+        assert_eq!(claude_version(&file("Caskroom/claude-code/2.1.331/claude", "")).as_deref(), Some("2.1.331"));
+        assert_eq!(claude_version(&file(".vscode/extensions/anthropic.claude-code-2.1.332-darwin-arm64/resources/native-binary/claude", "")).as_deref(), Some("2.1.332"));
+        file("lib/node_modules/@anthropic-ai/claude-code/package.json", "{\"name\":\"@anthropic-ai/claude-code\",\"version\":\"2.1.332\"}");
+        assert_eq!(claude_version(&file("lib/node_modules/@anthropic-ai/claude-code/cli.js", "")).as_deref(), Some("2.1.332"));
+        // anywhere else, or a name that is not a version: none
+        file("lib/node_modules/other/package.json", "{\"name\":\"other\",\"version\":\"2.1.332\"}");
+        for rel in ["lib/node_modules/other/cli.js", "bin/claude", "real-claude/claude", "elsewhere/versions/2.1.332", ".local/share/claude/versions/latest", "Caskroom/claude-code@latest/latest/claude"] {
+            assert_eq!(claude_version(&file(rel, "")), None, "{rel}");
+        }
+        assert_eq!(claude_version(&h.join("none")), None);
+        std::fs::remove_dir_all(&h).unwrap();
     }
 
     #[test]

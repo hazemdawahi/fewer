@@ -38,13 +38,31 @@ fewer skill NAME [\"THE JOB\"] [--all] - print a skill's instructions (its SKILL
 Looks for the skill named NAME (its SKILL.md's `name:`, else its folder's name) in Claude Code's
 skills folder (FEWER_CLAUDE_DIR/skills), the project's .claude/skills folders (from this folder
 up to the project's root) and the plugins' skills (FEWER_CLAUDE_DIR/plugins; PLUGIN:NAME names
-one plugin's). Prints the file's path, then the file. Given the job, a long skill (over 6,000
-bytes) is printed in part: its start (to the end of its first section; past 4,000 bytes cut, said)
-and its sections that match the job's words, whole; --all prints all of it. Claude Code's own built-in skills are not
-files: type /NAME in Claude Code to use one.";
+one plugin's). Prints the file's path, then the file, whole whatever its size (a part chosen for
+the job could leave out a step it needs). `safe_skills = part` in Fewer's config prints a long
+skill (over 12,000 bytes) in part for the job, in its own order and word for word: its start (to
+the end of its first section, to 4,000 bytes), every heading, every block of steps (under a
+heading such as Workflow, Steps or Usage, and every numbered list of three items or more, their
+code with them), every line that says MUST, NEVER, ALWAYS, IMPORTANT and the like, every line
+that names another of the skill's files, and its sections that match the job's words, whole; a
+step written in another shape can be left out; each piece left out is named in its place, with
+its size. `safe_skills = off` cuts a skill as before (over 6,000 bytes: its start and the
+sections that match the job's words). --all prints all of it.
+Claude Code's own built-in skills are not files: Claude loads one with Claude Code's Skill tool,
+and a person can type /NAME in Claude Code.";
 
-/// A skill longer than this (bytes) is printed in part when the job is given.
-const SKILL_ALL: usize = 6_000;
+/// With `safe_skills = part` (skill_job), a skill longer than this (bytes) is printed in part when
+/// the job is given (without the line, whole whatever its size: a part can still leave out a
+/// step written in a shape skill_kept does not know, a review's five made-up skills showed). Of
+/// the 24 skills of
+/// ten SkillsBench tasks, every SKILL.md whose part (as before, from 6,000 bytes) left out lines
+/// the task's tests need was 11,348 bytes or less (image-ocr; lab-unit-harmonization 10,735,
+/// xlsx 10,627) but pptx's 25,534, whose part now keeps them: whole up to here, none of the
+/// needed lines checked is left out.
+const SKILL_ALL: usize = 12_000;
+/// As before (`safe_skills = off` in Fewer's config): longer than this, printed in part by
+/// skill_part.
+const SKILL_ALL_BEFORE: usize = 6_000;
 /// How much of a long skill's sections past its start are printed for a job (bytes).
 const SKILL_PART: usize = 3_000;
 /// The most of a long skill's start printed (bytes).
@@ -139,6 +157,328 @@ fn skill_part(text: &str, job: &str) -> Option<(String, Vec<String>)> {
 /// The most other sections a skill's part names, and the most characters of their names.
 const SKILL_NAMED: usize = 8;
 const SKILL_NAMES_CHARS: usize = 1_200;
+
+/// The job `fewer skill` cuts a skill for, and whether skill_shown's cut is the safe one, by
+/// `safe_skills` in Fewer's config (`mode`): unset, no job: the skill whole whatever its size (a
+/// part chosen by its lines' shapes and the job's words can leave out a step the job needs);
+/// `part`, the job, safe (whole up to SKILL_ALL, past it skill_kept's part); `off`, the job, not
+/// safe (as before: past SKILL_ALL_BEFORE, skill_part's). With --all (`all`), no job.
+fn skill_job<T>(job: Option<T>, mode: Option<&str>, all: bool) -> (Option<T>, bool) {
+    let safe = mode != Some("off");
+    (job.filter(|_| !all && (!safe || mode == Some("part"))), safe)
+}
+
+/// What `fewer skill NAME ["JOB"]` prints after the file's path: the whole file, or a long one's
+/// part for the job with a line that says so. `safe` (unless `safe_skills = off`): whole up to
+/// SKILL_ALL, past it skill_kept's part; else as before: whole up to SKILL_ALL_BEFORE, past it
+/// skill_part's. `files`: the skill's folder (skill_folder's); `all`: the command that prints all
+/// of it.
+fn skill_shown(text: &str, job: Option<&str>, safe: bool, files: &[String], all: &str) -> String {
+    if safe {
+        if let Some(part) = job.filter(|_| text.len() > SKILL_ALL).and_then(|j| skill_kept(text, j, files, all)) {
+            return format!(
+                "(in part for this job, {} of {} bytes: its start, every heading, the lines in the shapes it knows for steps, rules and pointers to its other files, and the sections with the most of the job's words; a step written in another shape can be left out; each piece left out is named in its place; all of it: {all})\n{part}",
+                part.len(),
+                text.len()
+            );
+        }
+    } else if let Some((part, others)) = job.filter(|_| text.len() > SKILL_ALL_BEFORE).and_then(|j| skill_part(text, j)) {
+        let also = if others.is_empty() { String::new() } else { format!("; other sections with some of the job's words, not shown: {}", others.join(", ")) };
+        return format!("(its start and the parts for this job: {} of {} bytes{also}; all of it: {all})\n{part}", part.len(), text.len());
+    }
+    if text.ends_with('\n') { text.to_string() } else { format!("{text}\n") }
+}
+
+/// A long skill's part for a job that keeps what its steps need (skill_part's choice, from
+/// SKILL_ALL, with more always kept). In the file's own order and word for word: its start (as
+/// skill_part's, each piece to a line past SKILL_START); every heading; every block of steps (a
+/// heading of skill_steps_head's, to the next heading of its level or above, and every numbered
+/// list of three items or more, whole, with the code blocks in it); every line that commands
+/// (skill_commands) or names another of the skill's files (`files`, skill_folder's), with its
+/// code block's fences when it is in one; then the sections skill_part would choose for the job
+/// (the best whole, the others about as good while what they add stays within SKILL_PART). Where
+/// lines are left out, one line in their place names their heading, how many bytes under it are
+/// left out and `all`, the command that prints all of it (and a bare … where more of the same
+/// heading's lines are left out). None as skill_part: fewer than two `## ` sections, none after
+/// the first holding a word of the job, or a part of 75% of the skill or more.
+fn skill_kept(text: &str, job: &str, files: &[String], all: &str) -> Option<String> {
+    let lines: Vec<&str> = text.split_inclusive('\n').collect();
+    let n = lines.len();
+    let mut starts = Vec::with_capacity(n + 1);
+    let mut at = 0;
+    for l in &lines {
+        starts.push(at);
+        at += l.len();
+    }
+    starts.push(text.len());
+    // each line's code block (from its opening fence to its closing one, both included) and,
+    // outside code blocks, its heading level; the `## ` lines as skill_part finds them
+    let mut block: Vec<Option<(usize, usize)>> = vec![None; n];
+    let mut level = vec![0usize; n];
+    let mut secs: Vec<usize> = Vec::new();
+    let mut open: Option<(usize, &str)> = None;
+    for (i, line) in lines.iter().enumerate() {
+        let t = line.trim_start();
+        match open {
+            Some((o, f)) if t.starts_with(f) => {
+                block[o..=i].iter_mut().for_each(|b| *b = Some((o, i)));
+                open = None;
+            }
+            Some(_) => {}
+            None if t.starts_with("```") || t.starts_with("~~~") => open = Some((i, &t[..3])),
+            None => {
+                let h = line.bytes().take_while(|&b| b == b'#').count();
+                if (1..=6).contains(&h) && line[h..].starts_with(' ') {
+                    level[i] = h;
+                }
+                if line.starts_with("## ") && i > 0 {
+                    secs.push(i);
+                }
+            }
+        }
+    }
+    if let Some((o, _)) = open {
+        block[o..].iter_mut().for_each(|b| *b = Some((o, n - 1)));
+    }
+    if secs.len() < 2 {
+        return None;
+    }
+    let mut keep = vec![false; n];
+    let keep_all = |keep: &mut [bool], from: usize, to: usize| keep[from..to].iter_mut().for_each(|k| *k = true);
+    // the start: the text before the first `## ` line, then that section, each to SKILL_START
+    for (a, b) in [(0, secs[0]), (secs[0], secs[1])] {
+        let upto = starts[a] + crate::clean::cut_at(&text[starts[a]..starts[b]], SKILL_START).0.len();
+        let to = (a + 1..b).find(|&i| starts[i] >= upto).unwrap_or(b);
+        keep_all(&mut keep, a, to);
+    }
+    // every heading, and every block of steps under one
+    for i in (0..n).filter(|&i| level[i] > 0) {
+        keep[i] = true;
+        if skill_steps_head(&lines[i][level[i]..]) {
+            let end = (i + 1..n).find(|&j| level[j] > 0 && level[j] <= level[i]).unwrap_or(n);
+            keep_all(&mut keep, i, end);
+        }
+    }
+    // every numbered list of three items or more, whole: from its first item to its last line
+    // (lines indented under an item, other items, code blocks), up to a heading or a line of
+    // text at the list's own indent or less
+    let mut i = 0;
+    while i < n {
+        let Some(ind) = skill_item(lines[i]).filter(|_| block[i].is_none() && level[i] == 0) else {
+            i += 1;
+            continue;
+        };
+        let (mut last, mut items, mut j) = (i, 1, i + 1);
+        while j < n && level[j] == 0 {
+            if let Some((_, e)) = block[j] {
+                last = e;
+                j = e + 1;
+                continue;
+            }
+            let l = lines[j];
+            if !l.trim().is_empty() {
+                match skill_item(l) {
+                    Some(k) if k == ind => items += 1,
+                    _ if l.len() - l.trim_start().len() > ind => {}
+                    _ => break,
+                }
+                last = j;
+            }
+            j += 1;
+        }
+        if items >= 3 {
+            keep_all(&mut keep, i, last + 1);
+        }
+        i = last + 1;
+    }
+    // every line that commands or names another of the skill's files, its code block's fences
+    // with it
+    let paths: HashSet<&str> = files.iter().map(|f| f.trim_end_matches('/')).filter(|f| *f != "SKILL.md").collect();
+    let folders: HashSet<&str> = files.iter().filter_map(|f| f.strip_suffix('/')).collect();
+    let names: HashSet<&str> = files
+        .iter()
+        .filter(|f| !f.ends_with('/'))
+        .map(|f| f.rsplit('/').next().unwrap_or(f))
+        .filter(|b| *b != "SKILL.md" && b.find('.').is_some_and(|k| k > 0 && k + 1 < b.len()))
+        .collect();
+    for i in 0..n {
+        if !keep[i] && (skill_commands(lines[i]) || skill_points(lines[i], &paths, &folders, &names)) {
+            keep[i] = true;
+            if let Some((o, e)) = block[i] {
+                keep[o] = true;
+                keep[e] = true;
+            }
+        }
+    }
+    // the sections after the first for the job, as skill_part chooses them (what each adds
+    // counted)
+    let words = crate::clean::words_of(job);
+    let end_of = |k: usize| secs.get(k + 1).copied().unwrap_or(n);
+    let mut ranked: Vec<(usize, usize)> = (1..secs.len()).map(|k| (skill_score(&words, &text[starts[secs[k]]..starts[end_of(k)]]), k)).filter(|(sc, _)| *sc > 0).collect();
+    if ranked.is_empty() {
+        return None;
+    }
+    ranked.sort_by(|x, y| y.0.cmp(&x.0).then(x.1.cmp(&y.1)));
+    let floor = (ranked[0].0 * 3).div_ceil(5).max(1);
+    let mut used = 0;
+    for (r, &(sc, k)) in ranked.iter().enumerate() {
+        let adds: usize = (secs[k]..end_of(k)).filter(|&i| !keep[i]).map(|i| lines[i].len()).sum();
+        if r == 0 || (sc >= floor && used + adds <= SKILL_PART) {
+            used += if r == 0 { 0 } else { adds };
+            keep_all(&mut keep, secs[k], end_of(k));
+        }
+    }
+    // each line's heading (n: the text before the first)
+    let mut head = vec![n; n];
+    let mut h = n;
+    for i in 0..n {
+        if level[i] > 0 {
+            h = i;
+        }
+        head[i] = h;
+    }
+    let left_line = |u: usize, bytes: usize| {
+        let name = if u == n { "the start".to_string() } else { format!("\"{}\"", lines[u].trim().chars().take(120).collect::<String>()) };
+        format!("… (left out here: {bytes} bytes of {name}; all of it: {all})\n")
+    };
+    // (lines left out between kept ones are kept when they are only blank lines, or no longer
+    // than the line that would say so)
+    let mut i = 0;
+    while i < n {
+        let s = i;
+        while i < n && !keep[i] {
+            i += 1;
+        }
+        if s < i && (lines[s..i].iter().all(|l| l.trim().is_empty()) || starts[i] - starts[s] <= left_line(head[s], starts[i] - starts[s]).len()) {
+            keep_all(&mut keep, s, i);
+        }
+        i += 1;
+    }
+    // the bytes left out under each heading
+    let mut left = vec![0usize; n + 1];
+    for i in (0..n).filter(|&i| !keep[i]) {
+        left[head[i]] += lines[i].len();
+    }
+    let mut out = String::new();
+    let mut said = vec![false; n + 1];
+    let mut i = 0;
+    while i < n {
+        if keep[i] {
+            out += lines[i];
+            i += 1;
+            continue;
+        }
+        if !out.is_empty() && !out.ends_with('\n') {
+            out.push('\n');
+        }
+        let u = head[i];
+        if said[u] {
+            out += "…\n";
+        } else {
+            said[u] = true;
+            out += &left_line(u, left[u]);
+        }
+        while i < n && !keep[i] {
+            i += 1;
+        }
+    }
+    if !out.ends_with('\n') {
+        out.push('\n');
+    }
+    (out.len() * 4 < text.len() * 3).then_some(out)
+}
+
+/// How many of the job's words (clean::words_of) a section holds, a word also matching another's
+/// start when both have 4 letters or more ("report" in "reports"): skill_part's score.
+fn skill_score(words: &[String], sec: &str) -> usize {
+    let low = sec.to_lowercase();
+    let toks: Vec<&str> = low.split(|c: char| !c.is_alphanumeric()).filter(|t| !t.is_empty()).collect();
+    words.iter().filter(|w| toks.iter().any(|t| t == w || (t.len().min(w.len()) >= 4 && (t.starts_with(w.as_str()) || w.starts_with(*t))))).count()
+}
+
+/// Whether a heading's text (after its #s) names a block of steps: Workflow, Step, Process,
+/// Procedure, Usage, Quickstart (also with an s), How to or Quick start, as whole words in any
+/// case.
+fn skill_steps_head(head: &str) -> bool {
+    let low = head.to_lowercase();
+    let w: Vec<&str> = low.split(|c: char| !c.is_alphanumeric()).filter(|t| !t.is_empty()).collect();
+    w.iter().enumerate().any(|(i, t)| {
+        matches!(*t, "workflow" | "workflows" | "step" | "steps" | "process" | "processes" | "procedure" | "procedures" | "usage" | "quickstart")
+            || (*t == "how" && w.get(i + 1) == Some(&"to"))
+            || (*t == "quick" && w.get(i + 1) == Some(&"start"))
+    })
+}
+
+/// A numbered list item's indent (spaces before `1.` or `1)` and a space), if the line is one.
+fn skill_item(line: &str) -> Option<usize> {
+    let t = line.trim_start_matches(' ');
+    let d = t.bytes().take_while(u8::is_ascii_digit).count();
+    let b = t.as_bytes();
+    ((1..=3).contains(&d) && matches!(b.get(d), Some(b'.' | b')')) && matches!(b.get(d + 1), Some(b' ' | b'\t'))).then_some(line.len() - t.len())
+}
+
+/// Whether a line commands: MUST (NOT), NEVER, ALWAYS, MANDATORY, CRITICAL, IMPORTANT, REQUIRED
+/// or DO NOT as whole words, as such words are written when they command (in capitals, or with a
+/// capital first letter: "Never", "Do not"; not "never" inside a sentence).
+fn skill_commands(line: &str) -> bool {
+    let w: Vec<&str> = line.split(|c: char| !c.is_alphanumeric()).filter(|t| !t.is_empty()).collect();
+    let as_written = |t: &str| {
+        let mut c = t.chars();
+        t.chars().all(char::is_uppercase) || (c.next().is_some_and(char::is_uppercase) && c.all(char::is_lowercase))
+    };
+    w.iter().enumerate().any(|(i, t)| {
+        as_written(t)
+            && (matches!(t.to_lowercase().as_str(), "must" | "never" | "always" | "mandatory" | "critical" | "important" | "required")
+                || (t.eq_ignore_ascii_case("do") && w.get(i + 1).is_some_and(|n| n.eq_ignore_ascii_case("not"))))
+    })
+}
+
+/// Whether a line names another of the skill's files or folders: a path from the skill's folder
+/// (`paths`; a folder only written with a `/`), a longer path that ends in one, or the name of
+/// one of its files that has an extension (`names`), a Markdown link's included.
+fn skill_points(line: &str, paths: &HashSet<&str>, folders: &HashSet<&str>, names: &HashSet<&str>) -> bool {
+    line.split(|c: char| !(c.is_alphanumeric() || matches!(c, '.' | '_' | '/' | '~' | '-'))).any(|tok| {
+        let t = tok.trim_end_matches(['.', '/']).trim_start_matches("./");
+        if t.is_empty() {
+            return false;
+        }
+        let slashed = tok.contains('/');
+        let ends = std::iter::once(t).chain(t.match_indices('/').map(|(k, _)| &t[k + 1..]));
+        { ends }.any(|p| paths.contains(p) && (slashed || !folders.contains(p))) || names.contains(t.rsplit('/').next().unwrap_or(t))
+    })
+}
+
+/// The files and folders in a skill's folder, by their paths from it (`/` between names, a
+/// folder's ending in `/`; hidden ones passed over, folders followed 4 down and not through a
+/// link, at most SKILL_FILES of them), for skill_kept.
+fn skill_folder(dir: &Path) -> Vec<String> {
+    fn walk(dir: &Path, rel: &str, depth: u32, out: &mut Vec<String>) {
+        let Ok(rd) = std::fs::read_dir(dir) else { return };
+        let mut entries: Vec<_> = rd.flatten().collect();
+        entries.sort_by_key(|e| e.file_name());
+        for e in entries {
+            let name = e.file_name().to_string_lossy().into_owned();
+            if out.len() >= SKILL_FILES || name.starts_with('.') {
+                continue;
+            }
+            let path = if rel.is_empty() { name } else { format!("{rel}/{name}") };
+            if e.file_type().is_ok_and(|t| t.is_dir()) {
+                out.push(format!("{path}/"));
+                if depth > 0 {
+                    walk(&e.path(), &path, depth - 1, out);
+                }
+            } else if e.path().is_file() {
+                out.push(path);
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(dir, "", 4, &mut out);
+    out
+}
+
+/// The most files and folders of a skill's folder skill_folder lists.
+const SKILL_FILES: usize = 2_000;
 
 pub const HELPER_HELP: &str = "\
 fewer helper \"JOB\" [\"JOB\" ...] - helpers: a Claude Code session of its own for each job
@@ -256,16 +596,11 @@ pub fn cmd_skill(args: Vec<OsString>) -> i32 {
         Some(f) => match std::fs::read_to_string(&f) {
             Ok(text) => {
                 println!("skill {name}: {} (its other files are in that folder)", f.display());
-                if let Some((part, others)) = job.filter(|_| !all && text.len() > SKILL_ALL).and_then(|j| skill_part(&text, &j)) {
-                    let also = if others.is_empty() { String::new() } else { format!("; other sections with some of the job's words, not shown: {}", others.join(", ")) };
-                    println!("(its start and the parts for this job: {} of {} bytes{also}; all of it: {} skill {name} --all)", part.len(), text.len(), crate::savers::me());
-                    print!("{part}");
-                    return 0;
-                }
-                print!("{text}");
-                if !text.ends_with('\n') {
-                    println!();
-                }
+                // (`safe_skills` in Fewer's config: skill_job; unset, the skill whole)
+                let mode = crate::store::home().ok().and_then(|h| crate::config::get(&crate::config::read(&h), "safe_skills").map(str::to_string));
+                let (job, safe) = skill_job(job, mode.as_deref(), all);
+                let files = if safe && job.is_some() && text.len() > SKILL_ALL { skill_folder(f.parent().unwrap_or(Path::new("."))) } else { Vec::new() };
+                print!("{}", skill_shown(&text, job.as_deref(), safe, &files, &format!("{} skill {name} --all", crate::savers::me())));
                 0
             }
             Err(e) => {
@@ -286,7 +621,7 @@ pub fn cmd_skill(args: Vec<OsString>) -> i32 {
         }
         None => {
             let where_ = if claude_dir.is_some() { "" } else { " (FEWER_CLAUDE_DIR is not set, so only the project's skills were looked in)" };
-            eprintln!("fewer skill: no skill named {name}{where_}. Claude Code's own built-in skills are not files: type /{name} in Claude Code to use one.");
+            eprintln!("fewer skill: no skill named {name}{where_}. Claude Code's own built-in skills are not files: load one with Claude Code's Skill tool (skill: \"{name}\"); a person can type /{name} in Claude Code.");
             1
         }
     }
@@ -1082,7 +1417,9 @@ mod tests {
                 t += &format!("- Rule {i} of the {word} report: write the {word} lines in the order given, one per line, and so on.\n");
             }
         }
-        assert!(t.len() > SKILL_ALL, "{}", t.len());
+        // (skill_part is the cut as before, `safe_skills = off`: a part past SKILL_ALL_BEFORE, no
+        // longer SKILL_ALL, which is now 12,000 bytes)
+        assert!(t.len() > SKILL_ALL_BEFORE, "{}", t.len());
         let (p, _) = skill_part(&t, "write the sales by region report for data/sales.csv").unwrap();
         assert!(p.starts_with("---\nname: reports\n") && p.contains("## General rules\n\n- The first line is a level-2 heading.\n- One blank line between blocks.\n…\n## Sales by region"), "{p}");
         assert!(p.contains("- Rule 11 of the region report") && !p.contains("## Invoices") && !p.contains("## Customer lists"), "{p}");
@@ -1130,6 +1467,177 @@ mod tests {
         let (p, others) = skill_part(&big, "write the weekly report").unwrap();
         assert!(others.len() == SKILL_NAMED + 1 && others.last().is_some_and(|o| o.starts_with("and ") && o.ends_with(" more")), "{others:?}");
         assert!((p.len() + others.iter().map(|o| o.len() + 2).sum::<usize>()) * 4 < big.len() * 3);
+    }
+
+    /// Text of no job's words, no command and no file's name: what a skill's part may leave out.
+    const FILLER: &str = "Background text about other matters, kept here for reference only.\n";
+
+    fn filler(title: &str, lines: usize) -> String {
+        format!("\n## {title}\n\n{}", FILLER.repeat(lines))
+    }
+
+    /// Whether a part's lines, but the ones that say what is left out, are the skill's own lines
+    /// in its own order.
+    fn in_order(part: &str, text: &str) -> bool {
+        let mut rest = text.split_inclusive('\n');
+        part.split_inclusive('\n').filter(|l| !l.starts_with("… (left out here: ") && *l != "…\n").all(|l| rest.any(|t| t == l))
+    }
+
+    fn folder(paths: &[&str]) -> Vec<String> {
+        paths.iter().map(|p| p.to_string()).collect()
+    }
+
+    // the lab task's shape: a long skill whose workflow shares few words with the job, and whose
+    // numbers are in a reference file
+    #[test]
+    fn a_long_skills_part_keeps_its_steps_its_rules_and_its_pointers() {
+        let files = folder(&["reference/", "reference/ranges.md", "scripts/", "scripts/convert.py"]);
+        let all = "fewer skill units --all";
+        let mut t = String::from("---\nname: units\ndescription: lab units\n---\n\n# Units\n\n## Overview\n\nOne unit for each lab feature.\n");
+        t += "\n## When to use\n\nUse it when a lab CSV holds features in mixed units: harmonize each feature of the CSV to one unit, two decimals.\n";
+        t += "\n## Core Workflow\n\n### Step 0: Drop incomplete rows\n\n```python\ndf = df.dropna()  # rows with any missing value\n```\n\n### Step 1: Parse numbers\n\nScientific notation and decimal commas first.\n\n### Step 2: Convert by range\n\n```python\ndef convert_unit_if_needed(v, lo, hi, factors):\n    return v\n```\n";
+        for k in 0..6 {
+            t += &filler(&format!("Background {k}"), 25);
+        }
+        t += &format!("\n## Feature notes\n\n{}The ranges: see [the table](reference/ranges.md).\nNEVER round before the conversion.\nYou never need the raw file again.\nThe old values are in missing.md.\n", FILLER.repeat(5));
+        t += &format!("{}Run `python scripts/convert.py` for a check.\n{}", FILLER.repeat(5), FILLER.repeat(20));
+        t += &format!("\n## Building\n\n```bash\n# IMPORTANT: run it as the same user\n{}```\n", "echo a step\n".repeat(30));
+        t += &FILLER.repeat(20);
+        let job = "harmonize the lab features in data/labs.csv to one unit each, two decimals";
+        // (as before: the workflow is left out, only named)
+        let (old, _) = skill_part(&t, job).unwrap();
+        assert!(!old.contains("Step 0") && !old.contains("reference/ranges.md"), "{old}");
+        let p = skill_kept(&t, job, &files, all).unwrap();
+        // the start, the section with the most of the job's words, the whole workflow with its code
+        assert!(p.starts_with("---\nname: units\n") && p.contains("## Overview\n\nOne unit for each lab feature.\n") && p.contains("## When to use\n\nUse it when"), "{p}");
+        assert!(p.contains("## Core Workflow\n\n### Step 0: Drop incomplete rows\n\n```python\ndf = df.dropna()  # rows with any missing value\n```\n\n### Step 1: Parse numbers\n\nScientific notation and decimal commas first.\n\n### Step 2: Convert by range\n\n```python\ndef convert_unit_if_needed(v, lo, hi, factors):\n    return v\n```\n"), "{p}");
+        // every heading, each section left out named in its place with its size and the command
+        let gap = 2 + 25 * FILLER.len();
+        for k in 0..6 {
+            assert!(p.contains(&format!("\n## Background {k}\n… (left out here: {gap} bytes of \"## Background {k}\"; all of it: {all})\n")), "{p}");
+        }
+        // the lines that command or name the skill's files, and no other line of their section
+        assert!(p.contains("## Feature notes\n… (left out here: ") && p.contains("The ranges: see [the table](reference/ranges.md).\nNEVER round before the conversion.\n…\nRun `python scripts/convert.py` for a check.\n…\n"), "{p}");
+        assert!(!p.contains("You never need") && !p.contains("missing.md") && !p.contains(FILLER), "{p}");
+        assert!(p.contains("## Building\n\n```bash\n# IMPORTANT: run it as the same user\n… (left out here: ") && p.contains("\n```\n…\n") && !p.contains("echo a step"), "{p}");
+        assert!(in_order(&p, &t) && p.len() * 4 < t.len() * 3, "{p}");
+        // no section past the start with a word of the job: all of it, as before
+        assert!(skill_kept(&t, "zebra", &files, all).is_none());
+        // a part of 75% or more: all of it
+        let mostly = t.replace(FILLER, "");
+        assert!(skill_kept(&mostly, job, &files, all).is_none());
+    }
+
+    // the pptx task's shape: the job is an edit; the section for creating a deck is longer and
+    // shares more of its words than the one for editing, whose steps point to other files
+    #[test]
+    fn an_edits_part_keeps_the_editing_steps() {
+        let files = folder(&["ooxml.md", "ooxml/", "ooxml/scripts/", "ooxml/scripts/pack.py", "ooxml/scripts/unpack.py", "LICENSE.txt"]);
+        let mut t = String::from("---\nname: decks\ndescription: slide decks\n---\n\n# Decks\n\n## Overview\n\nMake slide decks and change them.\n");
+        t += "\n## Editing an existing deck\n\nAn edit works on the deck's XML.\n\n1. **MANDATORY**: read [`ooxml.md`](ooxml.md) whole first.\n2. Unpack the deck.pptx:\n\n   ```bash\n   python ooxml/scripts/unpack.py deck.pptx out\n   ```\n\n3. Change the slide XML.\n4. Pack it again: `python ooxml/scripts/pack.py out deck.pptx`\n";
+        t += "\n## Creating a new deck\n\nSet every title's font, its size and its color; put each title at the bottom center of its slide, in Arial.\n";
+        t += &"Lay out each new slide from the theme, then fill in its placeholders one by one.\n".repeat(30);
+        for k in 0..5 {
+            t += &filler(&format!("Background {k}"), 25);
+        }
+        let job = "edit the slides of deck.pptx: set every title's font to Arial, size 16, and put the title at the bottom center";
+        let (old, _) = skill_part(&t, job).unwrap();
+        assert!(old.contains("## Creating a new deck") && !old.contains("unpack.py"), "{old}");
+        let p = skill_kept(&t, job, &files, "fewer skill decks --all").unwrap();
+        assert!(p.contains("## Editing an existing deck\n\nAn edit works on the deck's XML.\n\n1. **MANDATORY**: read [`ooxml.md`](ooxml.md) whole first.\n2. Unpack the deck.pptx:\n\n   ```bash\n   python ooxml/scripts/unpack.py deck.pptx out\n   ```\n\n3. Change the slide XML.\n4. Pack it again: `python ooxml/scripts/pack.py out deck.pptx`\n"), "{p}");
+        assert!(p.contains("## Creating a new deck\n\nSet every title's font") && p.contains("## Background 4\n… (left out here: ") && in_order(&p, &t), "{p}");
+    }
+
+    // the jpg task's shape: a recipe's steps spread over the skill, in sections that share few of
+    // the job's words; and the sizes a skill comes whole at, with the switch and without
+    #[test]
+    fn a_recipe_spread_over_a_skill_and_the_size_it_comes_whole_at() {
+        let mut t = String::from("---\nname: ocr\n---\n\n# OCR\n\n## Purpose\n\nRead text in pictures.\n");
+        t += "\n## Reading a receipt\n\nRead each receipt image with pytesseract and write the totals to totals.xlsx.\n";
+        t += "\n## Preparing pictures\n\nFor faint text:\n\n1. Grayscale first.\n2. Upscale small pictures 2x.\n3. Threshold with `img.point(lambda p: 255 if p > 128 else 0)`.\n\nThat is all.\n";
+        t += &FILLER.repeat(25);
+        t += "\n## Writing workbooks\n\nAlways write a new workbook with `Workbook()`, then save it.\nOpen an old one with load_workbook.\n";
+        t += &FILLER.repeat(25);
+        t += "\n## Tesseract modes\n\nImportant: pass `--psm 6` for a block of text.\n2. A list of two\n3. is not a recipe\n";
+        t += &FILLER.repeat(25);
+        let job = "read the receipts in images/ and write their totals to totals.xlsx";
+        let p = skill_kept(&t, job, &[], "fewer skill ocr --all").unwrap();
+        assert!(p.contains("1. Grayscale first.\n2. Upscale small pictures 2x.\n3. Threshold with `img.point(lambda p: 255 if p > 128 else 0)`.\n… (left out here: ") && !p.contains("That is all."), "{p}");
+        assert!(p.contains("Always write a new workbook with `Workbook()`, then save it.\n… (left out here: ") && !p.contains("Open an old one"), "{p}");
+        assert!(p.contains("Important: pass `--psm 6` for a block of text.\n… (left out here: ") && !p.contains("A list of two") && in_order(&p, &t), "{p}");
+        // the sections chosen for the job as before: skill_part's reports, a part past 12,000
+        let mut r = String::from("---\nname: reports\n---\n\n# Reports\n\n## General rules\n\n- The first line is a level-2 heading.\n");
+        for (title, word) in [("Invoices", "invoice"), ("Sales by region", "region"), ("Customer lists", "customer")] {
+            r += &format!("\n## {title}\n\n");
+            for i in 0..45 {
+                r += &format!("- Rule {i} of the {word} report: write the {word} lines in the order given, one per line, and so on.\n");
+            }
+        }
+        assert!(r.len() > SKILL_ALL, "{}", r.len());
+        let p = skill_kept(&r, "write the sales by region report", &[], "fewer skill reports --all").unwrap();
+        assert!(p.contains("- Rule 44 of the region report") && !p.contains("Rule 0 of the invoice report") && p.contains("## Invoices\n… (left out here: "), "{p}");
+        let shown = skill_shown(&r, Some("write the sales by region report"), true, &[], "fewer skill reports --all");
+        // (its first line never says its steps are all there: a step in a shape it does not know
+        // can be left out)
+        assert!(shown.starts_with(&format!("(in part for this job, {} of {} bytes: its start, every heading, the lines in the shapes it knows for steps", p.len(), r.len())) && shown.ends_with(&p), "{shown}");
+        assert!(shown.contains("; a step written in another shape can be left out; each piece left out is named in its place; all of it: fewer skill reports --all)\n") && !shown.contains("its steps"), "{shown}");
+        // 6,000 to 12,000 bytes: whole now; in part as before with `safe_skills = off`
+        let mid = r[..r.find("## Customer lists").unwrap()].to_string();
+        assert!(mid.len() > SKILL_ALL_BEFORE && mid.len() <= SKILL_ALL, "{}", mid.len());
+        assert_eq!(skill_shown(&mid, Some("write the sales by region report"), true, &[], "x"), mid);
+        let (old, others) = skill_part(&mid, "write the sales by region report").unwrap();
+        let also = format!("; other sections with some of the job's words, not shown: {}", others.join(", "));
+        assert_eq!(skill_shown(&mid, Some("write the sales by region report"), false, &[], "fewer skill reports --all"), format!("(its start and the parts for this job: {} of {} bytes{also}; all of it: fewer skill reports --all)\n{old}", old.len(), mid.len()));
+        // no job, or a short skill: whole either way (a missing last line end added, as before)
+        for safe in [true, false] {
+            assert_eq!(skill_shown(&r, None, safe, &[], "x"), r);
+            assert_eq!(skill_shown("# A\n\nShort.", Some("short"), safe, &[], "x"), "# A\n\nShort.\n");
+        }
+        // `safe_skills` unset: no job, so the skill whole whatever its size; `part`: skill_kept's
+        // part past SKILL_ALL; `off`: as before; --all: whole
+        let j = Some("write the sales by region report");
+        assert_eq!(skill_job(j, None, false), (None, true));
+        assert_eq!(skill_job(j, Some("on"), false), (None, true));
+        assert_eq!(skill_job(j, Some("part"), false), (j, true));
+        assert_eq!(skill_job(j, Some("off"), false), (j, false));
+        assert_eq!(skill_job(j, Some("part"), true), (None, true));
+        assert_eq!(skill_job(j, Some("off"), true), (None, false));
+        let (job, safe) = skill_job(j, None, false);
+        assert_eq!(skill_shown(&r, job, safe, &[], "x"), r);
+    }
+
+    #[test]
+    fn a_skills_own_files_found_and_named() {
+        let dir = std::env::temp_dir().join(format!("fewer-skill-folder-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        for f in ["SKILL.md", "ooxml.md", "ooxml/scripts/pack.py", ".git/HEAD"] {
+            let p = dir.join(f);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, "x").unwrap();
+        }
+        let files = skill_folder(&dir);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(files, folder(&["SKILL.md", "ooxml/", "ooxml/scripts/", "ooxml/scripts/pack.py", "ooxml.md"]));
+        let paths: HashSet<&str> = files.iter().map(|f| f.trim_end_matches('/')).filter(|f| *f != "SKILL.md").collect();
+        let folders: HashSet<&str> = files.iter().filter_map(|f| f.strip_suffix('/')).collect();
+        let names: HashSet<&str> = ["ooxml.md", "pack.py"].into_iter().collect();
+        for (line, points) in [
+            ("Read [the guide](ooxml.md).", true),
+            ("Read ./ooxml.md first.", true),
+            ("Run `python /root/.claude/skills/decks/ooxml/scripts/pack.py out`", true),
+            ("then pack.py packs it", true),
+            ("the scripts are in ooxml/", true),
+            ("the ooxml format", false),
+            ("see SKILL.md and other.md", false),
+        ] {
+            assert_eq!(skill_points(line, &paths, &folders, &names), points, "{line}");
+        }
+        for (line, commands) in [("NEVER round.", true), ("**MUST NOT** skip it", true), ("Always check.", true), ("Do not guess.", true), ("you never need it", false), ("it is important", false), ("do not mind", false), ("Required: python3", true)] {
+            assert_eq!(skill_commands(line), commands, "{line}");
+        }
+        for (head, steps) in [(" Core Workflow", true), (" Step 0: Filter", true), (" How to edit", true), (" Quick start", true), (" Usage", true), (" Batch processing", false), (" Overview", false)] {
+            assert_eq!(skill_steps_head(head), steps, "{head}");
+        }
     }
 
     #[test]
