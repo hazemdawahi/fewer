@@ -767,6 +767,35 @@ mod tests {
     }
 
     #[test]
+    fn a_helpers_chat_split_by_a_clear_is_read_as_one() {
+        let c = Case::new("split");
+        c.says("fresh", MESSAGE.into());
+        // a /clear of the main chat while the helper's program runs: its job and the program's
+        // call stay under the chat it started in, the program's result goes under the fresh chat,
+        // whose first line names the last line of the part before (hook::helper_parts)
+        let job = Json::o(vec![("type", "user".into()), ("isSidechain", true.into()), ("message", Json::o(vec![("role", "user".into()), ("content", JOB.into())]))]).to_string();
+        let ran = ran("t1", " ledger", SCAN, "Scan the ledger");
+        let (call, done) = ran.split_once('\n').unwrap();
+        let line = |l: &str, parent: &str, uuid: &str| format!(r#"{{"parentUuid":{parent},"uuid":"{uuid}",{}"#, &l[1..]);
+        let part = |chat: &str, lines: &[String]| {
+            let dir = c.0.join("chats").join(chat).join("subagents");
+            fs::create_dir_all(&dir).unwrap();
+            fs::write(dir.join("agent-sp.jsonl"), lines.join("\n") + "\n").unwrap();
+        };
+        part("first", &[line(&job, "null", "u1"), line(call, "\"u1\"", "u2")]);
+        part("fresh", &[line(done, "\"u2\"", "u3")]);
+        // its result passes in the fresh chat: the call and its result read as one, so it ran
+        let keep = || keep_from(&c.input("fresh", &c.proj(), Some("sp")), &c.store(), 7);
+        assert_eq!(keep(), 1);
+        let files = c.kept_files();
+        assert_eq!(files.len(), 1, "{files:?}");
+        assert_eq!(fs::read_to_string(&files[0]).unwrap(), SCAN);
+        // the first part gone: a result with no call, nothing kept
+        fs::remove_file(c.0.join("chats").join("first").join("subagents").join("agent-sp.jsonl")).unwrap();
+        assert_eq!(keep(), 0);
+    }
+
+    #[test]
     fn nothing_is_kept_with_learn_off_or_where_the_kind_or_the_helper_cannot_be_told() {
         let c = Case::new("unsure");
         let lines = [ran("t1", " ledger", SCAN, "Scan")];
