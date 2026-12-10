@@ -569,6 +569,17 @@ mod tests {
         assert!(!worker.contains("When helpers do a job") && !workflow_agent_text("fewer", Window::Default).contains("When helpers do a job"), "{worker}");
         let bench = fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../bench/bench.py")).unwrap();
         assert!(bench.contains(&format!("\nSPLIT_RULE = \"{SPLIT_RULE}\"\n")), "bench.py's SPLIT_RULE is not the rules' sentence: fewer-nosplit would not find it");
+        // (the Read rule, 1.3: right after the sentence that reads files whole with fewer read and
+        // its "never cut its output with head or tail" (so that "its" is still fewer read's),
+        // once, in all three agents' rules, the same bytes whatever the path; only for when the
+        // user asks for the Read tool. Taken out, the rules are as they were before it)
+        assert_eq!(READ_ONE, " where the user asks for the Read tool instead, every Read call in one message;");
+        assert_eq!(READ_ONE.len(), 79);
+        let workflow = workflow_agent_text("fewer", Window::Default);
+        for (who, text) in [("main", &main), ("workflow", &workflow), ("worker", &worker), ("main, a path", &lean_agent_text("/opt/my tools/fewer", &[], Window::Default))] {
+            assert!(text.contains(&format!("(read them together, then answer about each); never cut its output with head or tail;{READ_ONE} never print long files;")) && text.matches(READ_ONE).count() == 1, "{who}: {text}");
+            assert!(text.replacen(READ_ONE, "", 1).contains("(read them together, then answer about each); never cut its output with head or tail; never print long files;"), "{who}: {text}");
+        }
         // (fewer's own MCP server, the one add-on fewer keeps off: its registered name)
         assert_eq!(OWN_SERVER, crate::install::NAME);
     }
@@ -2130,7 +2141,7 @@ reusing what is there; no extras nobody asked for, no rewriting what works. Befo
 or try the examples given) and fix what fails. Every step re-reads everything, so: for a question, one Bash call that gets every fact at once (a command, \
 or a small python3 program printing only the facts), then answer. Read only the files a job needs, whole: `{c} read FILE...` (nothing \
 lost, a repeated block once; one file shows a folder's style), several in one call, also to go through them one at a time (read them \
-together, then answer about each); never cut its output with head or tail; never print long files; list a project's files with git \
+together, then answer about each); never cut its output with head or tail;{READ_ONE} never print long files; list a project's files with git \
 ls-files, a folder's with ls (not ls -l, find or ls -R: they list ignored caches too). A CSV, TSV or log question: `{c} table FILE` \
 first (sums and counts by category: usually the answer). One python3 program rather than a chain of shell commands, a heredoc \
 alone in its command and each command under 10,000 characters (Claude Code refuses the rest: write a long file in parts); in it \
@@ -2147,6 +2158,17 @@ test and the code it uses in one step, the Edit and `{c} test` again in one step
 numbers, paths, errors."
     )
 }
+
+/// The Read rule (1.3), one sentence of every lean agent's rules (the main chat's, the workflow
+/// agent's and fewer-worker's: all hold the reading sentence it follows, after that sentence's
+/// "never cut its output with head or tail", so "its" stays `fewer read`'s): where the user asks for
+/// the Read tool, all its calls in one message. Asked to read files with the Read tool, Claude sent
+/// the calls four at a time, so a growing chat was re-read at each batch (16 files: about 190,000
+/// tokens of one job's first message). It says nothing of which tool to use ("instead": the
+/// sentence before it, `fewer read`, stays the first way), only how to send Read when the person
+/// names it. 79 characters, ~18 tokens a request. Taken out (this name out of core_rules, or ""),
+/// the rules are byte for byte as they were before it (the test holds that).
+const READ_ONE: &str = " where the user asks for the Read tool instead, every Read call in one message;";
 
 /// The split rule (1.3), one sentence of the main session's rules, after the agents' types: how
 /// many helpers a job gets when the person does not say. One, unless its files do not fit in one:

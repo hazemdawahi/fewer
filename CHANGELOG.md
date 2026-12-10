@@ -21,6 +21,13 @@
   Otherwise its share alone, above the card's advice. Numbers only, as before: two more counts a
   chat are kept, never its words. The line above the prompt is as it was; counts kept by an
   earlier version still load, and only a chat long enough for that line is counted again.
+- The token card says so plainly when Fewer made no difference you can measure. Where its total
+  is within 0.1% of your tokens either way, `fewer tokens` begins "fewer made no difference you
+  can measure in the last 7 days: your chats re-read about the same with it as without it
+  (within 0.1%)", the line above the prompt says "Fewer: no difference you can measure in 7
+  days", and no reason is given under it that reads as a cost. Before, a total that small on the
+  losing side read "fewer saved you no tokens", as if Fewer had cost you. A real loss or a real
+  saving (0.1% or more) keeps its own words.
 - Fresh chats for chats that ran work in the background. Until now a chat that had once started
   a command, a monitor, a workflow or a helper in the background was never moved to a fresh
   chat, however its work ended, so a long one re-read itself whole at every reply for good. Now
@@ -58,6 +65,10 @@
   path to a working result: the smallest complete change that does what was asked, reusing what
   is there; no extras nobody asked for, no rewriting what works. Before you finish, make sure it
   works (run the tests or try the examples given) and fix what fails."
+- Fewer's rules have one sentence more for when you ask for the Read tool by name: "where the
+  user asks for the Read tool instead, every Read call in one message". In one measured job
+  Claude sent 16 such Read calls four at a time, and the growing chat was read again at every
+  batch. `fewer read` stays the first way to read.
 - Fewer's helpers write nothing between their tool calls, and their report is only the facts the
   job asked for, one line each: no headings, no account of their steps.
 - New, off unless set (`helper_window = N` in Fewer's config): Claude Code's own compaction point
@@ -249,6 +260,10 @@
 - Fixed: the main chat is told of a helper's handoff also when Claude Code's own note of the
   tools used comes first in the helper's result (most results in the saved records begin so, and
   the note was not given).
+- Fixed, in Fewer's plugin: when one of several helpers started together comes back with no
+  text, the others' reports that Fewer held for one message are still delivered, once. Before,
+  that helper's place stayed open and the held reports could stay held. The one message names it
+  with "(this report came with no text)" and counts every helper that was started.
 - Fixed: a helper's or a workflow agent's own compaction no longer gets the main chat's
   carry-over and start card from Fewer's start hook, nor its short-summary instructions (Claude
   Code's own summary keeps the agent's job).

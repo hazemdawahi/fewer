@@ -287,7 +287,8 @@ const stoppedFresh = new Set()
 const running = new Set()
 
 // Helpers together: the main chat's turn now; the background helpers each turn started (the ones
-// still running, and the reports held: { description, text }); each such helper's turn and job
+// still running, and the reports held: { description, text, texted }, one that came with no text
+// in its place too); each such helper's turn and job
 let mainTurn = null
 const batches = new Map()
 const batchOf = new Map()
@@ -1705,24 +1706,33 @@ async function freshReport($, e, next) {
 
 // Helpers together: a background helper's report, `result` as the hooks beneath answered it. While
 // others the same turn started still run, it is held (consumed: the main chat is not woken for
-// it); the last one's carries every report held, so the main chat reads them all in one turn
+// it); the last one's carries every report held, so the main chat reads them all in one turn. A
+// report with no text (its text not a string, or a hook beneath consumed it: Claude Code 2.1.332
+// takes no other answer without one) closes its place in the batch all the same, and is never
+// held (it goes on as it came), so the reports held for the others still reach the main chat; in
+// that message it has its place, said to have come with no text, whichever order the helpers end
+// in (every helper started counted and named). Nothing held by Fewer: the last goes on as it came
 function together(e, result) {
   const at = batchOf.get(e.agentId)
-  if (!at || result?.consumed !== undefined || typeof result?.text !== 'string') return result
+  if (!at) return result
   batchOf.delete(e.agentId)
   const batch = batches.get(at.turn)
   if (!batch) return result
   batch.open.delete(e.agentId)
-  const mine = { description: at.description, text: result.text }
+  const texted = result?.consumed === undefined && typeof result?.text === 'string'
+  const mine = { description: at.description, text: texted ? result.text : '(this report came with no text)', texted }
   if (batch.open.size > 0) {
     batch.held.push(mine)
+    if (!texted) return result
     return { consumed: 'Fewer holds this report until the other helpers started with it are done: they reach the main chat in one message' }
   }
   batches.delete(at.turn)
-  if (batch.held.length === 0) return result
+  if (!batch.held.some((h) => h.texted)) return result
   const all = [...batch.held, mine]
   const parts = all.map((h) => `[the helper "${h.description}"]\n${h.text}`)
-  return { ...result, text: `Fewer held the reports of the ${all.length} helpers started together, so they reach you in one message. Each report, as its helper wrote it:\n\n${parts.join('\n\n')}` }
+  // (the last one with no text: the main chat is woken for the reports held all the same)
+  const base = texted ? result : Object.fromEntries(Object.entries(result ?? {}).filter(([k]) => k !== 'consumed'))
+  return { ...base, text: `Fewer held the reports of the ${all.length} helpers started together, so they reach you in one message. Each report, as its helper wrote it:\n\n${parts.join('\n\n')}` }
 }
 
 // ------------------------------------------------------------------ the smaller main chat
