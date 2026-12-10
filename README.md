@@ -13,8 +13,10 @@
 </p>
 
 <p align="center">
-  <img src="assets/cartoon.gif" alt="A cartoon: chat papers pile up on Claude Code, a small terminal whose glass head holds a goldfish for a brain; the goldfish goes dizzy and asks: wait, what were we doing? The elephant, Fewer, vacuums the papers up, and when the terminal asks for one page, sneezes back exactly that page; the goldfish is happy. Fewer tokens. Nothing forgotten." width="720">
+  <img src="assets/race.gif" alt="The same job in two terminals, replayed from two measured benchmark runs. Above the left pane, Claude Code alone, drawn as a little terminal whose glass head holds a goldfish for a brain, beside its Claude Code name tag; above the right pane, the elephant, Fewer. Claude Code alone is still counting tokens long after Claude Code with Fewer has finished, and both give the same answer." width="800">
 </p>
+
+<p align="center">One real job, a long review, run both ways. Same answer.</p>
 
 ## Install
 
@@ -24,7 +26,9 @@ Works on macOS, Linux and Windows. All you need is [Claude Code](https://claude.
 curl -fsSL https://github.com/hazemdawahi/fewer/releases/latest/download/install.sh | sh
 ```
 
-It shows every change it will make, then asks you. Then open a new Claude Code chat.
+1. Run it. It shows every change it will make, then asks you.
+2. Open a new Claude Code chat and work as usual: Claude Code uses Fewer by itself.
+3. After a few chats, `fewer tokens` shows what it saved.
 
 Nothing leaves your computer. To remove it: `fewer uninstall`.
 
@@ -56,11 +60,7 @@ chats when one grows long; `--no-plugin` skips it).
 
 ## Benchmark
 
-<p align="center">
-  <img src="assets/race.gif" alt="The same job in two terminals, replayed from two measured benchmark runs. Above the left pane, Claude Code alone, drawn as a little terminal whose glass head holds a goldfish for a brain, beside its Claude Code name tag; above the right pane, the elephant, Fewer. Claude Code alone is still counting tokens long after Claude Code with Fewer has finished, and both give the same answer." width="800">
-</p>
-
-<p align="center">A long chat is where Fewer saves the most. One real job, a long review, run both ways. Same answer.</p>
+A long chat is where Fewer saves the most: the two terminals at the top are one long review.
 
 | Job | Fewer tokens | In dollars |
 |---|---|---|
@@ -149,6 +149,10 @@ is left out). In dollars: <!--n:models-dollars-->82–96%<!--/n--> less. Haiku w
 
 <details>
 <summary>The cartoon: the goldfish and the elephant</summary>
+
+<p align="center">
+  <img src="assets/cartoon.gif" alt="A cartoon: chat papers pile up on Claude Code, a small terminal whose glass head holds a goldfish for a brain; the goldfish goes dizzy and asks: wait, what were we doing? The elephant, Fewer, vacuums the papers up, and when the terminal asks for one page, sneezes back exactly that page; the goldfish is happy. Fewer tokens. Nothing forgotten." width="720">
+</p>
 
 <p align="center">
   <picture>
