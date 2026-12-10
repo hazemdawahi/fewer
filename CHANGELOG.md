@@ -482,7 +482,11 @@
   measured runs of one job side by side in a terminal: the README's moving picture
   (`assets/race.gif`). Under the job's name it says the job's own rule (the long review: each
   file read whole), and for that job each answer is shown from its first finding; an opening
-  that warns of something is always shown.
+  that warns of something is always shown. The race and the before-and-after picture show the
+  same two measured runs of the long review, picked by one rule (the median run by tokens, then
+  by dollars, over the same rounds); the GIF carries a small file naming the two runs it was
+  recorded from (`assets/race.gif.json`), and the tests hold the GIF, the race and the picture
+  to them.
 - A second benchmark that is not ours: the JetBrains-style test (`bench/skb`, the workflow
   `skillsbench`, run by hand). In July 2026 JetBrains tested three token savers for Claude Code
   on SkillsBench's 87 public tasks in the Harbor harness; this runs the same test on Fewer:

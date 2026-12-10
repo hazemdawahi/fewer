@@ -208,21 +208,44 @@ also says each folder's own result.
 ### The race video
 
 The main page's race (`assets/race.gif`) replays two measured runs of one task side by side in
-one terminal (`bench/race/race.py`: the median run of each side by tokens; the totals, the
-seconds and the tool calls are the runs' own). One command records it again from a work folder
-and writes the video and the GIF (it needs VHS, ffmpeg and Google Chrome; `CHROME=` names
-another Chrome):
+one terminal (`bench/race/race.py`; the totals, the seconds and the tool calls are the runs'
+own). Each side is its median run by one rule (`bench.py`'s `median_run`): the runs sorted by
+tokens, then by dollars, then by their work folder's name, then by their own name; of an even
+count, the lower middle one. The main page's before-and-after picture (`assets/before-after-*.svg`,
+drawn by `bench/pictures.py`) takes its two runs by the same rule from the same folders, so the
+race and the picture show the same two runs (`bench/pictures_test.py` holds them together on the
+committed results). One command records the main page's race again and writes the video and the
+GIF (it needs VHS, ffmpeg and Google Chrome; `CHROME=` names another Chrome):
 
 ```sh
-python3 bench/race/render.py bench/results/NAME --mp4 race.mp4   # the GIF: assets/race.gif (--gif PATH)
+python3 bench/race/render.py --mp4 race.mp4   # the GIF: assets/race.gif (--gif PATH)
 ```
+
+With no folder it takes the main page's work folders that are there (`bench/results/main-*`),
+their runs pooled. One work folder alone, or several pooled (two folders' `T9-fewer-2` are two
+runs), when you name them:
+
+```sh
+python3 bench/race/render.py bench/results/NAME --mp4 race.mp4
+python3 bench/race/render.py bench/results/NAME bench/results/OTHER --mp4 race.mp4
+```
+
+Beside the GIF it writes the file of what it recorded (the GIF's path and `.json`: for the main
+page, `assets/race.gif.json`): the GIF's size and SHA-256, and the two runs the replay shows, each
+with its work folder's name, its own name, its tokens, dollars, seconds and tool calls
+(`--no-runs`: no such file). No test can read two runs out of a recording, but it can read that
+file: `bench/race/race_test.py` holds the main page's GIF to it (the GIF is the recording the file
+tells of, and its two runs are the ones `race.py` takes of the main page's folders today), and
+`bench/pictures_test.py` holds those two to the before-and-after picture's. So when new results
+move the median run, the tests fail until the race is recorded again.
 
 VHS records `bench/race/race.tape`, which types `race.py` and nothing else. Above the recording,
 never on it, a band holds still pictures from `assets/cartoon/hero-dark.svg`: Claude Code (the
 little terminal whose glass head holds the goldfish, its brain) over the pane of Claude Code
 alone, the Claude Code name tag beside it, and the elephant (Fewer) over the pane with Fewer.
 They stand still from the first frame to the last and cover no number of the replay. The
-recording alone, without the band: `RACE_RESULTS=bench/results/NAME vhs bench/race/race.tape -o race.mp4`.
+recording alone, without the band: `RACE_RESULTS=bench/results/NAME vhs bench/race/race.tape -o race.mp4`
+(several folders: one space between, no space inside a path; not set: the main page's folders).
 
 ## Other tools
 
