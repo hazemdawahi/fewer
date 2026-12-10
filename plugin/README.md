@@ -227,6 +227,16 @@ once the API refused a request sent so. Turned off during a session (`fewer off`
 `compact_tools = off`), the next request goes as Claude Code wrote it; turned on again, it starts
 with the next session.
 
+A skill: Fewer's rules have Claude read one with `fewer skill NAME "the job"`, which gives a
+SKILL.md whole up to 12,000 bytes; past that, a part that always keeps, in the file's own order
+and word for word, its start, every heading, every block of steps (under a heading such as
+Workflow, Steps or Usage, and every numbered list of three items or more, their code with them),
+every line that says MUST, NEVER, ALWAYS, IMPORTANT and the like and every line that names
+another of the skill's files, then the sections that share the most words with the job; each
+piece left out is named in its place, with its size and `fewer skill NAME --all`. Claude Code's
+Skill tool stays, and loads any skill whole. `safe_skills = off` in Fewer's config cuts a skill as
+before (past 6,000 bytes: its start and the sections that share the most words with the job).
+
 ## What `/fewer-install` runs
 
 It shows the command first, asks yes or no, and runs it only after your yes. On Mac and Linux:

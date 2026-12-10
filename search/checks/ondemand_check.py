@@ -1,6 +1,9 @@
 """ondemand_check.py SEARCH WORK: fewer's features on demand and its switch, on made-up
 skills and a claude stub; every process with a made-up HOME and agents' folders (safe_env.py):
-- `skill NAME`: the user's, the project's and a plugin's skills, by name;
+- `skill NAME`: the user's, the project's and a plugin's skills, by name; one not found sends
+  Claude to Claude Code's Skill tool; a long one (over 12,000 bytes) for a job in part, its
+  workflow, rules and pointers to its files kept and each piece left out named, a shorter one
+  whole, and with `safe_skills = off` cut as before (past 6,000 bytes);
 - `helper` and `workflow` with a claude stub answering in Claude Code's JSON: the answer printed,
   two jobs at once (in about the time of one), a failed helper (exit 1), the tokens logged in
   helpers.jsonl, FEWER_HELPER_SETTINGS passed as --settings, a helper as fewer's worker only when
@@ -105,7 +108,41 @@ ok(code == 0 and out.endswith("Ship it.\n"), "the project's skill: %r" % out)
 code, out, err = run(["skill", "anthropic-skills:docx"])
 ok(code == 0 and out.endswith("Word files.\n"), "a plugin's skill: %r" % out)
 code, out, err = run(["skill", "claude-api"])
-ok(code == 1 and "type /claude-api in Claude Code" in err, "a built-in skill: %r" % err)
+ok(code == 1 and "load one with Claude Code's Skill tool (skill: \"claude-api\"); a person can type /claude-api in Claude Code." in err, "a built-in skill: %r" % err)
+# a long skill (over 12,000 bytes) for a job: in part, its workflow, its rules and the lines that
+# name its other files kept, each piece left out named in its place; from 6,000 to 12,000 bytes
+# whole; with safe_skills = off, cut as before (past 6,000 bytes)
+FILL = "Background text about other matters, kept here for reference only.\n"
+
+
+def skill_md(name, backgrounds):
+    return ("---\nname: %s\ndescription: lab units\n---\n\n# Units\n\n## Overview\n\nOne unit for each lab feature.\n" % name
+            + "\n## When to use\n\nHarmonize each lab feature of a CSV to one unit, two decimals.\n"
+            + "\n## Core Workflow\n\n### Step 0: Drop incomplete rows\n\n```python\ndf = df.dropna()\n```\n"
+            + "\n## Ranges\n\nThe ranges: reference/ranges.md\nNEVER round before the conversion.\n"
+            + "".join("\n## Background %d\n\n%s" % (k, FILL * 30) for k in range(backgrounds)))
+
+
+long_md, mid_md = skill_md("units", 8), skill_md("mid", 4)
+put(claude_dir + "/skills/units/SKILL.md", long_md)
+put(claude_dir + "/skills/units/reference/ranges.md", "| feature | range |\n")
+put(claude_dir + "/skills/mid/SKILL.md", mid_md)
+ok(len(long_md) > 12000 and 6000 < len(mid_md) <= 12000, "the made-up skills' sizes: %d %d" % (len(long_md), len(mid_md)))
+job = "harmonize the lab features in labs.csv to one unit each, two decimals"
+code, out, err = run(["skill", "units", job])
+said, part = out.split("\n", 2)[1:] if out.count("\n") >= 2 else ("", "")
+ok(code == 0 and said.startswith("(in part for this job, %d of %d bytes: its start, every heading, its steps" % (len(part.encode()), len(long_md))) and len(part) * 4 < len(long_md) * 3, "a long skill in part: %r" % out[:600])
+ok("## Core Workflow\n\n### Step 0: Drop incomplete rows\n\n```python\ndf = df.dropna()\n```\n" in part and "The ranges: reference/ranges.md\nNEVER round before the conversion.\n" in part, "its workflow, rules and pointers kept: %r" % part)
+ok(all(('## Background %d\n… (left out here: %d bytes of "## Background %d"; all of it: ' % (k, 30 * len(FILL) + (1 if k == 7 else 2), k)) in part for k in range(8)) and " skill units --all)\n" in part and FILL not in part, "each piece left out named: %r" % part)
+code, out, err = run(["skill", "units", job, "--all"])
+ok(code == 0 and out.split("\n", 1)[1] == long_md, "--all: all of it: %r" % out[:300])
+code, out, err = run(["skill", "mid", job])
+ok(code == 0 and out.split("\n", 1)[1] == mid_md, "a skill of 6,000 to 12,000 bytes whole: %r" % out[:300])
+put(WORK + "/store-before/config", "safe_skills = off\n")
+before = safe.env(FEWER_HOME=WORK + "/store-before")
+for name, md in (("mid", mid_md), ("units", long_md)):
+    code, out, err = run(["skill", name, job], e=before)
+    ok(code == 0 and out.split("\n", 2)[1].startswith("(its start and the parts for this job: ") and "Step 0" not in out and "left out here" not in out, "safe_skills = off: %s as before: %r" % (name, out[:400]))
 
 # ---------------------------------------------------------------------------- helpers and workflows
 STUB = r'''#!/usr/bin/python3
