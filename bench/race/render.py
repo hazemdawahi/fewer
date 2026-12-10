@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """The race's video and its GIF, with the cast: one command from work folders of bench.py.
 
-    python3 bench/race/render.py [WORK ...] [--mp4 race.mp4] [--gif assets/race.gif]
+    python3 bench/race/render.py [WORK ...] [--mp4 race.mp4] [--gif assets/race.gif] [--no-runs]
 
 WORK is a work folder of bench.py: one is that folder alone, of several the runs are pooled, as
 race.py takes them. With none: race.py's own default, the main page's work folders that are there
 (bench/results/main-*), which makes README.md's GIF: the two runs of its before-and-after picture
-(the same rule over the same folders: race.py). Three steps:
+(the same rule over the same folders: race.py). Four steps:
 
 1. VHS records bench/race/race.tape: race.py's replay of the folders, as it always was (the tape
    types race.py and nothing else; RACE_RESULTS: the folders, each an absolute path checked
@@ -22,6 +22,14 @@ race.py takes them. With none: race.py's own default, the main page's work folde
    of the replay at any moment, and every part stands still from the first frame to the last.
    It writes the mp4 (H.264) and, from the same composition, the GIF (10 frames a second, 800 px
    wide, one palette).
+4. Beside the GIF, the file of what was recorded (the GIF's path and .json: for README.md's GIF,
+   assets/race.gif.json): the GIF's own bytes, counted, and their SHA-256, and the two runs the
+   replay shows: each one's setup, its work folder's name and its own, its tokens, dollars,
+   seconds and tool calls, as race.py takes them of the same folders (recorded). No test can read
+   two runs out of a recording, but it can read this file: bench/race/race_test.py holds
+   README.md's GIF to it (the GIF is the recording the file tells of, and its two runs are the
+   ones race.py takes of the main page's folders today), and bench/pictures_test.py holds those
+   two to the before-and-after picture's. --no-runs: no such file is written.
 
 It refuses: a WORK path with a character a shell would read (the tape's shell reads it; every
 folder given is checked, a space too), folders that race.py cannot replay (race.py's own
@@ -31,6 +39,7 @@ It writes nothing before the parts and the recording are made.
 """
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -126,6 +135,24 @@ def folders(works):
 def results_env(works):
     """RACE_RESULTS for the tape: the checked folders (folders) with one space between."""
     return " ".join(folders(works))
+
+
+def runs_file(gif_path):
+    """The file of a GIF's two runs: beside the GIF, the GIF's own name and .json."""
+    return gif_path + ".json"
+
+
+def recorded(r, gif_path):
+    """What the file beside a GIF tells (runs_file): the GIF itself, its bytes counted and their
+    SHA-256, so that the file tells of this recording and of no other; the task; and the two runs
+    the Race R replays, left then right: each one's setup, its work folder's name and its own (as
+    README.md's before-and-after picture names its runs), and its numbers as race.py shows them
+    (tokens, dollars, seconds, how many tool calls, whether it was checked right)."""
+    with open(gif_path, "rb") as f:
+        data = f.read()
+    runs = [dict(setup=s, folder=x.folder, run=x.file, tokens=x.tokens, dollars=x.dollars, seconds=x.seconds, tool_calls=len(x.calls), right=x.right)
+            for s, x in zip(r.setups, (r.left, r.right))]
+    return dict(gif=dict(bytes=len(data), sha256=hashlib.sha256(data).hexdigest()), task=r.task, runs=runs)
 
 
 def element(svg, eid):
@@ -302,9 +329,12 @@ def main(argv=None):
     ap.add_argument("work", nargs="*", help="a work folder of bench.py, or several: their runs pooled (default: the main page's that are there, bench/results/main-*)")
     ap.add_argument("--mp4", default=os.path.join(ROOT, "race.mp4"), help="the video (default race.mp4 at the repository's root)")
     ap.add_argument("--gif", default=os.path.join(ROOT, "assets", "race.gif"), help="the GIF (default assets/race.gif)")
+    ap.add_argument("--no-runs", action="store_true", help="do not write the file of the two recorded runs beside the GIF (the GIF's path and .json)")
     a = ap.parse_args(argv)
     works = folders(a.work or race.default())
-    race.Race(works)  # race.py's own refusals: no results folder, no runs of a side, no _seconds
+    # (race.py's own refusals: no results folder, no runs of a side, no _seconds; and the two runs
+    # the tape's race.py replays: it gets these folders, and its task and sides are its defaults)
+    replayed = race.Race(works)
     vhs, ffmpeg, ffprobe = tool("vhs"), tool("ffmpeg"), tool("ffprobe")
     chrome = tool("google-chrome", "CHROME", CHROME_MAC)
     width, height = tape_size()
@@ -324,10 +354,15 @@ def main(argv=None):
         rows = strip_png(band_colors("".join("".join(p) for p in parts(svg).values())), strip)
         run(composition(ffmpeg, rec, pngs, places, width, height, BAND, "format=yuv420p", MP4 + [a.mp4]), "ffmpeg (the mp4)")
         run(composition(ffmpeg, rec, pngs, places, width, height, BAND, gif(len(pngs) + 1, rows), [a.gif], [strip]), "ffmpeg (the GIF)")
+        if not a.no_runs:
+            with open(runs_file(a.gif), "w", encoding="utf-8", newline="\n") as f:
+                f.write(json.dumps(recorded(replayed, a.gif), indent=1) + "\n")
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     for p in (a.mp4, a.gif):
         print("%s: %d bytes" % (p, os.path.getsize(p)))
+    if not a.no_runs:
+        print("%s: %s" % (runs_file(a.gif), " and ".join("%s/%s" % (x.folder, x.file) for x in (replayed.left, replayed.right))))
     return 0
 
 

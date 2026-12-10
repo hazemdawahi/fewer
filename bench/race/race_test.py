@@ -10,6 +10,7 @@ from its first finding (only for a job in RULES; another job's answer from its s
 
 import contextlib
 import glob
+import hashlib
 import io
 import json
 import os
@@ -19,6 +20,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -411,7 +413,7 @@ class RenderTest(unittest.TestCase):
     def render(self, *works):
         out = [os.path.join(self.d, "x.mp4"), os.path.join(self.d, "x.gif")]
         p = subprocess.run([sys.executable, RENDER] + list(works) + ["--mp4", out[0], "--gif", out[1]], capture_output=True, text=True)
-        self.assertFalse([x for x in out if os.path.exists(x)], "it wrote before refusing")
+        self.assertFalse([x for x in out + [render.runs_file(out[1])] if os.path.exists(x)], "it wrote before refusing")
         return p
 
     def refused(self, works):
@@ -582,6 +584,124 @@ class RenderTest(unittest.TestCase):
             # (and the rule, said where the command is)
             self.assertIn("median_run", text, path)
             self.assertRegex(" ".join(text.replace("#", " ").split()), r"by tokens, then by dollars, then by (their work )?folder(['’]s name)?, then by (their own|run) name", path)
+
+    def pooled(self):
+        """Two made-up work folders, main-a (RUNS) and main-b (OTHER). Pooled, Claude Code alone's median run
+        is main-a's run 1, which is no folder's own median; with Fewer the two T9-fewer-2 tie in tokens and in
+        dollars: main-a's, whose folder's name comes first."""
+        parent = os.path.join(self.d, "works")
+        return [named(parent, "main-a", RUNS), named(parent, "main-b", OTHER)]
+
+    def test_the_file_beside_a_gif_tells_the_gif_and_its_two_runs(self):
+        # (what render.py writes beside a GIF: the GIF's own bytes, counted and hashed, so that the file tells of
+        # this recording and of no other, and the two runs the replay shows, each named as the before-and-after
+        # picture names its runs: its work folder's name and its own; with the run's numbers as race.py shows them)
+        works = self.pooled()
+        gif = os.path.join(self.d, "made-up.gif")
+        with open(gif, "wb") as f:
+            f.write(b"GIF89a, made up")
+        self.assertEqual(render.runs_file(gif), gif + ".json")
+        r = race.Race(works)
+        told = render.recorded(r, gif)
+        self.assertEqual(sorted(told), ["gif", "runs", "task"])
+        self.assertEqual(told["gif"], dict(bytes=15, sha256=hashlib.sha256(b"GIF89a, made up").hexdigest()))
+        self.assertEqual(told["task"], "T9")
+        self.assertEqual(told["runs"], [
+            dict(setup="claude", folder="main-a", run="T9-claude-1", tokens=3000, dollars=1.5, seconds=25.0, tool_calls=5, right=True),
+            dict(setup="fewer", folder="main-a", run="T9-fewer-2", tokens=70, dollars=r.right.dollars, seconds=6.0, tool_calls=0, right=True)])
+        self.assertAlmostEqual(told["runs"][1]["dollars"], 0.05)
+        # (one folder alone: that folder's own two median runs; a run that was not checked right is told so)
+        alone = render.recorded(race.Race(works[1]), gif)
+        self.assertEqual([(x["folder"], x["run"]) for x in alone["runs"]], [("main-b", "T9-claude-3"), ("main-b", "T9-fewer-2")])
+        wrong = folder(wrong="T9-fewer-2")
+        self.addCleanup(shutil.rmtree, wrong, True)
+        self.assertEqual([x["right"] for x in render.recorded(race.Race(wrong), gif)["runs"]], [True, False])
+        # (another GIF, were it one byte more: another file)
+        with open(gif, "ab") as f:
+            f.write(b"!")
+        self.assertNotEqual(render.recorded(r, gif)["gif"], told["gif"])
+        self.assertEqual(render.recorded(r, gif)["runs"], told["runs"])
+        # (and all of it is plain JSON)
+        self.assertEqual(json.loads(json.dumps(told)), told)
+
+    def test_render_writes_the_file_after_the_gif_and_none_with_no_runs(self):
+        # (render.py's own main with its tools made up: no VHS, no Chrome and no ffmpeg runs here. The made-up
+        # ffmpeg writes a few bytes as the GIF; the file beside it tells of those bytes and of the two runs race.py
+        # takes of the folders the tape got)
+        self.posix()
+        works = self.pooled()
+        ran, env = [], dict()
+
+        def run(argv, what, **kw):
+            ran.append(what)
+            env.update(kw.get("env") or dict())
+            if what == "ffprobe":
+                return "%d,%d\n" % render.tape_size()
+            if what.startswith("ffmpeg"):
+                self.assertFalse(os.path.exists(render.runs_file(argv[-1])), "the file was written before its GIF")
+                with open(argv[-1], "wb") as f:
+                    f.write(("made up: " + what).encode())
+            return ""
+
+        def main(*more):
+            out = io.StringIO()
+            with contextlib.ExitStack() as st:
+                st.enter_context(mock.patch.object(render, "tool", lambda *a, **k: "made-up"))
+                st.enter_context(mock.patch.object(render, "draw", lambda chrome, tmp, svg: dict((n, (os.path.join(tmp, n + ".png"), 10, 10)) for n, _, _, _ in render.PARTS)))
+                st.enter_context(mock.patch.object(render, "run", run))
+                st.enter_context(contextlib.redirect_stdout(out))
+                code = render.main(works + list(more))
+            return code, out.getvalue()
+
+        mp4, gif = os.path.join(self.d, "y.mp4"), os.path.join(self.d, "y.gif")
+        code, said = main("--mp4", mp4, "--gif", gif)
+        self.assertEqual(code, 0)
+        self.assertEqual(ran, ["vhs", "ffprobe", "ffmpeg (the mp4)", "ffmpeg (the GIF)"])
+        self.assertEqual(env["RACE_RESULTS"], " ".join(works))
+        with open(gif, "rb") as f:
+            self.assertEqual(f.read(), b"made up: ffmpeg (the GIF)")
+        with open(gif + ".json", encoding="utf-8", newline="") as f:
+            text = f.read()
+        told = json.loads(text)
+        self.assertEqual(told, render.recorded(race.Race(works), gif))
+        self.assertEqual(told["gif"], dict(bytes=25, sha256=hashlib.sha256(b"made up: ffmpeg (the GIF)").hexdigest()))
+        self.assertEqual([(x["folder"], x["run"]) for x in told["runs"]], [("main-a", "T9-claude-1"), ("main-a", "T9-fewer-2")])
+        self.assertTrue(text.endswith("}\n") and "\r" not in text, repr(text[-20:]))
+        self.assertIn("%s: main-a/T9-claude-1 and main-a/T9-fewer-2\n" % (gif + ".json"), said)
+        # (--no-runs: the video and the GIF as ever, and no file beside the GIF)
+        mp4, gif = os.path.join(self.d, "z.mp4"), os.path.join(self.d, "z.gif")
+        code, said = main("--mp4", mp4, "--gif", gif, "--no-runs")
+        self.assertEqual(code, 0)
+        self.assertTrue(os.path.isfile(mp4) and os.path.isfile(gif))
+        self.assertFalse(os.path.exists(gif + ".json"))
+        self.assertNotIn(".json", said)
+
+    def test_readme_s_gif_is_the_recording_of_the_runs_race_py_takes_today(self):
+        # (README.md says its before-and-after picture shows the same two runs as the GIF at its top. The picture is
+        # drawn again whenever the results change (pictures.py --check says so), but the GIF is a recording: no test
+        # reads two runs out of its pixels, so render.py writes them beside it (assets/race.gif.json, with the GIF's
+        # own SHA-256). Held here: the GIF is the recording that file tells of, and its two runs are the ones race.py
+        # takes of the main page's folders today, to the number. bench/pictures_test.py holds those to the
+        # picture's. So results that move the median run fail here until the race is recorded again.)
+        gif = os.path.join(render.ROOT, "assets", "race.gif")
+        again = ": record it again (python3 bench/race/render.py --mp4 race.mp4)"
+        self.assertEqual(render.runs_file(gif), os.path.join(render.ROOT, "assets", "race.gif.json"))
+        with open(render.runs_file(gif), encoding="utf-8") as f:
+            told = json.load(f)
+        with open(gif, "rb") as f:
+            data = f.read()
+        self.assertEqual(told["gif"], dict(bytes=len(data), sha256=hashlib.sha256(data).hexdigest()),
+                         "assets/race.gif is not the recording that assets/race.gif.json tells of" + again)
+        works = race.default()
+        self.assertTrue(works, "no %s here: nothing to hold assets/race.gif to" % race.MAIN)
+        now = render.recorded(race.Race(works), gif)
+        self.assertEqual(told["runs"], now["runs"], "assets/race.gif replays other runs than race.py takes of bench/results/main-* today" + again)
+        self.assertEqual(told, now)
+        # (and it is said where the command is)
+        with open(os.path.join(render.ROOT, "bench", "README.md"), encoding="utf-8") as f:
+            text = " ".join(f.read().split())
+        for word in ("`assets/race.gif.json`", "`--no-runs`"):
+            self.assertIn(word, text, "bench/README.md")
 
 
 if __name__ == "__main__":
