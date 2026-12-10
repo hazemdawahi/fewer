@@ -62,7 +62,10 @@ key, and a command can start a Claude Code of its own that logs in and is billed
 plan's token it is not given the login to do: on the Fewer side `fewer look`, `fewer web` and
 Fewer's helper and workflow commands then run and cost, each one a line of the store's
 `helpers.jsonl`, whose tokens and dollars `bench.py` adds to its run's; a Claude Code that a
-task's own command starts some other way is billed to the key and is in no count. A key runs
+task's own command starts some other way is billed to the key and is in no count. In SCBench
+`claude-fewer` carries that file out of the container beside the chat's records, and
+[scb/count.py](scb/count.py) adds its lines to the Fewer side (their dollars, and the tokens of
+the runs that left no chat file) and says how many such runs there were and their dollars. A key runs
 Fewer's own setups only (`claude`, `fewer`, `fewer-plugin` and Fewer's other setups): the hooks
 and servers of the five other tools are other people's programs, so with a key the five other
 tools are stopped by name in the benchmark workflow's first step, before anything is fetched, and

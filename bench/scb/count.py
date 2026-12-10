@@ -16,17 +16,83 @@ line `login: key`, an API key, or `login: token`, the plan's; none named: the pl
 and the summary say it where it is named, and two sides of different logins are not counted at all (a
 key's cache writes are priced at the five-minute price, the plan's at the one-hour price).
 
+Fewer's own model runs, on the Fewer side only (`fewer look`, `fewer web`, a helper's, a workflow's):
+each starts a Claude Code of its own, which logs in only with an API key (Claude Code gives a key to
+the commands it runs, and the plan's token to none), and writes one line into the store's
+helpers.jsonl; bench/scb/base/claude-fewer carries that file out beside the chat's records
+(fewer-helpers-log/helpers-N.log). Each line of a run that spent something adds its dollars to its
+checkpoint's (they are in no total of the main chat's, so not in the harness's), and, where its run left
+no chat file among the records (`look` and `web` leave none), its tokens, its output and one reply; a
+run whose chat file is there (a helper's, a workflow's: named by the line's session) is counted there
+already and not again. A note says how many such runs there were and their dollars. A line that is not
+one Fewer writes is not counted, and a note says how many. With no such run, every number, the table
+and the summary are what they were before.
+
 Why the chat records: the harness's own token fields (input + cache_read + cache_write) count only
 part of a checkpoint it continued, while its dollars are the whole chat's. Wherever the two counts
-differ, a note says so, and the summary (--json) holds both.
+differ (before Fewer's own runs are added), a note says so, and the summary (--json) holds both.
 
 Prints a Markdown table (a checkpoint a line, both sides, then the totals) and the percent fewer;
 --first N adds a line for checkpoints 1 to N. The downloaded folders are data: run this with -I.
 """
-import glob, json, os, sys
+import glob, json, math, os, sys
 
 SIDES = (("alone", "scb-alone", "Alone"), ("fewer", "scb-fewer", "Fewer"))
 SKIP = "fewer-plugin-log"
+# Fewer's own model runs: the kinds of the line a run writes into the store's helpers.jsonl
+# (search/src/ondemand.rs usage_line), and the most one run's tokens and dollars are taken to be (the
+# downloaded folder is data: a bigger number is not a run's)
+RUNS = "fewer-helpers-log"
+RUN_KINDS = ("look", "web", "helper", "workflow")
+RUN_MOST, RUN_USD_MOST = 10 ** 12, 10 ** 6
+
+
+def run_of(line):
+    """One line of helpers.jsonl as Fewer writes it, or None: a line is taken only when its kind is one
+    Fewer writes, its tokens and output are whole numbers of zero or more, its dollars a number of zero or
+    more, none bigger than one run's can be, and its session a text."""
+    try:
+        j = json.loads(line)
+    except ValueError:
+        return None
+    whole = lambda v: isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= RUN_MOST
+    if not isinstance(j, dict) or j.get("kind") not in RUN_KINDS or not whole(j.get("tokens")) or not whole(j.get("output")) or not isinstance(j.get("session"), str):
+        return None
+    c = j.get("cost_usd")
+    if isinstance(c, bool) or not isinstance(c, (int, float)) or not 0 <= c <= RUN_USD_MOST:
+        return None
+    return j
+
+
+def own_runs(folder):
+    """Fewer's own model runs of one checkpoint, from the store's lines that claude-fewer carried out
+    (a folder fewer-helpers-log's helpers-N.log under FOLDER): (runs that spent something, their dollars,
+    the tokens, output and replies of those whose run left no chat file under FOLDER, lines that are not
+    Fewer's). A run that spent nothing (no tokens, no dollars: with the plan's token it cannot log in, and
+    writes its line all the same) is no model run."""
+    chats, logs = set(), []
+    for dp, dn, fn in os.walk(folder):
+        dn.sort()
+        for f in sorted(fn):
+            if f.endswith(".jsonl") and SKIP not in f:
+                chats.add(f[:-len(".jsonl")])
+            elif os.path.basename(dp) == RUNS and f.startswith("helpers-") and f.endswith(".log"):
+                logs.append(os.path.join(dp, f))
+    runs, usd, tokens, output, replies, bad = 0, [], 0, 0, 0, 0
+    for path in logs:
+        with open(path, encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                if not line.strip():
+                    continue
+                j = run_of(line)
+                if j is None:
+                    bad += 1
+                elif j["tokens"] or j["output"] or j["cost_usd"]:
+                    runs += 1
+                    usd.append(j["cost_usd"])
+                    if not (j["session"] and j["session"] in chats):
+                        tokens, output, replies = tokens + j["tokens"], output + j["output"], replies + 1
+    return runs, math.fsum(usd), tokens, output, replies, bad
 
 
 def chat_count(folder):
@@ -60,8 +126,10 @@ def chat_count(folder):
     return tokens, output, len(last)
 
 
-def side(run_folder, sub):
-    """One side's counts, a list a field, in the checkpoints' order."""
+def side(run_folder, sub, own=False):
+    """One side's counts, a list a field, in the checkpoints' order. OWN: the Fewer side, whose own model
+    runs are added (own_runs), a checkpoint each: how many, their dollars and the tokens added are in
+    `own_runs`, which a side without such a run does not have."""
     found = sorted(glob.glob(os.path.join(run_folder, sub, "outputs", "*", "*", "checkpoint_results.jsonl")))
     if len(found) != 1:
         raise SystemExit("%s: expected one outputs/<model>/<folder>/checkpoint_results.jsonl, found %d" % (os.path.join(run_folder, sub), len(found)))
@@ -74,18 +142,26 @@ def side(run_folder, sub):
     lines.sort(key=lambda d: int(d["idx"]))
     out = dict(model=os.path.basename(os.path.dirname(base)), folder=os.path.basename(base), problem=lines[0]["problem"] if lines else "",
                checkpoint=[], tokens=[], harness_tokens=[], output=[], harness_output=[], usd=[], passed=[], total=[], replies=[])
+    mine = dict(runs=[], usd=[], tokens=[], not_fewers=0)
     for d in lines:
         chat = os.path.join(base, d["problem"], d["checkpoint"], "agent", "workspace", "projects")
         tokens, output, replies = chat_count(chat)
+        runs, run_usd, more, more_output, more_replies, bad = own_runs(chat) if own else (0, 0.0, 0, 0, 0, 0)
+        mine["runs"].append(runs)
+        mine["usd"].append(round(run_usd, 6))
+        mine["tokens"].append(more)
+        mine["not_fewers"] += bad
         out["checkpoint"].append(int(d["idx"]))
-        out["tokens"].append(tokens)
+        out["tokens"].append(tokens + more)
         out["harness_tokens"].append(int(d.get("input") or 0) + int(d.get("cache_read") or 0) + int(d.get("cache_write") or 0))
-        out["output"].append(output)
+        out["output"].append(output + more_output)
         out["harness_output"].append(int(d.get("output") or 0))
-        out["usd"].append(float(d.get("cost") or 0))
+        out["usd"].append(float(d.get("cost") or 0) + run_usd if runs else float(d.get("cost") or 0))
         out["passed"].append(int(d.get("passed_tests") or 0))
         out["total"].append(int(d.get("total_tests") or 0))
-        out["replies"].append(replies)
+        out["replies"].append(replies + more_replies)
+    if sum(mine["runs"]) or mine["not_fewers"]:
+        out["own_runs"] = mine
     return out
 
 
@@ -131,7 +207,7 @@ def less_say(p, what):
 
 
 def count(run_folder, run=None):
-    sides = dict((k, side(run_folder, sub)) for k, sub, _ in SIDES)
+    sides = dict((k, side(run_folder, sub, k == "fewer")) for k, sub, _ in SIDES)
     a, f = sides["alone"], sides["fewer"]
     if a["checkpoint"] != f["checkpoint"]:
         raise SystemExit("the two sides ran other checkpoints: %s against %s" % (a["checkpoint"], f["checkpoint"]))
@@ -144,17 +220,26 @@ def count(run_folder, run=None):
     notes = []
     for k, _, label in SIDES:
         s = sides[k]
+        # (Fewer's own model runs: the chat's records are compared with the harness's before they are added)
+        mine = s.get("own_runs") or dict(runs=[], usd=[0] * len(s["checkpoint"]), tokens=[0] * len(s["checkpoint"]), not_fewers=0)
         for i, c in enumerate(s["checkpoint"]):
-            if s["tokens"][i] != s["harness_tokens"][i]:
+            if s["tokens"][i] - mine["tokens"][i] != s["harness_tokens"][i]:
                 notes.append("%s, checkpoint %d: %s tokens in the chat's records, %s in checkpoint_results.jsonl (input + cache_read + cache_write); "
-                             "this table takes the chat's records, the dollars ($%.2f) are the harness's" % (label, c, "{:,}".format(s["tokens"][i]),
-                                                                                                         "{:,}".format(s["harness_tokens"][i]), s["usd"][i]))
+                             "this table takes the chat's records, the dollars ($%.2f) are the harness's" % (label, c, "{:,}".format(s["tokens"][i] - mine["tokens"][i]),
+                                                                                                         "{:,}".format(s["harness_tokens"][i]), s["usd"][i] - mine["usd"][i]))
+        if sum(mine["runs"]):
+            notes.append("%s: %d of Fewer's own model runs (`fewer look`, `fewer web`, a helper's, a workflow's: each a Claude Code of its own, which logs in only with an API key), "
+                         "$%.2f in all, added to this side's dollars; the %s tokens of those that left no chat file are added to its tokens (a checkpoint each: %s runs)" % (
+                             label, sum(mine["runs"]), math.fsum(mine["usd"]), "{:,}".format(sum(mine["tokens"])), ", ".join(str(n) for n in mine["runs"])))
+        if mine["not_fewers"]:
+            notes.append("%s: %d line%s of the store's helpers.jsonl not counted: not a line Fewer writes" % (label, mine["not_fewers"], "" if mine["not_fewers"] == 1 else "s"))
     for s in sides.values():
         s["totals"] = totals(s)
     c = dict(run=run or os.path.basename(os.path.abspath(run_folder)), benchmark="SlopCodeBench", problem=a["problem"], model=a["model"],
              checkpoints=len(a["checkpoint"]),
              counted="tokens: every assistant message id once in the chat's records (input + cache write + cache read), output apart; "
-                     "dollars and tests: checkpoint_results.jsonl",
+                     "dollars and tests: checkpoint_results.jsonl" + ("; Fewer's own model runs (the store's helpers.jsonl): their dollars, and the tokens of those "
+                                                                     "that left no chat file" if sum((f.get("own_runs") or dict(runs=[]))["runs"]) else ""),
              alone=a, fewer=f, tokens_less=less(a["totals"]["tokens"], f["totals"]["tokens"]),
              usd_less=less(a["totals"]["usd"], f["totals"]["usd"]), notes=notes)
     # (named only where a run.txt names it: the summary of a run from before is as it was)
