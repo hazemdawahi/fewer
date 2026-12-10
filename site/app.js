@@ -11,19 +11,22 @@
   var calm = media("(prefers-reduced-motion: reduce)"), dark = media("(prefers-color-scheme: dark)");
   var at = /[?&]t=([0-9.]+)/.exec(location.search);
   var frozen = at ? parseFloat(at[1]) : null;
-  // (before the page is drawn: the papers and the question mark wait for the story to bring them in)
+  // (before the page is drawn: "js" shows the toy, whose numbers are the script's; the papers and the question
+  // mark wait for the story to bring them in)
+  html.classList.add("js");
   if (!calm.matches) { html.classList.add("story"); }
 
-  // The story, in seconds: the papers pile on (0.4), the goldfish goes dizzy (3.5), SHLOOP (5.4),
-  // ACHOO (7.75), the page handed over (8.4), a happy hop (9.2), at rest (11).
-  var LONG = 11, REST = 14;
+  // The story, in its own seconds, played PACE times as fast (the elephant is at work before 4 s on the clock):
+  // the papers pile on (0.4), the goldfish goes dizzy (3.5), SHLOOP (5.4), ACHOO (7.75), the page handed over
+  // to Claude Code, where it stays (8.3), a happy hop (9.2), at rest (11). REST is in seconds of the clock.
+  var LONG = 11, REST = 14, PACE = 1.5;
   var ORDER = [9, 8, 10, 5, 11, 7, 6, 1, 2, 3, 4, 13, 14, 12];     // the order the papers land
   var TRUNK = [748, 250];                                         // where the trunk draws them in
   var ELE = [[4.8, 0, 0, 1, 1], [5.0, 10, 3, 1, 1], [5.4, -45, -6, 1.03, 0.97], [7.0, -45, -6, 1.03, 0.97], [7.6, 12, 7, 0.95, 1.08],
     [7.75, -25, -8, 1.1, 0.9], [8.0, 6, 3, 0.98, 1.03], [8.25, -2, -1, 1.01, 0.99], [8.6, 0, 0, 1, 1]];   // dx, turn, squash
   var HOP = [[9.2, 0, 1, 1], [9.35, 0, 1.06, 0.9], [9.6, -22, 0.95, 1.08], [9.8, 0, 1.08, 0.9], [10.0, 0, 0.98, 1.03], [10.25, 0, 1, 1]];
   var FISH = [[9.0, 0], [9.2, -10], [9.45, 0], [9.65, -6], [9.85, 0]];
-  var HAND = [[8.4, 0, 0], [8.8, -50, -6], [9.1, -50, -6], [9.5, 0, 0]];
+  var HAND = [[8.3, 0, 0, 0, 1], [8.75, -110, -45, -16, 0.92], [9.15, -195, 70, 6, 0.8]];   // dx, dy, turn, size: to Claude Code's side
 
   function $(id) { return document.getElementById(id); }
   function cl(x) { return x < 0 ? 0 : x > 1 ? 1 : x; }
@@ -82,7 +85,7 @@
     });
   }
 
-  function story(S, s, c) {
+  function story(S, s, c, again) {
     var ele = keys(s, ELE), load = 0;
     // the papers land one by one, squash, and later go up the trunk, the top ones first
     ORDER.forEach(function (n, k) {
@@ -127,12 +130,14 @@
     var e2 = s > 7.55 && s < 7.95 ? 0.12 : blink(c, 4.7, 1.9);
     S.eleEyes.forEach(function (pt) { if (pt) { put(pt, "", about(pt.cx, pt.cy, sc(1, e2)), null); } });
     if (S.cheeks) { put(S.cheeks, "", about(S.cheeks.cx, S.cheeks.cy, sc(1 + 0.35 * seg(s, 5.3, 5.5) * (1 - seg(s, 6.9, 7.2)))), null); }
-    // the one page: put away at the start, sneezed back out, held out to Claude Code
-    var away = inOut(seg(s, 0, 0.5)), ret = s >= 7.75, b = back(seg(s, 7.75, 8.2)), hand = keys(s, HAND), k = ret ? b : 1 - away;
-    put(S.page, tr(30 * (1 - k) + (ret ? hand[0] : 0), 70 * (1 - k)), ro(ret ? hand[1] : 0) + " " + sc(0.3 + 0.7 * k), ret ? seg(s, 7.75, 7.85) : 1 - away);
-    if (S.glow) { put(S.glow, "", about(S.glow.cx, S.glow.cy, sc(0.6 + 0.4 * k)), ret ? seg(s, 7.75, 8.1) : 1 - away); }
+    // the one page: put away at the start (on a replay from Claude Code's side, where the last play left it),
+    // sneezed back out, then handed over to Claude Code, where it stays; its glow and sparkles go with it
+    var away = inOut(seg(s, 0, 0.5)), ret = s >= 7.75, b = back(seg(s, 7.75, 8.2)), k = ret ? b : 1 - away;
+    var h = ret ? keys(s, HAND) : again ? HAND[HAND.length - 1].slice(1) : [0, 0, 0, 1], at = tr(h[0], h[1]);
+    put(S.page, tr(30 * (1 - k) + h[0], 70 * (1 - k) + h[1]), ro(h[2]) + " " + sc((0.3 + 0.7 * k) * h[3]), ret ? seg(s, 7.75, 7.85) : 1 - away);
+    if (S.glow) { put(S.glow, at, about(S.glow.cx, S.glow.cy, sc((0.6 + 0.4 * k) * h[3])), ret ? seg(s, 7.75, 8.1) : 1 - away); }
     S.sparks.forEach(function (pt, i) {
-      if (pt) { var w = ret ? back(seg(s, 7.9 + 0.12 * i, 8.25 + 0.12 * i)) : 1 - away; put(pt, "", ro(90 * (1 - w)) + " " + sc(w), null); }
+      if (pt) { var w = ret ? back(seg(s, 7.9 + 0.12 * i, 8.25 + 0.12 * i)) : 1 - away; put(pt, at, ro(90 * (1 - w)) + " " + sc(w), null); }
     });
   }
 
@@ -145,16 +150,14 @@
     e.style.transform = "scale(" + r2(0.3 + 0.7 * k) + ") rotate(" + r2(shake ? 4 * wave(s, 0.2) : -3) + "deg)";
   }
   function words(s) {
-    word(say.q, s, 3.8, 0.35, 6.0, false);
+    word(say.q, s, 3.8, 0.35, 5.1, false);
     word(say.s, s, 5.4, 0.3, 6.9, true);
     word(say.a, s, 7.72, 0.25, 8.8, false);
-    if (usd && price.alone) { price.alone.textContent = fmt(usd[0] * seg(s, 0.6, 3.6)); }
-    if (usd && price.fewer) {
-      price.fewer.style.opacity = s < 7.75 ? "0.25" : "1";
-      price.fewer.style.transform = "scale(" + r2(1 + 0.3 * Math.sin(Math.PI * seg(s, 7.8, 8.2))) + ")";
-    }
+    // the price with Fewer stands readable from the start; it pops when the page comes back
+    if (usd && price.fewer) { price.fewer.style.transform = "scale(" + r2(1 + 0.3 * Math.sin(Math.PI * seg(s, 7.8, 8.2))) + ")"; }
   }
   function count(c) {
+    if (usd && price.alone) { price.alone.textContent = fmt(usd[0] * seg(c, 0.3, 2.4)); }
     if (pctTo == null || !big.pct) { return; }
     big.pct.textContent = String(Math.round(pctTo * out3(seg(c, 0.15, 1.5))));
     var l = Math.sin(Math.PI * seg(c, 1.5, 1.85));
@@ -168,8 +171,19 @@
     Object.keys(say).forEach(function (k) { if (say[k]) { say[k].style.opacity = ""; say[k].style.transform = ""; } });
   }
 
+  // the big number and the price alone stand outside the scene, so they count on the page's own clock: once,
+  // from the first frame shown, whether the scene is seen or not, and they end on their final values
+  var t1 = null;
+  function numbers(ms) {
+    if (t1 == null) { t1 = ms; }
+    var c = (ms - t1) / 1000;
+    if (calm.matches || c >= 2.4) { count(99); return; }
+    count(c);
+    requestAnimationFrame(numbers);
+  }
+
   // the clock: it runs only while the scene is seen and the tab shown
-  var scenes = {}, clock = 0, last = 0, on = false, seen = true, from = 0, auto = 1;
+  var scenes = {}, clock = 0, last = 0, on = false, seen = true, from = 0, auto = 1, id = 0;
   function scene() {
     var e = document.querySelector(dark.matches ? ".scene-d" : ".scene-l");
     if (!e) { return null; }
@@ -177,26 +191,27 @@
     return scenes[p] || (scenes[p] = parts(e, p));
   }
   function draw(c) {
-    var s = Math.min(c - from, LONG), S = scene();
-    if (S) { story(S, s, c); }
+    var s = Math.min((c - from) * PACE, LONG), S = scene();
+    if (S) { story(S, s, c, from > 0); }
     words(s);
-    count(c);
   }
   function tick(ms) {
-    if (!on) { return; }
+    if (!on) { id = 0; return; }
     clock += last ? Math.min(0.1, (ms - last) / 1000) : 0;
     last = ms;
-    if (auto > 0 && clock - from >= LONG + REST) { from = clock; auto -= 1; }
+    if (auto > 0 && clock - from >= LONG / PACE + REST) { from = clock; auto -= 1; }
     draw(clock);
-    requestAnimationFrame(tick);
+    id = requestAnimationFrame(tick);
   }
+  // (one loop at most: the frame asked for before the tab hid is called off, or it would run a second loop beside the new one)
+  function stop() { on = false; if (id) { cancelAnimationFrame(id); id = 0; } }
   function run() {
     var want = seen && !document.hidden && !calm.matches && frozen == null;
-    if (want && !on) { on = true; last = 0; requestAnimationFrame(tick); }
-    if (!want) { on = false; }
+    if (want && !on) { on = true; last = 0; id = requestAnimationFrame(tick); }
+    if (!want) { stop(); }
   }
   function still() {
-    on = false;
+    stop();
     html.classList.remove("story");
     Object.keys(scenes).forEach(function (p) { asDrawn(scenes[p]); });
     finals();
@@ -215,14 +230,15 @@
     if (pctTo != null && big.pct) { big.pct.style.minWidth = String(pctTo).length + "ch"; }
     if (usd && price.alone) { price.alone.style.minWidth = fmt(usd[0]).length * 0.62 + "em"; }
     if (calm.matches) { return; }
-    if (frozen != null) { clock = frozen; draw(frozen); return; }
+    if (frozen != null) { clock = frozen; draw(frozen); count(frozen); return; }
     draw(0);
+    requestAnimationFrame(numbers);
     if (stage && "IntersectionObserver" in window) {
       seen = false;
       new IntersectionObserver(function (es) { seen = es[es.length - 1].isIntersecting; run(); }).observe(stage);
     }
     document.addEventListener("visibilitychange", run);
-    if (stage) { stage.addEventListener("click", function () { if (clock - from >= LONG) { from = clock; } run(); }); }
+    if (stage) { stage.addEventListener("click", function () { if (clock - from >= LONG / PACE) { from = clock; } run(); }); }
     var change = function () { if (calm.matches) { still(); } else { html.classList.add("story"); draw(clock); run(); } };
     if (calm.addEventListener) { calm.addEventListener("change", change); } else if (calm.addListener) { calm.addListener(change); }
     run();

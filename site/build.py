@@ -9,7 +9,7 @@ Every number comes through bench/pictures.py's own functions (scan, Group) and b
 summed, NAMES): nothing is counted again here. A kind of work with no committed row is "measured": false
 and the page says "not measured yet". Standard library only.
 """
-import json, os, re, shutil, sys
+import decimal, json, os, re, shutil, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -63,8 +63,13 @@ def inline_svg(text, prefix, cls):
 
 
 def money(x):
-    """calc.js's money(), for the copies of the prices the page holds before its script runs."""
-    return "$" + format(int(round(x)), ",") if x >= 100 else "$%.2f" % x
+    """calc.js's money(), for the copies of the prices the page holds before its script runs. JavaScript's
+    toFixed and Math.round round a tie (an exact half in binary) up, Python's own to the even digit: so the
+    float's exact value is rounded here half up, as JavaScript does (0.125 is $0.13 and 100.5 is $101 in both)."""
+    d = decimal.Decimal(x)
+    if x >= 100:
+        return "$" + format(int(d.quantize(decimal.Decimal(1), rounding=decimal.ROUND_HALF_UP)), ",")
+    return "$" + format(d.quantize(decimal.Decimal("0.01"), rounding=decimal.ROUND_HALF_UP), "f")
 
 
 def usd_say(x):
@@ -135,7 +140,9 @@ def parts(data, assets, root=ROOT):
     systems = " and ".join(s["systems"])
     out = dict()
     out["headline"] = esc(data["headline"])
-    out["install"] = esc(data["install"])
+    # (a <wbr> after each slash: on a narrow screen the command breaks only there, never inside a word; it adds
+    # no text, so Copy copies the command whole)
+    out["install"] = re.sub(r"/(?=[^/\s])", "/<wbr>", esc(data["install"]))
     out["source"] = "Claude %s, Claude Code %s: %s runs on GitHub's clean %s machines." % (esc(s["model"]), s["claude_code"], s["runs"], systems)
     trs = []
     for r in data["rows"]:
@@ -158,11 +165,11 @@ def parts(data, assets, root=ROOT):
         raise SystemExit("site/build.py: the headline no longer says 'up to N% fewer tokens' and 'up to N Claude Code sessions "
                          "for the price of M': change the page's big number and its badge with it")
     out["pct"] = pct.group(1)
-    out["sessions"] = "%s sessions for the price of %s" % (sessions.group(1), sessions.group(2))
+    out["sessions"] = "up to %s sessions for the price of %s" % (sessions.group(1), sessions.group(2))
     long_ = [k for k in data["kinds"] if k["id"] == "long" and k["measured"]]
     out["usd-alone"] = money(long_[0]["usd_alone"]) if long_ else "-"
     out["usd-fewer"] = money(long_[0]["usd_fewer"]) if long_ else "-"
-    out["replay"] = "One long review, replayed from %d measured runs" % long_[0]["runs"] if long_ else "One long review: not measured yet"
+    out["replay"] = "One long review, replayed: %d measured runs" % long_[0]["runs"] if long_ else "One long review: not measured yet"
     out["rows"] = str(len(data["rows"]))
     out["hero"] = "\n".join(inline_svg(pictures.slurp(os.path.join(root, "assets", f)), pre, cls) for f, pre, cls in HERO if f in assets)
     return out

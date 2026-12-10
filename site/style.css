@@ -39,7 +39,8 @@ h2 { font-size: clamp(1.6rem, 4vw, 2.5rem); line-height: 1.15; letter-spacing: -
 .say-q { left: 34%; top: 4%; font-size: max(11px, 2.1cqw); color: #1E1B4B; background: #FFFFFF; border: 3px solid #1E1B4B; border-radius: 1em; padding: .35em .75em; box-shadow: 0 3px 0 #1E1B4B; transform-origin: 0 100%; }
 .say-q::after { content: ""; position: absolute; left: .9em; bottom: -.45em; width: .7em; height: .7em; background: #FFFFFF; border: solid #1E1B4B; border-width: 0 3px 3px 0; transform: rotate(45deg); }
 .say-s, .say-a { color: #FB923C; -webkit-text-stroke: max(1.5px, .32cqw) #1E1B4B; paint-order: stroke fill; letter-spacing: .02em; transform-origin: 50% 50%; }
-.say-s { left: 44%; top: 44%; font-size: max(18px, 4.6cqw); }
+/* (SHLOOP stands above the elephant, clear of the papers' way to the trunk: the vacuum stays in sight) */
+.say-s { left: 60%; top: 4%; font-size: max(18px, 4.6cqw); }
 .say-a { left: 60%; top: 2%; font-size: max(20px, 5.2cqw); color: #2DD4BF; }
 .prices { width: min(100%, 860px); margin: 10px auto 0; display: grid; grid-template-columns: 56fr 44fr; align-items: baseline; }
 .price { margin: 0; font-weight: 700; color: var(--mute); font-size: .95rem; }
@@ -59,7 +60,8 @@ h2 { font-size: clamp(1.6rem, 4vw, 2.5rem); line-height: 1.15; letter-spacing: -
 .ic { width: 22px; height: 22px; flex: none; fill: none; stroke: var(--teal-ink); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
 .install { display: flex; align-items: center; gap: 10px; width: min(100%, 900px); margin: 18px auto 0; background: var(--code); color: var(--code-ink); border: 3px solid var(--line); border-radius: 18px; padding: 9px 9px 9px 16px; box-shadow: 0 6px 0 var(--accent); text-align: left; }
 .prompt { color: var(--teal); font: 800 1rem ui-monospace, Menlo, monospace; }
-.install code { flex: 1; min-width: 0; font-size: .86rem; font-weight: 700; overflow-wrap: anywhere; }
+/* (on a narrow screen the command breaks only after a slash, where build.py puts a <wbr>; else it scrolls: never inside a word) */
+.install code { flex: 1; min-width: 0; font-size: .86rem; font-weight: 700; overflow-wrap: normal; word-break: normal; overflow-x: auto; }
 #copy { flex: none; font: inherit; font-weight: 900; color: #1E1B4B; background: var(--orange); border: 3px solid #1E1B4B; border-radius: 12px; padding: 7px 18px; cursor: pointer; box-shadow: 0 4px 0 #1E1B4B; transition: transform .18s cubic-bezier(.34, 1.56, .64, 1), box-shadow .18s; }
 #copy:hover { transform: translateY(-2px) rotate(-2deg); }
 #copy:active { transform: translateY(3px) scale(1.06, .9); box-shadow: 0 1px 0 #1E1B4B; }
@@ -68,6 +70,8 @@ h2 { font-size: clamp(1.6rem, 4vw, 2.5rem); line-height: 1.15; letter-spacing: -
 
 /* the toy: one slider, two piles of paper */
 .toy { max-width: 860px; margin: 64px auto 0; padding: 0 16px; text-align: center; }
+/* (with no script the toy has no numbers: it stays hidden, and the noscript line says where they are) */
+html:not(.js) .spend, html:not(.js) .duel, html:not(.js) .mix { display: none; }
 .spend { display: flex; align-items: center; justify-content: center; gap: 16px; margin: 0 0 20px; }
 .spend input { width: min(420px, 60%); }
 .spend output { font-size: clamp(1.6rem, 4vw, 2.3rem); font-weight: 900; min-width: 4.5ch; text-align: left; font-variant-numeric: tabular-nums; }
