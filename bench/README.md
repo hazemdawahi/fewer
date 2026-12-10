@@ -54,32 +54,42 @@ and start by hand only. `token`, unless you say, is the repository's secret
 `CLAUDE_CODE_OAUTH_TOKEN` (`claude setup-token`): the run draws on that plan's usage, and the main
 page's numbers are made this way. `key` is an API key, the repository's secret
 `SKB_ANTHROPIC_API_KEY`, given as `ANTHROPIC_API_KEY`: real dollars on the key's account (set a
-spend limit on it), with nothing of the plan used. `key` is switched off for now: both workflows
-stop a `key` run in its first step. Claude Code 2.1.332 gives an API key to every command, hook
+spend limit on it), with nothing of the plan used. A `key` run is Claude Code as a
+person with an API key has it, with no switch set. Claude Code 2.1.332 gives an API key to every command, hook
 and MCP server it starts, and the plan's token to none (measured on a Mac, with a made-up key and
-a made-up API). So in a key's run every task's command, every other tool's hook and, in SCBench,
-every program the model writes would hold the key, and a command could start a Claude Code of its
-own that logs in and is billed outside the run's count, which under the plan's token it is not
-given the login to do.
+a made-up API). So in a key's run every task's command and each of Fewer's own hooks holds the
+key, and a command can start a Claude Code of its own that logs in and is billed, which under the
+plan's token it is not given the login to do: on the Fewer side `fewer look`, `fewer web` and
+Fewer's helper and workflow commands then run and cost, each one a line of the store's
+`helpers.jsonl`, whose tokens and dollars `bench.py` adds to its run's; a Claude Code that a
+task's own command starts some other way is billed to the key and is in no count. A key runs
+Fewer's own setups only (`claude`, `fewer`, `fewer-plugin` and Fewer's other setups): the hooks
+and servers of the five other tools are other people's programs, so with a key the five other
+tools are stopped by name in the benchmark workflow's first step, before anything is fetched, and
+again by `bench.py`. SCBench's harness runs the model's programs in a container with the network
+on: there the key is in the environment of every program the model writes and every package it
+installs, as in SkillsBench, and such a program could start a Claude Code of its own outside the
+side's $7 stop.
 Claude Code's own switch `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1` took the key out of what all three
 were given on the Mac, and out of what Fewer's own hooks were given; that is not shown on GitHub's
-machines, and `bench.py` does not pass the switch on. The switch is no wall and no plain scrub: a
+machines, and neither `bench.py` nor a workflow sets the switch: a run with it would not be what
+a person gets. The switch is no wall and no plain scrub: a
 program that looks still read the whole key from Claude Code's own process (`ps eww` on the Mac),
 as it can the plan's token; and with the switch Claude Code refuses every Bash command that holds a
 `for`, `while` or `until` loop (an `until` loop that ran without it was refused with it) and, by
 its program's own text (not measured), sets the permission mode to default, so a key's run with
 the switch would differ from the plan's by more than its prices. Both workflows name the key's
 secret, and GitHub keeps every secret a workflow names in the runner's memory, in a token's run
-too. The SkillsBench workflow is not switched off: `key` is its default, and there Harbor and the
+too. The SkillsBench workflow takes `key` by default, and there Harbor and the
 Claude Code in each task's container are given the key, and so is every command of the task. By hand,
-`bench.py` still takes a key (`ANTHROPIC_API_KEY`), with that same reach, but not for the five
+`bench.py` takes a key (`ANTHROPIC_API_KEY`) too, with that same reach, but not for the five
 other tools; so does `scb/run.sh` (`SCB_LOGIN=key`), where the key is also in the environment of
 its `git clone`, `docker build` and `uv sync`. A run has one login, never
 both, and a `key` run whose secret is not set stops in its first step. The login reaches only the
 step that starts Claude Code and the step that cuts it out of the results: `bench.py` starts a
 run's own tests, which are the model's code by then, without the login, and the cut starts Python
-with `-I -S`, so it takes no module from the folder it starts in, and is not given the key while
-`key` is refused. The cut still trusts the machine's own `python3`, `rm` and `cp` after the run's
+with `-I -S`, so it takes no module from the folder it starts in; it is given the run's login,
+the key in a key's run, to find it. The cut still trusts the machine's own `python3`, `rm` and `cp` after the run's
 programs ran there. Before the upload, every
 file is read and the login is cut out: as it is, in base64, and any piece of 16 characters or
 more. A file that cannot be read, a compressed one, one named with the login and a link that

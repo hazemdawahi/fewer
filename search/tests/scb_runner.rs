@@ -365,9 +365,9 @@ fn the_workflow_runs_by_hand_and_uploads_only_checked_results() {
     let login: Vec<&str> = flow.lines().filter(|l| l.contains("secrets.")).map(str::trim).collect();
     let key = "ANTHROPIC_API_KEY: ${{ inputs.login == 'key' && secrets.SKB_ANTHROPIC_API_KEY || '' }}";
     let token = "CLAUDE_CODE_OAUTH_TOKEN: ${{ inputs.login == 'token' && secrets.CLAUDE_CODE_OAUTH_TOKEN || '' }}";
-    assert_eq!(login, ["SCB_KEY_SET: ${{ secrets.SKB_ANTHROPIC_API_KEY != '' }}", "SCB_TOKEN_SET: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN != '' }}", key, token, token]);
-    // (the clean step: the token only, while the first step refuses a key's run; it runs after a
-    // failure too, and would be handed the key of a run that never started: bench_login.rs)
+    assert_eq!(login, ["SCB_KEY_SET: ${{ secrets.SKB_ANTHROPIC_API_KEY != '' }}", "SCB_TOKEN_SET: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN != '' }}", key, token, key, token]);
+    // (the clean step: the run's login, the key too now that the first step lets a key's run
+    // through; the two are held together in bench_login.rs)
     assert!(!flow.lines().any(|l| l == "env:" || l == "    env:"));
     // nothing GitHub fills in is written into a script: each such value is a step's variable,
     // a step's name or the upload's

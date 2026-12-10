@@ -3,10 +3,11 @@ name: scbench
 # circuit_eval's checkpoints with Claude Code 2.1.332 alone and with Fewer (this commit's build),
 # Claude Opus 5.5, the two sides on two machines at the same hour, logged in with the repository's
 # secret CLAUDE_CODE_OAUTH_TOKEN (made with `claude setup-token`; login=token, the default: the
-# plan's usage). An API key, the secret SKB_ANTHROPIC_API_KEY (login=key: real dollars on the
-# key's account), is switched off for now: the first step stops a key's run, because Claude Code
-# 2.1.332 gives an API key to every program it starts, here every program the model writes and
-# every package it installs, in a container with the network on. Never both. It uses that login's Claude usage: all 8 checkpoints took about
+# plan's usage) or with an API key, the secret SKB_ANTHROPIC_API_KEY (login=key: real dollars on
+# the key's account), never both. A key's run is Claude Code as a person with an API key has it,
+# no switch set: Claude Code 2.1.332 gives an API key to every program it starts, here every
+# program the model writes and every package it installs, in a container with the network on, as
+# in SkillsBench (bench/README.md, the login). It uses that login's Claude usage: all 8 checkpoints took about
 # $14 for the two sides at Claude API list prices (bench/README.md), and a side starts no further
 # checkpoint once it has spent $7 (bench/scb/agents). It runs only by hand:
 # gh workflow run scbench [-f setup=cli] [-f setup=deep] [-f setup=deep-thinking] [-f checkpoints=3] [-f login=key]
@@ -26,7 +27,7 @@ on:
         description: "circuit_eval's first checkpoints, 1 to 8 (8, all of them: about $14 for the two sides; 5: about $4.50; 3: about $2.30)"
         default: "8"
       login:
-        description: "token (the secret CLAUDE_CODE_OAUTH_TOKEN: the plan's usage) or key (the secret SKB_ANTHROPIC_API_KEY: an API key, real dollars on its account; switched off for now: the first step stops it, because Claude Code gives an API key to every program it starts, the model's own too)"
+        description: "token (the secret CLAUDE_CODE_OAUTH_TOKEN: the plan's usage) or key (the secret SKB_ANTHROPIC_API_KEY: an API key, real dollars on its account; Claude Code gives an API key to every program it starts, so the key is in the environment of the programs the model writes and installs)"
         type: choice
         options:
           - token
@@ -60,18 +61,17 @@ jobs:
                 echo "::error::login key: set the repository secret SKB_ANTHROPIC_API_KEY first (an API key, then gh secret set SKB_ANTHROPIC_API_KEY)"
                 exit 1
               fi
-              # (switched off: Claude Code 2.1.332 gives an API key to every command, hook and MCP
-              # server it starts, and the plan's token to none: measured on a Mac with a made-up
-              # key. Here that is every program the model writes and every package it installs, in
-              # a container with the network on; such a program could also start a Claude Code of
-              # its own that logs in, outside the $7 stop and count.py's dollars; and the cut
-              # below reads the results' files, not this job's log. Claude Code's own switch
-              # CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1 takes the key out of what such a program is
-              # given, not out of its reach, and by its program's own text sets the permission
-              # mode to default, where this harness's agents run with bypassPermissions: this
-              # workflow stays token-only. While this stands, the cut below is not given the key.)
-              echo "::error::login key is switched off: Claude Code 2.1.332 gives an API key to every command, hook and MCP server it starts (the plan's token to none), so a key's run is not safe yet: run with login token"
-              exit 1 ;;
+              # (a key's run is Claude Code as a person with an API key has it, no switch set:
+              # Claude Code 2.1.332 gives an API key to every command, hook and MCP server it
+              # starts, and the plan's token to none: measured on a Mac with a made-up key. Here
+              # that is every program the model writes and every package it installs, in a
+              # container with the network on, as in SkillsBench; such a program could also start
+              # a Claude Code of its own that logs in, outside the $7 stop; and the cut below
+              # reads the results' files, not this job's log: bench/README.md, the login. Claude
+              # Code's own switch CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1 is not set: by its program's
+              # own text it sets the permission mode to default, where this harness's agents run
+              # with bypassPermissions, and it is no wall.)
+              ;;
             token)
               if [ "$SCB_TOKEN_SET" != true ]; then
                 echo "::error::Set the repository secret CLAUDE_CODE_OAUTH_TOKEN first (claude setup-token, then gh secret set CLAUDE_CODE_OAUTH_TOKEN)"
@@ -107,8 +107,10 @@ jobs:
       - name: The results without the login
         id: clean
         if: always()
-        # (the token only: a key's run stops in the first step, and this step would still run)
+        # (the run step's login, and only the one asked for: a key's run has its key cut out; this
+        # step runs after a failure too)
         env:
+          ANTHROPIC_API_KEY: ${{ inputs.login == 'key' && secrets.SKB_ANTHROPIC_API_KEY || '' }}
           CLAUDE_CODE_OAUTH_TOKEN: ${{ inputs.login == 'token' && secrets.CLAUDE_CODE_OAUTH_TOKEN || '' }}
         run: |
           # (the results are uploaded below, where anyone signed in to GitHub can download them,

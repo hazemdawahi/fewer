@@ -85,7 +85,7 @@ fn the_login_is_one_and_reaches_only_the_run_and_the_cut() {
         assert!(!flow.lines().any(|l| l == "env:" || l == "    env:"), "{path}");
         let (key_set, token_set) = (format!("{p}_KEY_SET: ${{{{ secrets.SKB_ANTHROPIC_API_KEY != '' }}}}"), format!("{p}_TOKEN_SET: ${{{{ secrets.CLAUDE_CODE_OAUTH_TOKEN != '' }}}}"));
         let named: Vec<&str> = flow.lines().filter(|l| l.contains("secrets.")).map(str::trim).collect();
-        assert_eq!(named, [key_set.as_str(), token_set.as_str(), KEY, TOKEN, TOKEN], "{path}");
+        assert_eq!(named, [key_set.as_str(), token_set.as_str(), KEY, TOKEN, KEY, TOKEN], "{path}");
         let steps = steps(&flow);
         let with: Vec<usize> = (0..steps.len()).filter(|i| steps[*i].contains(KEY) || steps[*i].contains(TOKEN)).collect();
         assert_eq!(with.len(), 2, "{path}");
@@ -110,8 +110,11 @@ fn the_login_is_one_and_reaches_only_the_run_and_the_cut() {
             }
         }
         // the job's first step, before the checkout: the login asked for must be set (the secret
-        // named), and no other name; a key's run is switched off whatever its setups (Claude Code
-        // gives a key to every program it starts), after the line that names an unset secret. The
+        // named), and no other name. A key's run goes through with Fewer's own setups, and with
+        // one of the five other tools it stops here by that tool's name, before anything is
+        // fetched (Claude Code gives a key to every program it starts, their hooks and servers
+        // too), after the line that names an unset secret; SlopCodeBench has no such setup. No
+        // switch of Claude Code's is set for a key. The
         // benchmark's job token can only read and its checkout does not leave it in .git/config
         // (scbench.yml's could only read before)
         let checkout = if p == "BENCH" { "      - uses: actions/checkout@v4\n        with:\n          persist-credentials: false\n" } else { "      - uses: actions/checkout@v4\n" };
@@ -121,9 +124,22 @@ fn the_login_is_one_and_reaches_only_the_run_and_the_cut() {
         for setups in ["claude,fewer", "claude,fewer,concise,rtk,caveman,headroom,context-mode"] {
             let o = first("token", "false", "true", setups);
             assert!(o.status.success() && o.stdout.is_empty(), "{path} token: {}{}", text(&o.stdout), text(&o.stderr));
-            for token in ["false", "true"] {
+        }
+        assert!(!flow.lines().any(|l| l.trim_start().starts_with("CLAUDE_CODE_SUBPROCESS_ENV_SCRUB")) && !read("bench/bench.py").contains("CLAUDE_CODE_SUBPROCESS_ENV_SCRUB"), "{path}");
+        for token in ["false", "true"] {
+            for setups in ["claude,fewer", "claude,fewer,fewer-plugin,fewer-deep,fewer-norules"] {
                 let o = first("key", "true", token, setups);
-                assert!(!o.status.success() && text(&o.stdout).starts_with("::error::login key is switched off: Claude Code 2.1.332 gives an API key to every command, hook and MCP server it starts (the plan's token to none)"), "{path} key {setups}: {}", text(&o.stdout));
+                assert!(o.status.success() && o.stdout.is_empty(), "{path} key {setups}: {}{}", text(&o.stdout), text(&o.stderr));
+            }
+            for other in ["concise", "rtk", "caveman", "headroom", "context-mode"] {
+                for setups in [other.to_string(), format!("claude,fewer,{other}"), format!("claude, {other} ,fewer-plugin")] {
+                    let o = first("key", "true", token, &setups);
+                    if p == "BENCH" {
+                        assert!(!o.status.success() && text(&o.stdout).starts_with(&format!("::error::login key: the setup {other} is not run with an API key (Claude Code gives a key to every hook and MCP server it starts, the other tools' own too)")), "{path} key {setups}: {}", text(&o.stdout));
+                    } else {
+                        assert!(o.status.success() && o.stdout.is_empty(), "{path} key {setups}: {}{}", text(&o.stdout), text(&o.stderr));
+                    }
+                }
             }
         }
         for (login, key, token, said) in [("key", "false", "true", "::error::login key: set the repository secret SKB_ANTHROPIC_API_KEY first"), ("key", "", "true", "SKB_ANTHROPIC_API_KEY"), ("token", "true", "false", "::error::Set the repository secret CLAUDE_CODE_OAUTH_TOKEN first"), ("", "true", "true", "::error::login must be token or key"), ("both", "true", "true", "::error::login must be token or key")] {
@@ -236,13 +252,15 @@ fn the_readme_says_the_login_what_a_key_costs_and_the_free_check() {
         "A run has one login, never both, and a `key` run whose secret is not set stops in its first step",
         "The login reaches only the step that starts Claude Code and the step that cuts it out of the results",
         "the dollars are not the same, and the tokens are not shown to be",
-        "`key` is switched off for now: both workflows stop a `key` run in its first step",
+        "A `key` run is Claude Code as a person with an API key has it, with no switch set",
+        "the five other tools are stopped by name in the benchmark workflow's first step, before anything is fetched, and again by `bench.py`",
+        "there the key is in the environment of every program the model writes and every package it installs, as in SkillsBench",
         "gives an API key to every command, hook and MCP server it starts, and the plan's token to none",
         "The cut does not find a piece under 16 characters",
         "priced at the five-minute price (1.25 times the input price) and with the plan the main chat's at the one-hour price (2 times); its helpers' and a workflow's agents' writes stay at the five-minute price under either login",
         "a program that looks still read the whole key from Claude Code's own process",
         "refuses every Bash command that holds a `for`, `while` or `until` loop",
-        "The SkillsBench workflow is not switched off: `key` is its default",
+        "The SkillsBench workflow takes `key` by default",
         "GitHub keeps every secret a workflow names in the runner's memory, in a token's run too",
         "starts a run's own tests, which are the model's code by then, without the login",
         "a folder that names none is the plan's token",
