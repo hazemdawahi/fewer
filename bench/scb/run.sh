@@ -83,7 +83,9 @@ cp -R outputs "$work/out/" 2>/dev/null || true
 # for their checkpoint. Deep mode is the plugin's work, so a deep run that went through fails
 # when they show none of it: no log, no edit the plugin added to the main chat's requests, or the
 # API refused that edit; deep-thinking's also when no log shows the API took the old-thinking edit,
-# or one shows it refused.
+# or one shows it refused. (Taken is only the API's answer without a refusal: what it cleared does
+# not reach the plugin, so a deep-thinking run that goes through does not show any thinking cleared,
+# and its log says so.)
 python3 - "$work/out" "$side" "$setup" "$status" <<'EOF'
 import json, os, shutil, sys
 out, side, setup, status = sys.argv[1:5]
@@ -113,6 +115,7 @@ if deep and saved:
     print("the main chat's clearing edit: added to %d requests, refused by the API %d times" % (added, refused))
     if setup == "deep-thinking":
         print("the main chat's old-thinking edit: taken by the API in %d runs of Claude Code, refused %d times" % (took, thinking_refused))
+        print("(taken: the API answered without refusing it; how many thinking turns it cleared is not seen, so this run does not show that any old thinking was cleared: Claude Code streams the answer, a plugin gets a streamed answer without its body, and Claude Code keeps the API's own count of what it cleared only for an edit Claude Code made itself)")
 if deep and status == "0":
     if not saved:
         sys.exit("%s: Fewer's plugin left no log in any checkpoint, so nothing shows that deep mode was on" % setup)

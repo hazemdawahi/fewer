@@ -389,7 +389,9 @@ fn the_python_parts_cut_the_problem_gather_the_logs_and_clean_the_results() {
     let gathered = |where_: &Path, side: &str, setup: &str, status: &str| python(&gather, &[where_.to_str().unwrap(), side, setup, status], None);
     // (deep and deep-thinking: what the logs show of the edits said too; the others as before)
     let cleared = "plugin logs saved: 3\nthe main chat's clearing edit: added to 3 requests, refused by the API 0 times\n";
-    let thought = "the main chat's old-thinking edit: taken by the API in 1 runs of Claude Code, refused 0 times\n";
+    // (deep-thinking: "taken" said for what it is, the API's answer without a refusal; that any
+    // thinking was cleared is not seen, and the log says so)
+    let thought = "the main chat's old-thinking edit: taken by the API in 1 runs of Claude Code, refused 0 times\n(taken: the API answered without refusing it; how many thinking turns it cleared is not seen, so this run does not show that any old thinking was cleared: Claude Code streams the answer, a plugin gets a streamed answer without its body, and Claude Code keeps the API's own count of what it cleared only for an edit Claude Code made itself)\n";
     for (side, setup, said) in [("fewer", "deep", cleared.to_string()), ("fewer", "deep-thinking", format!("{cleared}{thought}")), ("fewer", "default", "plugin logs saved: 3\n".to_string()), ("alone", "deep-thinking", "plugin logs saved: 3\n".to_string())] {
         let o = gathered(&out, side, setup, "0");
         assert_eq!((o.status.code(), text(&o.stdout), text(&o.stderr)), (Some(0), said, String::new()), "{side} {setup}");

@@ -311,7 +311,11 @@ store, moved out of the container after each run of Claude Code, since the store
 container. A `deep` or `deep-thinking` run that goes through fails when those logs show no
 clearing: no log at all, no "the main chat: the edit added" note, or the API refused the edit. A
 `deep-thinking` run fails too when no log notes that the API took the old-thinking edit, or one
-notes that it refused it. The run's log says how many requests carried the edit. Before the upload, every file
+notes that it refused it. Taken means only that the API answered without refusing it: how many
+thinking turns it cleared is not seen (Claude Code streams the answer, a plugin gets a streamed
+answer without its body, and Claude Code keeps the API's own count of what it cleared only for an
+edit Claude Code made itself), so a `deep-thinking` run that goes through does not show that any
+old thinking was cleared, and its log says so. The run's log says how many requests carried the edit. Before the upload, every file
 is read and the login token is cut out of any that holds it.
 
 The harness and the problems are fetched at pinned commits ([scb/run.sh](scb/run.sh)). The
