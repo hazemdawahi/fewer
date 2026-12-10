@@ -326,7 +326,7 @@ fn gif_frames(b: &[u8], mut each: impl FnMut(usize, usize, &[u8])) -> usize {
 }
 
 /// The GIF holds the name tag as the page draws it, one pixel a unit of the drawing (800 px
-/// wide): in every frame the pill (x 30.5 to 221.5, y 23.5 to 76.5 with its stroke) and a clear
+/// wide): in every frame the pill (x 30.5 to 237.5, y 23.5 to 76.5 with its stroke) and a clear
 /// space of 12 px around it are frame 0's pixels (nothing passes under, over or beside it), and
 /// Anthropic's mark (translate(54 35) scale(1.25) of its 24-unit path) is filled with #D97757
 /// itself, not a colour near it and no dither's specks.
@@ -334,7 +334,7 @@ fn gif_frames(b: &[u8], mut each: impl FnMut(usize, usize, &[u8])) -> usize {
 fn cartoon_gif_name_tag_stands_still_in_its_clear_space_and_its_own_colour() {
     let gif = fs::read(root().join("assets/cartoon.gif")).expect("assets/cartoon.gif");
     const CLEAR: usize = 12;
-    let (x0, x1, y0, y1) = (30 - CLEAR, 222 + CLEAR, 23 - CLEAR, 77 + CLEAR);
+    let (x0, x1, y0, y1) = (30 - CLEAR, 238 + CLEAR, 23 - CLEAR, 77 + CLEAR);
     let mut first: Option<Vec<[u8; 3]>> = None;
     let (mut moved, mut exact, mut near) = (Vec::new(), Vec::new(), Vec::new());
     let n = gif_frames(&gif, |w, h, rgb| {
