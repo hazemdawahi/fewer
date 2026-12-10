@@ -3673,6 +3673,7 @@ pub fn analyze(home: &Path, places: &Places, days: u64, now_secs: i64) -> Map {
     // alone would read as Fewer on already to `fewer on` and install)
     if on
         && t.replies > 0
+        && !crate::savers::skills_whole(&cfg)
         && let Some((names, tokens)) = start_left(places)
     {
         let effect = rounded(&t.share.map(|x| x * tokens as f64));
@@ -3775,6 +3776,10 @@ fn smaller_start_on(home: &Path, places: &Places) -> Result<(usize, Option<PathB
     // install, which bring a smaller start with them)
     if !fewer_on(&config::read(home)) {
         return Err("Fewer is off, and fewer on turns it on with it".to_string());
+    }
+    // (skills = all in the store's config: every skill kept whole)
+    if crate::savers::skills_whole(&config::read(home)) {
+        return Ok((0, None));
     }
     let file = crate::savers::settings_file(places)?;
     let dir = file.parent().ok_or("Claude Code's settings have no folder")?;
@@ -4619,6 +4624,13 @@ mod tests {
         // save them
         let d2 = tmp("switches-short");
         let (home2, places2) = setup(&d2, false);
+        assert_eq!(ids(&analyze(&home2, &places2, 30, now)), ["smaller-start"]);
+        // skills = all in the store's config: no smaller start offered, and none turned on
+        config::set(&home2, "skills", "all").unwrap();
+        assert!(ids(&analyze(&home2, &places2, 30, now)).is_empty());
+        assert_eq!(smaller_start_on(&home2, &places2).map(|(n, _)| n), Ok(0));
+        assert!(!d2.join("claude/settings.json").exists() && config::get(&config::read(&home2), "savers.start").is_none());
+        config::set(&home2, "skills", "").unwrap();
         assert_eq!(ids(&analyze(&home2, &places2, 30, now)), ["smaller-start"]);
         // Fewer off now, or never on: no smaller start (`fewer on` brings it), and none turned on
         // (its record would read as Fewer on already)
