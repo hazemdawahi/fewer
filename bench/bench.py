@@ -632,8 +632,10 @@ PLUGIN_SETUPS = PLUGIN_SETUPS + tuple(HELPER_MODEL)
 PICK_SETUPS = ("fewer-pick",)
 PLUGIN_SETUPS = PLUGIN_SETUPS + PICK_SETUPS
 # "fewer-compact": the plugin's defaults with Claude Code's own tool descriptions sent compact
-# (`compact_tools = on`; off unless set): the same tools, a shorter start of every chat and every
-# helper. The plugin reads the line once, at its first request, so it is in the config before
+# (`compact_tools = on` written in Fewer's config): the same tools, a shorter start of every chat
+# and every helper. On by default since 1.3.0, so fewer-plugin and every other plugin setup send
+# them compact too, and this one measures what fewer-plugin measures; "fewer" runs without the
+# plugin, so it never shows the shorter start. The plugin reads the line at its first request, so it is in the config before
 # Claude Code starts. For any task, against fewer-plugin in the same hour. bench.py stops before
 # any run where the plugin has no such start, and after a run whose plugin did not note one
 # (compact_took).

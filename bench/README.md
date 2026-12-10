@@ -170,8 +170,10 @@ the plugin's defaults with `busy = off`: a fresh chat only once nothing runs, as
 W1's long chat is driven by a program in every mode, where `fewer web` refuses, so Fewer's setups
 get WebFetch and WebSearch for W1 with or without `--sdk`, as Claude Code alone has them.
 
-To measure Claude Code's own tool descriptions sent compact (the same tools, a shorter start), add
-`fewer-compact` beside `fewer-plugin`: the same with `compact_tools = on` (it stops where a start was not sent so).
+Claude Code's own tool descriptions go compact with the plugin by default since 1.3.0 (the same
+tools, a shorter start), so `fewer-plugin` and every other plugin setup measure them; `fewer` runs
+without the plugin and never shows them. `fewer-compact` is `fewer-plugin` with `compact_tools = on`
+written in Fewer's config (it stops where a start was not sent so).
 
 If it hits your usage limit, it stops. Run the same command later and it picks up where it left off.
 
