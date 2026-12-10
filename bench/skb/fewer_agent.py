@@ -1,7 +1,9 @@
 """The Fewer side of the SkillsBench test: Harbor's own Claude Code agent (the same install of
 Claude Code at the same version, the same command line, flags and environment, byte for byte),
 with Fewer installed as a person installs it from the build under test (install-fewer.sh) before
-the run, and Fewer's own small files kept in the trial's folder after it (agent/fewer/).
+the run, the task's skills (when the trial has them) checked to be in Claude Code's folder as on
+the plain side before Claude Code starts (skills-check.sh), and Fewer's own small files kept in the
+trial's folder after it (agent/fewer/).
 Loaded by run.sh with `--agent fewer_agent:FewerClaudeCode` (its folder on PYTHONPATH); the tree
 it uploads is the folder SKB_FEWER_SRC names (run.sh makes it)."""
 
@@ -41,6 +43,17 @@ class FewerClaudeCode(ClaudeCode):
             command=f'export PATH="$HOME/.local/bin:$PATH"; mkdir -p {sessions} && sh {TREE}/install-fewer.sh {TREE}',
             env={"CLAUDE_CONFIG_DIR": (self.environment_logs_dir / "sessions").as_posix()},
         )
+
+    def _build_register_skills_command(self):
+        """Harbor's own copy of the task's skills into Claude Code's folder, as on the plain side
+        (none when the trial has no skills), then the check that the folder is the plain side's
+        after Fewer's install (skills-check.sh): a failing check fails the setup, before Claude
+        Code starts, and its verdict is kept in the trial's folder (agent/skills-check.txt)."""
+        copy = super()._build_register_skills_command()
+        if not copy:
+            return copy
+        out = shlex.quote((self.environment_logs_dir / "skills-check.txt").as_posix())
+        return f"{copy} && sh {TREE}/skills-check.sh {shlex.quote(self.skills_dir)} {out}"
 
     async def run(self, instruction, environment, context) -> None:
         try:
