@@ -17,6 +17,11 @@ python3 bench/bench.py run ~/fewer-bench
 For a clean run without your own Claude Code settings, first make a login token with
 `claude setup-token` and set it as `CLAUDE_CODE_OAUTH_TOKEN`.
 
+A run cannot ask before a tool, so every setup is allowed the same tools without asking (`allowed`
+in `bench.py`: Read, Edit, Write and Bash commands such as `python3` and `git`, and `fewer` in
+Fewer's setups); on Windows each Bash rule also has its PowerShell twin (`PowerShell(git:*)` beside
+`Bash(git:*)`), since Claude there often runs the same command in its PowerShell tool.
+
 It uses your Claude usage: with Opus 5.5, about 6 million tokens alone, under 1 million with
 Fewer. To try it small first:
 
@@ -127,11 +132,15 @@ program saves is the mock `A1L` (the program given with the job) until a task as
 store.
 
 To see what rules in every agent cost, give the project a CLAUDE.md (`--claude-md`, about 3 KB,
-every setup alike) and add `fewer-rules` (Fewer with `subagents_claude_md = on`: its agents load the
-CLAUDE.md too, as Claude Code's own agents always do):
+every setup alike). Since 1.3 Fewer's agents load the CLAUDE.md by default, as Claude Code's own
+agents always do, so `fewer` and `fewer-rules` (Fewer with `claude_md = on` written) start them
+the same: `fewer-rules` is kept for the runs measured before 1.3, and no longer measures that cost.
+What the default costs against starting the agents without the CLAUDE.md (as Fewer did by default
+before 1.3) is `fewer-norules` beside `fewer-plugin`: the same with `claude_md = off` in Fewer's
+config (it stops where fewer-worker's file does not then leave the files out):
 
 ```
-python3 bench/bench.py run ~/fewer-bench-rules --tasks M1,M2 --setups claude,fewer,fewer-rules --claude-md
+python3 bench/bench.py run ~/fewer-bench-norules --tasks M1,M2 --setups claude,fewer-plugin,fewer-norules --claude-md
 ```
 
 To measure Claude Code as the VS Code extension and the Agent SDK run it (the message goes in as stream-json, and
