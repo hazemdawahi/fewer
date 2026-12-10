@@ -537,6 +537,17 @@ mod tests {
         assert_eq!((chats, used), (2, vec!["ListAgents", "Workflow"]));
         assert_eq!(tools_to_leave_out(chats, &tools_used(&d, since).1), fresh.iter().filter(|n| **n != "ListAgents").map(|n| n.to_string()).collect::<Vec<_>>());
         assert_eq!(tools_used(&d.join("none"), since), (0, vec![]));
+        // (the tools Fewer's plugin may send by name only: Workflow called in b.jsonl, Agent in
+        // none of the chats of those days, only in the older one and a helper's file)
+        fs::write(p.join("old.jsonl"), call("Agent")).unwrap();
+        fs::File::options().write(true).open(p.join("old.jsonl")).unwrap().set_modified(std::time::SystemTime::now() - month).unwrap();
+        fs::write(p.join("s1").join("subagents").join("agent-1.jsonl"), call("Agent")).unwrap();
+        let (chats, used) = calls_since(&d, since, &DEFER_TOOLS);
+        assert_eq!((chats, used.clone()), (2, vec!["Workflow"]));
+        assert_eq!(tools_to_defer(&used), "Agent");
+        assert_eq!(tools_to_defer(&[]), "Agent, Workflow");
+        assert_eq!(tools_to_defer(&["Workflow", "Agent"]), "none");
+        assert_eq!(calls_since(&d.join("none"), since, &DEFER_TOOLS), (0, vec![]));
         let _ = fs::remove_dir_all(&d);
     }
 
@@ -2276,7 +2287,30 @@ pub fn tools_left_out(config: &str) -> Option<Vec<String>> {
 /// a chat changed in those days counts whole, so a tool is kept when in doubt). The files are read
 /// in pieces, and no further once every tool is found.
 pub fn tools_used(claude_dir: &Path, since: std::time::SystemTime) -> (usize, Vec<&'static str>) {
-    let needles: Vec<(&'static str, String)> = RARE_TOOLS.iter().map(|t| (t.name, format!("\"name\":\"{}\",\"input\"", t.name))).collect();
+    let names: Vec<&'static str> = RARE_TOOLS.iter().map(|t| t.name).collect();
+    calls_since(claude_dir, since, &names)
+}
+
+/// The tools Fewer's plugin may send by name only (1.3, with `defer_tools = on` in the store's
+/// config: Claude Code's own tool.describe hook puts the tool behind ToolSearch, nothing removed).
+pub const DEFER_TOOLS: [&str; 2] = ["Agent", "Workflow"];
+
+/// The store's config line of the DEFER_TOOLS the person's chats of the last TOOLS_DAYS days never
+/// called (`none`: they called each), written by fewer on and install when there is none (`fewer
+/// off` empties it, so it is decided again); no line, or an empty one: none goes by name.
+pub const DEFER_LINE: &str = "savers.defer";
+
+/// The DEFER_TOOLS none of the chats called (`used`, from calls_since with DEFER_TOOLS), as
+/// DEFER_LINE says them.
+pub fn tools_to_defer(used: &[&str]) -> String {
+    let left: Vec<&str> = DEFER_TOOLS.iter().copied().filter(|n| !used.contains(n)).collect();
+    if left.is_empty() { "none".to_string() } else { left.join(", ") }
+}
+
+/// tools_used for any tools (`names`): the chats changed since `since` and which of `names` they
+/// called.
+pub fn calls_since(claude_dir: &Path, since: std::time::SystemTime, names: &[&'static str]) -> (usize, Vec<&'static str>) {
+    let needles: Vec<(&'static str, String)> = names.iter().map(|n| (*n, format!("\"name\":\"{n}\",\"input\""))).collect();
     let (mut chats, mut used) = (0, Vec::new());
     let Ok(projects) = fs::read_dir(claude_dir.join("projects")) else { return (0, used) };
     for project in projects.flatten() {
