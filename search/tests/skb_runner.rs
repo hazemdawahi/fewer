@@ -162,6 +162,24 @@ fn the_install_adds_the_tree_then_installs_fewer_and_checks_it() {
     // Claude Code's marketplace add failing stops it before Fewer's install
     let (o, noted) = install("claude-fails", &[("CLAUDE_EXIT", "1")]);
     assert_eq!((o.status.success(), noted.len()), (false, 1));
+    // a small image, with no find and no cmp (the task suricata-custom-exfil's, 2026-12-10): the
+    // checks still see the plugin, by the shell's own patterns and a checksum, and still tell a
+    // changed plugin from the tree's
+    let small = base.join("small-bin");
+    fs::create_dir_all(&small).unwrap();
+    for name in ["grep", "mkdir", "sed", "cp", "cksum"] {
+        let from = ["/usr/bin", "/bin"].iter().map(|d| Path::new(d).join(name)).find(|p| p.exists()).unwrap_or_else(|| panic!("no {name} in /usr/bin or /bin"));
+        std::os::unix::fs::symlink(&from, small.join(name)).unwrap();
+    }
+    let small_path = format!("{}:{}", base.join("bin").display(), small.display());
+    let (o, noted) = install("small", &[("PATH", small_path.as_str())]);
+    assert!(o.status.success() && noted.len() == 3, "{}", text(&o.stderr));
+    let (o, _) = install("small-hooks", &[("PATH", small_path.as_str()), ("BREAK", "hooks")]);
+    assert!(!o.status.success() && text(&o.stderr).contains("fewer.mjs byte for byte") && text(&o.stderr).contains("compared with cksum"), "{}", text(&o.stderr));
+    // an image with nothing to compare two files with: the install fails and says so by name
+    fs::remove_file(small.join("cksum")).unwrap();
+    let (o, _) = install("small-none", &[("PATH", small_path.as_str())]);
+    assert!(!o.status.success() && text(&o.stderr).contains("no cmp, cksum or sha256sum"), "{}", text(&o.stderr));
     let _ = fs::remove_dir_all(&base);
 }
 
