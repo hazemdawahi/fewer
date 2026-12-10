@@ -119,38 +119,86 @@ jobs:
         run: |
           # (the results are uploaded below, where anyone signed in to GitHub can download them,
           # and Claude Code ran with the login in its environment: should a transcript or a log
-          # hold it, it is cut out. Every file is read first: one that cannot be read, and a link
-          # that points outside the results, is not uploaded. The upload waits for this step.)
+          # hold it, it is cut out: as it is, in base64 (each of the three ways it can sit in a
+          # stream, both alphabets), and any piece of these of 16 characters or more (a login cut
+          # in two by a line's end, a "\n" or a message kept in part; a shorter piece is no
+          # login). Every file is read first: one that cannot be read, a compressed one (what is
+          # in it cannot be read as it is), a file or folder named with the login, and a link
+          # that points outside the results or names it, is not uploaded. This is for a login
+          # that lands in the results by accident: a task's own files can take it anyway
+          # (bench/README.md). The upload waits for this step.)
           python3 - "$RUNNER_TEMP/skb/out" <<'EOF'
-          import os, sys
+          import base64, os, shutil, sys
           root = os.path.realpath(sys.argv[1])
           logins = [v.encode() for v in (os.environ.get("ANTHROPIC_API_KEY", ""), os.environ.get("CLAUDE_CODE_OAUTH_TOKEN", "")) if v]
-          cut = dropped = 0
+          PIECE, CUT = 16, b"(the login)"
+          COMPRESSED = (b"\x1f\x8b", b"BZh", b"\xfd7zXZ\x00", b"PK\x03\x04", b"PK\x05\x06", b"\x28\xb5\x2f\xfd", b"7z\xbc\xaf\x27\x1c", b"\x04\x22\x4d\x18")
+          forms = set(logins)
+          for login in logins:
+              for k in range(3):
+                  for encode in (base64.b64encode, base64.urlsafe_b64encode):
+                      # (the characters that are the login's alone, k bytes into a stream)
+                      core = encode(b"\0" * k + login)[(8 * k + 5) // 6 : (8 * k + 8 * len(login)) // 6]
+                      if len(core) >= 8:
+                          forms.add(core)
+          def cut(data):
+              """DATA with each piece of a form of PIECE characters or more (the whole form when it
+              is shorter) cut out, and how many were."""
+              n = 0
+              for form in sorted(forms):
+                  size = min(PIECE, len(form))
+                  # (windows of half that size, side by side: a piece of SIZE holds one whole)
+                  w = max(1, size // 2)
+                  for i in sorted(set(list(range(0, len(form) - w + 1, w)) + [len(form) - w])):
+                      at = data.find(form[i : i + w])
+                      while at >= 0:
+                          a, s, b, e = at, i, at + w, i + w
+                          while a > 0 and s > 0 and data[a - 1] == form[s - 1]:
+                              a, s = a - 1, s - 1
+                          while b < len(data) and e < len(form) and data[b] == form[e]:
+                              b, e = b + 1, e + 1
+                          if b - a >= size:
+                              data, n = data[:a] + CUT + data[b:], n + 1
+                              at = data.find(form[i : i + w], a + len(CUT))
+                          else:
+                              at = data.find(form[i : i + w], at + 1)
+              return data, n
+          def drop(path):
+              if os.path.isdir(path) and not os.path.islink(path):
+                  shutil.rmtree(path)
+              else:
+                  os.remove(path)
+              return 1
+          changed = dropped = 0
           for folder, folders, names in os.walk(root):
-              for name in folders + names:
+              for name in list(folders) + names:
                   path = os.path.join(folder, name)
-                  if os.path.islink(path):
-                      if not os.path.realpath(path).startswith(root + os.sep):
-                          os.remove(path)
-                          dropped += 1
-                      continue
-                  if not os.path.isfile(path):
-                      continue
-                  try:
-                      data = open(path, "rb").read()
-                      if any(login in data for login in logins):
-                          for login in logins:
-                              data = data.replace(login, b"(the login)")
-                          with open(path, "wb") as f:
-                              f.write(data)
-                          cut += 1
-                  except OSError:
-                      os.remove(path)
-                      dropped += 1
-          if cut:
-              print("::warning::the login was in %d of the results' files: cut out before the upload" % cut)
+                  gone = 0
+                  if cut(os.fsencode(name))[1]:
+                      gone = drop(path)
+                  elif os.path.islink(path):
+                      if not os.path.realpath(path).startswith(root + os.sep) or cut(os.fsencode(os.readlink(path)))[1]:
+                          gone = drop(path)
+                  elif os.path.isfile(path):
+                      try:
+                          data = open(path, "rb").read()
+                          if data.startswith(COMPRESSED):
+                              gone = drop(path)
+                          else:
+                              data, n = cut(data)
+                              if n:
+                                  with open(path, "wb") as f:
+                                      f.write(data)
+                                  changed += 1
+                      except OSError:
+                          gone = drop(path)
+                  dropped += gone
+                  if gone and name in folders:
+                      folders.remove(name)
+          if changed:
+              print("::warning::the login was in %d of the results' files: cut out before the upload" % changed)
           if dropped:
-              print("::warning::%d of the results' files could not be checked for the login (unreadable, or a link that points outside the results): not uploaded" % dropped)
+              print("::warning::%d of the results' files could not be checked for the login (unreadable, compressed, named with it, or a link that points outside the results or names it): not uploaded" % dropped)
           print("checked for the login: %s" % root)
           EOF
       - uses: actions/upload-artifact@v4

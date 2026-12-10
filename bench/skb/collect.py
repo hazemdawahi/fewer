@@ -16,6 +16,14 @@ import sys
 KINDS = ("input", "cache_write", "cache_read", "output")
 USAGE = dict(input="input_tokens", cache_write="cache_creation_input_tokens", cache_read="cache_read_input_tokens", output="output_tokens")
 PHASES = ("environment_setup", "agent_setup", "agent_execution", "verifier")
+# Harbor's own rules (src/harbor/models/trial/error_policy.py at the pinned commit): after one of
+# these the task's tests still run and the score is valid (should_grade, has_valid_reward): the
+# trial ran, and it counts against its side as it scored
+SCORED_ENDS = ("NonZeroAgentExitCodeError", "AgentTimeoutError", "ContextWindowExceededError", "OutputTokenExceededError",
+               "ContextLengthExceededError", "OutputLengthExceededError", "AgentSafetyRefusalError", "ContentPolicyViolationError")
+# the verifier's own errors (the same file); after any other error the verifier may still have
+# started (Harbor grades it), but the error was before it
+VERIFIER_ERRORS = ("VerifierTimeoutError", "RewardFileNotFoundError", "RewardFileEmptyError", "VerifierOutputParseError", "AddTestsDirError", "DownloadVerifierDirError")
 
 
 def read_json(path):
@@ -117,11 +125,16 @@ def transcript(agent):
 
 
 def trials(jobs):
+    """The trials' results where Harbor writes them, JOBS/<job>/<trial>/result.json, and nowhere
+    deeper: the container writes below a trial's folder (agent/, verifier/), and a file it leaves
+    there is never taken for a trial's result."""
     found = []
-    for folder, _, names in os.walk(jobs):
-        r = read_json(os.path.join(folder, "result.json")) if "result.json" in names else None
-        if isinstance(r, dict) and "trial_name" in r and "task_name" in r:
-            found.append((folder, r))
+    for job in sorted(os.listdir(jobs)) if os.path.isdir(jobs) else []:
+        folder = os.path.join(jobs, job)
+        for trial in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
+            r = read_json(os.path.join(folder, trial, "result.json"))
+            if isinstance(r, dict) and "trial_name" in r and "task_name" in r:
+                found.append((os.path.join(folder, trial), r))
     return found
 
 
@@ -137,8 +150,12 @@ def record(jobs, given):
     score = rewards.get("reward", next(iter(rewards.values())) if len(rewards) == 1 else None)
     exc = r.get("exception_info") or dict()
     started = [p for p in PHASES if (r.get(p) or dict()).get("started_at")]
+    if exc and started[-1:] == ["verifier"] and exc.get("exception_type") not in VERIFIER_ERRORS:
+        started.pop()
     failed = (started[-1] if started else "environment_setup") if exc else None
     timeout = bool(exc) and "Timeout" in str(exc.get("exception_type"))
+    scored_end = bool(exc) and exc.get("exception_type") in SCORED_ENDS
+    ended = "%s %s (%s)" % (failed.replace("_", " "), "timed out" if timeout else "failed", exc.get("exception_type")) if exc else None
     version, last = transcript(agent)
     tokens, helpers, projects = count(agent)
     ar = r.get("agent_result") or dict()
@@ -152,6 +169,7 @@ def record(jobs, given):
         failed=failed,
         timeout=timeout,
         exception=exc.get("exception_type"),
+        ended=ended,
         dollars=last.get("total_cost_usd") if last else None,
         turns=last.get("num_turns") if last else None,
         claude_code_seen=version,
@@ -168,13 +186,15 @@ def record(jobs, given):
         fewer_plugin_log=os.path.isfile(os.path.join(agent, "fewer", "plugin-log.json")),
     )
     side = rec.get("side")
-    if exc:
-        why = "%s %s (%s)" % (failed.replace("_", " "), "timed out" if timeout else "failed", exc.get("exception_type"))
+    # (a trial that ended in one of Harbor's scored ends, with a score, is clean: `ended` names
+    # it, and without Claude Code's dollar total only the cost row lacks it)
+    if exc and (not scored_end or score is None):
+        why = ended
     elif score is None:
         why = "no score from the task's tests"
     elif side == "oracle":
         why = None
-    elif rec["dollars"] is None:
+    elif rec["dollars"] is None and not exc:
         why = "no dollar total from Claude Code"
     elif side == "fewer" and not fewer:
         why = "Fewer was not installed"

@@ -24,6 +24,8 @@ const AGENT: &str = "bench/skb/fewer_agent.py";
 /// A made-up key and a made-up token (no login of anyone's).
 const KEY: &str = "made-up-key-of-this-test-0123";
 const TOKEN: &str = "made-up-token-of-this-test-4567";
+/// A made-up key as long as a real one is, near enough (67 characters).
+const LONG_KEY: &str = "made-up-long-key-of-this-test-0123456789-ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 
 fn repo(path: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join(path)
@@ -189,15 +191,15 @@ fn the_python_parts_gather_plan_count_and_clean() {
     put(&base.join("outside.txt"), KEY.as_bytes(), 0o644);
     std::os::unix::fs::symlink(base.join("outside.txt"), out.join("link-out")).unwrap();
     std::os::unix::fs::symlink(out.join("run.log"), out.join("link-in")).unwrap();
-    let cleaned = |login: &[(&str, &str)]| {
+    let cleaned = |out: &Path, login: &[(&str, &str)]| {
         let mut c = Command::new(py);
-        c.arg("-I").arg(&clean).arg(&out).env_clear().env("PATH", SYSTEM_PATH).stdin(Stdio::null());
+        c.arg("-I").arg(&clean).arg(out).env_clear().env("PATH", SYSTEM_PATH).stdin(Stdio::null());
         for (k, v) in login {
             c.env(k, v);
         }
         c.output().unwrap()
     };
-    let o = cleaned(&[("ANTHROPIC_API_KEY", KEY), ("CLAUDE_CODE_OAUTH_TOKEN", TOKEN)]);
+    let o = cleaned(&out, &[("ANTHROPIC_API_KEY", KEY), ("CLAUDE_CODE_OAUTH_TOKEN", TOKEN)]);
     let said = text(&o.stdout);
     assert!(o.status.success() && said.contains("the login was in 2 of the results' files") && said.contains("::warning::1 of the results' files could not be checked"), "{said} {}", text(&o.stderr));
     assert!(!said.contains(KEY) && !said.contains(TOKEN));
@@ -207,9 +209,35 @@ fn the_python_parts_gather_plan_count_and_clean() {
     assert_eq!(fs::read_to_string(base.join("outside.txt")).unwrap(), KEY);
     // the oracle's run (no login set at all) and a second pass find nothing to cut
     for login in [&[][..], &[("ANTHROPIC_API_KEY", KEY)][..]] {
-        let o = cleaned(login);
+        let o = cleaned(&out, login);
         assert!(o.status.success() && !text(&o.stdout).contains("::warning::"), "{}", text(&o.stdout));
     }
+    // a login (a longer one, as real ones are) written other ways: in two pieces over two lines
+    // and around a JSON "\n" (as a message kept in part can cut it), in base64, in a file's and a
+    // folder's name, in a link's target; and a compressed file. Each piece of 16 characters or
+    // more is cut (a shorter one is no login); what is named with it, and what is compressed, is
+    // not uploaded
+    let out = base.join("other").join("out");
+    let (a, b) = LONG_KEY.split_at(30);
+    put(&out.join("split.log"), format!("{a}\n{b}\n").as_bytes(), 0o644);
+    let (c, d) = LONG_KEY.split_at(20);
+    put(&out.join("json.log"), format!("{{\"m\": \"{c}\\n{d}\"}}\n").as_bytes(), 0o644);
+    // (base64 of "ANTHROPIC_API_KEY=" and the key and a line's end: the 24 characters of the
+    // name, the 89 that are the key's alone, and "go=", which the line's end shares)
+    put(&out.join("b64.txt"), b"QU5USFJPUElDX0FQSV9LRVk9bWFkZS11cC1sb25nLWtleS1vZi10aGlzLXRlc3QtMDEyMzQ1Njc4OS1BQkNERUZHSElKS0xNTk9QUVJTVFVWV1hZWgo=\n", 0o644);
+    put(&out.join("short.txt"), format!("{}\n", &LONG_KEY[..15]).as_bytes(), 0o644);
+    put(&out.join(format!("named-{LONG_KEY}.txt")), b"x\n", 0o644);
+    put(&out.join(format!("folder-{LONG_KEY}")).join("a.txt"), b"x\n", 0o644);
+    put(&out.join("logs.gz"), &[0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 3], 0o644);
+    std::os::unix::fs::symlink(out.join(format!("named-{LONG_KEY}.txt")), out.join("link-named")).unwrap();
+    let o = cleaned(&out, &[("ANTHROPIC_API_KEY", LONG_KEY)]);
+    let said = text(&o.stdout);
+    assert!(o.status.success() && said.contains("the login was in 3 of the results' files") && said.contains("::warning::4 of the results' files could not be checked"), "{said} {}", text(&o.stderr));
+    assert_eq!(fs::read_to_string(out.join("split.log")).unwrap(), "(the login)\n(the login)\n");
+    assert_eq!(fs::read_to_string(out.join("json.log")).unwrap(), "{\"m\": \"(the login)\\n(the login)\"}\n");
+    assert_eq!(fs::read_to_string(out.join("b64.txt")).unwrap(), "QU5USFJPUElDX0FQSV9LRVk9(the login)go=\n");
+    assert_eq!(fs::read_to_string(out.join("short.txt")).unwrap(), format!("{}\n", &LONG_KEY[..15]));
+    assert_eq!(names(&out), ["b64.txt", "json.log", "short.txt", "split.log"]);
     let _ = fs::remove_dir_all(&base);
 }
 
@@ -222,6 +250,13 @@ fn the_workflow_runs_by_hand_and_the_files_agree() {
     let head = flow.split("\npermissions:\n").next().unwrap();
     let inputs: Vec<&str> = head.lines().filter(|l| l.starts_with("      ") && !l.starts_with("       ") && l.ends_with(':')).map(str::trim).collect();
     assert_eq!(inputs, ["step:", "effort:", "model:", "tasks:", "login:"]);
+    // what a task's own files can do with the login, said where the login is chosen
+    let readme = read("bench/README.md");
+    let choose = &readme[readme.find("`login` (`key`").unwrap()..];
+    let choose = choose[..choose.find("One trial a job.").unwrap()].split_whitespace().collect::<Vec<_>>().join(" ");
+    for said in ["in the environment of every process in the task's container", "a task's own files can ask for it by name", "the same secret benchmark.yml and scbench.yml use, with no spend stop"] {
+        assert!(choose.contains(said), "bench/README.md, where the login is chosen: {said}");
+    }
     assert!(head.contains("\n          - oracle\n          - ten\n          - ten3\n          - pass\n        default: oracle\n") && head.contains("\n        default: claude-sonnet-5\n"));
     // the login: in the trial's run and its clean step only, the one asked for, never the oracle's
     let login: Vec<&str> = flow.lines().filter(|l| l.contains("secrets.")).map(str::trim).collect();

@@ -366,20 +366,39 @@ are fetched at pinned commits and never kept here.
 - **A trial's record** (`collect.py`, one JSON line): the task's score; the dollars from Claude Code's
   own total (helpers counted); the tokens by kind, counted from every chat file, helpers' too (and
   Harbor's count beside it: Harbor gives none when a trial leaves two project folders); the turns,
-  the seconds; whether it ran clean and, if not, why.
-- **The report** (`stats.py`, JetBrains' form): per measure the median on each side, the median
-  change per task and a Wilcoxon signed-rank test; the score as better, worse and tied with a sign
-  test; the totals only on a second line; every left-out task named with the reason (a task that
-  did not run clean on either side is left out of both). The tests are written out and checked
-  against worked examples (`stats_test.py`).
+  the seconds; whether it ran clean and, if not, why. A trial that ended early in a way Harbor still
+  scores (its time limit, Claude Code exiting with an error, a full context: Harbor runs the task's
+  tests and holds the score valid) is clean and counts against its side, named (`ended`). Only the
+  trial's own result file is read (`jobs/JOB/TRIAL/result.json`), never one below it, where the
+  container writes.
+- **The report** (`stats.py`, JetBrains' form): per measure the pairs it has, the median on each
+  side, the median change per task and a two-sided Wilcoxon signed-rank test, with how p was found
+  (exact or the normal approximation) on how many nonzero differences; "no difference shows" where
+  p is 0.05 or more (the test cannot tell, which is not "no change"), with the rough size of change
+  that would show; the score as better, worse and tied with a sign test; the totals only on a second
+  line; every left-out task named with the reason (a task that did not run clean on either side is
+  left out of both), and every side that ended early named (without Claude Code's dollar total it is
+  out of the cost row and the totals only). It reads a folder's own record.json and its subfolders',
+  never the jobs/ below them. The tests are written out and checked against worked examples
+  (`stats_test.py`).
 - **Run it** (by hand only): `gh workflow run skillsbench -f step=STEP`, one step a run, its report
   read before the next: `oracle` (each task's own solution, no model and no login: which tasks build
   and pass on GitHub's machines), `ten` (the ten tasks of `ten.txt`, drawn before any run, once on
   each side), `ten3` (the same ten three times), `pass` (all 87 on each side). The other inputs:
   `effort` (low, medium, high; low), `model` (claude-sonnet-5), `tasks` (names instead of the step's
   list), `login` (`key`: the secret SKB_ANTHROPIC_API_KEY, advised, a key of its own with a spend
-  limit; `token`: CLAUDE_CODE_OAUTH_TOKEN). The login reaches only the step that runs the trial and
-  the step that cuts it out of every result file before the upload. One trial a job.
+  limit; `token`: CLAUDE_CODE_OAUTH_TOKEN, the plan's token, the same secret benchmark.yml and
+  scbench.yml use, with no spend stop). The login reaches only the step that runs the trial and the
+  step that cuts it out of the results, but inside the first it is in the environment of every
+  process in the task's container: Claude Code, every command the model runs, the task's own scripts
+  and any code its image fetches, with the internet on. And a task's own files can ask for it by
+  name: Harbor runs `docker compose` with the runner's whole environment, so `${ANTHROPIC_API_KEY}`
+  in a task's docker-compose.yaml gets it (as a build argument too), and a task.toml `env` entry is
+  filled from it. So the tasks' files can take the login, and nothing here stops them: use `key`, a
+  key of its own with a spend limit. The clean step cuts the login out of every result file before
+  the upload (as it is, in base64, and any piece of it of 16 characters or more), and uploads no
+  file or folder named with it, no compressed file and no link that points outside the results: that
+  is for a login that lands in the results by accident. One trial a job.
   By hand on a machine with Docker: `bash bench/skb/run.sh SIDE TASK [RUN]`, then
   `python3 bench/skb/stats.py RECORDS`. The free wiring check, before any paid step on a new build:
   `FEWER_BIN=DIR python3 bench/skb/wiring.py [TASK]` (one task's Fewer side through run.sh against

@@ -53,8 +53,10 @@ def ranks(values):
 
 def wilcoxon(diffs):
     """The two-sided Wilcoxon signed-rank test (zero differences dropped): a dict with n (the
-    nonzero differences), w_plus, w_minus, w (the smaller), p and how p was found."""
-    d = [x for x in diffs if x != 0]
+    nonzero differences), w_plus, w_minus, w (the smaller), p and how p was found. Each difference
+    is rounded to 9 decimals first, so that equal changes in dollars tie as they are (0.8 - 1.0 and
+    2.2 - 2.0 differ in binary floating point)."""
+    d = [x for x in (round(x, 9) for x in diffs) if x != 0]
     n = len(d)
     if n == 0:
         return dict(n=0, w_plus=0.0, w_minus=0.0, w=0.0, p=1.0, method="none")
@@ -88,11 +90,15 @@ def sign_test(better, worse):
 
 
 def load(paths):
+    """The records: a file of JSON lines as given; in a folder, its own record.json and its
+    subfolders' (where run.sh and the workflow's download put them), never deeper: below them is
+    jobs/, which the container writes, and nothing there is read as a record."""
     recs = []
     for p in paths:
         files = [p]
         if os.path.isdir(p):
-            files = sorted(os.path.join(f, n) for f, _, ns in os.walk(p) for n in ns if n == "record.json")
+            near = [os.path.join(p, "record.json")] + sorted(os.path.join(p, n, "record.json") for n in os.listdir(p))
+            files = [f for f in near if os.path.isfile(f)]
         for f in files:
             with open(f, encoding="utf-8") as fh:
                 recs.extend(json.loads(line) for line in fh if line.strip())
@@ -157,28 +163,45 @@ def report(recs):
         "",
         "Model %s, effort %s, Claude Code %s; %d clean pairs, %d left out." % (first.get("model", "-"), first.get("effort", "-"), first.get("claude_code", "-"), len(kept), len(dropped)),
         "",
-        "| Measure | Plain, median | Fewer, median | Change per task, median | Wilcoxon p | Pairs |",
-        "|---|---|---|---|---|---|",
+        "| Measure | Pairs | Plain, median | Fewer, median | Change per task, median | Wilcoxon p (how) | Reading |",
+        "|---|---|---|---|---|---|---|",
     ]
     for key, name in MEASURES:
         both = [(value(a, key), value(b, key)) for _, _, a, b in kept]
         both = [(a, b) for a, b in both if a is not None and b is not None]
         if not both:
-            lines.append("| %s | - | - | - | - | 0 |" % name)
+            lines.append("| %s | 0 | - | - | - | - | - |" % name)
             continue
         pcts = [c for c in (change(a, b) for a, b in both) if c is not None]
         w = wilcoxon([b - a for a, b in both])
-        lines.append("| %s | %s | %s | %s | %s | %d |" % (
-            name, number(statistics.median(a for a, _ in both), key), number(statistics.median(b for _, b in both), key),
-            "%+.1f%%" % statistics.median(pcts) if pcts else "-", p_text(w["p"]), len(both)))
+        how = "%s, %d nonzero of %d" % (w["method"], w["n"], len(both)) if w["n"] else "all %d differences zero" % len(both)
+        spread = statistics.stdev(pcts) if len(pcts) > 1 else 0
+        reading = "a difference shows" if w["p"] < 0.05 else "no difference shows" + (
+            " (a change of about %.1f%% or more would likely show)" % (2.8 * spread / math.sqrt(len(pcts))) if spread else "")
+        lines.append("| %s | %d | %s | %s | %s | %s (%s) | %s |" % (
+            name, len(both), number(statistics.median(a for a, _ in both), key), number(statistics.median(b for _, b in both), key),
+            "%+.1f%%" % statistics.median(pcts) if pcts else "-", p_text(w["p"]), how, reading))
+    lines += ["", "How to read it: Pairs, the clean pairs with the measure on both sides. A p below 0.05: a difference shows; else "
+              "no difference shows means this test cannot tell, not that the two sides are the same. The change that would likely "
+              "show (80% of the time at p < 0.05) is a rough guide: 2.8 times the standard deviation of the changes per task, over "
+              "the square root of their number. Wilcoxon: the differences rounded to 9 decimals, zero differences dropped "
+              "(Wilcoxon's own way), tied sizes given their average rank; exact with 25 or fewer nonzero differences and no ties, "
+              "else the normal approximation with the tie correction and no continuity correction."]
     scored = [(value(a, "score"), value(b, "score")) for _, _, a, b in kept]
     scored = [(a, b) for a, b in scored if a is not None and b is not None]
     better = sum(1 for a, b in scored if b > a)
     worse = sum(1 for a, b in scored if b < a)
     lines += ["", "Quality (the task's own score, 0 to 1): with Fewer %d better, %d worse, %d tied (sign test p = %s)." % (better, worse, len(scored) - better - worse, p_text(sign_test(better, worse)))]
-    tp = sum(value(a, "dollars") or 0 for _, _, a, _ in kept)
-    tf = sum(value(b, "dollars") or 0 for _, _, _, b in kept)
-    lines += ["", "Totals over the clean pairs (a second line only: one runaway trial can flip a total): plain $%.2f, Fewer $%.2f (%s)." % (tp, tf, "%+.1f%%" % change(tp, tf) if tp else "-")]
+    paid = [(value(a, "dollars"), value(b, "dollars")) for _, _, a, b in kept]
+    paid = [(a, b) for a, b in paid if a is not None and b is not None]
+    tp, tf = sum(a for a, _ in paid), sum(b for _, b in paid)
+    lines += ["", "Totals over the %d clean pairs with a dollar total on both sides (a second line only: one runaway trial can flip a total): plain $%.2f, Fewer $%.2f (%s)." % (len(paid), tp, tf, "%+.1f%%" % change(tp, tf) if tp else "-")]
+    # a side that ended early in a way Harbor still scores (collect.py's `ended`) counts as it
+    # scored: named here, and where Claude Code gave no dollar total, out of the cost row only
+    early = ["- %s (run %d): %s: %s%s" % (task, run, s, r["ended"], "" if value(r, "dollars") is not None else "; no dollar total from Claude Code, so out of the cost row and the totals only")
+             for task, run, a, b in kept for s, r in zip(SIDES, (a, b)) if r.get("ended")]
+    if early:
+        lines += ["", "Kept, though a side ended early (Harbor still runs the task's tests and holds the score valid: it counts against that side):"] + early
     bill = [value(r, "dollars") for r in recs if r.get("side") in SIDES]
     lines += ["", "The bill, every trial of these records with a dollar total (the left-out ones too): $%.2f over %d trials." % (sum(b for b in bill if b is not None), len(bill))]
     lines += ["", "Left out (a pair that did not run clean on either side is left out of both):" if dropped else "Left out: none."]
