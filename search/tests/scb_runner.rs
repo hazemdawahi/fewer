@@ -176,14 +176,16 @@ fn the_starter_runs_the_setup_the_image_was_built_for() {
     assert!(!home.join(".fewer").join("config").exists() && !home.join(".claude").exists());
     let (o, _) = c.start(Some("default"), "default", 1, 7);
     assert_eq!(o.status.code(), Some(7));
-    // deep: `main_memory = on` in Fewer's config, message threads off, the plugin before the
+    // deep: `main_memory = on` in Fewer's config and `main_memory_beta = on` (the harness turns
+    // Claude Code's experimental betas off: the plugin adds the context-management beta itself,
+    // the yes choosing this setup gives), message threads off, the plugin before the
     // harness's arguments; the plugin's log moved out of the store, into Claude Code's own
     // folder for /workspace (the one folder the harness copies out after a checkpoint)
     let (o, noted) = c.start(Some("deep"), "deep", 1, 0);
     assert_eq!(noted, ["fewer on".to_string(), format!("claude threads=0 args: --plugin-dir /opt/fewer-plugin {asked}")]);
     assert_eq!((o.status.code(), text(&o.stdout), text(&o.stderr)), (Some(0), answer.clone(), String::new()));
     let home = c.base.join("deep");
-    assert_eq!(fs::read_to_string(home.join(".fewer").join("config")).unwrap(), "main_memory = on\n");
+    assert_eq!(fs::read_to_string(home.join(".fewer").join("config")).unwrap(), "main_memory = on\nmain_memory_beta = on\n");
     let logs = home.join(".claude").join("projects").join("-workspace").join("fewer-plugin-log");
     assert!(!home.join(".fewer").join("plugin-log.json").exists());
     assert_eq!(names(&logs), ["plugin-log-1.json"]);
@@ -194,12 +196,12 @@ fn the_starter_runs_the_setup_the_image_was_built_for() {
     assert_eq!(names(&logs), ["plugin-log-1.json", "plugin-log-2.json"]);
     assert_eq!(fs::read_to_string(logs.join("plugin-log-1.json")).unwrap(), "[{\"at\": 1}]");
     assert_eq!(fs::read_to_string(logs.join("plugin-log-2.json")).unwrap(), "[{\"at\": 2}]");
-    // deep-thinking: deep mode's line and `main_thinking = 1` after it; the rest as deep's
+    // deep-thinking: deep mode's lines and `main_thinking = 1` after them; the rest as deep's
     let (o, noted) = c.start(Some("deep-thinking"), "deep-thinking", 1, 0);
     assert_eq!(noted, ["fewer on".to_string(), format!("claude threads=0 args: --plugin-dir /opt/fewer-plugin {asked}")]);
     assert_eq!((o.status.code(), text(&o.stdout), text(&o.stderr)), (Some(0), answer, String::new()));
     let home = c.base.join("deep-thinking");
-    assert_eq!(fs::read_to_string(home.join(".fewer").join("config")).unwrap(), "main_memory = on\nmain_thinking = 1\n");
+    assert_eq!(fs::read_to_string(home.join(".fewer").join("config")).unwrap(), "main_memory = on\nmain_memory_beta = on\nmain_thinking = 1\n");
     assert!(!home.join(".fewer").join("plugin-log.json").exists());
     assert_eq!(names(&home.join(".claude").join("projects").join("-workspace").join("fewer-plugin-log")), ["plugin-log-1.json"]);
     // no setup named, an empty name, a name it does not know: refused, with nothing started

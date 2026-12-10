@@ -2,8 +2,10 @@
 # SlopCodeBench (github.com/SprocketLab/slop-code-bench), one side of a run: circuit_eval's first
 # STAGES checkpoints (1 to 8), with Claude Code alone (SIDE alone) or with Fewer (SIDE fewer).
 # SETUP is the Fewer side's: default (Fewer as `fewer on` leaves it), deep (deep mode: Fewer's
-# plugin too, `main_memory = on`, Claude Code's message threads off) or deep-thinking (deep mode
-# and `main_thinking = 1`: the main chat's old thinking cleared too). Give both sides the same
+# plugin too, `main_memory = on` and `main_memory_beta = on`, Claude Code's message threads off) or
+# deep-thinking (deep mode and `main_thinking = 1`: the main chat's old thinking cleared too). The
+# harness sets CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS=1, so the deep setups say yes to the plugin
+# adding the context-management beta itself (`main_memory_beta = on`). Give both sides the same
 # SETUP: it is written into the image they share.
 #   bash bench/scb/run.sh SIDE [STAGES] [SETUP]     (3 checkpoints and default unless given)
 # Needs Docker, uv, git, python3, Fewer's two programs in FEWER_BIN (a folder; they run in the

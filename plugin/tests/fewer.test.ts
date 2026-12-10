@@ -2244,7 +2244,7 @@ test("deep mode: with main_memory = on the main chat past 60K gets the same batc
   expect(mainMemorySwitchOn('savers.on = yes\nmain_memory = off\n')).toBe(false)
   expect(mainMemorySwitchOn('savers.on = yes\nsavers.off = 2026-12-01\nmain_memory = on\n')).toBe(false)
   const net = network()
-  const { text } = await sendThrough(held({ main: true }), net, agentRequest(30), MAIN_HEADERS)
+  const { text } = await sendThrough(held({ main: true, mainBeta: true }), net, agentRequest(30), MAIN_HEADERS)
   const sent = net.got.at(-1)!
   expect(clearsOf(sent)).toEqual([{ type: CLEAR_EDIT, trigger: { type: 'tool_uses', value: 29 }, keep: { type: 'tool_uses', value: 3 }, clear_tool_inputs: true }])
   expect(less(sent, [1, 1])).toBe(text)
@@ -2306,7 +2306,7 @@ test("deep mode's host: Anthropic's own API over https alone; Bedrock, Vertex, a
 test("deep mode: where Claude Code sends no context-management beta, the main chat's request past its point gets the beta and the edit, on Anthropic's own API alone; one line in the plugin's log each time", async () => {
   const net = wire()
   const notes: string[] = []
-  const at = held({ main: true, notes })
+  const at = held({ main: true, mainBeta: true, notes })
   // (20 results of 8,000 characters: ~41,000 tokens, past the main chat's 40,000, under the helpers' 60,000)
   const e = await through(at, net, agentRequest(20), MAIN_NO_BETA)
   let sent = net.got.at(-1)
@@ -2328,12 +2328,12 @@ test("deep mode: where Claude Code sends no context-management beta, the main ch
   ])
   // (the header named in other letters keeps its name; none at all: one made)
   const upper: Record<string, string> = { 'Anthropic-Beta': NO_BETA, 'content-type': 'application/json' }
-  await through(held({ main: true }), net, agentRequest(20), upper)
+  await through(held({ main: true, mainBeta: true }), net, agentRequest(20), upper)
   expect(net.got.at(-1).init.headers).toEqual({ 'Anthropic-Beta': WITH_BETA, 'content-type': 'application/json' })
-  await through(held({ main: true }), net, agentRequest(20), { 'content-type': 'application/json' })
+  await through(held({ main: true, mainBeta: true }), net, agentRequest(20), { 'content-type': 'application/json' })
   expect(net.got.at(-1).init.headers).toEqual({ 'content-type': 'application/json', 'anthropic-beta': 'context-management-2025-06-27' })
   // (the beta there already: the headers as they came)
-  const had = await through(held({ main: true }), net, agentRequest(20), MAIN_HEADERS)
+  const had = await through(held({ main: true, mainBeta: true }), net, agentRequest(20), MAIN_HEADERS)
   expect(net.got.at(-1).init.headers).toBe(had.init.headers)
   expect(clearsOf(net.got.at(-1).init.body)).toHaveLength(1)
 })
@@ -2341,20 +2341,20 @@ test("deep mode: where Claude Code sends no context-management beta, the main ch
 test("deep mode: main_memory_at moves the main chat's point alone; under it, on another host, off, guarded or refused, the request goes as it came", async () => {
   const net = wire()
   // (under the point: main_memory_at = 50000)
-  let e = await through(held({ main: true, mainAt: 50000 }), net, agentRequest(20), MAIN_NO_BETA)
+  let e = await through(held({ main: true, mainBeta: true, mainAt: 50000 }), net, agentRequest(20), MAIN_NO_BETA)
   expect(net.got.at(-1)).toBe(e)
   // (a lower point: a batch from 30,000)
-  e = await through(held({ main: true, mainAt: 30000 }), net, agentRequest(16), MAIN_NO_BETA)
+  e = await through(held({ main: true, mainBeta: true, mainAt: 30000 }), net, agentRequest(16), MAIN_NO_BETA)
   expect(net.got.at(-1).init.headers['anthropic-beta']).toBe(WITH_BETA)
   expect(clearsOf(net.got.at(-1).init.body)).toHaveLength(1)
   // (Bedrock's and Vertex's own URLs, a gateway, a proxy on this machine, http)
   for (const url of ['https://gateway.example.com/v1/messages', 'http://127.0.0.1:8080/v1/messages', 'http://api.anthropic.com/v1/messages', 'https://bedrock-runtime.us-east-1.amazonaws.com/v1/messages']) {
-    e = await through(held({ main: true }), net, agentRequest(30), MAIN_NO_BETA, url)
+    e = await through(held({ main: true, mainBeta: true }), net, agentRequest(30), MAIN_NO_BETA, url)
     expect(net.got.at(-1)).toBe(e)
   }
   // (deep mode off; Fewer off, the guard, refused before, not Claude Code's own, a data rule)
   for (const over of [{}, { on: false, main: true }, { managed: true, main: true }, { refused: true, main: true }, { engine: false, main: true }, { info: { dataRules: ['hipaa'] }, main: true }]) {
-    e = await through(held(over), net, agentRequest(30), MAIN_NO_BETA)
+    e = await through(held({ mainBeta: true, ...over }), net, agentRequest(30), MAIN_NO_BETA)
     expect(net.got.at(-1)).toBe(e)
   }
 })
@@ -2362,15 +2362,15 @@ test("deep mode: main_memory_at moves the main chat's point alone; under it, on 
 test("deep mode: a helper's and a workflow agent's requests stay as before, byte for byte, whatever the main chat's point", async () => {
   const net = wire()
   // (no beta: nothing added, as before)
-  let e = await through(held({ main: true, mainAt: 20000 }), net, agentRequest(30), AGENT_NO_BETA)
+  let e = await through(held({ main: true, mainBeta: true, mainAt: 20000 }), net, agentRequest(30), AGENT_NO_BETA)
   expect(net.got.at(-1)).toBe(e)
   // (with the beta, under the helpers' 60,000: as it came)
-  e = await through(held({ main: true, mainAt: 20000 }), net, agentRequest(20), AGENT_HEADERS)
+  e = await through(held({ main: true, mainBeta: true, mainAt: 20000 }), net, agentRequest(20), AGENT_HEADERS)
   expect(net.got.at(-1)).toBe(e)
   // (past 60,000: the same request whether deep mode is on or off, its headers Claude Code's own)
   const before = wire()
   await through(held(), before, agentRequest(30), AGENT_HEADERS)
-  e = await through(held({ main: true, mainAt: 20000 }), net, agentRequest(30), AGENT_HEADERS)
+  e = await through(held({ main: true, mainBeta: true, mainAt: 20000 }), net, agentRequest(30), AGENT_HEADERS)
   expect(net.got.at(-1).init.body).toBe(before.got[0].init.body)
   expect(net.got.at(-1).init.headers).toBe(e.init.headers)
   expect(net.got.at(-1).url).toBe(e.url)
@@ -2379,7 +2379,7 @@ test("deep mode: a helper's and a workflow agent's requests stay as before, byte
 test('deep mode: a request the API refuses with the beta and the edit goes again as Claude Code made it, and none is added after', async () => {
   const net = wire((body) => (body.includes(CLEAR_EDIT) ? 400 : 200))
   const notes: string[] = []
-  const at = held({ main: true, notes })
+  const at = held({ main: true, mainBeta: true, notes })
   let e = await through(at, net, agentRequest(20), MAIN_NO_BETA)
   expect(net.got).toHaveLength(2)
   expect(net.got[0].init.headers['anthropic-beta']).toBe(WITH_BETA)
@@ -2388,6 +2388,98 @@ test('deep mode: a request the API refuses with the beta and the edit goes again
   expect(notes.some((n) => n.includes('the API refused the edit (400)'))).toBe(true)
   e = await through(at, net, agentRequest(21), MAIN_NO_BETA)
   expect(net.got.at(-1)).toBe(e)
+})
+
+import { mainMemoryBetaOn } from '../hooks/fewer.mjs'
+
+test("deep mode's yes to the beta: main_memory_beta = on alone; no line or any other value: off; it never turns deep mode on", () => {
+  expect(mainMemoryBetaOn('savers.on = yes\nmain_memory = on\nmain_memory_beta = on # mine\n')).toBe(true)
+  for (const cfg of ['', 'savers.on = yes\nmain_memory = on\n', 'main_memory_beta = off\n', 'main_memory_beta = yes\n', 'main_memory_beta = 1\n', 'main_memory_beta =\n', 'main_memory_beta_x = on\n'])
+    expect(mainMemoryBetaOn(cfg)).toBe(false)
+  expect(mainMemorySwitchOn('savers.on = yes\nmain_memory_beta = on\n')).toBe(false)
+  expect(mainMemorySwitchOn('savers.on = yes\nmain_memory = on\nmain_memory_beta = off\n')).toBe(true)
+})
+
+const BETA_NOTE =
+  "elephant memory: the main chat: nothing added: Claude Code sends no context-management beta here (experimental betas off, or a model without it); main_memory_beta = on in Fewer's config has the plugin add it on Anthropic's own API"
+
+test("deep mode without main_memory_beta = on: where Claude Code sends no context-management beta, the main chat's request goes as it came, byte for byte, and the plugin's log says once what to type", async () => {
+  for (const over of [{}, { mainBeta: false }, { thinking: 1 }]) {
+    const net = wire()
+    const notes: string[] = []
+    const at = held({ main: true, notes, seen: new Set(), ...over })
+    // (past the point, on Anthropic's own API and elsewhere: the very request Claude Code made)
+    for (const [body, url] of [[agentRequest(20), API], [bareRequest(21), API], [agentRequest(30), API], [agentRequest(30), 'https://gateway.example.com/v1/messages']] as const) {
+      const e = await through(at, net, body, MAIN_NO_BETA, url)
+      expect(net.got.at(-1)).toBe(e)
+    }
+    expect(net.got).toHaveLength(4)
+    expect(notes.filter((n) => n.includes('the main chat: nothing added') || n.includes('the edit added'))).toEqual([BETA_NOTE])
+  }
+  // (where Claude Code sends the beta itself: the same request with the line and without it)
+  const own = wire()
+  const ownNotes: string[] = []
+  const e = await through(held({ main: true, notes: ownNotes }), own, agentRequest(20), MAIN_HEADERS)
+  const yes = wire()
+  await through(held({ main: true, mainBeta: true }), yes, agentRequest(20), MAIN_HEADERS)
+  expect(own.got[0].init.body).toBe(yes.got[0].init.body)
+  expect(clearsOf(own.got[0].init.body)).toHaveLength(1)
+  expect(own.got[0].init.headers).toBe(e.init.headers)
+  expect(ownNotes.filter((n) => n.includes('the edit added'))[0]).toMatch(/beta added: no\)$/)
+  // (a helper's and a workflow agent's requests: the line changes nothing, byte for byte)
+  for (const headers of [AGENT_HEADERS, AGENT_NO_BETA]) {
+    const was = wire()
+    await through(held({ main: true }), was, agentRequest(30), headers)
+    const now = wire()
+    await through(held({ main: true, mainBeta: true }), now, agentRequest(30), headers)
+    expect(now.got[0].init.body).toBe(was.got[0].init.body)
+    expect(now.got[0].init.headers).toBe(was.got[0].init.headers)
+  }
+})
+
+// (fetch's Headers where the runtime has one; else a class of the same kind: its names in a field
+// of its own, none of them an own property)
+const HeadersOf: any =
+  (globalThis as any).Headers ??
+  class Headers {
+    #map: Map<string, string>
+    constructor(h: Record<string, string>) {
+      this.#map = new Map(Object.entries(h).map(([k, v]) => [k.toLowerCase(), v]))
+    }
+    get(k: string) {
+      return this.#map.get(k.toLowerCase()) ?? null
+    }
+  }
+
+test("elephant memory: headers that are not a plain object (a Headers, an array of pairs, a Map, null) are not read: the request goes as it came, a main chat's or an agent's", async () => {
+  for (const headers of [MAIN_NO_BETA, MAIN_HEADERS, AGENT_HEADERS, AGENT_NO_BETA])
+    for (const odd of [new HeadersOf(headers), Object.entries(headers), new Map(Object.entries(headers)), null])
+      for (const at of [held({ main: true, mainBeta: true, thinking: 1 }), held()]) {
+        const net = wire()
+        const e = await through(at, net, agentRequest(30), odd as any)
+        expect(net.got).toHaveLength(1)
+        expect(net.got[0]).toBe(e)
+      }
+  // (a plain object of no prototype: read as one)
+  const net = wire()
+  await through(held({ main: true, mainBeta: true }), net, agentRequest(20), Object.assign(Object.create(null), MAIN_NO_BETA))
+  expect({ ...net.got.at(-1).init.headers }).toEqual({ ...MAIN_NO_BETA, 'anthropic-beta': WITH_BETA })
+})
+
+test('elephant memory: a request with no headers at all (undefined) is read, as before, as the main chat with none: with main_memory_beta = on the edit goes with the beta header alone (it had no other); without the line, as it came', async () => {
+  const net = wire()
+  const send = async (at: any) => {
+    const e: any = { url: API, init: { method: 'POST', body: JSON.stringify(agentRequest(20)) } }
+    await passOn(e, net.next, at)
+    return e
+  }
+  await send(held({ main: true, mainBeta: true }))
+  expect(net.got.at(-1).init.headers).toEqual({ 'anthropic-beta': 'context-management-2025-06-27' })
+  expect(clearsOf(net.got.at(-1).init.body)).toHaveLength(1)
+  for (const at of [held({ main: true }), held()]) {
+    const e = await send(at)
+    expect(net.got.at(-1)).toBe(e)
+  }
 })
 
 import { mainThinkingTurns } from '../hooks/fewer.mjs'
@@ -2414,7 +2506,7 @@ test("deep mode's old thinking: main_thinking, a whole number from 1; no line: 0
 test("deep mode's old thinking: with main_thinking = N the main chat's request that carries the clearing edit gets the thinking edit first, keep N; the rest byte for byte; a line each time, and one when the API took it", async () => {
   const net = wire()
   const notes: string[] = []
-  const at = held({ main: true, thinking: 2, notes, seen: new Set() })
+  const at = held({ main: true, mainBeta: true, thinking: 2, notes, seen: new Set() })
   const e = await through(at, net, bareRequest(20), MAIN_NO_BETA)
   const sent = net.got.at(-1)
   expect(sent.init.headers['anthropic-beta']).toBe(WITH_BETA)
@@ -2433,23 +2525,23 @@ test("deep mode's old thinking: with main_thinking = N the main chat's request t
   expect(typesOf(net.got.at(-1).init.body)).toEqual([THINK_EDIT, CLEAR_EDIT])
   expect(notes.filter((n) => n.includes('old-thinking'))).toHaveLength(1)
   // (under the point, before any batch: as it came)
-  const under = await through(held({ main: true, thinking: 1 }), net, bareRequest(10), MAIN_NO_BETA)
+  const under = await through(held({ main: true, mainBeta: true, thinking: 1 }), net, bareRequest(10), MAIN_NO_BETA)
   expect(net.got.at(-1)).toBe(under)
   // (Claude Code's own thinking edit, keep 'all', with its own beta: its keep set, no second one)
-  const own = await through(held({ main: true, thinking: 1 }), net, agentRequest(20), MAIN_HEADERS)
+  const own = await through(held({ main: true, mainBeta: true, thinking: 1 }), net, agentRequest(20), MAIN_HEADERS)
   expect(net.got.at(-1).init.headers).toBe(own.init.headers)
   expect(editsOf(net.got.at(-1).init.body)).toEqual([{ type: THINK_EDIT, keep: { type: 'thinking_turns', value: 1 } }, CLEAR_20])
   // (a request that does not ask for thinking: the clearing edit alone, and why, said once)
   const { thinking: _off, ...plain } = bareRequest(20)
   const told: string[] = []
-  await through(held({ main: true, thinking: 1, notes: told, seen: new Set() }), net, plain, MAIN_NO_BETA)
+  await through(held({ main: true, mainBeta: true, thinking: 1, notes: told, seen: new Set() }), net, plain, MAIN_NO_BETA)
   expect(typesOf(net.got.at(-1).init.body)).toEqual([CLEAR_EDIT])
   expect(told).toContain('elephant memory: the main chat: old thinking kept: its requests do not ask for thinking (thinking: none)')
   expect(told.filter((n) => n.includes('the edit added'))[0]).toMatch(/beta added: yes\)$/)
   // (a helper's and a workflow agent's requests: as without it, byte for byte)
   const before = wire()
   await through(held(), before, agentRequest(30), AGENT_HEADERS)
-  await through(held({ main: true, thinking: 1 }), net, agentRequest(30), AGENT_HEADERS)
+  await through(held({ main: true, mainBeta: true, thinking: 1 }), net, agentRequest(30), AGENT_HEADERS)
   expect(net.got.at(-1).init.body).toBe(before.got[0].init.body)
 })
 
@@ -2457,10 +2549,10 @@ test("deep mode's old thinking: without main_thinking (no line, or a value that 
   for (const body of [bareRequest(20), bareRequest(30), agentRequest(20), bareRequest(10)])
     for (const headers of [MAIN_NO_BETA, MAIN_HEADERS, AGENT_HEADERS]) {
       const was = wire()
-      await through(held({ main: true }), was, body, headers)
+      await through(held({ main: true, mainBeta: true }), was, body, headers)
       for (const over of [{ thinking: 0 }, { thinking: -1 }, { thinking: 2, thinkingRefused: true }]) {
         const now = wire()
-        await through(held({ main: true, ...over }), now, body, headers)
+        await through(held({ main: true, mainBeta: true, ...over }), now, body, headers)
         expect(now.got[0].init.body).toBe(was.got[0].init.body)
         expect(now.got[0].init.headers).toEqual(was.got[0].init.headers)
         expect(now.got[0].url).toBe(was.got[0].url)
@@ -2471,7 +2563,7 @@ test("deep mode's old thinking: without main_thinking (no line, or a value that 
 test("deep mode's old thinking: refused by the API (400), the request goes again as Claude Code made it, and from then on the clearing edit goes alone", async () => {
   const net = wire((body) => (body.includes(THINK_EDIT) ? 400 : 200))
   const notes: string[] = []
-  const at = held({ main: true, thinking: 1, notes, seen: new Set() })
+  const at = held({ main: true, mainBeta: true, thinking: 1, notes, seen: new Set() })
   at.refuseThinking = () => (at.thinkingRefused = true)
   let e = await through(at, net, bareRequest(20), MAIN_NO_BETA)
   expect(net.got).toHaveLength(2)
@@ -2500,7 +2592,7 @@ test("deep mode's old thinking: a main_thinking that is not a whole number from 
 
 test('elephant memory: a rewind, or a side request that ends at the last tool use cleared, never clears the newest 3 tool uses', async () => {
   const net = wire()
-  const at = held({ main: true })
+  const at = held({ main: true, mainBeta: true })
   await through(at, net, agentRequest(30), MAIN_NO_BETA)
   expect(clearsOf(net.got.at(-1).init.body)[0].keep.value).toBe(3)
   // (the main chat sent again at 29, 28 and 27 tool uses: a batch of its own, the newest 3 kept)
@@ -2522,7 +2614,7 @@ test("deep mode: the API refusing the main chat's edit stops it in the main chat
   // (the main chat's request with the edit refused; an agent's, with Claude Code's own thinking edit in it, taken)
   const net = wire((body) => (body.includes(CLEAR_EDIT) && !body.includes('"keep":"all"') ? 400 : 200))
   const notes: string[] = []
-  const at = held({ main: true, notes })
+  const at = held({ main: true, mainBeta: true, notes })
   at.refuseMain = () => (at.mainRefused = true)
   let e = await through(at, net, bareRequest(20), MAIN_NO_BETA)
   expect(net.got).toHaveLength(2)
@@ -2544,7 +2636,7 @@ function thoughtRequest(rounds: number) {
 
 test("deep mode's old thinking: what is left out moves only with a batch (keep: the thinking turns after the batch line, N at least), so the cache holds between batches", async () => {
   const net = wire()
-  const at = held({ main: true, thinking: 1 })
+  const at = held({ main: true, mainBeta: true, thinking: 1 })
   for (const [n, keep] of [[20, 3], [21, 4], [22, 5]]) {
     await through(at, net, thoughtRequest(n), MAIN_NO_BETA)
     const edits = editsOf(net.got.at(-1).init.body)
@@ -2552,7 +2644,7 @@ test("deep mode's old thinking: what is left out moves only with a batch (keep: 
     expect(edits[1].keep.value).toBe(keep)
   }
   // (fewer thinking turns after the line than N: N)
-  await through(held({ main: true, thinking: 9 }), net, thoughtRequest(20), MAIN_NO_BETA)
+  await through(held({ main: true, mainBeta: true, thinking: 9 }), net, thoughtRequest(20), MAIN_NO_BETA)
   expect(editsOf(net.got.at(-1).init.body)[0].keep.value).toBe(9)
 })
 

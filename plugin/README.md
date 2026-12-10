@@ -117,13 +117,18 @@ Deep mode, `main_memory = on` in Fewer's config (off unless you set it): in one 
 main chat's old tool outputs are left out the same way, once its chat reads 40,000 tokens;
 `main_memory_at = N` sets that point (a whole number from 20000 to 900000; any other value:
 40,000, and one note in the plugin's log; the helpers' 60,000 stays). It works only where Claude Code sends the whole chat: `fewer threads off`, which Fewer
-never does by itself. Where Claude Code sends no context-management beta (as with
-CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS=1), the plugin adds it to the main chat's requests that
-carry the edit, on Anthropic's own API (api.anthropic.com) alone: Bedrock, Vertex, a gateway or
-a proxy set as ANTHROPIC_BASE_URL get nothing added (behind a forward proxy, HTTPS_PROXY, the
-requests still go to api.anthropic.com, so it is added there). If the API refuses it once, the
-main chat's requests go as Claude Code made them for the rest of the session, and the helpers'
-memory goes on. `main_memory = off`, or no line, turns it off.
+never does by itself. And it clears only where Claude Code sends the context-management beta:
+where it sends none (you or your company turned Claude Code's experimental betas off,
+CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS=1), the main chat's requests go as Claude Code made them,
+and the plugin's log says once what to type. `main_memory_beta = on` in Fewer's config (off
+unless you set it) is that yes: the plugin then sends that one beta itself, with the main chat's
+requests that carry the edit, on Anthropic's own API (api.anthropic.com) alone: Bedrock, Vertex,
+a gateway or a proxy set as ANTHROPIC_BASE_URL get nothing added (behind a forward proxy,
+HTTPS_PROXY, the requests still go to api.anthropic.com, so it is added there). Where Claude Code
+sends the beta itself, the line changes nothing, and a helper's requests never get it;
+`main_memory_beta = off`, or no line, turns it off. If the API refuses the edit once, the main
+chat's requests go as Claude Code made them for the rest of the session, and the helpers' memory
+goes on. `main_memory = off`, or no line, turns deep mode off.
 
 Old thinking, `main_thinking = N` in Fewer's config (new, off unless set): with deep mode on, each
 request that leaves out the main chat's old tool outputs also asks the API to leave out its old

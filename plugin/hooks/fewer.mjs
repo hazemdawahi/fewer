@@ -215,9 +215,11 @@ const AGENT_AT = 60000
 // Deep mode's own point for the main chat (`main_memory_at = N` in Fewer's config: a whole number
 // from MAIN_MIN to MAIN_MAX, else MAIN_AT; AGENT_AT stays the helpers'), and the one host where
 // the plugin adds the context-management beta itself to the main chat's request that carries the
-// edit when Claude Code sends none (as with CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS=1): Anthropic's
-// own API, over https. Bedrock, Vertex, a gateway or a proxy set as ANTHROPIC_BASE_URL: nothing
-// added; a forward proxy (HTTPS_PROXY) leaves the URL api.anthropic.com's, so it is added there
+// edit when Claude Code sends none (as with CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS=1), with
+// `main_memory_beta = on` alone (a yes of its own, off unless set: Fewer flips no Claude Code
+// switch by itself): Anthropic's own API, over https. Bedrock, Vertex, a gateway or a proxy set as
+// ANTHROPIC_BASE_URL: nothing added; a forward proxy (HTTPS_PROXY) leaves the URL
+// api.anthropic.com's, so it is added there
 const MAIN_AT = 40000
 const MAIN_MIN = 20000
 const MAIN_MAX = 900000
@@ -293,6 +295,8 @@ const shapesNoted = new Map()
 // (`main_memory_at`)
 let mainMemoryOn = false
 let mainMemoryAt = MAIN_AT
+// (`main_memory_beta = on`: the context-management beta added where Claude Code sends none)
+let mainMemoryBeta = false
 // (`main_thinking = N`: how many of the main chat's newest thinking turns the API keeps, 0: off;
 // whether the API refused that edit this session; whether a value that is not a whole number from
 // 1 was noted)
@@ -352,10 +356,11 @@ export function register(on) {
     // (elephant memory: the guard looked for once at the start, then only while not found)
     managed = await guarded($, system)
     memoryOn = await memorySwitch($)
-    const deep = await mainSwitch($, { on: false, at: MAIN_AT, thinking: 0 })
+    const deep = await mainSwitch($, { on: false, at: MAIN_AT, thinking: 0, beta: false })
     mainMemoryOn = deep.on
     mainMemoryAt = deep.at
     mainThinking = deep.thinking
+    mainMemoryBeta = deep.beta
     if (memoryOn && managed) await logNote($, "elephant memory: nothing added in this session (managed settings, or Fewer's own session)")
     // Fewer writes line.json in the background: the new text is picked up with no turn. And a
     // compaction takes the chat's size away with no measure (only taken away here: the measure
@@ -992,21 +997,23 @@ async function memoryRead($) {
   const on = await memorySwitch($, memoryOn)
   if (on !== memoryOn) await logNote($, `elephant memory: now ${on ? 'on' : 'off'} (Fewer's config)`)
   memoryOn = on
-  const deep = await mainSwitch($, { on: mainMemoryOn, at: mainMemoryAt, thinking: mainThinking })
+  const deep = await mainSwitch($, { on: mainMemoryOn, at: mainMemoryAt, thinking: mainThinking, beta: mainMemoryBeta })
   mainMemoryOn = deep.on
   mainMemoryAt = deep.at
   mainThinking = deep.thinking
+  mainMemoryBeta = deep.beta
 }
 
 // Whether deep mode's main-chat memory is on by Fewer's config (`main_memory = on`, off by
-// default; with Fewer on), its point (`main_memory_at`) and the newest thinking turns it keeps
+// default; with Fewer on), its point (`main_memory_at`), the newest thinking turns it keeps
 // (`main_thinking`, 0: off; a value that is not a whole number from 1 noted once in the plugin's
-// log); `otherwise` when the read fails
+// log) and whether it may add the context-management beta (`main_memory_beta = on`); `otherwise`
+// when the read fails
 async function mainSwitch($, otherwise) {
   try {
     const dir = await store($)
     const file = dir ? join(dir, 'config') : ''
-    if (!file || !(await $.fs.exists(file))) return { on: false, at: MAIN_AT, thinking: 0 }
+    if (!file || !(await $.fs.exists(file))) return { on: false, at: MAIN_AT, thinking: 0, beta: false }
     const cfg = await $.fs.read(file)
     const thinking = mainThinkingTurns(cfg)
     if (thinking < 0 && !thinkingNoted) {
@@ -1018,10 +1025,19 @@ async function mainSwitch($, otherwise) {
       pointNoted = true
       await logNote($, `elephant memory: main_memory_at in Fewer's config is not a whole number from ${MAIN_MIN} to ${MAIN_MAX}, so the main chat's point stays ${MAIN_AT}`)
     }
-    return { on: mainMemorySwitchOn(cfg), at: mainMemoryPoint(cfg), thinking: Math.max(0, thinking) }
+    return { on: mainMemorySwitchOn(cfg), at: mainMemoryPoint(cfg), thinking: Math.max(0, thinking), beta: mainMemoryBetaOn(cfg) }
   } catch {
     return otherwise
   }
+}
+
+// Deep mode's yes to the context-management beta: `main_memory_beta = on` in Fewer's config (off
+// unless set; any other value: off). Where Claude Code sends no such beta (a person or their
+// company set CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS=1, say), the main chat's request that carries
+// the edit gets it from the plugin, on Anthropic's own API alone; without this line such a
+// request goes as it came, and the plugin's log says once what to type
+export function mainMemoryBetaOn(cfg) {
+  return setting(cfg, 'main_memory_beta').split('#')[0].trim().toLowerCase() === 'on'
 }
 
 // Deep mode's old thinking: `main_thinking = N` in Fewer's config, how many of the main chat's
@@ -1052,9 +1068,22 @@ export function anthropicHost(url) {
   }
 }
 
+// Whether a request's headers are a plain object (its prototype an Object.prototype, of this realm
+// or another one, or none) or not there at all: the one shape elephant memory reads and writes. A
+// Headers, a Map or an array of pairs read as an object holds no header, so such a request goes
+// as it came
+export function plainHeaders(h) {
+  if (h === undefined) return true
+  if (h === null || typeof h !== 'object') return false
+  const p = Object.getPrototypeOf(h)
+  return p === null || Object.getPrototypeOf(p) === null
+}
+
 // The request's headers with the context-management beta added to its anthropic-beta header
-// (that header's own name kept; made when there is none); every other header as it came
+// (that header's own name kept; made when there is none); every other header as it came. Headers
+// that are not a plain object: as they came (never spread)
 function withBeta(headers) {
+  if (!plainHeaders(headers)) return headers
   const out = { ...(headers ?? {}) }
   const key = Object.keys(out).find((k) => k.toLowerCase() === 'anthropic-beta')
   out[key ?? 'anthropic-beta'] = key && String(out[key]).trim() ? `${out[key]},${CLEAR_BETA}` : CLEAR_BETA
@@ -1372,6 +1401,7 @@ async function sendOn($, e, next) {
     on: memoryOn,
     main: mainMemoryOn,
     mainAt: mainMemoryAt,
+    mainBeta: mainMemoryBeta,
     thinking: mainThinking,
     thinkingRefused,
     managed,
@@ -1471,6 +1501,9 @@ export function requestShape(e) {
 // mark not on its last message) gets the batch in place alone
 function withClearing(e, at) {
   const init = e.init ?? {}
+  // (headers that are not a plain object, a Headers, a Map or an array of pairs: none read, none
+  // spread; the request as it came, a main chat's or an agent's alike. Undefined: no headers)
+  if (!plainHeaders(init.headers)) return
   if (typeof init.body !== 'string' || String(init.method ?? 'POST').toUpperCase() !== 'POST' || !messagesUrl(e.url)) return
   const headers = Object.fromEntries(Object.entries(init.headers ?? {}).map(([k, v]) => [k.toLowerCase(), String(v)]))
   const agentId = headers['x-claude-code-agent-id']
@@ -1487,12 +1520,22 @@ function withClearing(e, at) {
   }
   say('seen', `seen (~${size} tokens a request)`)
   // (deep mode's main chat on Anthropic's own API, where Claude Code sends no context-management
-  // beta, as with CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS=1 in SlopCodeBench's harness: the plugin
-  // adds the beta to the request that carries the edit, that one alone; a 400 and none is added
-  // again this session (passOn). A helper's and a workflow agent's request: as before)
+  // beta, as with CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS=1 in SlopCodeBench's harness, and with
+  // `main_memory_beta = on`, a yes of its own: the plugin adds the beta to the request that
+  // carries the edit, that one alone; a 400 and none is added again this session (passOn).
+  // Without that line: as it came, and once a session what to type. A helper's and a workflow
+  // agent's request: as before)
   const hasBeta = (headers['anthropic-beta'] ?? '').split(',').some((b) => b.trim() === CLEAR_BETA)
-  const addBeta = !hasBeta && !agentId && anthropicHost(e.url)
-  if (!hasBeta && !addBeta) return say('beta', agentId ? 'nothing added: no context-management beta in its requests' : `nothing added: no context-management beta in its requests, and not Anthropic's own API (${ANTHROPIC_HOST})`)
+  const addBeta = !hasBeta && !agentId && at.mainBeta === true && anthropicHost(e.url)
+  if (!hasBeta && !addBeta)
+    return say(
+      'beta',
+      agentId
+        ? 'nothing added: no context-management beta in its requests'
+        : at.mainBeta !== true
+          ? "nothing added: Claude Code sends no context-management beta here (experimental betas off, or a model without it); main_memory_beta = on in Fewer's config has the plugin add it on Anthropic's own API"
+          : `nothing added: no context-management beta in its requests, and not Anthropic's own API (${ANTHROPIC_HOST})`,
+    )
   const point = agentId ? AGENT_AT : at.mainAt ?? MAIN_AT
   if (!at.info || (Array.isArray(at.info.dataRules) && at.info.dataRules.length > 0)) return say('rules', 'nothing added: a data rule, or no session info')
   let body

@@ -10,8 +10,9 @@
 #   deep-thinking  deep mode, and the main chat's old thinking cleared with its old tool uses, its
 #                  newest thinking turn kept (`main_thinking = 1` too)
 # (The harness sets CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS=1, so Claude Code sends no
-# context-management beta: deep mode's plugin adds it itself to the main chat's requests that carry
-# its edit, on api.anthropic.com alone.)
+# context-management beta, and deep mode clears only where that beta goes: both deep setups write
+# `main_memory_beta = on` too, the yes that has deep mode's plugin add it itself to the main chat's
+# requests that carry its edit, on api.anthropic.com alone. Choosing the setup is that yes.)
 setup=
 [ -r /opt/fewer-setup ] && read -r setup </opt/fewer-setup
 case "$setup" in
@@ -24,7 +25,7 @@ esac
 mkdir -p "$HOME/.fewer"
 fewer on >>"$HOME/.fewer/scb-on.log" 2>&1 || true
 if [ "$setup" = deep ] || [ "$setup" = deep-thinking ]; then
-  printf 'main_memory = on\n' >>"$HOME/.fewer/config"
+  printf 'main_memory = on\nmain_memory_beta = on\n' >>"$HOME/.fewer/config"
   if [ "$setup" = deep-thinking ]; then
     printf 'main_thinking = 1\n' >>"$HOME/.fewer/config"
   fi

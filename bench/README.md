@@ -288,10 +288,11 @@ gh workflow run scbench -f setup=deep-thinking   # deep mode, the old thinking c
 
 | Input | |
 |---|---|
-| `setup` | The Fewer side. `default`: Fewer as `fewer on` leaves it. `deep`: deep mode, which is Fewer's plugin too, `main_memory = on` in Fewer's config (the main chat's old tool uses cleared from `main_memory_at`, 40,000 tokens unless set) and Claude Code's message threads off. `deep-thinking`: deep mode and `main_thinking = 1` too: the main chat's old thinking cleared with its old tool uses, its newest thinking turn kept. The harness sets CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS=1, so Claude Code sends no context-management beta; deep mode's plugin adds it itself to the main chat's requests that carry its edit, on api.anthropic.com alone. |
+| `setup` | The Fewer side. `default`: Fewer as `fewer on` leaves it. `deep`: deep mode, which is Fewer's plugin too, `main_memory = on` in Fewer's config (the main chat's old tool uses cleared from `main_memory_at`, 40,000 tokens unless set) and Claude Code's message threads off. `deep-thinking`: deep mode and `main_thinking = 1` too: the main chat's old thinking cleared with its old tool uses, its newest thinking turn kept. The harness sets CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS=1, so Claude Code sends no context-management beta, and deep mode clears only where that beta goes: both deep setups write `main_memory_beta = on` too, which has the plugin send that one beta itself with the main chat's requests that carry its edit, on api.anthropic.com alone. Choosing the setup is that yes. |
 
 `deep` and `deep-thinking` are never what Fewer does by itself: they are what a person turns on,
-`fewer threads off` and then, in Fewer's config (`~/.fewer/config`), `main_memory = on` (and
+`fewer threads off` and then, in Fewer's config (`~/.fewer/config`), `main_memory = on`,
+`main_memory_beta = on` where Claude Code's experimental betas are off, as in this harness (and
 `main_thinking = 1` for `deep-thinking`). The starter ([scb/base/claude-fewer](scb/base/claude-fewer))
 does the same in the container: message threads off, then those lines.
 | `checkpoints` | The first 1 to 8 checkpoints, the same on both sides. 8 unless you say. |
