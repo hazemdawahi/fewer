@@ -82,6 +82,13 @@ same tokens within <!--n:plugin-within-->1%<!--/n-->, with <!--n:plugin-right-->
 Short coding tasks save the least of the 9, and they are shown too: fixing a bug and running its test,
 <!--n:t6-tokens-->39–70%<!--/n--> fewer tokens; finding why the tests fail, <!--n:t1-tokens-->62–66%<!--/n-->.
 
+The web tasks' saving holds where your settings already let Claude Code's WebFetch read the site
+without asking: Fewer reads a page itself only then. The rounds shown ran before Fewer held its own
+web reading to those rules; its new rounds give both sides WebFetch and WebSearch for every site
+(Claude Code alone by `--allowedTools`, Fewer by the same rules in its settings). With no such rule
+(Claude Code's default; a "Yes" given once saves none), Claude uses Claude Code's own WebFetch and
+the web saving is about what the VS Code rows below show (not measured in a terminal).
+
 **Check it:** [round 1](https://github.com/hazemdawahi/fewer/actions/runs/48390968201) · [round 2](https://github.com/hazemdawahi/fewer/actions/runs/48390974180) · [raw results](bench/results) · [rerun it yourself](bench/README.md)
 
 <p align="center">
@@ -292,7 +299,8 @@ site by itself only when a rule that session surely loads already allows Claude 
 for it (`WebFetch` or `WebFetch(domain:HOST)`; Claude Code's "Yes, and don't ask again" for a
 site saves one in the project's .claude/settings.local.json, which counts in a session started
 at the project's root); otherwise Claude uses Claude Code's own WebFetch, which asks
-you as always. A project's committed settings.json never counts for this, and a skill or an
+you as always, and the read-ahead's web step and `fewer web` read nothing, so the web saves only
+what Fewer's plugin takes off WebFetch's answer (about the VS Code rows' 19% and 14%). A project's committed settings.json never counts for this, and a skill or an
 agent that brings hooks in its own file leaves every read to Claude Code's WebFetch.
 
 **How do I remove it?** `fewer uninstall` takes Fewer out of Claude Code and removes its programs.

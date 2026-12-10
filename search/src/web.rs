@@ -3214,6 +3214,8 @@ struct Grant {
     add_dirs: Vec<PathBuf>,
     /// its --agents may give an agent hooks of its own (agents_hook)
     agents_hooked: bool,
+    /// its --settings as its exact words give them (line_of): never as `ps` shows them
+    settings: Vec<Json>,
 }
 
 impl Grant {
@@ -3228,6 +3230,7 @@ fn grant_of(words: &[String], base: Option<&Path>) -> Grant {
     let mut g = Grant { tools: line.tools.clone(), none: line.unseen.is_some(), project_root: line.project_config_root.is_some(), add_dirs: line.add_dirs.clone(), ..Grant::default() };
     for (j, _, _) in &line.settings {
         g.allow.extend(web_allow(j));
+        g.settings.push(j.clone());
     }
     g.managed.extend(line.managed.iter().map(|(j, _)| j.clone()));
     let mut i = 0;
@@ -3252,8 +3255,11 @@ fn grant_of(words: &[String], base: Option<&Path>) -> Grant {
                 g.sources = Some(v.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect());
             }
             "--allowedTools" | "--allowed-tools" | "--allowed_tools" => {
+                // (a value after `=` is the only one, the next word the prompt, as line_of reads
+                // Claude Code's parser: a prompt that starts with "WebFetch" allows nothing)
+                let given = inline.is_some();
                 let mut vals: Vec<String> = inline.into_iter().collect();
-                while i + 1 < words.len() && !words[i + 1].starts_with('-') {
+                while !given && i + 1 < words.len() && !words[i + 1].starts_with('-') {
                     i += 1;
                     vals.push(words[i].clone());
                 }
@@ -3438,15 +3444,17 @@ fn session_words_exact() -> Option<(u32, Vec<String>)> {
 /// Whether `dir`, fewer's Claude Code folder, is the session's own: CLAUDE_CONFIG_DIR when it is
 /// given (an absolute one), else HOME's .claude.
 fn own_config_dir_in(dir: &Path, config: Option<std::ffi::OsString>, home: Option<std::ffi::OsString>) -> bool {
-    let want = match config.filter(|v| !v.is_empty()) {
-        Some(v) if Path::new(&v).is_absolute() => PathBuf::from(v),
-        Some(_) => return false,
-        None => match home.filter(|h| !h.is_empty()) {
-            Some(h) => PathBuf::from(h).join(".claude"),
-            None => return false,
-        },
-    };
-    matches!((dir.canonicalize(), want.canonicalize()), (Ok(a), Ok(b)) if a == b)
+    session_config_dir(config, home).is_some_and(|want| matches!((dir.canonicalize(), want.canonicalize()), (Ok(a), Ok(b)) if a == b))
+}
+
+/// The session's own Claude Code folder: CLAUDE_CONFIG_DIR when it is given (an absolute one;
+/// None for a relative one, which fewer cannot place), else HOME's .claude (None without HOME).
+fn session_config_dir(config: Option<std::ffi::OsString>, home: Option<std::ffi::OsString>) -> Option<PathBuf> {
+    match config.filter(|v| !v.is_empty()) {
+        Some(v) if Path::new(&v).is_absolute() => Some(PathBuf::from(v)),
+        Some(_) => None,
+        None => home.filter(|h| !h.is_empty()).map(|h| PathBuf::from(h).join(".claude")),
+    }
 }
 
 /// The folder the session started in, when this command works there too (after /cd, or a Bash
@@ -3503,7 +3511,6 @@ fn session_allow(dir: &Path, managed: &[&Json], policy: &[Json], g: &Grant) -> V
 fn web_rules(tools: &[&str]) -> Result<WebRules, String> {
     const EVENTS: [&str; 5] = ["PreToolUse", "PostToolUse", "PostToolUseFailure", "PermissionRequest", "PermissionDenied"];
     let dir = crate::defaults::setting("FEWER_CLAUDE_DIR").ok_or("fewer does not know your Claude Code folder (FEWER_CLAUDE_DIR), so it cannot hold to your own rules for the web: not read")?;
-    let user = Path::new(&dir).join("settings.json");
     // (inside a session: what its own command line says, from its exact words; nothing read by
     // fewer when they cannot be read)
     let gated = std::env::var_os("CLAUDECODE").is_some_and(|v| !v.is_empty());
@@ -3511,17 +3518,49 @@ fn web_rules(tools: &[&str]) -> Result<WebRules, String> {
     // (a file the session does not load, --setting-sources: its deny and ask rules and hooks
     // still held, its switches never)
     let loads = |s: &str| !gated || grant.sources.as_ref().is_none_or(|v| v.iter().any(|x| x == s));
+    // (in a session whose own Claude Code folder is not fewer's (FEWER_CLAUDE_DIR set apart): that
+    // folder's settings, policy, dev-mods and skills held too, its allow rules never; nothing read
+    // when fewer cannot place it, a relative CLAUDE_CONFIG_DIR)
+    let other: Option<PathBuf> = if gated && !own_config_dir_in(Path::new(&dir), std::env::var_os("CLAUDE_CONFIG_DIR"), crate::defaults::home_var()) {
+        Some(session_config_dir(std::env::var_os("CLAUDE_CONFIG_DIR"), crate::defaults::home_var()).ok_or("fewer cannot place this session's own Claude Code folder (CLAUDE_CONFIG_DIR is not a full path), so it cannot hold to its rules: not read (use WebFetch)")?)
+    } else {
+        None
+    };
+    let config_dirs: Vec<PathBuf> = std::iter::once(PathBuf::from(&dir)).chain(other.clone()).collect();
     // (the file, whether its hooks run in the session, managed, a project's; by precedence,
     // lowest first)
     let mut files: Vec<(Json, bool, bool, bool)> = Vec::new();
-    if let Ok(b) = std::fs::read(&user) {
-        files.push((json::parse(&b).map_err(|e| format!("your Claude Code settings ({}) cannot be read ({e}), so fewer cannot hold to your own rules: not read", user.display()))?, loads("user"), false, false));
+    for user in config_dirs.iter().map(|d| d.join("settings.json")) {
+        if let Ok(b) = std::fs::read(&user) {
+            files.push((json::parse(&b).map_err(|e| format!("your Claude Code settings ({}) cannot be read ({e}), so fewer cannot hold to your own rules: not read", user.display()))?, loads("user"), false, false));
+        }
     }
     match session_folder() {
         Some(f) => {
             for (name, source) in [("settings.json", "project"), ("settings.local.json", "local")] {
                 if let Some(j) = std::fs::read(f.join(".claude").join(name)).ok().and_then(|b| json::parse(&b).ok()) {
                     files.push((j, loads(source), false, true));
+                }
+            }
+            // (after /cd or a Bash `cd`: the folders from this command's own up to its project's
+            // root or the start folder, their deny and ask rules and hooks held too (a hook there
+            // refuses the read), their switches never)
+            if let (Ok(cwd), Ok(start)) = (std::env::current_dir().and_then(|c| c.canonicalize()), f.canonicalize())
+                && cwd != start
+            {
+                let root = crate::store::project_root(&cwd);
+                for a in cwd.ancestors() {
+                    if a == start {
+                        break;
+                    }
+                    for name in ["settings.json", "settings.local.json"] {
+                        if let Some(j) = std::fs::read(a.join(".claude").join(name)).ok().and_then(|b| json::parse(&b).ok()) {
+                            files.push((j, false, false, true));
+                        }
+                    }
+                    if a == root {
+                        break;
+                    }
                 }
             }
         }
@@ -3544,13 +3583,23 @@ fn web_rules(tools: &[&str]) -> Result<WebRules, String> {
     // (what the session's Claude Code got on its command line: its --settings as one more of its
     // files, above the project's, its --disallowedTools rules)
     let flags = session_flags()?;
-    files.extend(flags.settings.into_iter().map(|j| (j, true, false, false)));
+    // (in a session, its --settings as its exact words give them (grant_of, up to `--`), never as
+    // `ps` shows them, whose words a prompt can forge into settings that turn hooks or Anthropic's
+    // domain check off; outside a session, as before)
+    if gated {
+        files.extend(grant.settings.iter().map(|j| (j.clone(), true, false, false)));
+    } else {
+        files.extend(flags.settings.into_iter().map(|j| (j, true, false, false)));
+    }
     let org = managed_settings(&managed_dir());
     let managed_count = org.len();
     files.extend(org.into_iter().map(|j| (j, true, true, false)));
     // (the organization's policy too, as Claude Code reads it (perms::more_managed): its deny and
     // ask rules, hooks and switches; its allow rules never)
-    let policy = crate::perms::more_managed(Some(Path::new(&dir)));
+    let mut policy = crate::perms::more_managed(Some(Path::new(&dir)));
+    if let Some(o) = &other {
+        policy.extend(crate::perms::more_managed(Some(o.as_path())));
+    }
     files.extend(policy.iter().map(|j| (j.clone(), true, true, false)));
     let mut r = WebRules { deny: Vec::new(), ask: Vec::new(), watched: false, watched_unrun: false, skip_preflight: false, permission_hooked: false, proxied: crate::page::proxy_in_env(), gated, allow: Vec::new() };
     // (switches only from the files the session reads: a project's above this folder, read for
@@ -3606,12 +3655,12 @@ fn web_rules(tools: &[&str]) -> Result<WebRules, String> {
     if gated {
         // (plugins Claude Code loads that fewer cannot list, whose code could guard WebFetch)
         let prepended = files.iter().filter(|f| f.2).map(|f| &f.0).chain(grant.managed.iter()).any(|j| j.get("prependPlugins").is_some());
-        if prepended || Path::new(&dir).join("dev-mods").exists() {
+        if prepended || config_dirs.iter().any(|d| d.join("dev-mods").exists()) {
             return Err("Claude Code loads plugins fewer cannot list (prependPlugins, dev-mods), whose code could watch WebFetch: not read (use WebFetch)".into());
         }
         // (hooks in a skill's, an agent's or a command's own file, or a skill folder that is a
         // plugin: they run in the session, and fewer reads none of them)
-        if grant.agents_hooked || session_hooks_own(Path::new(&dir), &plugins, &grant) {
+        if grant.agents_hooked || config_dirs.iter().any(|d| session_hooks_own(d, &plugins, &grant)) {
             return Err("a skill, an agent or a command this session may load brings hooks of its own (in its file's front matter, its --agents, or a skill folder that is a plugin), which fewer does not read: not read (use WebFetch)".into());
         }
         // (allow rules from the managed settings files, never the policy's)
@@ -3722,6 +3771,11 @@ fn route_job(task: &str, rules: &WebRules, sent: &mut Vec<&'static str>) -> Resu
     if crate::route::about_an_error(task) {
         return Ok(None);
     }
+    // (a search of the question's words: in a session only with a WebSearch allow rule, as
+    // Claude Code's own search would ask without one)
+    if !rules.search_granted() {
+        return Ok(None);
+    }
     let query = search_query(task).replace("'s ", " ").replace("’s ", " ");
     sent.push("en.wikipedia.org");
     // (of two articles, the first whose part holds the question's numbers: "Python 3.13" is in
@@ -3761,8 +3815,9 @@ fn route_job(task: &str, rules: &WebRules, sent: &mut Vec<&'static str>) -> Resu
 }
 
 fn free_search_job(task: &str, rules: &WebRules, sent: &mut Vec<&'static str>) -> Result<Option<Done>, String> {
-    // (in a session, a question holding what looks like a secret never goes to a search host)
-    if rules.leave_to_claude() || rules.search_held() || rules.gated && crate::secrets::hide_str(task, &[]) != task {
+    // (in a session, a question holding what looks like a secret never goes to a search host, and
+    // none without a WebSearch allow rule)
+    if rules.leave_to_claude() || rules.search_held() || rules.gated && crate::secrets::hide_str(task, &[]) != task || !rules.search_granted() {
         return Ok(None);
     }
     let skip: Vec<&str> = crate::page::SEARCH_HOSTS.iter().copied().filter(|h| rules.allows(h).is_err()).collect();
@@ -4745,6 +4800,28 @@ mod tests {
         assert!(agents_hook(r#"{"r":{"prompt":"p","hooks":{}}}"#, None));
         assert!(!agents_hook(r#"{"r":{"description":"d","prompt":"p"}}"#, None));
         assert!(agents_hook("no-such-file.json", Some(Path::new("/nonexistent"))));
+    }
+
+    /// A value of --allowedTools after its `=` is its only one, the next word the prompt, as
+    /// line_of reads Claude Code's parser: a prompt that starts with "WebFetch" allows nothing.
+    #[test]
+    fn an_allowed_tools_value_after_its_equals_sign_is_its_only_one() {
+        let w = |s: &[&str]| s.iter().map(|x| x.to_string()).collect::<Vec<String>>();
+        assert_eq!(grant_of(&w(&["claude", "--allowedTools=Read", "WebFetch https://example.org what is it"]), None).allow, w(&["Read"]));
+        // (without `=`, its values up to the next option, as before)
+        assert_eq!(grant_of(&w(&["claude", "--allowedTools", "Read", "WebFetch", "-p", "x"]), None).allow, w(&["Read", "WebFetch"]));
+    }
+
+    /// In a session with WebFetch allow rules and none for WebSearch, the question's words go to no
+    /// search host: Claude Code's own WebSearch would ask.
+    #[test]
+    fn no_free_search_of_the_question_without_a_websearch_rule() {
+        let rules = |allow: &[&str]| WebRules { deny: Vec::new(), ask: Vec::new(), watched: false, watched_unrun: false, skip_preflight: true, permission_hooked: false, proxied: false, gated: true, allow: allow.iter().map(|s| s.to_string()).collect() };
+        for allow in [&["WebFetch"][..], &["WebFetch(domain:*.org)", "WebFetch(domain:*.com)"][..]] {
+            let mut sent = Vec::new();
+            assert!(matches!(free_search_job("search the web: zqxj plover", &rules(allow), &mut sent), Ok(None)));
+            assert!(sent.is_empty(), "{sent:?}");
+        }
     }
 
     #[test]
