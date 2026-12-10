@@ -24,6 +24,15 @@ fn sys_path() -> std::ffi::OsString {
     if cfg!(windows) { std::env::var_os("PATH").unwrap_or_default() } else { "/usr/bin:/bin".into() }
 }
 
+/// How the program under test names itself in a line it prints: `fewer` when the PATH these
+/// tests give it finds this very program (on Windows cargo puts the build's own folder on PATH,
+/// GitHub's Windows check 48473523089), else the path it was started by.
+fn named() -> String {
+    let same = |p: &std::path::Path| fs::canonicalize(p).ok().zip(fs::canonicalize(BIN).ok()).is_some_and(|(a, b)| a == b);
+    let on_path = std::env::split_paths(&sys_path()).filter(|d| d.is_absolute()).map(|d| d.join(format!("fewer{}", std::env::consts::EXE_SUFFIX))).find(|p| p.is_file());
+    if on_path.is_some_and(|p| same(&p)) { "fewer".to_string() } else { BIN.to_string() }
+}
+
 #[test]
 fn the_configs_secret_shapes_are_hidden() {
     let base = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("read-{}-config", std::process::id()));
@@ -83,8 +92,9 @@ fn files_that_are_not_text_in_one_line_unless_the_switch_is_off() {
         let o = Command::new(BIN).env_clear().envs(windows_keep()).env("FEWER_DEV", "1").env("HOME", base.join("home")).env("FEWER_HOME", &store).env("PATH", sys_path()).current_dir(&base).args(["read", "1.jpg", "a.txt", "2.jpg"]).output().unwrap();
         String::from_utf8(o.stdout).unwrap()
     };
-    // (fewer names itself as it was started: here by its path)
-    assert_eq!(read(), format!("== 2 files that are not text, not shown (2 .jpg, 30 bytes: 1.jpg and 2.jpg): {BIN} look FILE \"question\" reads one\n== a.txt (1 line)\n1 one\n"));
+    // (fewer names itself as a command would start it: `fewer` where PATH finds it, else its path)
+    let me = named();
+    assert_eq!(read(), format!("== 2 files that are not text, not shown (2 .jpg, 30 bytes: 1.jpg and 2.jpg): {me} look FILE \"question\" reads one\n== a.txt (1 line)\n1 one\n"));
     fs::write(store.join("config"), "fold_not_text = off\n").unwrap();
     assert_eq!(read(), "== 1.jpg: not text (10 bytes), not shown\n== a.txt (1 line)\n1 one\n== 2.jpg: not text (20 bytes), not shown\n");
     let _ = fs::remove_dir_all(&base);
