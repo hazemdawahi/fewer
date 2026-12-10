@@ -73,9 +73,11 @@ Claude Code gives Claude no tool that shows whether a task still runs. A helper 
 in the fresh chat (its own chat grew long) brings the job it was given, whole, which was in the
 chat before alone, and Fewer reads that helper's chat in the parts each /clear splits it into.
 A helper resumed with SendMessage keeps the job it was first given, and one Claude Code moved to
-the background counts as running once its list names it. The message stays in the chat, until
+the background counts as running once its list names it. A workflow's agents report to their
+workflow, not to the chat, so the fresh chat told of the workflow carries them, its result coming
+there. The message stays in the chat, until
 that work has ended, while a helper runs whose job the plugin did not note (a named helper, a
-fork, a helper's own helper, a workflow's agent) or a monitor whose time limit it was not given,
+fork, a helper's own helper) or a monitor whose time limit it was not given,
 while a helper's handoff is held until the other helpers started with it are done (Fewer's record
 of that helper is found only from the chat it ran in), and while work runs that was started with
 no task named. It also stays while Claude Code's list of
