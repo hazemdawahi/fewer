@@ -7,7 +7,10 @@
 #   bash bench/skb/run.sh SIDE TASK [RUN]      (RUN: the trial's number, 1 to 9; 1 unless given)
 # From the environment: SKB_MODEL (claude-sonnet-5 unless given), SKB_EFFORT (low, medium or high;
 # low unless given), SKB_STEP (the step the trial is of, written into its record: oracle, ten,
-# ten3 or pass; pass unless given), FEWER_BIN (the Fewer side: a folder with Fewer's two programs,
+# ten3 or pass; pass unless given), SKB_SKILLS (on: the task's skills given to both sides alike,
+# one `--skill` of Harbor's for each folder of the task's environment/skills/ that holds a SKILL.md,
+# by name; off: none, the run as it was before 2026-12-10; on unless given; the oracle gets none,
+# as Harbor gives skills to an agent only), FEWER_BIN (the Fewer side: a folder with Fewer's two programs,
 # Linux's: they run in the container) and the login (plain and fewer): ANTHROPIC_API_KEY or
 # CLAUDE_CODE_OAUTH_TOKEN, as Harbor takes them (with both, the key).
 # Needs Docker, uv, git, python3. Both sides: Claude Code 2.1.332, the same model, effort and flags.
@@ -22,6 +25,7 @@ run=${3:-1}
 model=${SKB_MODEL:-claude-sonnet-5}
 effort=${SKB_EFFORT:-low}
 step=${SKB_STEP:-pass}
+skills=${SKB_SKILLS:-on}
 here=$(cd "$(dirname "$0")" && pwd)
 case "$side" in plain | fewer | oracle) ;; *) echo "side: plain, fewer or oracle" >&2; exit 2 ;; esac
 case "$task" in "" | \#*) echo "task: one of the 87 names in bench/skb/tasks.txt" >&2; exit 2 ;; esac
@@ -30,9 +34,12 @@ case "$run" in [1-9]) ;; *) echo "run: 1 to 9" >&2; exit 2 ;; esac
 case "$effort" in low | medium | high) ;; *) echo "effort: low, medium or high" >&2; exit 2 ;; esac
 case "$model" in claude-*[!a-z0-9.-]*) echo "model: a Claude model's name (claude-sonnet-5)" >&2; exit 2 ;; claude-?*) ;; *) echo "model: a Claude model's name (claude-sonnet-5)" >&2; exit 2 ;; esac
 case "$step" in oracle | ten | ten3 | pass) ;; *) echo "step: oracle, ten, ten3 or pass" >&2; exit 2 ;; esac
+case "$skills" in on | off) ;; *) echo "skills: on or off (SKB_SKILLS: the task's skills given to both sides, or none)" >&2; exit 2 ;; esac
 if [ "$side" = oracle ] || [ "$step" = oracle ]; then
   [ "$side" = oracle ] && [ "$step" = oracle ] || { echo "step oracle and side oracle go together" >&2; exit 2; }
 fi
+# (Harbor's oracle agent takes no skills: it refuses a trial that names any, trial.py)
+[ "$side" != oracle ] || skills=off
 work=${WORK:-${RUNNER_TEMP:-/tmp}/skb}
 harbor_commit=5e117052dfa4a6262c93fc5d5655473b0ce38969
 tasks_commit=14f3396760786d4ec9ea28e7b865f2ce4d199fdf
@@ -67,6 +74,22 @@ fetch https://github.com/harbor-framework/harbor.git harbor "$harbor_commit"
 fetch https://github.com/benchflow-ai/skillsbench.git skillsbench "$tasks_commit"
 (cd harbor && uv sync -q --locked)
 
+# the task's skills, the same list on both sides: each folder of its environment/skills/ that
+# holds a SKILL.md, by name in C order
+skills_of() {
+  for d in "$1"/environment/skills/*/; do
+    if [ -f "$d/SKILL.md" ]; then basename "$d"; fi
+  done | LC_ALL=C sort
+}
+given=
+if [ "$skills" = on ]; then
+  given=$(skills_of "$work/skillsbench/tasks/$task")
+  [ -n "$given" ] || { echo "skills: $task has no folder with a SKILL.md in its environment/skills: nothing is run" >&2; exit 1; }
+  echo "skills: on, given:" $given >>out/run.txt
+else
+  echo "skills: off" >>out/run.txt
+fi
+
 # the Fewer side's tree, as fewer_agent.py uploads it: Fewer's programs, its marketplace file and
 # plugin from this checkout, and the script that installs them
 if [ "$side" = fewer ]; then
@@ -74,6 +97,7 @@ if [ "$side" = fewer ]; then
   cp "$FEWER_BIN/fewer" "$FEWER_BIN/fewer-pack" fewer-src/bin/
   cp -R "$here/../../.claude-plugin" "$here/../../plugin" fewer-src/
   cp "$here/install-fewer.sh" fewer-src/
+  cp "$here/skills-check.sh" fewer-src/
 fi
 
 args=(run --path "$work/skillsbench/tasks" --include-task-name "$task" --n-concurrent 1 --jobs-dir "$work/jobs" --job-name "$task-$side-$run")
@@ -83,11 +107,12 @@ plain) args+=(--agent claude-code) ;;
 fewer) args+=(--agent fewer_agent:FewerClaudeCode) ;;
 esac
 [ "$side" = oracle ] || args+=(--model "anthropic/$model" --effort "$effort" --ak "version=$claude_code")
+for name in $given; do args+=(--skill "$work/skillsbench/tasks/$task/environment/skills/$name"); done
 status=0
 PYTHONPATH="$here" SKB_FEWER_SRC="$work/fewer-src" "$work/harbor/.venv/bin/harbor" "${args[@]}" </dev/null 2>&1 | tail -n 200 | tee "$work/out/run.log" || status=$?
 # (what the harness wrote is kept when it stopped early too)
 cp -R "$work/jobs" "$work/out/" 2>/dev/null || true
-python3 "$here/collect.py" "$work/out/jobs" task="$task" side="$side" run="$run" step="$step" model="$model" effort="$effort" \
+python3 "$here/collect.py" "$work/out/jobs" task="$task" side="$side" run="$run" step="$step" skills="$skills" model="$model" effort="$effort" \
   claude_code="$claude_code" harness="$harbor_commit" tasks="$tasks_commit" commit="$commit" >"$work/out/record.json" || status=$?
 cat "$work/out/record.json"
 exit "$status"
