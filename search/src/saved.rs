@@ -454,8 +454,8 @@ pub fn count(threads: &[Thread], marks: &[Mark]) -> Count {
 ///   unless set; BUSY_AT): at the end of a turn of the main thread while work runs, once its last
 ///   reply read COMPACT_AT tokens and it was under that since the last one.
 /// - Agents: a fresh helper or workflow agent going on from a note (not built for all agents:
-///   `fresh_helpers = on` is the Agent tool's helpers at 200K, `helper_window` a compaction of
-///   fewer-worker's), once its own chat's step read AGENT_AT tokens and it holds AGENT_OWN of
+///   `fresh_helpers = on` is the Agent tool's helpers at 200K, `helper_window` Claude Code's own
+///   compaction of a Workflow script's agents', fewer-flow's), once its own chat's step read AGENT_AT tokens and it holds AGENT_OWN of
 ///   its own work past where a fresh one starts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Way {

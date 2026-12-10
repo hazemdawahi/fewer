@@ -150,10 +150,15 @@ setup starts that way, nothing else differs. Its runs need a folder of their own
 To measure Fewer's helpers and workflow agents on a cheaper model than the chat's, add the setup
 `fewer-helpers-haiku` beside `fewer-plugin`: the same with `helper_model = haiku` in Fewer's config.
 
-To measure Fewer's helpers and workflow agents compacted at a point of their own (Claude Code's
-`autoCompactWindow` in fewer-worker's file), add `fewer-window` beside `fewer-plugin` on M2, A1
-and A2: the same with `helper_window = 100000` in Fewer's config (it stops where the install does
-not write that line).
+To measure a Workflow script's agents compacted at a point of their own (1.3, off unless set:
+`helper_window = N` gives them Fewer's type `fewer-flow`, whose file has Claude Code's
+`autoCompactWindow: N`; fewer-worker's file never gets the line), add `fewer-window` beside
+`fewer-plugin`: the same with `helper_window = 200000` in Fewer's config. Run the job A2W (A2's
+40-file review done by ONE agent of a workflow, where Fewer's handoff never reaches; scored as A2)
+and M2 with `claude`, `fewer-plugin` and `fewer-window`: that run decides whether the point may be
+a default. Each setup stops where the install does not write what it says. In the many-helpers table, look first for "agents ended thrashing" (an agent Claude Code's
+breaker ended unfinished: its workflow's result is null) and "ran no workflow"; then the right
+answers, the agents' compactions, tokens and dollars.
 
 To measure PICK (a helper that only reads gets, of its job's files, the lines with the job's terms),
 add `fewer-pick` beside `fewer-plugin`: the same with `pick = on` (it stops where `fewer` does not know that line).
@@ -163,6 +168,12 @@ tokens while background work still runs), add `fewer-busy` beside `fewer-plugin`
 `busy = compact` (it stops where the plugin under test does not know that line). `fewer-busy-fresh`
 is the other way: `busy = fresh` with `busy_at = 80000`, so from a chat of 80K tokens the next message
 goes to a fresh chat while background work still runs too (for W1, whose chat stays under 150K).
+Since 1.3 that is the plugin's default (`fewer-plugin` measures it); `fewer-nobusy` is the control,
+the plugin's defaults with `busy = off`: a fresh chat only once nothing runs, as 1.3 was before
+(it stops where the plugin under test does not read `busy = off` as off).
+
+W1's long chat is driven by a program in every mode, where `fewer web` refuses, so Fewer's setups
+get WebFetch and WebSearch for W1 with or without `--sdk`, as Claude Code alone has them.
 
 Claude Code's own tool descriptions go compact with the plugin by default since 1.3.0 (the same
 tools, a shorter start), so `fewer-plugin` and every other plugin setup measure them; `fewer` runs
@@ -291,11 +302,18 @@ same hour:
 gh workflow run scbench                      # all 8 checkpoints, Fewer as `fewer on` leaves it
 gh workflow run scbench -f checkpoints=3     # the first 3 only
 gh workflow run scbench -f setup=deep        # deep mode
+gh workflow run scbench -f setup=deep-thinking   # deep mode, the old thinking cleared too
 ```
 
 | Input | |
 |---|---|
-| `setup` | The Fewer side. `default`: Fewer as `fewer on` leaves it. `deep`: deep mode, which is Fewer's plugin too, `main_memory = on` in Fewer's config and Claude Code's message threads off. |
+| `setup` | The Fewer side. `default`: Fewer as `fewer on` leaves it. `deep`: deep mode, which is Fewer's plugin too, `main_memory = on` in Fewer's config (the main chat's old tool uses cleared from `main_memory_at`, 40,000 tokens unless set) and Claude Code's message threads off. `deep-thinking`: deep mode and `main_thinking = 1` too: the main chat's old thinking cleared with its old tool uses, its newest thinking turn kept. The harness sets CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS=1, so Claude Code sends no context-management beta, and deep mode clears only where that beta goes: both deep setups write `main_memory_beta = on` too, which has the plugin send that one beta itself with the main chat's requests that carry its edit, on api.anthropic.com alone. Choosing the setup is that yes. |
+
+`deep` and `deep-thinking` are never what Fewer does by itself: they are what a person turns on,
+`fewer threads off` and then, in Fewer's config (`~/.fewer/config`), `main_memory = on`,
+`main_memory_beta = on` where Claude Code's experimental betas are off, as in this harness (and
+`main_thinking = 1` for `deep-thinking`). The starter ([scb/base/claude-fewer](scb/base/claude-fewer))
+does the same in the container: message threads off, then those lines.
 | `checkpoints` | The first 1 to 8 checkpoints, the same on both sides. 8 unless you say. |
 
 It needs the repository's secret `CLAUDE_CODE_OAUTH_TOKEN` (`claude setup-token`) and uses that
@@ -307,10 +325,17 @@ still runs to its end.
 
 Each side's results are a file of the run (`scb-alone`, `scb-fewer`): the harness's own outputs
 (each checkpoint's tests, tokens, dollars and Claude Code's transcript), the end of its log
-(`run.log`) and what was run (`run.txt`). With `deep`, `plugin-log/` holds what Fewer's plugin
-noted in each checkpoint: the `plugin-log.json` of Fewer's store, moved out of the container
-after each run of Claude Code, since the store is gone with the container. A `deep` run that
-ends without one fails: nothing would show that deep mode was on. Before the upload, every file
+(`run.log`) and what was run (`run.txt`, the setup named). With `deep` and `deep-thinking`,
+`plugin-log/` holds what Fewer's plugin noted in each checkpoint: the `plugin-log.json` of Fewer's
+store, moved out of the container after each run of Claude Code, since the store is gone with the
+container. A `deep` or `deep-thinking` run that goes through fails when those logs show no
+clearing: no log at all, no "the main chat: the edit added" note, or the API refused the edit. A
+`deep-thinking` run fails too when no log notes that the API took the old-thinking edit, or one
+notes that it refused it. Taken means only that the API answered without refusing it: how many
+thinking turns it cleared is not seen (Claude Code streams the answer, a plugin gets a streamed
+answer without its body, and Claude Code keeps the API's own count of what it cleared only for an
+edit Claude Code made itself), so a `deep-thinking` run that goes through does not show that any
+old thinking was cleared, and its log says so. The run's log says how many requests carried the edit. Before the upload, every file
 is read and the login token is cut out of any that holds it.
 
 The harness and the problems are fetched at pinned commits ([scb/run.sh](scb/run.sh)). The

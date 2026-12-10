@@ -32,7 +32,7 @@
 //! 7. Turn fewer on under the same yes (savers.rs), after showing
 //!    what it changes in Claude Code's settings.json: the token savers (four hooks), a smaller
 //!    start, and fewer's lean agents (agents/fewer-lean.md,
-//!    fewer-lean-workflow.md and fewer-worker.md). Also when fewer is registered already; not again when it is on
+//!    fewer-lean-workflow.md, fewer-worker.md and, with `helper_window = N`, fewer-flow.md). Also when fewer is registered already; not again when it is on
 //!    already. A copy of the file as it was is kept next to it; `fewer off` takes it
 //!    back. The file is the one in Claude Code's folder (FEWER_CLAUDE_DIR, else its usual place;
 //!    in development without FEWER_CLAUDE_DIR, nothing is changed). Claude Code compacts long
@@ -2212,11 +2212,12 @@ fn tenx_step(s: &Setup, o: Opts, t: &mut Talk, me: &Path, plan_shown: Plan) -> i
     // workflow agents run on it; none unless the line is there, never a default. Read now for the
     // same reason)
     let model = model_in_config(s);
-    // (helper_window = N: fewer-worker's file gets its own compaction point, as helper_model's
-    // line; none unless the line is there. A value it does not take writes no line, and is said
-    // once with the config's other notes)
+    // (helper_window = N: fewer-flow's file, a Workflow script's agents', with Claude Code's own
+    // compaction point N, and the rules naming it; fewer-worker's never. Off unless set: with no
+    // line or off no fewer-flow. A value it does not take is said once with the config's other
+    // notes, and the default holds)
     let window = window_in_config(s);
-    if let Some(Err(note)) = s.home.as_ref().ok().map(|h| savers::worker_window(&config::text(h))) {
+    if let Some(Err(note)) = s.home.as_ref().ok().map(|h| savers::helper_window(&config::text(h))) {
         md_notes.push(note);
     }
     let config_file = s.home.as_ref().map(|h| tilde(&config::path(h))).unwrap_or_else(|_| "Fewer's config".into());
@@ -2752,7 +2753,7 @@ fn tenx_status(s: &Setup, t: &mut Talk) -> io::Result<i32> {
 /// for by name).
 fn tenx_off(s: &Setup, dry_run: bool, t: &mut Talk) -> io::Result<i32> {
     let plan = take_back_plan(s);
-    let agents = s.places.claude.as_ref().is_ok_and(|d| savers::lean_agent_file(d).exists() || savers::workflow_agent_file(d).exists() || savers::worker_agent_file(d).exists());
+    let agents = s.places.claude.as_ref().is_ok_and(|d| savers::lean_agent_file(d).exists() || savers::workflow_agent_file(d).exists() || savers::worker_agent_file(d).exists() || savers::flow_agent_file(d).exists());
     let Some(plan) = plan.or_else(|| {
         // only the agents' files are left: take them out alone
         agents.then(|| savers::settings_file(&s.places).ok().and_then(|f| savers::read(&f).ok().map(|(was, now)| (f, was, now, Vec::new(), false)))).flatten()
@@ -2932,8 +2933,10 @@ usage: fewer autoclear [on|off]
   autoclear off   long chats stay as they are: /clear when you start your next task
 Every reply of a chat reads the whole chat again, so a long chat costs the most. Left in the chat:
 a short reply (under 4 words, such as \"yes\"), a slash command, a message with a picture or an
-@file, one sent while Claude works, and any message while work the chat started in the background
-still runs (once it has all ended, the next message goes to a fresh chat). Fewer keeps
+@file, and one sent while Claude works. While a command or a workflow the chat started in the
+background still runs, the message goes to a fresh chat too, told of each task still running,
+which reports there when it ends; while a helper or a monitor runs it stays (`busy = off` in the
+config keeps it in the chat until all the work has ended). Fewer keeps
 the chat before word for word: its history and search tools find anything in it. It needs Fewer's
 plugin in Claude Code (/plugin marketplace add hazemdawahi/fewer, then /plugin install
 fewer@fewer). It sets autoclear in the store's config (FEWER_HOME's, default ~/.fewer/config).";
@@ -3193,12 +3196,12 @@ fn model_in_config(s: &Setup) -> Option<String> {
     s.home.as_ref().ok().and_then(|h| savers::worker_model(&config::text(h)))
 }
 
-/// The compaction point the store's config sets for fewer's helpers and workflow agents
-/// (savers::HELPER_WINDOW_SWITCH, as savers::worker_window takes it): fewer-worker's
-/// `autoCompactWindow:` line. None when the config sets none, which is the default, when its value
-/// is refused (tenx_step says so), or when the store is not known.
-fn window_in_config(s: &Setup) -> Option<u64> {
-    s.home.as_ref().ok().and_then(|h| savers::worker_window(&config::text(h)).ok().flatten())
+/// What the store's config says of a Workflow script's agents' compaction point
+/// (savers::HELPER_WINDOW_SWITCH, as savers::helper_window takes it): fewer-flow's file and its
+/// `autoCompactWindow:` line. Fewer's default (none) when the config says nothing,
+/// when its value is refused (tenx_step says so), or when the store is not known.
+fn window_in_config(s: &Setup) -> savers::Window {
+    s.home.as_ref().ok().and_then(|h| savers::helper_window(&config::text(h)).ok()).unwrap_or_default()
 }
 
 /// The tools the store's config leaves out (savers::tools_left_out), none when it is not decided
@@ -4106,7 +4109,9 @@ mod tests {
         let agent = fs::read_to_string(d.join("claude").join("agents").join("fewer-lean.md")).unwrap();
         assert!(agent.contains(&format!("`{ME} changes [REV]`")) && agent.contains(&format!("`{ME} test [the runner's own test names]`")) && agent.contains("ending in ` 2>&1 || true`") && agent.contains("its tools, as usual (ToolSearch loads them)") && !agent.contains("mcp list"), "{agent}");
         let wf = fs::read_to_string(d.join("claude").join("agents").join("fewer-lean-workflow.md")).unwrap();
-        assert!(wf.contains("tools: Bash, Read, Edit, Write, Workflow, Skill\n") && wf.contains("agentType: 'fewer-worker'"), "{wf}");
+        assert!(wf.contains("tools: Bash, Read, Edit, Write, Workflow, Skill\n") && wf.contains("agentType: 'fewer-worker'") && !wf.contains("fewer-flow"), "{wf}");
+        // (1.3: no fewer-flow unless helper_window gives a number)
+        assert!(!d.join("claude").join("agents").join("fewer-flow.md").exists());
         let wk = fs::read_to_string(d.join("claude").join("agents").join("fewer-worker.md")).unwrap();
         assert!(wk.contains("tools: Bash, Read, Edit, Write\n") && wk.contains(&format!("`{ME} changes [REV]`")) && !wk.contains("mcp list"), "{wk}");
         let cfg = config_text(&d).unwrap_or_default();
@@ -5747,11 +5752,13 @@ mod tests {
     #[test]
     fn the_helper_window_line_follows_fewer_on() {
         // `helper_window = N` in the store's config (savers::HELPER_WINDOW_SWITCH: off unless set,
-        // never a default): fewer-worker's file gets `autoCompactWindow: N`, the last of its front
-        // matter, at install and at every `fewer on`, after helper_model's line when both are set;
-        // a value it does not take writes no line and is said once, plainly; with the line taken
-        // out the file is byte for byte what it was. The main chat's agent, the workflow session's
-        // and Claude Code's settings never change with it
+        // never a default): fewer-flow's file, with `autoCompactWindow: N` the last of its front
+        // matter (after helper_model's line when both are set), at install and at every `fewer
+        // on`, and the main chat's and the workflow session's rules naming it for a Workflow
+        // script's agents; fewer-worker's file never changes with it (the Agent tool's helpers);
+        // a value it does not take writes nothing and is said once, plainly; with the line taken
+        // out the files are byte for byte what they were, fewer-flow's taken out. Claude Code's
+        // settings never change with it
         let (d, s) = setup("helper-window");
         let home = d.join("home");
         let yes = Opts { yes: true, ..Opts::default() };
@@ -5761,62 +5768,67 @@ mod tests {
         let others = || (fs::read_to_string(agents.join("fewer-lean.md")).unwrap(), fs::read_to_string(agents.join("fewer-lean-workflow.md")).unwrap(), fs::read_to_string(&settings_json).unwrap());
         let done = "✓ Fewer is on. To turn it off: fewer off\n";
         let already = "Fewer is on already. To turn it off: fewer off\n";
-        let refused = "`helper_window = 50000` is not a whole number of tokens of 100000 or more, so fewer-worker's file gets no compaction point (autoCompactWindow) of its own.";
-        // no line: no compaction point in any file
+        let flow = || fs::read_to_string(agents.join("fewer-flow.md")).ok();
+        let refused = "`helper_window = 50000` is not a whole number of tokens of 100000 or more, so a Workflow script's agents get no compaction point (autoCompactWindow) of their own.";
+        // no line: no compaction point in any file, no fewer-flow, the rules naming fewer-worker
         let (code, out, err) = talk(install, &s, yes, false, "");
         assert_eq!((code, err.as_str()), (0, ""), "{out}");
         let (plain, rest) = (worker(), others());
-        assert!([&plain, &rest.0, &rest.1, &rest.2].iter().all(|t| !t.contains("autoCompactWindow")), "{plain}");
-        // the line set, Fewer on already: `fewer on` writes the worker's file for it, and nothing else
+        assert!([&plain, &rest.0, &rest.1, &rest.2].iter().all(|t| !t.contains("autoCompactWindow")) && flow().is_none() && !rest.0.contains("fewer-flow") && !rest.1.contains("fewer-flow"), "{plain}");
+        let named = (rest.0.replace("agentType: 'fewer-worker'", "agentType: 'fewer-flow'"), rest.1.replace("agentType: 'fewer-worker'", "agentType: 'fewer-flow'"), rest.2.clone());
+        assert!(named.0 != rest.0 && named.1 != rest.1);
+        // the line set, Fewer on already: `fewer on` writes fewer-flow's file for it and the rules
+        // naming it; the worker's file as it was
         config::set(&home, savers::HELPER_WINDOW_SWITCH, "100000").unwrap();
         let (code, out, _) = talk(ON, &s, Opts::default(), false, "");
         assert_eq!((code, out.as_str()), (0, done));
-        let with = worker();
-        assert!(with.contains("\ntools: Bash, Read, Edit, Write\nautoCompactWindow: 100000\n---\n"), "{with}");
-        assert_eq!(with.replacen("autoCompactWindow: 100000\n", "", 1), plain);
-        assert_eq!(others(), rest);
+        let with = flow().unwrap();
+        assert!(with.starts_with("---\nname: fewer-flow\n") && with.contains("\ntools: Bash, Read, Edit, Write\nautoCompactWindow: 100000\n---\n"), "{with}");
+        assert_eq!((worker(), others()), (plain.clone(), named.clone()));
         assert_eq!(talk(ON, &s, Opts::default(), false, "").1, already);
-        // helper_model beside it: both lines, the model's first; taken out again, the same file
+        // helper_model beside it: both lines in fewer-flow's, the model's first (and the model's
+        // line alone in the worker's); taken out again, the same files
         config::set(&home, savers::HELPER_MODEL_SWITCH, "haiku").unwrap();
         assert_eq!(talk(ON, &s, Opts::default(), false, "").1, done);
-        assert!(worker().contains("\ntools: Bash, Read, Edit, Write\nmodel: haiku\nautoCompactWindow: 100000\n---\n"), "{}", worker());
+        assert!(flow().unwrap().contains("\ntools: Bash, Read, Edit, Write\nmodel: haiku\nautoCompactWindow: 100000\n---\n") && worker().contains("\ntools: Bash, Read, Edit, Write\nmodel: haiku\n---\n"), "{}", worker());
         assert_eq!(config::remove_lines(&home, savers::HELPER_MODEL_SWITCH, &|_| true).unwrap(), 1);
         assert_eq!(talk(ON, &s, Opts::default(), false, "").1, done);
-        assert_eq!(worker(), with);
-        // a value it does not take: no line, the file as without the switch, and one plain note
+        assert_eq!((worker(), flow()), (plain.clone(), Some(with.clone())));
+        // a value it does not take: the files as without the switch (fewer-flow's taken out), and
+        // one plain note
         config::set(&home, savers::HELPER_WINDOW_SWITCH, "50000").unwrap();
         let (code, out, _) = talk(ON, &s, Opts::default(), false, "");
         assert!(code == 0 && out.starts_with(done) && flat(&out).matches(refused).count() == 1, "{out}");
-        assert_eq!((worker(), others()), (plain.clone(), rest.clone()));
+        assert_eq!((worker(), others(), flow()), (plain.clone(), rest.clone(), None));
         // the line taken out: nothing to write, no note
         assert_eq!(config::remove_lines(&home, savers::HELPER_WINDOW_SWITCH, &|_| true).unwrap(), 1);
         assert_eq!(talk(ON, &s, Opts::default(), false, "").1, already);
-        assert_eq!(worker(), plain);
-        // an install's files from before the line (the worker's file as it was written then): the
-        // next `fewer on` with the line brings it to the line
+        assert_eq!((worker(), flow()), (plain.clone(), None));
+        // an install's files from before the line: the next `fewer on` with the line brings them
+        // to it
         config::set(&home, savers::HELPER_WINDOW_SWITCH, "100000    # the agents' own point").unwrap();
         assert_eq!(talk(ON, &s, Opts::default(), false, "").1, done);
-        assert_eq!(worker(), with);
-        // fewer off: the files go whichever text they have; `fewer on` writes the worker's with the
-        // line at once
+        assert_eq!((worker(), others(), flow()), (plain.clone(), named.clone(), Some(with.clone())));
+        // fewer off: the files go whichever text they have; `fewer on` writes them with the line
+        // at once
         let (code, out, _) = talk(OFF, &s, Opts::default(), false, "");
         assert_eq!((code, out), (0, off_said()));
-        assert!(!agents.join("fewer-worker.md").exists());
+        assert!(!agents.join("fewer-worker.md").exists() && flow().is_none());
         assert_eq!(talk(ON, &s, Opts::default(), false, "").0, 0);
-        assert_eq!((worker(), others()), (with.clone(), rest.clone()));
+        assert_eq!((worker(), others(), flow()), (plain.clone(), named.clone(), Some(with.clone())));
         // the line there before the install (as the bench's setup writes it): install writes the
-        // file with it; a refused one is said once in install's own list, and writes none
+        // files with it; a refused one is said once in install's own list, and writes none
         let (code, out, _) = talk(uninstall, &s, yes, false, "");
-        assert!(code == 0 && !agents.join("fewer-worker.md").exists(), "{out}");
+        assert!(code == 0 && !agents.join("fewer-worker.md").exists() && flow().is_none(), "{out}");
         let (code, out, _) = talk(install, &s, yes, false, "");
         assert_eq!(code, 0, "{out}");
-        assert_eq!(worker(), with);
+        assert_eq!((worker(), flow()), (plain.clone(), Some(with.clone())));
         let (code, out, _) = talk(uninstall, &s, yes, false, "");
-        assert!(code == 0 && !agents.join("fewer-worker.md").exists(), "{out}");
+        assert!(code == 0 && !agents.join("fewer-worker.md").exists() && flow().is_none(), "{out}");
         config::set(&home, savers::HELPER_WINDOW_SWITCH, "50000").unwrap();
         let (code, out, _) = talk(install, &s, yes, false, "");
         assert!(code == 0 && flat(&out).matches(refused).count() == 1, "{out}");
-        assert_eq!(worker(), plain);
+        assert_eq!((worker(), flow()), (plain, None));
         fs::remove_dir_all(&d).unwrap();
     }
 
