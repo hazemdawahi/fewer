@@ -552,7 +552,7 @@ fn overview(home: &Path, scans: &[Scan], total: bool) -> i32 {
 }
 
 /// A size as people read it: 830 bytes, 12 KB, 4.2 MB, 2.1 GB.
-fn size_words(n: u64) -> String {
+pub(crate) fn size_words(n: u64) -> String {
     match n {
         0..=999 => format!("{n} bytes"),
         1_000..=999_999 => format!("{} KB", (n as f64 / 1e3).round() as u64),

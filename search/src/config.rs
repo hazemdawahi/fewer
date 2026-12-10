@@ -38,6 +38,12 @@ pub fn get<'a>(settings: &'a [(String, String)], key: &str) -> Option<&'a str> {
     settings.iter().find(|(k, _)| k == key).map(|(_, v)| v.as_str())
 }
 
+/// Whether `key = off` is in the store's config: the switch of something on unless that line
+/// is there. False with no store (FEWER_HOME not set, as in the unit tests).
+pub fn off(key: &str) -> bool {
+    store::home().is_ok_and(|h| get(&read(&h), key) == Some("off"))
+}
+
 /// Set `key = value` in the store's config, for a key that holds one value (not `pause` or
 /// `secret`, which take a line each): the key's first line gets the new value, later lines
 /// with the same key go, and a key not there yet is added at the end. Every other line stays
