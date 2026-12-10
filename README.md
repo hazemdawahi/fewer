@@ -74,13 +74,13 @@ chats when one grows long; `--no-plugin` skips it).
   </picture>
 </p>
 
-<!--n:tasks-count-->9<!--/n--> tasks, run <!--n:runs-each-->12<!--/n--> times each with and without Fewer, on GitHub's clean Linux and Windows machines
+All <!--n:tasks-count-->9<!--/n--> tasks ran <!--n:runs-each-->12<!--/n--> times each with and without Fewer, on GitHub's clean Linux and Windows machines
 (Claude Code <!--n:claude-code-version-->2.1.332<!--/n-->, <!--n:model-name-->Opus 5.5<!--/n-->). <!--n:main-right-->Every answer was right both ways<!--/n-->. Each round, on each system: <!--n:rounds-tokens-->89–94%<!--/n--> fewer
 tokens, and <!--n:dollars-less-->83–91%<!--/n--> less in dollars. Fewer with its plugin, installed as you install it, used the
 same tokens within <!--n:plugin-within-->1%<!--/n-->, with <!--n:plugin-right-->every answer right<!--/n-->.
 
-Short coding tasks save the least of the 9, and they are shown too: fixing a bug and running its test,
-<!--n:t6-tokens-->39–70%<!--/n--> fewer tokens; finding why the tests fail, <!--n:t1-tokens-->62–66%<!--/n-->.
+Short coding tasks save the least of the 9, and they are shown too: fixing a bug and running its
+test, <!--n:t6-tokens-->39–70%<!--/n--> fewer tokens; finding why the tests fail, <!--n:t1-tokens-->62–66%<!--/n-->.
 
 The web tasks' saving holds where your settings already let Claude Code's WebFetch read the site
 without asking: Fewer reads a page itself only then. The rounds shown ran before Fewer held its own
@@ -105,8 +105,8 @@ the web saving is about what the VS Code rows below show (not measured in a term
   </picture>
 </p>
 
-Each model's rounds, in tokens: Sonnet 5.5 <!--n:sonnet-tokens-->88.1–88.5%<!--/n--> fewer, Haiku 5.5 <!--n:haiku-tokens-->95–96%<!--/n-->, Fable 5.2
-<!--n:fable-tokens-->85%<!--/n--> from <!--n:fable-rounds-->one round<!--/n--> (the second round stopped at our plan's weekly Fable limit, and
+Each model's rounds, in tokens: Sonnet 5.5 <!--n:sonnet-tokens-->88.1–88.5%<!--/n--> fewer, Haiku 5.5 <!--n:haiku-tokens-->95–96%<!--/n-->,
+Fable 5.2 <!--n:fable-tokens-->85%<!--/n--> from <!--n:fable-rounds-->one round<!--/n--> (the second round stopped at our plan's weekly Fable limit, and
 is left out). In dollars: <!--n:models-dollars-->82–96%<!--/n--> less. Haiku with Fewer had <!--n:haiku-right-->53 of 54<!--/n--> answers right.
 
 **Check it:** Sonnet 5.5 [round 1](https://github.com/hazemdawahi/fewer/actions/runs/48381857745) · [round 2](https://github.com/hazemdawahi/fewer/actions/runs/48381883257) · Haiku 5.5 [round 1](https://github.com/hazemdawahi/fewer/actions/runs/48381865120) · [round 2](https://github.com/hazemdawahi/fewer/actions/runs/48381889490) · Fable 5.2 [round 1](https://github.com/hazemdawahi/fewer/actions/runs/48381871064)
@@ -257,9 +257,9 @@ not counted right: Claude Code alone's Explore agent in both rounds, and the wor
 
 1.3's handoff (a long helper hands its job to a fresh one at 60K tokens, or 40K past its own start
 where that is more) against the old point at 100K, on the long helper job (fix 10 bugs, then review
-40 files), three runs a round, each round's median tokens: <!--n:a1-plugin-->146K and 132K<!--/n--> against
-<!--n:a1-handoff100-->278K and 294K<!--/n-->; at the old point, <!--n:a1-tokens-->91% and 123% more<!--/n--> in tokens and <!--n:a1-dollars-->1% less and 13% more<!--/n--> in dollars;
-<!--n:a1-right-->6 of 6 answers right against 5 of 6<!--/n-->.
+40 files), three runs a round, each round's median tokens: <!--n:a1-plugin-->146K and 132K<!--/n-->
+against <!--n:a1-handoff100-->278K and 294K<!--/n-->; at the old point, <!--n:a1-tokens-->91% and 123% more<!--/n--> in tokens and <!--n:a1-dollars-->1% less and 13% more<!--/n--> in
+dollars; <!--n:a1-right-->6 of 6 answers right against 5 of 6<!--/n-->.
 
 **Check it:** helpers [round 1](https://github.com/hazemdawahi/fewer/actions/runs/48399341523) · [round 2](https://github.com/hazemdawahi/fewer/actions/runs/48399354925) · the handoff [round 1](https://github.com/hazemdawahi/fewer/actions/runs/48400740289) · [round 2](https://github.com/hazemdawahi/fewer/actions/runs/48400765045)
 
@@ -346,8 +346,8 @@ saving. Do not use `CLAUDE_CODE_PROMPT_CACHE_TTL=5m`: it gives the shared start 
 runs 5 to 60 minutes apart write it again, and a chat of yours that starts the same way within 5
 minutes can pay for its whole start as a 1-hour write instead of a read. Fewer sets neither.
 
-**What about pure coding?** On SlopCodeBench, a coding benchmark that is not ours, Fewer used
-<!--n:scb-5-tokens-->36% and 65%<!--/n--> fewer tokens over checkpoints 1 to 5 in each of two runs (<!--n:scb-5-dollars-->3% more and 28% less<!--/n--> in dollars),
+**What about pure coding?** On SlopCodeBench, a coding benchmark that is not ours, Fewer
+used <!--n:scb-5-tokens-->36% and 65%<!--/n--> fewer tokens over checkpoints 1 to 5 in each of two runs (<!--n:scb-5-dollars-->3% more and 28% less<!--/n--> in dollars),
 and <!--n:scb-8-tokens-->54%<!--/n--> fewer tokens and <!--n:scb-8-dollars-->22%<!--/n--> less in dollars over all 8 checkpoints in one run.
 Against Claude Code alone, <!--n:scb-tests-->Fewer's program passed as many tests or more at all 13 checkpoints (more at 6 of them)<!--/n-->. It is among the rows that swing most
 from run to run, like the short coding job on Windows ([how it was counted](bench/README.md#scbench-a-coding-benchmark-that-is-not-ours)).
