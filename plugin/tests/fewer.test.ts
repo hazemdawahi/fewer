@@ -957,6 +957,47 @@ test('helpers together: reports of helpers one turn started reach the main chat 
   expect((await $.agent.report(reportOf('F1', 'a7') as any)).text).toBe('F1')
 })
 
+test('helpers together: a helper whose report comes with no text still closes its batch, so the report held for its sibling reaches the main chat once', async ($, on) => {
+  mock.clock(on)
+  machine(on, { '/home/u/.fewer': '', '/home/u/.fewer/config': 'savers.on = 2026-12-04\n' }, { HOME: '/home/u' })
+  chat(on)
+  let n = 0
+  on('agent.spawn', () => ({ model: 'claude-opus-5-5', agentId: `a${++n}` }))
+  // (a report the hooks beneath answer with no text: they consumed it, the one answer with no text
+  // Claude Code 2.1.332 takes; its kit skips one with neither, as { text: null })
+  on('agent.report', ($x: unknown, e: any) => (e.text === 'NO TEXT' ? { consumed: 'held beneath' } : { text: e.text, review: 'none' }))
+  on('turn.start', ($x: unknown, e: any) => ({ turnId: e.turnId }))
+  await start($)
+  const noText = (agentId: string) => reportOf('NO TEXT', agentId, 'failed')
+  // the last of its batch with no text: the held report reaches the main chat with it, it in its
+  // place, said to have come with no text
+  await $.turn.start({ turnId: 'm1', text: 'two parts' } as any)
+  for (const p of ['part one', 'part two']) await $.agent.spawn({ ...spawnOf('SK-JOB ' + p), description: p })
+  expect((await $.agent.report(reportOf('ONE', 'a1') as any)).consumed).toContain('Fewer holds this report')
+  const last = await $.agent.report(noText('a2') as any)
+  expect(last.consumed).toBeUndefined()
+  expect(last.text).toBe('Fewer held the reports of the 2 helpers started together, so they reach you in one message. Each report, as its helper wrote it:\n\n[the helper "part one"]\nONE\n\n[the helper "part two"]\n(this report came with no text)')
+  // one with no text before the others end: it goes on as the hooks beneath answered it (nothing
+  // held by Fewer), and the last of the others carries the ones held, it in its place, said to have
+  // come with no text: every helper started counted and named, whichever order they end in
+  await $.turn.start({ turnId: 'm2', text: 'three parts' } as any)
+  for (const p of ['part three', 'part four', 'part five']) await $.agent.spawn({ ...spawnOf('SK-JOB ' + p), description: p })
+  const first = await $.agent.report(noText('a3') as any)
+  expect(first.consumed).toBe('held beneath')
+  expect(first.text).toBeUndefined()
+  expect((await $.agent.report(reportOf('FOUR', 'a4') as any)).consumed).toContain('Fewer holds this report')
+  expect((await $.agent.report(reportOf('FIVE', 'a5') as any)).text).toBe('Fewer held the reports of the 3 helpers started together, so they reach you in one message. Each report, as its helper wrote it:\n\n[the helper "part three"]\n(this report came with no text)\n\n[the helper "part four"]\nFOUR\n\n[the helper "part five"]\nFIVE')
+  // each held report once: a later helper's report carries none of them
+  await $.turn.start({ turnId: 'm3', text: 'one more' } as any)
+  await $.agent.spawn({ ...spawnOf('SK-JOB alone'), description: 'alone' })
+  expect((await $.agent.report(reportOf('ALONE', 'a6') as any)).text).toBe('ALONE')
+  // nothing held by Fewer (the one before came with no text): the last goes on as it came
+  await $.turn.start({ turnId: 'm4', text: 'two more' } as any)
+  for (const p of ['part six', 'part seven']) await $.agent.spawn({ ...spawnOf('SK-JOB ' + p), description: p })
+  expect((await $.agent.report(noText('a7') as any)).consumed).toBe('held beneath')
+  expect((await $.agent.report(reportOf('SEVEN', 'a8') as any)).text).toBe('SEVEN')
+})
+
 test('read-only helpers: an Explore or Plan helper reads whole files with fewer read; exact lines, pictures and other helpers as before', async ($, on) => {
   mock.clock(on)
   const files: Files = { '/home/u/.fewer': '', '/home/u/.fewer/config': 'savers.on = 2026-12-04\n' }
@@ -1706,6 +1747,9 @@ const SLASH_WORDS: Record<string, string[]> = {
   'fewer-off': ['off'],
   'fewer-on': ['on'],
   'fewer-memory': ['memory', '--total'],
+  'fewer-claude-md': ['claude-md'],
+  'fewer-claude-md-on': ['claude-md', 'on'],
+  'fewer-claude-md-off': ['claude-md', 'off'],
   'fewer-subagents-claude-md': ['subagents', 'claude-md'],
   'fewer-subagents-claude-md-on': ['subagents', 'claude-md', 'on'],
   'fewer-subagents-claude-md-off': ['subagents', 'claude-md', 'off'],
@@ -1726,7 +1770,8 @@ test("Fewer's slash commands are answered by Fewer's program with no model reque
   expect(t.files).toEqual([])
   // another command of the person's is not the plugin's to answer
   expect((await $.command.run({ command: 'fewer-tokens-mine', args: '' })).text).toBe('the file of /fewer-tokens-mine ran')
-  expect(t.ran).toHaveLength(8)
+  expect((await $.command.run({ command: 'fewer-subagents-claude-md-maybe', args: '' })).text).toBe('the file of /fewer-subagents-claude-md-maybe ran')
+  expect(t.ran).toHaveLength(11)
 })
 
 test("Fewer's slash commands go on as their files run them where Fewer's program or its store is not found", async ($, on) => {
@@ -2367,39 +2412,121 @@ test("a request's shape: where it goes, the model, its messages and tools, its h
   expect(requestShape({ url: 'not a url', init: { body: '{' } })).toContain('POST not a url, 1 characters, not JSON, class -, headers: ')
 })
 
-// The start: Claude Code's tool descriptions sent compact (compact_tools = on)
-import { compactDescription, compactToolsSwitchOn, withCompactTools } from '../hooks/fewer.mjs'
+// The start: Claude Code's tool descriptions sent compact (on unless compact_tools = off)
+import { COMPACT_TOOLS_DEFAULT, compactDescription, compactToolsSwitchOn, passCompact, withCompactTools } from '../hooks/fewer.mjs'
 
-// (three of Claude Code 2.1.332's own lines as it sends them, one compact, one of a user's setup)
+// (Claude Code 2.1.332's own Bash and Workflow descriptions as a chat gets them with Opus 5.5:
+// Bash goes whole, its lines on `cd` and on a background command's timeout word for word; two
+// lines of ScheduleWakeup's; one of a user's setup)
 const BASH_CD = "- `cd` carries to the next call only in the main session, if the command succeeds and ends inside the working directories. Outside them the shell returns to the start folder; otherwise it stays where it was. Prefer absolute paths — `cd` in a compound command can trigger a permission prompt. Shell state (env vars, functions) does not persist; the shell is initialized from the user's profile."
-const BASH_CD_COMPACT = '- `cd` carries to the next call only in the main session, if the command succeeds and ends inside the working directories. Prefer absolute paths — `cd` in a compound command can trigger a permission prompt. Shell state (env vars, functions) does not persist.'
+const BASH_AVOID = '- IMPORTANT: Avoid using this tool to run `cat`, `head`, `tail`, `sed`, `awk`, or `echo` commands, unless explicitly instructed or after you have verified that a dedicated tool cannot accomplish your task. Instead, use the appropriate dedicated tool as this will provide a much better experience for the user.'
+const BASH_BG = '- `run_in_background` runs the command detached: it keeps running across turns and re-invokes you when it exits. With it, `timeout` is how long the command may run in the background (default 600000, max 7200000); at that limit it is stopped and you are re-invoked. No `&` needed. Foreground `sleep` is blocked; use Monitor with an until-loop to wait on a condition.'
+const BASH_HEAD = ['Executes a bash command and returns its output.', '', BASH_CD, BASH_AVOID, '- Command output is displayed to you, not reliably to the user.', '- `timeout` is in milliseconds: default 120000, max 600000 for a foreground command.', BASH_BG, '']
+const BASH_GIT = [
+  '# Git',
+  '- Interactive flags (`-i`, e.g. `git rebase -i`, `git add -i`) are not supported in this environment.',
+  '- Use the `gh` CLI for GitHub operations (PRs, issues, API).',
+  '- GitHub notifies the owner of any `@name` written in a PR, issue, or comment. Write a bare `@name` only for a real login you mean to notify. Put roles, placeholders, and code (`@human`, `@reviewer`, `@types/node`) in backticks or drop the `@`, even when copied from project files.',
+  '- Commit or push only when the user asks. If on the default branch, branch first.',
+  '- Do not commit files that likely contain secrets (.env, credentials.json, .claude/settings.local.json, etc). Warn the user if they specifically request to commit those files.',
+  '- End git commit messages with:',
+  'Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>',
+  '- End PR bodies with:',
+  '🤖 Generated with [Claude Code](https://claude.com/claude-code)',
+]
+const BASH_TEXT = [...BASH_HEAD, ...BASH_GIT].join('\n')
+const WORKFLOW = [
+  'Execute a workflow script that orchestrates multiple subagents deterministically. Workflows run in the background — this tool returns immediately with a task ID, and a <task-notification> arrives when the workflow completes. Use /workflows to watch live progress.',
+  '',
+  'ONLY call this tool when the user has explicitly opted into multi-agent orchestration. Workflows can spawn dozens of agents and consume a large amount of tokens; the user must request that scale, not have it inferred. Explicit opt-in means one of:',
+  "- The user included the keyword \"ultracode\" in their prompt (you'll see a message from the system confirming it).",
+  '- Ultracode is on for the session (a message from the system confirms it) — see **Ultracode** in the workflow authoring reference.',
+  "- The user directly asked you to run a workflow or use multi-agent orchestration in their own words (\"use a workflow\", \"run a workflow\", \"fan out agents\", \"orchestrate this with subagents\"). The ask must be in the user's words — a task that would merely benefit from a workflow does not count.",
+  '- The user invoked a skill or slash command whose instructions tell you to call Workflow.',
+  '- The user asked you to run a specific named or saved workflow.',
+  '',
+  'For any other task — even one that would clearly benefit from parallelism — do NOT call this tool. Use the Agent tool (if available) for individual subagents, or briefly describe what a multi-agent workflow could do and how much it would roughly cost, and ask the user whether to run it. Mention they can ask for one with "use a workflow" in a future message to skip the ask.',
+  '',
+  "Every script must begin with `export const meta = {...}`: a PURE LITERAL (no variables, calls or interpolation) giving the workflow's `name`, a one-line `description` (shown in the permission dialog) and optionally `phases` — one `{ title, detail? }` per phase() call, titles matched exactly. Pass the script inline via `script` — do not Write it to a file first, and do not also set the tool's `name` input (that selects a saved workflow); it is plain JavaScript, not TypeScript.",
+  '',
+  'The canonical multi-stage pattern — pipeline by default, each dimension verifies as soon as its review completes:',
+  '  export const meta = {',
+  "    name: 'review-changes',",
+  "    description: 'Review changed files across dimensions, verify each finding',",
+  "    phases: [{ title: 'Review' }, { title: 'Verify' }],",
+  '  }',
+  "  const DIMENSIONS = [{key: 'bugs', prompt: '...'}, {key: 'perf', prompt: '...'}]",
+  '  const results = await pipeline(',
+  '    DIMENSIONS,',
+  "    d => agent(d.prompt, {label: `review:${d.key}`, phase: 'Review', schema: FINDINGS_SCHEMA}),",
+  '    review => parallel(review.findings.map(f => () =>',
+  "      agent(`Adversarially verify: ${f.title}`, {label: `verify:${f.file}`, phase: 'Verify', schema: VERDICT_SCHEMA})",
+  '        .then(v => ({...f, verdict: v}))',
+  '    ))',
+  '  )',
+  '  const confirmed = results.flat().filter(Boolean).filter(f => f.verdict?.isReal)',
+  '  return { confirmed }',
+  "  // Dimension 'bugs' findings verify while dimension 'perf' is still reviewing. No wasted wall-clock.",
+  '',
+  'Before writing a script, load the `workflow-authoring` skill — the workflow authoring reference: script API and gotchas, resume, the **Ultracode** section, quality patterns, worked examples.',
+  '',
+  'This session has the default workflow size guideline: medium — keep workflows under 10 agents. This is a guideline, not a hard limit — follow it unless the user\'s prompt calls for a different scale. The user can raise or remove it with "Dynamic workflow size" in /config.',
+]
+const WORKFLOW_TEXT = WORKFLOW.join('\n')
 const WAKE_CLAMP = "The runtime clamps to [60, 3600], so you don't need to clamp yourself."
 const WAKE_THINK = `Think about what you're actually waiting for, not just "how long should I sleep." If you're polling a CI run that takes ~8 minutes, sleeping 60s burns the cache 8 times before it finishes — sleep ~270s twice instead.`
 const VERIFY_LINE = '- Always run `/verify` right before the `commit` command (never for docs or tests).'
-const BASH_TEXT = ['Executes a bash command and returns its output.', '', BASH_CD, VERIFY_LINE].join('\n')
 
-test('the start: compact_tools = on turns it on; off by default, and never with Fewer off or not set up', async () => {
+test('the start: on with Fewer unless compact_tools = off (COMPACT_TOOLS_DEFAULT), and never with Fewer off or not set up', async () => {
+  expect(COMPACT_TOOLS_DEFAULT).toBe('on')
   expect(compactToolsSwitchOn('savers.on = 2026-11-30T21:00:00\ncompact_tools = on # the start\n')).toBe(true)
-  expect(compactToolsSwitchOn('savers.on = 2026-11-30T21:00:00\n')).toBe(false)
+  // (no word: the default, on since 1.3.0)
+  expect(compactToolsSwitchOn('savers.on = 2026-11-30T21:00:00\n')).toBe(true)
+  expect(compactToolsSwitchOn('savers.on = 2026-11-30T21:00:00\ncompact_tools =  # none\n')).toBe(true)
   expect(compactToolsSwitchOn('savers.on = 2026-11-30T21:00:00\ncompact_tools = off\n')).toBe(false)
+  expect(compactToolsSwitchOn('savers.on = 2026-11-30T21:00:00\ncompact_tools = OFF # mine\n')).toBe(false)
   expect(compactToolsSwitchOn('savers.on = 2026-11-30T21:00:00\nsavers.off = 2026-12-01\ncompact_tools = on\n')).toBe(false)
+  expect(compactToolsSwitchOn('savers.on = 2026-11-30T21:00:00\nsavers.off = 2026-12-01\n')).toBe(false)
   expect(compactToolsSwitchOn('compact_tools = on\n')).toBe(false)
+  expect(compactToolsSwitchOn('')).toBe(false)
   expect(compactToolsSwitchOn(undefined)).toBe(false)
 })
 
-test("the start: a description's known lines go compact or go, every other line stays, and a tool the table does not know is untouched", async () => {
-  expect([BASH_CD.length, WAKE_CLAMP.length, WAKE_THINK.length]).toEqual([393, 70, 216])
-  const compact = compactDescription('Bash', BASH_TEXT)
-  expect(compact).toBe(['Executes a bash command and returns its output.', '', BASH_CD_COMPACT, VERIFY_LINE].join('\n'))
-  expect(compact).toContain('`cd` in a compound command can trigger a permission prompt')
-  // (the same each time; and what is compact already has nothing left to change)
-  expect(compactDescription('Bash', BASH_TEXT)).toBe(compact)
-  expect(compactDescription('Bash', compact)).toBe(compact)
-  // (a line that goes takes its empty line with it, and none is left at the ends)
+test("the start: a description Fewer knows whole goes compact, what asks for the yes, guards, limits and returns word for word; any other, whole; a tool the table does not know is untouched", async () => {
+  expect([BASH_CD.length, BASH_TEXT.length, WORKFLOW_TEXT.length, WAKE_CLAMP.length, WAKE_THINK.length]).toEqual([393, 2151, 3496, 70, 216])
+  // (Bash as Claude Code wrote it, whatever the model and the attribution after "# Git": where the
+  // shell runs after a `cd` that does not carry over, and that a background command is stopped at
+  // its timeout, word for word)
+  const fable = BASH_TEXT.replace('Claude Opus 5.5', 'Claude Fable 5.2')
+  const attributed = [...BASH_HEAD, '# Git', '- End git commit messages and PR bodies with the attribution lines given in the conversation\'s system-reminder, when one is present.'].join('\n')
+  for (const bash of [BASH_TEXT, fable, attributed]) expect(compactDescription('Bash', bash)).toBe(bash)
+  for (const kept of ['Outside them the shell returns to the start folder; otherwise it stays where it was.', "the shell is initialized from the user's profile", 'it keeps running across turns', 'at that limit it is stopped and you are re-invoked']) expect(compactDescription('Bash', BASH_TEXT)).toContain(kept)
+  // (Workflow: the example script and the line before it go, and the hint at /workflows; the
+  // opt-in, the permission dialog, the skill to load and the size guideline word for word)
+  const flow = compactDescription('Workflow', WORKFLOW_TEXT)
+  expect(flow).toBe([WORKFLOW[0].replace(' Use /workflows to watch live progress.', ''), ...WORKFLOW.slice(1, 13), ...WORKFLOW.slice(32)].join('\n'))
+  expect(WORKFLOW_TEXT.length - flow.length).toBe(1006)
+  for (const kept of WORKFLOW.slice(2, 13).concat(WORKFLOW.slice(32))) expect(flow).toContain(kept)
+  expect(compactDescription('Workflow', flow)).toBe(flow)
+  // (another Claude Code, or a user's own setup: a line worded anew, one more line, one line
+  // less, another size guideline: the description whole, never half cut)
+  for (const [name, other] of [
+    ['Bash', BASH_TEXT.replace('not reliably to the user', 'not always to the user')],
+    ['Bash', BASH_TEXT.replace(BASH_CD, `${BASH_CD}\n${VERIFY_LINE}`)],
+    ['Bash', BASH_TEXT.replace(`${BASH_BG}\n`, '')],
+    ['Bash', BASH_HEAD.join('\n')],
+    ['Bash', BASH_TEXT.replace('# Git', '## Git')],
+    ['Workflow', WORKFLOW_TEXT.replace('medium — keep workflows under 10 agents', 'large — keep workflows under 25 agents')],
+    ['Workflow', WORKFLOW_TEXT.replace('  return { confirmed }\n', '')],
+  ]) expect(compactDescription(name, other)).toBe(other)
+  // (a known line in a description Fewer does not know whole: no line of it changes)
   const wake = ["A line of the user's own.", '', WAKE_CLAMP, '', WAKE_THINK, '', '## The reason field', ''].join('\n')
-  expect(compactDescription('ScheduleWakeup', wake)).toBe("A line of the user's own.\n\nThe runtime clamps to [60, 3600].\n\n## The reason field")
+  expect(compactDescription('ScheduleWakeup', wake)).toBe(wake)
   // (another tool's lines, an MCP server's tool, a tool or a line no table knows: as they came)
   expect(compactDescription('Bash', wake)).toBe(wake)
+  expect(compactDescription('Bash', WORKFLOW_TEXT)).toBe(WORKFLOW_TEXT)
+  expect(compactDescription('Workflow', BASH_TEXT)).toBe(BASH_TEXT)
+  expect(compactDescription('mcp__plugin_files_files__Workflow', WORKFLOW_TEXT)).toBe(WORKFLOW_TEXT)
   expect(compactDescription('mcp__files__Bash', BASH_TEXT)).toBe(BASH_TEXT)
   expect(compactDescription('Read', BASH_TEXT)).toBe(BASH_TEXT)
   expect(compactDescription('constructor', BASH_TEXT)).toBe(BASH_TEXT)
@@ -2413,7 +2540,9 @@ test("the start: a request's tools keep their names, schemas and order, the same
   const tools = [
     { name: 'Bash', description: BASH_TEXT, input_schema: schema },
     { name: 'mcp__files__Bash', description: BASH_TEXT, input_schema: schema },
+    { name: 'mcp__plugin_files_files__Bash', description: BASH_TEXT, input_schema: schema },
     { name: 'DeferredToolPlaceholder', description: 'Reserved placeholder that keeps deferred tool loading active; never call this tool.', input_schema: { type: 'object' }, defer_loading: true },
+    { name: 'Workflow', description: WORKFLOW_TEXT, input_schema: { type: 'object', properties: { script: { type: 'string', description: WORKFLOW[11] }, timeout: { type: 'number', maximum: 2.5e-7 } } } },
   ]
   const request = (body: unknown, more = {}) => ({
     url: 'https://api.anthropic.com/v1/messages?beta=true',
@@ -2423,10 +2552,16 @@ test("the start: a request's tools keep their names, schemas and order, the same
   const e = request(first)
   const sent = withCompactTools(e)
   const got = JSON.parse(sent.init.body)
-  expect(got.tools[0]).toEqual({ name: 'Bash', description: compactDescription('Bash', BASH_TEXT), input_schema: schema })
-  expect(got.tools[0].description.length < BASH_TEXT.length).toBe(true)
+  // (Bash whole, as an MCP server's and a plugin's tools of its name are)
+  expect(got.tools[0]).toEqual({ name: 'Bash', description: BASH_TEXT, input_schema: schema })
   expect(Object.keys(got.tools[0])).toEqual(['name', 'description', 'input_schema'])
-  expect(got.tools.slice(1)).toEqual(tools.slice(1))
+  expect(got.tools.slice(1, 4)).toEqual(tools.slice(1, 4))
+  expect(got.tools[4]).toEqual({ ...tools[4], description: compactDescription('Workflow', WORKFLOW_TEXT) })
+  expect(got.tools[4].description.length < WORKFLOW_TEXT.length).toBe(true)
+  // (each tool's name and input schema in the body as Claude Code wrote them, byte for byte)
+  expect(got.tools.map((t: any) => t.name)).toEqual(tools.map((t) => t.name))
+  for (const t of tools) expect(sent.init.body).toContain(`"name":${JSON.stringify(t.name)},`)
+  for (const t of tools) expect(sent.init.body).toContain(`"input_schema":${JSON.stringify(t.input_schema)}`)
   expect({ ...got, tools: 0 }).toEqual({ ...first, tools: 0 })
   expect(Object.keys(got)).toEqual(Object.keys(first))
   expect({ url: sent.url, ...sent.init, body: 0 }).toEqual({ url: e.url, ...e.init, body: 0 })
@@ -2440,7 +2575,7 @@ test("the start: a request's tools keep their names, schemas and order, the same
   // (as it came, the very object: no line the table knows, no tool list, not JSON, a list, more
   // after the object's end, a GET, another address, a body of bytes, no body)
   for (const same of [
-    request({ ...first, tools: tools.slice(1) }),
+    request({ ...first, tools: tools.slice(1, 4) }),
     request({ ...first, tools: undefined }),
     request({ ...first, tools: 'Bash' }),
     request('{"tools": ['),
@@ -2453,11 +2588,35 @@ test("the start: a request's tools keep their names, schemas and order, the same
   ]) expect(withCompactTools(same as any)).toBe(same)
 })
 
+test('the start: refused (400) with its start compact, the request as Claude Code made it once more; when that one goes through, none is sent compact again this session', async () => {
+  const e = { url: 'https://api.anthropic.com/v1/messages', init: { method: 'POST', body: 'own' } }
+  const compact = { ...e, init: { ...e.init, body: 'compact' } }
+  const run = async (status: (body: string) => number, sent: any = compact) => {
+    const bodies: string[] = []
+    const notes: string[] = []
+    let refused = 0
+    const r = await passCompact(e, sent, async (x: any) => {
+      bodies.push(x.init.body)
+      return { value: { status: status(x.init.body), text: 'tools: not allowed' } }
+    }, { refuse: () => refused++, notes })
+    return { status: r.value.status, bodies, refused, notes: notes.length, said: notes.join('') }
+  }
+  expect(await run(() => 200)).toEqual({ status: 200, bodies: ['compact'], refused: 0, notes: 0, said: '' })
+  expect(await run(() => 500)).toEqual({ status: 500, bodies: ['compact'], refused: 0, notes: 0, said: '' })
+  const refusal = await run((body) => (body === 'compact' ? 400 : 200))
+  expect({ ...refusal, said: '' }).toEqual({ status: 200, bodies: ['compact', 'own'], refused: 1, notes: 1, said: '' })
+  expect(refusal.said).toContain('the API refused the compact tool descriptions (400), none sent compact again this session: tools: not allowed')
+  // (refused as Claude Code made it too: not the compact start's doing, which stays on)
+  expect(await run(() => 400)).toEqual({ status: 400, bodies: ['compact', 'own'], refused: 0, notes: 0, said: '' })
+  // (a request not sent compact: once, as it came)
+  expect(await run(() => 400, e)).toEqual({ status: 400, bodies: ['own'], refused: 0, notes: 0, said: '' })
+})
+
 test("the start: only a description's own text is written anew, so nothing a chat holds decides how its tools are sent: a long fraction, a number JavaScript cannot hold, the body's own spacing and escapes", async () => {
-  const tools = [{ name: 'Bash', description: BASH_TEXT, input_schema: { type: 'object', properties: { timeout: { type: 'number', maximum: 9007199254740991 } } } }]
+  const tools = [{ name: 'Workflow', description: WORKFLOW_TEXT, input_schema: { type: 'object', properties: { timeout: { type: 'number', maximum: 9007199254740991 } } } }]
   const sent = (body: string) => withCompactTools({ url: 'https://api.anthropic.com/v1/messages', init: { method: 'POST', body } } as any).init.body as string
-  const was = JSON.stringify(BASH_TEXT)
-  const now = JSON.stringify(compactDescription('Bash', BASH_TEXT))
+  const was = JSON.stringify(WORKFLOW_TEXT)
+  const now = JSON.stringify(compactDescription('Workflow', WORKFLOW_TEXT))
   expect(now.length < was.length).toBe(true)
   const first = JSON.stringify({ model: 'claude-opus-5-5', messages: [{ role: 'user', content: 'go' }], tools })
   expect(sent(first)).toBe(first.replace(was, now))
@@ -2476,9 +2635,9 @@ test("the start: only a description's own text is written anew, so nothing a cha
   // the last; a description inside the schema; a quote, a backslash before a closing quote and
   // brackets inside a text)
   const escaped = was.replace('—', '\\u2014')
-  const own = `{ "messages" : [ { "role" : "user", "content" : "a \\"tools\\": [ } text \\\\" } ] ,\n "tools" : [ ],\n "tools" : [ { "name" : "Bash" , "input_schema" : { "description" : ${was} } , "description" : "old", "description" : ${escaped} } ] }`
+  const own = `{ "messages" : [ { "role" : "user", "content" : "a \\"tools\\": [ } text \\\\" } ] ,\n "tools" : [ ],\n "tools" : [ { "name" : "Workflow" , "input_schema" : { "description" : ${was} } , "description" : "old", "description" : ${escaped} } ] }`
   expect(escaped).not.toBe(was)
-  expect(JSON.parse(own).tools[0].description).toBe(BASH_TEXT)
+  expect(JSON.parse(own).tools[0].description).toBe(WORKFLOW_TEXT)
   expect(JSON.parse(own).messages[0].content).toBe('a "tools": [ } text \\')
   expect(sent(own)).toBe(own.replace(`"description" : ${escaped}`, `"description" : ${now}`))
 })

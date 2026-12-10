@@ -168,13 +168,13 @@ To show your own number: `fewer badge` makes a badge for your README from your o
 |---|---|
 | `fewer memory` | What Fewer saved, its size, and delete what you want |
 | `fewer update` | Get the new version, and update Fewer's plugin in Claude Code if you have it (`--no-plugin` leaves it) |
-| `fewer subagents claude-md on` / `off` | Subagents, workflows and helpers start with your CLAUDE.md files, or not (the default) |
+| `fewer claude-md on` / `off` | Helpers and workflow agents read your CLAUDE.md files (the default), or start without them |
 | `fewer tools` / `fewer tools all` | Which Claude Code tools Fewer leaves out of a chat's start, or every tool back |
 | `fewer autoclear off` / `on` | Long chats: your next message goes to a fresh chat by itself, where you were carried over; long helpers and workflow agents forget their old outputs, elephant memory (Fewer's plugin; on by default) |
 | `fewer threads off` / `on` | New in 1.3. Turn Claude Code's message threads off, or back on, so elephant memory can work on long helpers. Opt-in: Fewer never sets it by itself |
 | `fewer notes KEY` | New in 1.3. The notes a helper wrote on its job's files, where `short_report = on` kept them out of the main chat. KEY: as the helper's report says |
 
-In a Claude Code chat: `/fewer-tokens`, `/fewer-analyze`, `/fewer-memory`, `/fewer-off`, `/fewer-on`, `/fewer-subagents-claude-md` (and its `-on`, `-off`). With Fewer's plugin they cost no reply of Claude's.
+In a Claude Code chat: `/fewer-tokens`, `/fewer-analyze`, `/fewer-memory`, `/fewer-off`, `/fewer-on`, `/fewer-claude-md` (and its `-on`, `-off`; the old names `fewer subagents claude-md` and `/fewer-subagents-claude-md` still work). With Fewer's plugin they cost no reply of Claude's.
 
 </details>
 
@@ -195,7 +195,7 @@ Each one is a line you add to Fewer's config, `~/.fewer/config`.
 | `workflow_card = off` | A message that asks for a workflow ("run one workflow", "with the Workflow tool"; not GitHub's or another tool's, as Temporal's or Airflow's) no longer gets a short card of a Workflow script's shape. Without the line Claude gets it with the message, so it writes the script in its first reply without loading the workflow-authoring guide | On |
 | `ahead = off` | Nothing is read ahead, for your messages or your helpers: no `fewer read` commands and no workflow card either | On |
 | `web_note = off` | A message that asks the web, in a session where no rule lets Claude Code's WebFetch read that site (or WebSearch search) without asking, no longer gets the line that says `fewer web` cannot read it there. Claude may then try `fewer web` first, which is refused after Claude Code asks you about the command, and WebFetch asks again | On |
-| `compact_tools = on` | Claude Code's own tool descriptions go in shorter at a chat's start: the same tools (Fewer's plugin) | Off |
+| `compact_tools = off` | Claude Code's own tool descriptions go in shorter at every chat's start, a helper's and a workflow agent's too: the same tools, each with its name and inputs as Claude Code wrote them. What asks for your yes, guards your files, account and secrets, destructive commands, git, limits and what a tool returns stay word for word; MCP and plugin tools, and any description Fewer does not know exactly, go as they came. `off` sends them all as Claude Code wrote them from the next request; `on` again starts with the next session (Fewer's plugin) | On |
 | `helper_model = haiku` | Fewer's helpers and workflow agents run on the model you name (an alias, or a model's id), from your next `fewer on` | Off |
 | `handoff_at = off` | A long helper hands its job to a fresh one at 60K tokens, or 40K past its own start where that is more. `off` stops that; a number (30000 or more) sets the point for every helper | On, at that point |
 
