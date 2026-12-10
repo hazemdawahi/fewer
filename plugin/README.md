@@ -168,6 +168,13 @@ workflow agent's chat is summarized (near 167,000 at 200000) instead of growing 
 makes them small first. It is not yet measured with a real model; take the line out (then
 `fewer on`) to go back.
 
+Three more lines, each off unless set and being measured, add one sentence to the main chat's
+rules (a helper's and a workflow agent's never change), from your next `fewer on`:
+`least_code = on` asks for the least code that does the whole job, `work_in_programs = on` asks
+that what a program can work out is worked out by a small program Claude runs, and `one_copy = on`
+asks that a second version of a program be an Edit of the first and Edits to several files go in
+one message. Take a line out (then `fewer on`) to go back.
+
 Explore and Plan helpers, which never edit, read files with `fewer read` (one call for every
 file, nothing lost) instead of reading them whole with Read, and a helper whose job names files
 gets the parts of them its job asks about first.

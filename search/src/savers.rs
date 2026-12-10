@@ -938,6 +938,69 @@ mod tests {
     }
 
     #[test]
+    fn the_output_switches_add_their_sentence_to_the_main_chats_rules_alone() {
+        // least_code, work_in_programs and one_copy: off unless set. No line, `off` or any other
+        // word after `=`: the rules and every file the install writes byte for byte as before
+        let none = Asks::default();
+        for config in ["", "least_code = off\nwork_in_programs = off\none_copy = off\n", "least_code = yes\nwork_in_programs = 1\none_copy = onn\n", "least_code =\none_copy = true\nwork_in_programs = enabled # on\nleast_code_x = on\n"] {
+            assert_eq!(Asks::of(config), none, "{config}");
+        }
+        let left = vec!["NotebookEdit".to_string()];
+        let plain = lean_agent_text("fewer", &left, Window::Default);
+        assert_eq!(main_agent_text("fewer", &left, Window::Default, none), plain);
+        assert_eq!(rules_asking("fewer", MAIN_WHO, none), core_rules("fewer", MAIN_WHO));
+        assert_eq!(rules_asking("fewer", WORKER_WHO, none), core_rules("fewer", WORKER_WHO));
+        // each alone: its one sentence, once, right after the rule it belongs to; nothing else
+        let each = [
+            (LEAST_CODE_SWITCH, Asks { least_code: true, ..none }, LEAST_CODE, "no rewriting what works."),
+            (WORK_IN_PROGRAMS_SWITCH, Asks { work_in_programs: true, ..none }, WORK_IN_PROGRAMS, "printing only the facts), then answer."),
+            (ONE_COPY_SWITCH, Asks { one_copy: true, ..none }, ONE_COPY, "the command that tests it in the same message."),
+        ];
+        for (name, asks, sentence, after) in each {
+            assert_eq!(Asks::of(&format!("{name} = on\n")), asks, "{name}");
+            assert_eq!(Asks::of(&format!("{name} = ON   # being measured\n")), asks, "{name}");
+            assert!(sentence.starts_with(' ') && sentence.ends_with('.') && !core_rules("fewer", MAIN_WHO).contains(sentence.trim()), "{name}");
+            for (c, window) in [("fewer", Window::Default), ("'/opt/my tools/fewer'", Window::Own(FLOW_WINDOW))] {
+                let text = main_agent_text(c, &left, window, asks);
+                assert_eq!(text.matches(sentence).count(), 1, "{name}");
+                assert!(text.contains(&format!("{after}{sentence} ")), "{name}: {text}");
+                assert_eq!(text.replacen(sentence, "", 1), lean_agent_text(c, &left, window), "{name}");
+            }
+        }
+        // all three: the three sentences, nothing else
+        let all = Asks { least_code: true, work_in_programs: true, one_copy: true };
+        assert_eq!(Asks::of("least_code = on\nwork_in_programs = on\none_copy = on\n"), all);
+        let text = main_agent_text("fewer", &left, Window::Default, all);
+        assert_eq!([LEAST_CODE, WORK_IN_PROGRAMS, ONE_COPY].iter().fold(text.clone(), |t, s| t.replacen(s, "", 1)), plain);
+        // the files: off, as before; on, the main chat's file alone changes, and a helper's, a
+        // Workflow script's agent's and a workflow session's are as without the switches
+        let d = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target").join("test-tmp").join(format!("{}-output-switches", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        let files = || [lean_agent_file(&d), workflow_agent_file(&d), worker_agent_file(&d), flow_agent_file(&d)].map(|p| fs::read_to_string(p).unwrap());
+        for md in [false, true] {
+            write_lean_agent(&d, "fewer", md, Some("haiku"), Some(FLOW_WINDOW), &left).unwrap();
+            let before = files();
+            for asks in [none, Asks::of("least_code = off\none_copy = maybe\n")] {
+                assert!(agents_there_asking(&d, "fewer", md, Some("haiku"), Some(FLOW_WINDOW), &left, asks));
+                write_lean_agent_asking(&d, "fewer", md, Some("haiku"), Some(FLOW_WINDOW), &left, asks).unwrap();
+                assert_eq!(files(), before);
+            }
+            for asks in [Asks { least_code: true, ..none }, Asks { work_in_programs: true, ..none }, Asks { one_copy: true, ..none }, all] {
+                assert!(!agents_there_asking(&d, "fewer", md, Some("haiku"), Some(FLOW_WINDOW), &left, asks));
+                write_lean_agent_asking(&d, "fewer", md, Some("haiku"), Some(FLOW_WINDOW), &left, asks).unwrap();
+                let after = files();
+                assert_eq!(after[0], main_agent_text("fewer", &left, Window::Own(FLOW_WINDOW), asks));
+                assert_ne!(after[0], before[0]);
+                assert_eq!(after[1..], before[1..]);
+                assert!(agents_there_asking(&d, "fewer", md, Some("haiku"), Some(FLOW_WINDOW), &left, asks) && !agents_there(&d, "fewer", md, Some("haiku"), Some(FLOW_WINDOW), &left));
+            }
+            write_lean_agent(&d, "fewer", md, Some("haiku"), Some(FLOW_WINDOW), &left).unwrap();
+            assert_eq!(files(), before);
+        }
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
     fn an_update_takes_back_what_1_0_0_turned_off() {
         // an early version's record and settings: the add-ons off in four ways
         let v1 = "lean:agent,lean:env:ENABLE_CLAUDEAI_MCP_SERVERS,lean:env:CLAUDE_CODE_SKIP_PLUGIN_MCP_SERVERS,lean:env:CLAUDE_CODE_MAX_MCP_DESCRIPTION_LENGTH,lean:env:CLAUDE_CODE_ATTRIBUTION_ANNOUNCEMENT,lean:env:CLAUDE_CODE_DISABLE_TERMINAL_TITLE,lean:env:CLAUDE_CODE_TOTAL_TOKENS_REMINDER,lean:env:FEWER_HOME,lean:connectors,lean:deny-web,lean:allow-none,lean:window";
@@ -2133,13 +2196,23 @@ const LEAN_MARK: &str = "<!-- fewer's lean mode: written by fewer install; unins
 /// when the one on PATH is this one, else its whole path: Claude Code's permission rules match
 /// a command as it is written, so a plain name can be allowed once).
 pub fn core_rules(c: &str, who: &str) -> String {
+    rules_asking(c, who, Asks::default())
+}
+
+/// core_rules with the sentences the output switches ask for (`asks`), each after the rule it
+/// belongs to: least_code's after the shortest path's, work_in_programs' after the one Bash call's,
+/// one_copy's after New code's. With none on, core_rules' bytes (each placeholder is "").
+fn rules_asking(c: &str, who: &str, asks: Asks) -> String {
+    let least = if asks.least_code { LEAST_CODE } else { "" };
+    let programs = if asks.work_in_programs { WORK_IN_PROGRAMS } else { "" };
+    let copy = if asks.one_copy { ONE_COPY } else { "" };
     format!(
         "{who} Check facts with commands; never guess. \
 Change only what was asked (fix code, not tests); look before you change; never delete data, force-push or reset unless asked; \
 never print secrets. Take the shortest path to a working result: the smallest complete change that does what was asked, \
-reusing what is there; no extras nobody asked for, no rewriting what works. Before you finish, make sure it works (run the tests \
+reusing what is there; no extras nobody asked for, no rewriting what works.{least} Before you finish, make sure it works (run the tests \
 or try the examples given) and fix what fails. Every step re-reads everything, so: for a question, one Bash call that gets every fact at once (a command, \
-or a small python3 program printing only the facts), then answer. Read only the files a job needs, whole: `{c} read FILE...` (nothing \
+or a small python3 program printing only the facts), then answer.{programs} Read only the files a job needs, whole: `{c} read FILE...` (nothing \
 lost, a repeated block once; one file shows a folder's style), several in one call, also to go through them one at a time (read them \
 together, then answer about each); never cut its output with head or tail;{READ_ONE} never print long files; list a project's files with git \
 ls-files, a folder's with ls (not ls -l, find or ls -R: they list ignored caches too). A CSV, TSV or log question: `{c} table FILE` \
@@ -2152,7 +2225,7 @@ each failure with the code it points at; Bash and PowerShell alike). Builds and 
 in Bash (a long output comes back short, all of it saved; PowerShell: the command alone); a commit's changes: `{c} changes [REV]`. \
 Change files only with Edit and Write, never with python3 or the shell, so the user's rewind and permission rules cover every change; \
 many changes to one file: all its Edits in one message, or one Write of the whole file when most of it changes, and the command that \
-checks them last in that same message. New code: Write each file once, the command that tests it in the same message. A change: Edit with an exact piece of text you have seen, never a \
+checks them last in that same message. New code: Write each file once, the command that tests it in the same message.{copy} A change: Edit with an exact piece of text you have seen, never a \
 whole file again, no Read first (only if Edit says to, Read just the lines you change, with offset and limit). A fix: the failing \
 test and the code it uses in one step, the Edit and `{c} test` again in one step, then answer. Answer briefly: exact names, \
 numbers, paths, errors."
@@ -2183,6 +2256,54 @@ const READ_ONE: &str = " where the user asks for the Read tool instead, every Re
 /// same review, "Use helpers", no number) against its setup fewer-nosplit, which takes this
 /// sentence out of the installed file: bench.py's SPLIT_RULE is these bytes (the test reads it).
 const SPLIT_RULE: &str = " When helpers do a job: one helper unless the user says how many or its files do not fit in one (each costs a start and a report).";
+
+/// The output switches (1.3, being measured): three lines of the store's config, written by hand,
+/// each off unless set (`least_code = on`). Each adds one sentence to the main chat's rules (the
+/// lean agent's file, rules_asking) and nothing else; a helper's, a Workflow script's agent's and
+/// a workflow session's rules stay as they are. Fewer has cut what Claude reads; these ask Claude
+/// to write less, where a token costs most (on the JetBrains-style test, SkillsBench, output was
+/// 49% of Fewer's side's bill, and the one tool shown cheaper there made Claude write less code).
+/// Read where Fewer writes its agents' files (install, update, `fewer on`, `fewer claude-md`,
+/// `fewer tools`), as HELPER_MODEL_SWITCH is: a changed line counts from the first chat after the
+/// next `fewer on`. Not at a chat's start: Claude Code (2.1.332, made-up API) reads the main
+/// agent's file before its SessionStart hook runs, so a file written there reaches only the chat
+/// after, and the start (tools and system, the same bytes in every chat) is never written by a
+/// chat. Each sentence leaves the rules around it standing: what the job asks for is written, the
+/// checks before finishing stay, files change only with Edit and Write.
+pub const LEAST_CODE_SWITCH: &str = "least_code";
+/// See LEAST_CODE_SWITCH.
+pub const WORK_IN_PROGRAMS_SWITCH: &str = "work_in_programs";
+/// See LEAST_CODE_SWITCH.
+pub const ONE_COPY_SWITCH: &str = "one_copy";
+/// least_code's sentence: the least code that does the whole job. 153 characters, ~42 tokens a
+/// request (characters / 3.6).
+const LEAST_CODE: &str = " Write the least code that does the whole job: no options, classes, comments, logging, error handling or files the job did not ask for; one way, not two.";
+/// work_in_programs' sentence: what a program can work out is worked out by one that is run (on
+/// SkillsBench one task's 36,545-token think did what the plain side's solver program did). 163
+/// characters, ~45 tokens a request.
+const WORK_IN_PROGRAMS: &str = " What a program can work out (counting, sorting, searching, sums, schedules over more than a few items), work out with a small program you run, never in your head.";
+/// one_copy's sentence: a second version is an Edit of the first (SkillsBench: `calib2.py`, 98%
+/// the same as `calib.py`), and several files' Edits in one message (pptx: five Edits, one a
+/// request). 128 characters, ~36 tokens a request.
+const ONE_COPY: &str = " A second version of a program is an Edit of the first, never a copy under a new name; Edits to several files go in one message.";
+
+/// What the output switches say (LEAST_CODE_SWITCH and its two neighbours): each on only with
+/// `on` (any case, a `# note` after it allowed); no line, `off` or any other word: off.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Asks {
+    pub least_code: bool,
+    pub work_in_programs: bool,
+    pub one_copy: bool,
+}
+
+impl Asks {
+    /// The switches as the store's config (its text, `config`) sets them.
+    pub fn of(config: &str) -> Asks {
+        let settings = crate::store::read_settings(config);
+        let on = |k: &str| crate::config::get(&settings, k).is_some_and(|v| v.split('#').next().unwrap_or_default().trim().eq_ignore_ascii_case("on"));
+        Asks { least_code: on(LEAST_CODE_SWITCH), work_in_programs: on(WORK_IN_PROGRAMS_SWITCH), one_copy: on(ONE_COPY_SWITCH) }
+    }
+}
 
 /// Every feature as the developer has it, fewer's cheaper way first where there is one (the main
 /// session's agent). Each agent's job carries the CLAUDE.md rules it must keep, said of every
@@ -2248,8 +2369,13 @@ fn agent_text(name: &str, description: &str, tools: &str, more: &str, rules: &st
 /// and the smaller start's: `left`), so the developer's add-ons come as they do without fewer;
 /// `window`: HELPER_WINDOW_SWITCH's, for the type its rules name for a Workflow script's agents.
 pub fn lean_agent_text(c: &str, left: &[String], window: Window) -> String {
+    main_agent_text(c, left, window, Asks::default())
+}
+
+/// lean_agent_text with the sentences the output switches ask for (`asks`) in its rules.
+pub fn main_agent_text(c: &str, left: &[String], window: Window, asks: Asks) -> String {
     let out: Vec<&str> = std::iter::once(LEAN_LEAVES_OUT).chain(left.iter().map(String::as_str)).collect();
-    agent_text(LEAN_AGENT, "fewer", &format!("disallowedTools: {}\n", out.join(", ")), "", &format!("{}{}{}", core_rules(c, MAIN_WHO), feature_rules(c, window.flow_type()), tools_rule(c, left)))
+    agent_text(LEAN_AGENT, "fewer", &format!("disallowedTools: {}\n", out.join(", ")), "", &format!("{}{}{}", rules_asking(c, MAIN_WHO, asks), feature_rules(c, window.flow_type()), tools_rule(c, left)))
 }
 
 /// The workflow agent's file (`window`: as lean_agent_text's).
@@ -2331,10 +2457,10 @@ pub fn worker_without_claude_md(claude_dir: &Path) -> bool {
 /// Each agent's file and its text as this version writes it (`claude_md`: CLAUDE_MD_SWITCH on,
 /// `model`: the model HELPER_MODEL_SWITCH names, which the worker's and fewer-flow's files follow,
 /// and `window`: what HELPER_WINDOW_SWITCH says, Window; `left`: the tools the lean agent leaves
-/// out, RARE_TOOLS). fewer-flow's file last, and only with a number (Window::flow); the worker's
-/// never with a compaction point.
-fn agent_files(claude_dir: &Path, c: &str, claude_md: bool, model: Option<&str>, window: Window, left: &[String]) -> Vec<(PathBuf, String)> {
-    let mut files = vec![(lean_agent_file(claude_dir), lean_agent_text(c, left, window)), (workflow_agent_file(claude_dir), workflow_agent_text(c, window)), (worker_agent_file(claude_dir), worker_agent_text(c, claude_md, model, None))];
+/// out, RARE_TOOLS; `asks`: the output switches, the main chat's file alone). fewer-flow's file
+/// last, and only with a number (Window::flow); the worker's never with a compaction point.
+fn agent_files(claude_dir: &Path, c: &str, claude_md: bool, model: Option<&str>, window: Window, left: &[String], asks: Asks) -> Vec<(PathBuf, String)> {
+    let mut files = vec![(lean_agent_file(claude_dir), main_agent_text(c, left, window, asks)), (workflow_agent_file(claude_dir), workflow_agent_text(c, window)), (worker_agent_file(claude_dir), worker_agent_text(c, claude_md, model, None))];
     files.extend(window.flow().map(|n| (flow_agent_file(claude_dir), flow_agent_text(c, claude_md, model, n))));
     files
 }
@@ -2349,15 +2475,25 @@ fn flow_file_ours(claude_dir: &Path) -> bool {
 /// `window` says (HELPER_WINDOW_SWITCH: Window, or the person's own number as an Option) and `left`
 /// the tools left out; without a number (Window::flow), and fewer's fewer-flow file gone.
 pub fn agents_there(claude_dir: &Path, c: &str, claude_md: bool, model: Option<&str>, window: impl Into<Window>, left: &[String]) -> bool {
+    agents_there_asking(claude_dir, c, claude_md, model, window, left, Asks::default())
+}
+
+/// agents_there, the main chat's file with the sentences the output switches ask for (`asks`).
+pub fn agents_there_asking(claude_dir: &Path, c: &str, claude_md: bool, model: Option<&str>, window: impl Into<Window>, left: &[String], asks: Asks) -> bool {
     let window = window.into();
-    agent_files(claude_dir, c, claude_md, model, window, left).iter().all(|(p, t)| fs::read_to_string(p).is_ok_and(|a| a == *t)) && (window.flow().is_some() || !flow_file_ours(claude_dir))
+    agent_files(claude_dir, c, claude_md, model, window, left, asks).iter().all(|(p, t)| fs::read_to_string(p).is_ok_and(|a| a == *t)) && (window.flow().is_some() || !flow_file_ours(claude_dir))
 }
 
 /// Write the agents' files (a file there that is not fewer's is left alone: an error, and
 /// nothing is written); without a number (Window::flow), fewer's fewer-flow file taken out.
 pub fn write_lean_agent(claude_dir: &Path, c: &str, claude_md: bool, model: Option<&str>, window: impl Into<Window>, left: &[String]) -> Result<(), String> {
+    write_lean_agent_asking(claude_dir, c, claude_md, model, window, left, Asks::default())
+}
+
+/// write_lean_agent, the main chat's file with the sentences the output switches ask for (`asks`).
+pub fn write_lean_agent_asking(claude_dir: &Path, c: &str, claude_md: bool, model: Option<&str>, window: impl Into<Window>, left: &[String], asks: Asks) -> Result<(), String> {
     let window = window.into();
-    let files = agent_files(claude_dir, c, claude_md, model, window, left);
+    let files = agent_files(claude_dir, c, claude_md, model, window, left, asks);
     for (p, _) in &files {
         if let Ok(old) = fs::read_to_string(p)
             && !old.contains(LEAN_MARK)
