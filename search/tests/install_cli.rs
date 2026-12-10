@@ -539,41 +539,64 @@ fn homebrews_formula_names_its_version_only_where_its_links_do_not() {
 
 #[test]
 fn the_claude_md_switch_by_its_command() {
-    // `fewer subagents claude-md [on|off]` from the command line (GitHub issue #1): the line set in
-    // the store's config, every other line kept; with Fewer on (install, Claude Code's folder
-    // given), the agents' files at once; its slash commands written by install and taken out by
-    // uninstall; the word in any case; a wrong word: the usage, exit 2; listed in fewer --help
+    // `fewer claude-md [on|off]` from the command line (GitHub issue #1; 1.3: its new name, on by
+    // default), and its old form `fewer subagents claude-md [on|off]`, which does the same: the
+    // new line set in the store's config and the old one taken out, every other line kept; with
+    // Fewer on (install, Claude Code's folder given), the agents' files at once; its slash
+    // commands, both names, written by install and taken out by uninstall; the word in any case; a
+    // wrong word: the usage, exit 2; listed in fewer --help, with a note on the old form
     let c = Case::new("claude-md");
     let claude = c.base.join("claude");
     let cmd = |args: &[&str]| c.cmd(args).env("FEWER_CLAUDE_DIR", &claude).output().unwrap();
+    let config = || fs::read_to_string(c.home.join("config")).unwrap();
     // (the lines as the screen wraps them, joined)
     let flat = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ");
+    let fewer_off = |other: &str| format!("Fewer is off: fewer helper and fewer workflow follow it now, a chat's subagents and workflows once Fewer is turned on (fewer on). To turn it {other}: fewer claude-md {other} (in a chat: /fewer-claude-md-{other})");
     fs::create_dir_all(&c.home).unwrap();
     fs::write(c.home.join("config"), "# mine\r\ndna = off\n").unwrap();
-    let out = ok(&cmd(&["subagents", "claude-md"]));
-    assert!(out.starts_with("subagents_claude_md is off (the default): ") && flat(&out).ends_with("Fewer is off: fewer helper and fewer workflow follow it now, a chat's subagents and workflows once Fewer is turned on (fewer on). To turn it on: fewer subagents claude-md on (in a chat: /fewer-subagents-claude-md-on)"), "{out}");
-    let out = ok(&cmd(&["subagents", "claude-md", "ON"]));
-    assert_eq!(flat(&out), "✓ fewer helper and fewer workflow start with your CLAUDE.md files from now on; Fewer is off, so a chat's subagents and workflows start with them once it is turned on (fewer on).");
-    assert_eq!(fs::read_to_string(c.home.join("config")).unwrap(), "# mine\r\ndna = off\nsubagents_claude_md = on\n");
+    // no line: on, the default; both forms say the same
+    let out = ok(&cmd(&["claude-md"]));
+    assert!(out.starts_with("claude_md is on (the default): ") && flat(&out).ends_with(&fewer_off("off")), "{out}");
+    assert_eq!(ok(&cmd(&["subagents", "claude-md"])), out);
+    // the old form: the new line written
+    let out = ok(&cmd(&["subagents", "claude-md", "OFF"]));
+    assert_eq!(flat(&out), "✓ fewer helper and fewer workflow start without your CLAUDE.md files from now on; Fewer is off, so a chat's subagents and workflows start without them once it is turned on (fewer on).");
+    assert_eq!(config(), "# mine\r\ndna = off\nclaude_md = off\n");
     assert!(!claude.exists());
-    // Fewer on (install writes the agents' files for the switch on), then off at once
+    // a 1.2.x line by hand (the old name, on): the new form writes its own line and takes the old
+    // one out, one line afterwards
+    fs::write(c.home.join("config"), "# mine\r\ndna = off\nsubagents_claude_md = on\n").unwrap();
+    let out = ok(&cmd(&["claude-md"]));
+    assert!(flat(&out).starts_with("subagents_claude_md (claude_md's old name) is on in ") && flat(&out).ends_with(&fewer_off("off")), "{out}");
+    let out = ok(&cmd(&["claude-md", "On"]));
+    assert_eq!(flat(&out), "✓ fewer helper and fewer workflow start with your CLAUDE.md files from now on; Fewer is off, so a chat's subagents and workflows start with them once it is turned on (fewer on).");
+    assert_eq!(config(), "# mine\r\ndna = off\nclaude_md = on\n");
+    // Fewer on (install writes the agents' files for the switch on), then off at once, by either form
     ok(&cmd(&["install", "claude", "--yes"]));
     let worker = || fs::read_to_string(claude.join("agents").join("fewer-worker.md")).unwrap();
     assert!(!worker().contains("omitClaudeMd"), "{}", worker());
-    let out = ok(&cmd(&["subagents", "claude-md", "off"]));
-    assert_eq!(flat(&out), "✓ Subagents, workflows and helpers start without your CLAUDE.md files: in new chats, and in open chats within seconds (one left idle for a minute or more may keep the old setting: start a new chat there). Fewer's rules tell Claude to put the CLAUDE.md rules each one must keep into its job.");
+    let off_now = "✓ Subagents, workflows and helpers start without your CLAUDE.md files: in new chats, and in open chats within seconds (one left idle for a minute or more may keep the old setting: start a new chat there). Fewer's rules tell Claude to put the CLAUDE.md rules each one must keep into its job.";
+    assert_eq!(flat(&ok(&cmd(&["claude-md", "off"]))), off_now);
     assert!(worker().contains("\nomitClaudeMd: true\n"), "{}", worker());
-    for name in ["fewer-subagents-claude-md.md", "fewer-subagents-claude-md-on.md", "fewer-subagents-claude-md-off.md"] {
+    ok(&cmd(&["claude-md", "on"]));
+    assert!(!worker().contains("omitClaudeMd"), "{}", worker());
+    assert_eq!(flat(&ok(&cmd(&["subagents", "claude-md", "off"]))), off_now);
+    assert!(worker().contains("\nomitClaudeMd: true\n"), "{}", worker());
+    for name in ["fewer-claude-md.md", "fewer-claude-md-on.md", "fewer-claude-md-off.md", "fewer-subagents-claude-md.md", "fewer-subagents-claude-md-on.md", "fewer-subagents-claude-md-off.md"] {
         assert!(claude.join("commands").join(name).exists(), "{name}");
     }
-    for bad in [&["subagents"][..], &["subagents", "claude-md", "yes"], &["subagents", "on"], &["subagents", "claude-md", "on", "off"]] {
+    for bad in [&["subagents"][..], &["subagents", "claude-md", "yes"], &["subagents", "on"], &["subagents", "claude-md", "on", "off"], &["claude-md", "yes"], &["claude-md", "claude-md", "on"], &["claude-md", "on", "off"]] {
         let o = cmd(bad);
         assert_eq!(o.status.code(), Some(2), "{bad:?}");
-        assert!(o.stdout.is_empty() && text(&o.stderr).contains("usage: fewer subagents claude-md [on|off]\n"), "{bad:?}");
+        assert!(o.stdout.is_empty() && text(&o.stderr).contains("usage: fewer claude-md [on|off]\n"), "{bad:?}");
     }
-    assert!(fs::read_to_string(c.home.join("config")).unwrap().contains("\nsubagents_claude_md = off\n"));
-    assert!(ok(&cmd(&["subagents", "claude-md", "--help"])).starts_with("usage: fewer subagents claude-md [on|off]\n"));
-    assert!(ok(&cmd(&["--help"])).contains("\n  fewer subagents claude-md on | off\n"));
+    assert_eq!(config().matches("claude_md").count(), 1);
+    assert!(config().contains("\nclaude_md = off\n"));
+    for help in [&["claude-md", "--help"][..], &["subagents", "claude-md", "--help"]] {
+        assert!(ok(&cmd(help)).starts_with("usage: fewer claude-md [on|off]\n"), "{help:?}");
+    }
+    let help = ok(&cmd(&["--help"]));
+    assert!(help.contains("\n  fewer claude-md on | off        subagents, workflows and helpers start with your CLAUDE.md\n") && flat(&help).contains("(its old form, fewer subagents claude-md, still works)"), "{help}");
     ok(&cmd(&["uninstall", "claude", "--yes"]));
     assert!(!claude.join("commands").exists());
     c.done();
@@ -609,7 +632,7 @@ fn the_helper_window_line_by_the_config() {
     ok(&cmd(&["install", "claude", "--yes"]));
     let with = files();
     assert_eq!((&with[0], &with[1]), (&plain[0], &plain[1]));
-    assert!(with[2].contains("\ntools: Bash, Read, Edit, Write\nomitClaudeMd: true\nmodel: haiku\nautoCompactWindow: 150000\n---\n"), "{}", with[2]);
+    assert!(with[2].contains("\ntools: Bash, Read, Edit, Write\nmodel: haiku\nautoCompactWindow: 150000\n---\n"), "{}", with[2]);
     assert_eq!(with[2].replacen("model: haiku\nautoCompactWindow: 150000\n", "", 1), plain[2]);
     assert_eq!(flow(), plain_flow.replacen("autoCompactWindow: 200000\n", "model: haiku\nautoCompactWindow: 150000\n", 1));
     // a worker's file as an install from before the line wrote it: `fewer on` brings it to the line

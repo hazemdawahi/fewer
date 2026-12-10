@@ -1483,7 +1483,7 @@ for how, ask in (("the Agent tool's helper", "WINDOW-AGENT " + WINDOW_MARK + " h
     steps = [s for s in agent if not s["compact"]]
     compactions = [i for i, s in enumerate(agent) if s["compact"]]
     reads = [s["read"] for s in agent if "read" in s]
-    ok(on_code == 0 and front.endswith("omitClaudeMd: true\nautoCompactWindow: 100000\n"), "an agent's compaction point: fewer on writes the worker's line: %d %r" % (on_code, front))
+    ok(on_code == 0 and front.endswith("tools: Bash, Read, Edit, Write\nautoCompactWindow: 100000\n"), "an agent's compaction point: fewer on writes the worker's line: %d %r" % (on_code, front))
     ok(code == 0 and len(compactions) >= 2 and all(60000 < agent[i - 1]["tokens"] < 100000 for i in compactions if i > 0), "an agent's compaction point, %s: compacted near 100K (exit %d; its compactions after requests of %s tokens)" % (how, code, [agent[i - 1]["tokens"] for i in compactions if i > 0]))
     ok(steps and max(s["tokens"] for s in steps) < 100000, "an agent's compaction point, %s: no request of it reaches 100,000 tokens (the largest %d)" % (how, max([s["tokens"] for s in steps] or [0])))
     ok(reads == list(range(1, WINDOW_FILES + 1)) and any(s["has_report"] for s in main), "an agent's compaction point, %s: finishes its job right: each file read once, in order (%s), the report with every key in the main chat (%s)" % (how, reads, any(s["has_report"] for s in main)))

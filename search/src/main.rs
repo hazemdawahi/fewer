@@ -176,9 +176,9 @@ For you:
   fewer uninstall                 take fewer out of Claude Code and remove it (asks before
                                   deleting what it saved)
   fewer on | off                  turn fewer on or off (install turns it on)
-  fewer subagents claude-md on | off
-                                  subagents, workflows and helpers start with your CLAUDE.md
-                                  files, or without them (the default); alone: which it is
+  fewer claude-md on | off        subagents, workflows and helpers start with your CLAUDE.md
+                                  files (the default), or without them; alone: which it is
+                                  (its old form, fewer subagents claude-md, still works)
   fewer tools [all | lean]        which of Claude Code's tools fewer leaves out of Claude's start
                                   (those your chats never used); all: every tool back
   fewer autoclear [on | off]      on (the default): once a chat grows long, your next message
@@ -463,7 +463,8 @@ fn main() {
         "workflow" => ondemand::cmd_workflow(rest),
         // fewer on or off
         "on" | "off" => install::cmd_tenx(std::iter::once(std::ffi::OsString::from(cmd.as_str())).chain(rest).collect()),
-        // subagents_claude_md on or off (GitHub issue #1)
+        // claude_md on or off (GitHub issue #1); `subagents claude-md`, its old form, the same
+        "claude-md" => install::cmd_claude_md(rest),
         "subagents" => install::cmd_subagents(rest),
         // the smaller start's tools: which are left out, all back, or lean again
         "tools" => install::cmd_tools(rest),

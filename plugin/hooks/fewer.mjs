@@ -123,7 +123,8 @@
 // To find Fewer it runs `fewer --version` and reads Fewer's config file in its store.
 //
 // Fewer's own slash commands (1.3): /fewer-tokens, /fewer-analyze, /fewer-memory, /fewer-on,
-// /fewer-off and /fewer-subagents-claude-md[-on|-off] are files `fewer install` puts in Claude
+// /fewer-off and /fewer-claude-md[-on|-off] (and its old name of 1.2.x,
+// /fewer-subagents-claude-md[-on|-off], which stays) are files `fewer install` puts in Claude
 // Code's commands folder; each runs `fewer WORDS` and then has Claude show what it said, a reply
 // that re-reads the whole chat. With this plugin the command's run is answered here: Fewer's
 // program is run with the same fixed words and what it printed is shown to the person alone, with
@@ -598,7 +599,7 @@ export function register(on) {
   // Fewer's own slash commands (the names of SLASH): answered here with no model request
   // (slashRun); where Fewer's program cannot answer, the command goes on as its file in Claude
   // Code's commands folder runs it
-  on('command.run', { command: /^fewer-(tokens|analyze|off|on|memory|subagents-claude-md(-on|-off)?)$/ }, async ($, e, next) => {
+  on('command.run', { command: /^fewer-(tokens|analyze|off|on|memory|(subagents-)?claude-md(-on|-off)?)$/ }, async ($, e, next) => {
     const text = await slashRun($, e.command)
     if (text === null) return next(e)
     // (fewer on, off and tokens write the line anew)
@@ -2085,6 +2086,9 @@ const SLASH = {
   'fewer-off': ['off'],
   'fewer-on': ['on'],
   'fewer-memory': ['memory', '--total'],
+  'fewer-claude-md': ['claude-md'],
+  'fewer-claude-md-on': ['claude-md', 'on'],
+  'fewer-claude-md-off': ['claude-md', 'off'],
   'fewer-subagents-claude-md': ['subagents', 'claude-md'],
   'fewer-subagents-claude-md-on': ['subagents', 'claude-md', 'on'],
   'fewer-subagents-claude-md-off': ['subagents', 'claude-md', 'off'],

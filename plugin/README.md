@@ -127,8 +127,9 @@ gets the parts of them its job asks about first.
 ## Fewer's slash commands with no reply of Claude's
 
 `/fewer-tokens`, `/fewer-analyze`, `/fewer-memory`, `/fewer-on`, `/fewer-off` and
-`/fewer-subagents-claude-md` (with its `-on` and `-off`) are commands Fewer's install adds to
-Claude Code. Without the plugin each one runs Fewer and then has Claude show what it said, which
+`/fewer-claude-md` (with its `-on` and `-off`: helpers and workflow agents read your CLAUDE.md
+files, the default, or start without them; its old name `/fewer-subagents-claude-md` still works)
+are commands Fewer's install adds to Claude Code. Without the plugin each one runs Fewer and then has Claude show what it said, which
 is a reply that re-reads the whole chat. With the plugin, Fewer's own program answers: what it
 printed is shown to you alone, no request goes to the model and no turn starts. Words typed
 after the command's name run nothing. Where Fewer's program or its folder is not found, the

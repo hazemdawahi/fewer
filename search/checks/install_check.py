@@ -460,15 +460,16 @@ TENX_ON = "✓ fewer is on: new Claude Code chats get all of it; older chats you
 OFF_SAID = "✓ Fewer is off. To turn it on: fewer on\n  Chats begun with Fewer keep Fewer's rules when reopened: start new chats to work without it.\n"
 GONE_CHATS = "Chats begun with Fewer keep Fewer's rules when reopened, so Claude may still try Fewer's commands there: start new chats."
 # fewer's slash commands, written after fewer (install, and again on an update)
-SLASH_ON = "✓ fewer's slash commands are in Claude Code: type /fewer in a chat (/fewer-tokens, /fewer-analyze, /fewer-off, /fewer-on, /fewer-memory, /fewer-subagents-claude-md[-on|-off]).\n"
-SLASH_FILES = ["fewer-analyze.md", "fewer-memory.md", "fewer-off.md", "fewer-on.md", "fewer-subagents-claude-md-off.md", "fewer-subagents-claude-md-on.md", "fewer-subagents-claude-md.md", "fewer-tokens.md"]
+SLASH_ON = "✓ fewer's slash commands are in Claude Code: type /fewer in a chat (/fewer-tokens, /fewer-analyze, /fewer-off, /fewer-on, /fewer-memory, /fewer-claude-md[-on|-off]).\n"
+# (1.3: the CLAUDE.md switch's three by its new name, and its three of 1.2.x, which stay)
+SLASH_FILES = ["fewer-analyze.md", "fewer-claude-md-off.md", "fewer-claude-md-on.md", "fewer-claude-md.md", "fewer-memory.md", "fewer-off.md", "fewer-on.md", "fewer-subagents-claude-md-off.md", "fewer-subagents-claude-md-on.md", "fewer-subagents-claude-md.md", "fewer-tokens.md"]
 # the Fewer map's line, after all else an install says once Fewer is set up (no chats yet)
 MAP_NONE = "Your Fewer map: fewer analyze (after 10 chats; 0 so far)\n"
 
 
 def slash_said(c):
     """Install's step 4, before its question (its wrapped lines joined: compare with flat(out))."""
-    return "4. Add fewer's slash commands to Claude Code (%s/commands): /fewer-tokens, /fewer-analyze, /fewer-off, /fewer-on, /fewer-memory and /fewer-subagents-claude-md[-on|-off]. Only you run them: Claude is not told about them." % c.agent_dir("FEWER_CLAUDE_DIR")
+    return "4. Add fewer's slash commands to Claude Code (%s/commands): /fewer-tokens, /fewer-analyze, /fewer-off, /fewer-on, /fewer-memory and /fewer-claude-md[-on|-off]. Only you run them: Claude is not told about them." % c.agent_dir("FEWER_CLAUDE_DIR")
 
 
 def check_yes(ctx):
@@ -486,10 +487,11 @@ def check_yes(ctx):
     ok(out.startswith(shown) and ("takes all of this back out. " + chats_said(c) + " " + slash_said(c) + " Register fewer and turn it on (the changes above)? [y/N] ") in flat(out), "yes: the change is shown before the question:\n%s" % out)
     commands = os.path.join(c.agent_dir("FEWER_CLAUDE_DIR"), "commands")
     ok(SLASH_ON in out and os.path.isdir(commands) and sorted(os.listdir(commands)) == SLASH_FILES and all("disable-model-invocation: true" in open(os.path.join(commands, f)).read() for f in SLASH_FILES), "yes: the slash commands written:\n%s" % out)
-    # (the CLAUDE.md switch's three: each runs fixed words, allowed exactly, so nothing typed after
-    # its name reaches its ! line: no $ARGUMENTS, no prefix rule)
-    run = "FEWER_HOME=%s %s subagents claude-md" % (shlex.quote(c.home), shlex.quote(ctx.bin))
-    for name, words in (("fewer-subagents-claude-md.md", run), ("fewer-subagents-claude-md-on.md", run + " on"), ("fewer-subagents-claude-md-off.md", run + " off")):
+    # (the CLAUDE.md switch's three, and their old names' three: each runs fixed words, allowed
+    # exactly, so nothing typed after its name reaches its ! line: no $ARGUMENTS, no prefix rule)
+    run = "FEWER_HOME=%s %s claude-md" % (shlex.quote(c.home), shlex.quote(ctx.bin))
+    old = "FEWER_HOME=%s %s subagents claude-md" % (shlex.quote(c.home), shlex.quote(ctx.bin))
+    for name, words in (("fewer-claude-md.md", run), ("fewer-claude-md-on.md", run + " on"), ("fewer-claude-md-off.md", run + " off"), ("fewer-subagents-claude-md.md", old), ("fewer-subagents-claude-md-on.md", old + " on"), ("fewer-subagents-claude-md-off.md", old + " off")):
         md = open(os.path.join(commands, name)).read()
         ok(("\nallowed-tools: Bash(%s)\n" % words) in md and ("\n!`%s`\n" % words) in md and "$" not in md and ":*" not in md, "yes: %s's ! line and rule:\n%s" % (name, md))
     ok("Register fewer and turn it on (the changes above)? [y/N] y\nAdded stdio MCP server fewer with command: %s mcp to user config\nFile modified: %s/.claude.json\n" % (ctx.bin, c.stub_dir) in out, "yes: claude's output shown:\n%s" % out)
@@ -566,8 +568,9 @@ def check_already(ctx):
             ok(out.startswith("fewer's MCP server is left as it is: fewer keeps it off (Claude runs fewer's commands instead), and Claude Code neither shows nor adds it then (fewer off shows it again).\n"), "already (%s), fewer on:\n%s" % (run, out))
         ok(c.calls()[n:] == [GET], "already (%s): calls %r" % (run, c.calls()[n:]))
     # (the store's config holds only when the token savers went on: tokens reports before and after
-    # it; and, 1.2.16, the smaller start's tools as decided, written first)
-    ok(c.server()["command"] == "/elsewhere/fewer" and re.fullmatch(rb"savers\.tools = (?:none|[A-Za-z]+(?:, [A-Za-z]+)*)\nsavers\.on = \d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\n(savers\.off = \n)?(savers\.made = settings\.json\n)?(savers\.made_agents = agents\n)?savers\.start = (?:skill:[^,\n]+(?:,skill:[^,\n]+)*)?\nsavers\.lean = lean:agent(,lean:(?:[a-zA-Z_:-]+|allow:Bash\([^()\n]+\)))+\n", c.config() or b"") is not None, "already: something else changed: %r" % c.config())
+    # it; and, 1.2.16, the smaller start's tools as decided, written first; and, 1.3, the record
+    # that the default of claude_md came to it, savers.md_news, last)
+    ok(c.server()["command"] == "/elsewhere/fewer" and re.fullmatch(rb"savers\.tools = (?:none|[A-Za-z]+(?:, [A-Za-z]+)*)\nsavers\.on = \d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\n(savers\.off = \n)?(savers\.made = settings\.json\n)?(savers\.made_agents = agents\n)?savers\.start = (?:skill:[^,\n]+(?:,skill:[^,\n]+)*)?\nsavers\.lean = lean:agent(,lean:(?:[a-zA-Z_:-]+|allow:Bash\([^()\n]+\)))+\n(savers\.md_news = 1\.3\n)?", c.config() or b"") is not None, "already: something else changed: %r" % c.config())
     c.done()
 
 
@@ -779,7 +782,7 @@ def check_helper_window(ctx):
         c.done()
     plain, with_line, refused = texts["plain"][0], texts["set"][0], texts["refused"][0]
     ok("autoCompactWindow" not in plain and refused == plain, "helper_window: no line without it or with a refused value:\n%s" % refused[:400])
-    ok("\nomitClaudeMd: true\nautoCompactWindow: 100000\n---\n" in with_line and with_line.replace("autoCompactWindow: 100000\n", "", 1) == plain, "helper_window: the worker's line:\n%s" % with_line[:400])
+    ok("\ntools: Bash, Read, Edit, Write\nautoCompactWindow: 100000\n---\n" in with_line and with_line.replace("autoCompactWindow: 100000\n", "", 1) == plain, "helper_window: the worker's line:\n%s" % with_line[:400])
     ok(texts["set"][1] == texts["plain"][1] and not any("autoCompactWindow" in t for t in texts["set"][1]), "helper_window: the other agents' files are as without it")
     plain_flow = texts["plain"][2] or ""
     ok(plain_flow.startswith("---\nname: fewer-flow\n") and "\nomitClaudeMd: true\nautoCompactWindow: 200000\n---\n" in plain_flow and texts["refused"][2] == plain_flow
