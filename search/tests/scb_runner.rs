@@ -365,7 +365,9 @@ fn the_workflow_runs_by_hand_and_uploads_only_checked_results() {
     let login: Vec<&str> = flow.lines().filter(|l| l.contains("secrets.")).map(str::trim).collect();
     let key = "ANTHROPIC_API_KEY: ${{ inputs.login == 'key' && secrets.SKB_ANTHROPIC_API_KEY || '' }}";
     let token = "CLAUDE_CODE_OAUTH_TOKEN: ${{ inputs.login == 'token' && secrets.CLAUDE_CODE_OAUTH_TOKEN || '' }}";
-    assert_eq!(login, ["SCB_KEY_SET: ${{ secrets.SKB_ANTHROPIC_API_KEY != '' }}", "SCB_TOKEN_SET: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN != '' }}", key, token, key, token]);
+    assert_eq!(login, ["SCB_KEY_SET: ${{ secrets.SKB_ANTHROPIC_API_KEY != '' }}", "SCB_TOKEN_SET: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN != '' }}", key, token, token]);
+    // (the clean step: the token only, while the first step refuses a key's run; it runs after a
+    // failure too, and would be handed the key of a run that never started: bench_login.rs)
     assert!(!flow.lines().any(|l| l == "env:" || l == "    env:"));
     // nothing GitHub fills in is written into a script: each such value is a step's variable,
     // a step's name or the upload's
@@ -381,7 +383,7 @@ fn the_workflow_runs_by_hand_and_uploads_only_checked_results() {
     assert!(run_at < clean_at && clean_at < upload_at);
     assert_eq!((flow.matches("upload-artifact").count(), flow.matches("id: clean").count()), (1, 1));
     // the folder run.sh writes is the one the clean step reads and the upload takes
-    assert!(read(RUN_SH).contains("\nwork=${WORK:-${RUNNER_TEMP:-/tmp}/scb}\n") && flow.contains("python3 - \"$RUNNER_TEMP/scb/out\" <<'EOF'\n") && flow.contains("\n          path: ${{ runner.temp }}/scb/out\n"));
+    assert!(read(RUN_SH).contains("\nwork=${WORK:-${RUNNER_TEMP:-/tmp}/scb}\n") && flow.contains("python3 -I -S - \"$RUNNER_TEMP/scb/out\" <<'EOF'\n") && flow.contains("\n          path: ${{ runner.temp }}/scb/out\n"));
 }
 
 fn python3() -> Option<&'static str> {

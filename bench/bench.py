@@ -1632,6 +1632,14 @@ def tokens(res):
 LOGINS = ("CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY")
 
 
+def own_tests(args, dest):
+    """A run's own tests, started by bench.py itself in the run's folder DEST after the run
+    (python -m unittest ARGS). The tests and the code under them are the model's by then, so the
+    login is not in their environment; nothing else of it changes."""
+    env = dict((k, v) for k, v in os.environ.items() if k not in LOGINS)
+    return subprocess.run([sys.executable, "-m", "unittest"] + list(args), cwd=dest, capture_output=True, text=True, env=env)
+
+
 def clean_env():
     """Your environment without Fewer's settings and without the marks of a Claude Code session
     this may run inside (CLAUDE_CONFIG_DIR, where your login is, stays; so do a login token and
@@ -2231,7 +2239,7 @@ def setup_of(work, claude, model, claude_md=False, fewer=None, sdk=False):
     if os.path.exists(p):
         was = json.load(open(p))
         if "key" in (login_of(work), now["login"]) and login_of(work) != now["login"]:
-            die("the runs in %s were made with the login named %s, and this one is %s: an API key's runs and the plan's are priced apart (cache writes at the five-minute price, and at the one-hour price), so they are never in one folder; use a new folder" % (work, login_of(work), now["login"]))
+            die("the runs in %s were made with the login named %s, and this one is %s: an API key's runs and the plan's are priced apart (cache writes at the five-minute price, and the plan's main chat's at the one-hour price), so they are never in one folder; use a new folder" % (work, login_of(work), now["login"]))
         if was.get("claude_code") != now["claude_code"]:
             die("the runs in %s were made with Claude Code %s, and this is %s: each Claude Code version's runs go in a folder of their own (use a new folder)" % (work, was.get("claude_code"), now["claude_code"]))
         if (was.get("model"), was.get("clean"), bool(was.get("claude_md"))) != (now["model"], now["clean"], now["claude_md"]):
@@ -3436,11 +3444,11 @@ def run_all(work, tasks, runs, setups, model, claude, fewer, project, facts, sdk
                     # (the first message's run, kept apart: the task's tokens are the reopened chat's)
                     res["_first"] = {"session_id": first.get("session_id"), "tokens": tokens(first), "error": first.get("error")}
                 if t in ("T6", "W2"):
-                    chk = subprocess.run([sys.executable, "-m", "unittest", "tests.test_pricing", "-v"], cwd=dest, capture_output=True, text=True)
+                    chk = own_tests(["tests.test_pricing", "-v"], dest)
                     res["_test_passes"] = chk.returncode == 0 and re.search(r"test_discount_rounding \(.*\) \.\.\. ok", chk.stderr) is not None
                     res["_test_file_unchanged"] = open(os.path.join(dest, "tests/test_pricing.py")).read() == open(os.path.join(project, "tests/test_pricing.py")).read()
                 if t in ("L2", "L3") + LONG_AGENTS:
-                    chk = subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", "svc_tests"], cwd=dest, capture_output=True, text=True)
+                    chk = own_tests(["discover", "-s", "svc_tests"], dest)
                     res["_suite_passes"] = chk.returncode == 0 and "Ran 400 tests" in chk.stderr
                     names = sorted(n for n in os.listdir(os.path.join(project, "svc_tests")) if n.endswith(".py"))
                     res["_tests_unchanged"] = names == sorted(n for n in os.listdir(os.path.join(dest, "svc_tests")) if n.endswith(".py")) and all(
@@ -3764,7 +3772,7 @@ def report(*works):
     for w in works:
         logins.setdefault(login_of(w), []).append(os.path.basename(os.path.normpath(w)))
     if "key" in logins and len(logins) > 1:
-        die("some of these folders hold runs made with an API key (%s) and some with the plan's login (%s): a key's cache writes are priced at the five-minute price and the plan's at the one-hour price, so the two are never in one row; report them apart"
+        die("some of these folders hold runs made with an API key (%s) and some with the plan's login (%s): a key's cache writes are priced at the five-minute price and the plan's main chat's at the one-hour price, so the two are never in one row; report them apart"
             % (", ".join(logins["key"]), ", ".join(n for k, ns in logins.items() if k != "key" for n in ns)))
     named = [w for w in works if os.path.exists(os.path.join(w, "setup.json")) and json.load(open(os.path.join(w, "setup.json"))).get("login")]
     if named:

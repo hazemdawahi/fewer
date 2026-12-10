@@ -200,7 +200,7 @@ def logins_differ(named):
     key, plan = [n for n, l in named if l == "key"], [n for n, l in named if l != "key"]
     if not key or not plan:
         return None
-    return ("made with different logins, an API key (%s) and the plan's (%s): a key's cache writes are priced at the five-minute price and the plan's at the one-hour price, "
+    return ("made with different logins, an API key (%s) and the plan's (%s): a key's cache writes are priced at the five-minute price and the plan's main chat's at the one-hour price, "
             "so the two are never in one picture or number; keep one login's in these results and the other's in a folder of their own (--results)" % (", ".join(key), ", ".join(plan)))
 
 
@@ -220,7 +220,7 @@ def keys_unasked(named, key=False):
     mine = [n for n, l in named if l == "key"]
     if key or not mine:
         return None
-    return ("made with an API key (%s): the main page's numbers are the plan's token's (a key's cache writes are priced at the five-minute price, the plan's at the one-hour price), "
+    return ("made with an API key (%s): the main page's numbers are the plan's token's (a key's cache writes are priced at the five-minute price, the plan's main chat's at the one-hour price), "
             "so a key's rounds are drawn only when asked: keep them in a folder of their own (--results) and say --key" % ", ".join(mine))
 
 

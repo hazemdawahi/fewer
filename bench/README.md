@@ -59,14 +59,28 @@ stop a `key` run in its first step. Claude Code 2.1.332 gives an API key to ever
 and MCP server it starts, and the plan's token to none (measured on a Mac, with a made-up key and
 a made-up API). So in a key's run every task's command, every other tool's hook and, in SCBench,
 every program the model writes would hold the key, and a command could start a Claude Code of its
-own that logs in and is billed outside the run's count, which under the plan's token it cannot.
-Claude Code's own switch `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1` hid the key from all three on the
-Mac; that is not shown on GitHub's machines, and `bench.py` does not pass the switch on. By hand,
+own that logs in and is billed outside the run's count, which under the plan's token it is not
+given the login to do.
+Claude Code's own switch `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1` took the key out of what all three
+were given on the Mac, and out of what Fewer's own hooks were given; that is not shown on GitHub's
+machines, and `bench.py` does not pass the switch on. The switch is no wall and no plain scrub: a
+program that looks still read the whole key from Claude Code's own process (`ps eww` on the Mac),
+as it can the plan's token; and with the switch Claude Code refuses every Bash command that holds a
+`for`, `while` or `until` loop (an `until` loop that ran without it was refused with it) and, by
+its program's own text (not measured), sets the permission mode to default, so a key's run with
+the switch would differ from the plan's by more than its prices. Both workflows name the key's
+secret, and GitHub keeps every secret a workflow names in the runner's memory, in a token's run
+too. The SkillsBench workflow is not switched off: `key` is its default, and there Harbor and the
+Claude Code in each task's container are given the key, and so is every command of the task. By hand,
 `bench.py` still takes a key (`ANTHROPIC_API_KEY`), with that same reach, but not for the five
 other tools; so does `scb/run.sh` (`SCB_LOGIN=key`), where the key is also in the environment of
 its `git clone`, `docker build` and `uv sync`. A run has one login, never
 both, and a `key` run whose secret is not set stops in its first step. The login reaches only the
-step that starts Claude Code and the step that cuts it out of the results. Before the upload, every
+step that starts Claude Code and the step that cuts it out of the results: `bench.py` starts a
+run's own tests, which are the model's code by then, without the login, and the cut starts Python
+with `-I -S`, so it takes no module from the folder it starts in, and is not given the key while
+`key` is refused. The cut still trusts the machine's own `python3`, `rm` and `cp` after the run's
+programs ran there. Before the upload, every
 file is read and the login is cut out: as it is, in base64, and any piece of 16 characters or
 more. A file that cannot be read, a compressed one, one named with the login and a link that
 points outside the results are not uploaded: the step warns on the run's page how many, not
@@ -80,8 +94,9 @@ What a key costs against the plan: the dollars are not the same, and the tokens 
 be (no key's round is in [results](results), and under a key a command can start a Claude Code of
 its own, logged in). Claude Code keeps
 its cached start an hour with a plan's login and five minutes with a key, so with a key each cache
-write is priced at the five-minute price (1.25 times the input price) and with the plan at the
-one-hour price (2 times). A key's cache is gone after five minutes without a request, so a run
+write is priced at the five-minute price (1.25 times the input price) and with the plan the main
+chat's at the one-hour price (2 times); its helpers' and a workflow's agents' writes stay at the
+five-minute price under either login. A key's cache is gone after five minutes without a request, so a run
 that waits longer than that writes it again. Each run's record names its login by name only: `"login"` in `setup.json` (`key`, `token`,
 or `own` when neither was set; a folder that names none is the plan's token, as every folder in
 [results](results) is) and `login:` in SCBench's `run.txt`, which [scb/count.py](scb/count.py)

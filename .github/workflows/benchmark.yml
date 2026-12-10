@@ -88,8 +88,12 @@ jobs:
               # command, hook and MCP server it starts, and the plan's token to none: measured on a
               # Mac with a made-up key. A key's run would put the key before every task's command
               # and every other tool's hook, and a command could start a Claude Code of its own
-              # that logs in and is billed, which under the plan's token it cannot. No key's run
-              # starts until a free run on these machines shows that no such program sees the key.)
+              # that logs in and is billed, which under the plan's token it is not given the login
+              # to do. Claude Code's own switch CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1 takes the key
+              # out of what such a program is given, not out of its reach (on the Mac it read the
+              # whole key from Claude Code's own process), and refuses commands that hold a loop:
+              # no key's run starts until that is decided: bench/README.md, the login. While this
+              # stands, the cut below is not given the key either: give it back with the run.)
               echo "::error::login key is switched off: Claude Code 2.1.332 gives an API key to every command, hook and MCP server it starts (the plan's token to none), so a key's run is not safe yet: run with login token"
               exit 1 ;;
             token)
@@ -213,8 +217,8 @@ jobs:
       - name: The results without the login
         id: clean
         if: success() || failure()
+        # (the token only: a key's run stops in the first step, and this step would still run)
         env:
-          ANTHROPIC_API_KEY: ${{ inputs.login == 'key' && secrets.SKB_ANTHROPIC_API_KEY || '' }}
           CLAUDE_CODE_OAUTH_TOKEN: ${{ inputs.login == 'token' && secrets.CLAUDE_CODE_OAUTH_TOKEN || '' }}
         run: |
           # (what is uploaded below, where anyone signed in to GitHub can download it: the runs'
@@ -234,7 +238,9 @@ jobs:
           if [ -e "$RUNNER_TEMP/bench/tools/headroom-proxy.log" ]; then
             mkdir -p "$out/tools" && cp "$RUNNER_TEMP/bench/tools/headroom-proxy.log" "$out/tools/"
           fi
-          python3 - "$out" <<'EOF'
+          # (-I -S: Python takes no module from the folder this step starts in, nor from a folder
+          # of installed packages: the run's programs could have left one there)
+          python3 -I -S - "$out" <<'EOF'
           import base64, os, shutil, sys
           root = os.path.realpath(sys.argv[1])
           logins = [v.encode() for v in (os.environ.get("ANTHROPIC_API_KEY", ""), os.environ.get("CLAUDE_CODE_OAUTH_TOKEN", "")) if v]

@@ -569,7 +569,7 @@ class Logins(unittest.TestCase):
             code, said = run(self.res, self.work, *flags)
             self.assertEqual(code, 1)
             self.assertIn("refused: bench-tasks: not drawn again: its rounds were made with different logins, an API key (k) and the plan's (a, b, c, d): "
-                          "a key's cache writes are priced at the five-minute price and the plan's at the one-hour price, so the two are never in one picture or number", said)
+                          "a key's cache writes are priced at the five-minute price and the plan's main chat's at the one-hour price, so the two are never in one picture or number", said)
             self.assertIn("refused: headline: not drawn again", said)
             self.assertNotIn("bench-tasks: drawn from", said)
             self.assertNotIn("green:", said)
@@ -651,7 +651,7 @@ class Logins(unittest.TestCase):
             code, said = run(res, self.work, *flags)
             self.assertEqual(code, 1)
             self.assertIn("refused: the results hold rounds made with an API key (a, b): the main page's numbers are the plan's token's "
-                          "(a key's cache writes are priced at the five-minute price, the plan's at the one-hour price), "
+                          "(a key's cache writes are priced at the five-minute price, the plan's main chat's at the one-hour price), "
                           "so a key's rounds are drawn only when asked: keep them in a folder of their own (--results) and say --key\n", said)
             self.assertNotIn("green:", said)
             self.assertNotIn("rewritten:", said)

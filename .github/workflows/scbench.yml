@@ -65,8 +65,11 @@ jobs:
               # key. Here that is every program the model writes and every package it installs, in
               # a container with the network on; such a program could also start a Claude Code of
               # its own that logs in, outside the $7 stop and count.py's dollars; and the cut
-              # below reads the results' files, not this job's log. No key's run starts until a
-              # free run shows that no such program sees the key.)
+              # below reads the results' files, not this job's log. Claude Code's own switch
+              # CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1 takes the key out of what such a program is
+              # given, not out of its reach, and by its program's own text sets the permission
+              # mode to default, where this harness's agents run with bypassPermissions: this
+              # workflow stays token-only. While this stands, the cut below is not given the key.)
               echo "::error::login key is switched off: Claude Code 2.1.332 gives an API key to every command, hook and MCP server it starts (the plan's token to none), so a key's run is not safe yet: run with login token"
               exit 1 ;;
             token)
@@ -104,8 +107,8 @@ jobs:
       - name: The results without the login
         id: clean
         if: always()
+        # (the token only: a key's run stops in the first step, and this step would still run)
         env:
-          ANTHROPIC_API_KEY: ${{ inputs.login == 'key' && secrets.SKB_ANTHROPIC_API_KEY || '' }}
           CLAUDE_CODE_OAUTH_TOKEN: ${{ inputs.login == 'token' && secrets.CLAUDE_CODE_OAUTH_TOKEN || '' }}
         run: |
           # (the results are uploaded below, where anyone signed in to GitHub can download them,
@@ -115,7 +118,7 @@ jobs:
           # first: one that cannot be read, a compressed one, a file or folder named with the
           # login, and a link that points outside the results or names it, is not uploaded. The
           # upload waits for this step.)
-          python3 - "$RUNNER_TEMP/scb/out" <<'EOF'
+          python3 -I -S - "$RUNNER_TEMP/scb/out" <<'EOF'
           import base64, os, shutil, sys
           root = os.path.realpath(sys.argv[1])
           logins = [v.encode() for v in (os.environ.get("ANTHROPIC_API_KEY", ""), os.environ.get("CLAUDE_CODE_OAUTH_TOKEN", "")) if v]

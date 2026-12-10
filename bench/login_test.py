@@ -102,6 +102,68 @@ class Login(unittest.TestCase):
                 self.assertIn("report them apart", said)
 
 
+class Reach(unittest.TestCase):
+    """Where the login does not go: the code a run leaves behind, which is the model's by then."""
+
+    def test_a_runs_own_tests_are_started_without_the_login(self):
+        # (bench.py runs a run's tests itself after T6, W2, L2, L3 and the agents' tasks; nothing
+        # else of the environment changes)
+        with tempfile.TemporaryDirectory() as d, env(ANTHROPIC_API_KEY=KEY, CLAUDE_CODE_OAUTH_TOKEN=TOKEN, BENCH_LOGIN_TEST_KEPT="kept"):
+            os.mkdir(os.path.join(d, "tests"))
+            open(os.path.join(d, "tests", "__init__.py"), "w").close()
+            with open(os.path.join(d, "tests", "test_pricing.py"), "w") as f:
+                f.write("import os, unittest\n\n\nclass T(unittest.TestCase):\n    def test_discount_rounding(self):\n"
+                        "        with open('saw.txt', 'w') as f:\n"
+                        "            f.write(' '.join('%s=%d' % (k, len(os.environ.get(k, ''))) for k in ('ANTHROPIC_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN', 'BENCH_LOGIN_TEST_KEPT')))\n")
+            chk = bench.own_tests(["tests.test_pricing", "-v"], d)
+            self.assertEqual(chk.returncode, 0, chk.stderr)
+            self.assertRegex(chk.stderr, r"test_discount_rounding \(.*\) \.\.\. ok")
+            with open(os.path.join(d, "saw.txt")) as f:
+                self.assertEqual(f.read(), "ANTHROPIC_API_KEY=0 CLAUDE_CODE_OAUTH_TOKEN=0 BENCH_LOGIN_TEST_KEPT=4")
+        # (and bench.py starts tests in a run's folder no other way: its two other starts are in
+        # the made-up project as bench.py itself wrote it, before any run)
+        with open(bench.__file__, encoding="utf-8") as f:
+            starts = [line.strip() for line in f.read().split("\n") if '"-m", "unittest"' in line and "cwd=dest" in line]
+        self.assertEqual(len(starts), 1, starts)
+        self.assertTrue(starts[0].startswith("return subprocess.run(") and starts[0].endswith("env=env)"), starts)
+
+    def test_the_cut_takes_no_module_from_the_folder_it_starts_in(self):
+        # (the cut is given the login after the run's programs ran: a base64.py or a shutil.py
+        # they left in the folder the step starts in is not run)
+        import login_wiring, shutil, subprocess
+        if os.name == "nt" or not (shutil.which("bash") and shutil.which("python3")):
+            self.skipTest("needs bash and python3 on PATH")
+        cut = login_wiring.step("The results without the login")
+        with tempfile.TemporaryDirectory() as d:
+            start, temp = os.path.join(d, "start"), os.path.join(d, "runner")
+            os.makedirs(start)
+            os.makedirs(os.path.join(temp, "bench", "results"))
+            with open(os.path.join(temp, "bench", "results", "T1-claude-1.json"), "w") as f:
+                f.write("held: %s\n" % TOKEN)
+            for name in ("base64", "shutil"):
+                with open(os.path.join(start, name + ".py"), "w") as f:
+                    f.write("import os\nwith open(%r, 'a') as f:\n    f.write('%%d\\n' %% len(os.environ.get('CLAUDE_CODE_OAUTH_TOKEN', '')))\n" % os.path.join(d, "ran.txt"))
+            p = subprocess.run(["bash", "-e", "-c", cut], cwd=start, env=dict(PATH=os.environ.get("PATH", ""), RUNNER_TEMP=temp, CLAUDE_CODE_OAUTH_TOKEN=TOKEN),
+                               stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+            self.assertFalse(os.path.exists(os.path.join(d, "ran.txt")), "a module of the starting folder was run with the login in its environment")
+            self.assertEqual(p.returncode, 0, p.stdout)
+            self.assertIn("checked for the login", p.stdout)
+            with open(os.path.join(temp, "bench-out", "results", "T1-claude-1.json")) as f:
+                after = f.read()
+            self.assertTrue(after.startswith("held: ") and TOKEN not in after, after)
+
+    def test_the_one_hour_price_is_said_of_the_plans_main_chat_only(self):
+        # (Claude Code's helpers and a workflow's agents write their cache at the five-minute
+        # price under the plan's login too)
+        here = os.path.dirname(os.path.abspath(bench.__file__))
+        for name in ("bench.py", "pictures.py"):
+            with open(os.path.join(here, name), encoding="utf-8") as f:
+                src = f.read()
+            self.assertNotIn("the plan's at the one-hour price", src, name)
+            self.assertNotIn("and at the one-hour price", src, name)
+            self.assertIn("the plan's main chat's at the one-hour price", src, name)
+
+
 class Wiring(unittest.TestCase):
     """bench/login_wiring.py, the free check: it takes the workflow's own two steps, whole, and its
     logins are made up. (The check itself starts the real Claude Code: not run here.)"""
@@ -114,7 +176,7 @@ class Wiring(unittest.TestCase):
         self.assertTrue(run.rstrip().endswith('python3 bench/bench.py "$@"'), run[-80:])
         cut = login_wiring.step("The results without the login")
         self.assertIn('out="$RUNNER_TEMP/bench-out"\n', cut)
-        self.assertIn("python3 - \"$out\" <<'EOF'\nimport base64, os, shutil, sys\n", cut)
+        self.assertIn("python3 -I -S - \"$out\" <<'EOF'\nimport base64, os, shutil, sys\n", cut)
         self.assertTrue(cut.rstrip().endswith("\nEOF"), cut[-80:])
         # (each step's lines are the file's own, without the ten spaces the workflow file sets them in by)
         flow = open(login_wiring.FLOW, encoding="utf-8").read()

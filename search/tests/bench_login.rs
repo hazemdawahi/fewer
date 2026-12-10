@@ -85,7 +85,7 @@ fn the_login_is_one_and_reaches_only_the_run_and_the_cut() {
         assert!(!flow.lines().any(|l| l == "env:" || l == "    env:"), "{path}");
         let (key_set, token_set) = (format!("{p}_KEY_SET: ${{{{ secrets.SKB_ANTHROPIC_API_KEY != '' }}}}"), format!("{p}_TOKEN_SET: ${{{{ secrets.CLAUDE_CODE_OAUTH_TOKEN != '' }}}}"));
         let named: Vec<&str> = flow.lines().filter(|l| l.contains("secrets.")).map(str::trim).collect();
-        assert_eq!(named, [key_set.as_str(), token_set.as_str(), KEY, TOKEN, KEY, TOKEN], "{path}");
+        assert_eq!(named, [key_set.as_str(), token_set.as_str(), KEY, TOKEN, TOKEN], "{path}");
         let steps = steps(&flow);
         let with: Vec<usize> = (0..steps.len()).filter(|i| steps[*i].contains(KEY) || steps[*i].contains(TOKEN)).collect();
         assert_eq!(with.len(), 2, "{path}");
@@ -94,7 +94,11 @@ fn the_login_is_one_and_reaches_only_the_run_and_the_cut() {
         // the cut: skillsbench.yml's own, word for word (skb_runner.rs runs it on a login whole,
         // in pieces, in base64, in a name, in a compressed file and behind a link), with the same
         // login as the run, before the one upload, which waits for it
-        assert!(clean.starts_with("      - name: The results without the login\n        id: clean\n") && clean.contains(KEY) && clean.contains(TOKEN) && heredoc(&flow) == cut, "{path}");
+        assert!(clean.starts_with("      - name: The results without the login\n        id: clean\n") && clean.contains(TOKEN) && heredoc(&flow) == cut, "{path}");
+        // the cut is given the key exactly when the first step lets a key's run through: while a
+        // key is refused the cut still runs (after a failure) and must not be handed the secret,
+        // and a key's run that starts must have its key cut out
+        assert!(clean.contains(KEY) != steps[0].contains("::error::login key is switched off"), "{path}");
         assert!(upload.starts_with("      - uses: actions/upload-artifact@v4\n        if: ") && upload.contains("steps.clean.outcome == 'success'\n"), "{path}");
         assert_eq!((flow.matches("upload-artifact").count(), flow.matches("id: clean").count()), (1, 1), "{path}");
         // nothing prints the login: no trace, no dump of the environment, and no script that
@@ -208,7 +212,7 @@ fn the_benchmarks_upload_is_gathered_and_cut() {
     assert!(said.contains("the login was in 4 of the results' files") && said.contains("::warning::3 of the results' files could not be checked"), "{said}");
     // the folder the upload takes, and nothing else: laid out as the upload had it before
     let out = base.join("bench-out");
-    assert!(flow.contains("\n          out=\"$RUNNER_TEMP/bench-out\"\n") && flow.contains("\n          python3 - \"$out\" <<'EOF'\n") && flow.ends_with("\n          path: ${{ runner.temp }}/bench-out\n"));
+    assert!(flow.contains("\n          out=\"$RUNNER_TEMP/bench-out\"\n") && flow.contains("\n          python3 -I -S - \"$out\" <<'EOF'\n") && flow.ends_with("\n          path: ${{ runner.temp }}/bench-out\n"));
     assert_eq!((names(&out), names(&out.join("results")), names(&out.join("tools"))), (vec!["facts.json".to_string(), "results".to_string(), "setup.json".to_string(), "tools".to_string()], vec!["T1-fewer-1.json".to_string(), "b64.txt".to_string(), "split.log".to_string()], vec!["headroom-proxy.log".to_string()]));
     assert_eq!(fs::read_to_string(out.join("results").join("T1-fewer-1.json")).unwrap(), "{\"env\": \"(the login)\"}\n");
     assert_eq!(fs::read_to_string(out.join("results").join("split.log")).unwrap(), "(the login)\n(the login)\n");
@@ -235,7 +239,12 @@ fn the_readme_says_the_login_what_a_key_costs_and_the_free_check() {
         "`key` is switched off for now: both workflows stop a `key` run in its first step",
         "gives an API key to every command, hook and MCP server it starts, and the plan's token to none",
         "The cut does not find a piece under 16 characters",
-        "priced at the five-minute price (1.25 times the input price) and with the plan at the one-hour price (2 times)",
+        "priced at the five-minute price (1.25 times the input price) and with the plan the main chat's at the one-hour price (2 times); its helpers' and a workflow's agents' writes stay at the five-minute price under either login",
+        "a program that looks still read the whole key from Claude Code's own process",
+        "refuses every Bash command that holds a `for`, `while` or `until` loop",
+        "The SkillsBench workflow is not switched off: `key` is its default",
+        "GitHub keeps every secret a workflow names in the runner's memory, in a token's run too",
+        "starts a run's own tests, which are the model's code by then, without the login",
         "a folder that names none is the plan's token",
         "refuse, changing nothing, when the rounds of one picture or number were made with both",
         "`python3 bench/login_wiring.py`",
