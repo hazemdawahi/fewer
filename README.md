@@ -155,7 +155,8 @@ Nothing to do: use Claude Code as usual, in any project. It uses Fewer by itself
 
 | Command | What it does |
 |---|---|
-| `fewer tokens` | How much Fewer saved you, and how many agents you run for the price of one |
+| `fewer tokens` | What Fewer saved you, first (the lines that start with Saved); a small table of before Fewer and with it, each row with its change; what the comparison is counted from; and what would save more |
+| `fewer tokens --why` | The same, then every count and why: where your tokens go, and how many agents you run for the price of one |
 | `fewer analyze` | The Fewer map: where your tokens go, what Fewer saved, what could save more |
 | `fewer off` / `fewer on` | Turn Fewer off or on |
 
