@@ -71,12 +71,22 @@
   batch. `fewer read` stays the first way to read.
 - Fewer's helpers write nothing between their tool calls, and their report is only the facts the
   job asked for, one line each: no headings, no account of their steps.
-- New, off unless set (`helper_window = N` in Fewer's config): Claude Code's own compaction point
-  for Fewer's helpers and workflow agents (`autoCompactWindow` in fewer-worker's file, written by
-  Fewer's install and taken out again when the line goes). The one real measurement is against
-  it: on A2 (one helper reads 40 files whole, one a step), at 100,000 it used 3% and 4% more
-  tokens, 31% and 33% more dollars and was a third slower than without it, all answers right (one
-  run a round, two rounds on GitHub's machines). So it stays off unless you set it.
+- New, off unless set (`helper_window = 200000` in Fewer's config; 100000 or more): Claude
+  Code's own compaction point for a workflow's agents. Fewer's handoff reaches only helpers
+  started with the Agent tool; a workflow's agent has none, and its chat grows on. With the
+  line, a workflow's agents get an agent type of Fewer's own, `fewer-flow` (fewer-worker's
+  file under its own name, with `autoCompactWindow`), Fewer's rules name it in every Workflow
+  script, and such an agent is told to read again with `fewer read` what it needs word for
+  word after a compaction; from your next `fewer on`. Helpers started with the Agent tool keep
+  `fewer-worker` with no compaction point: on A2 (one such helper reads 40 files whole, one a
+  step) a point at 100,000 used 3% and 4% more tokens, 31% and 33% more dollars and was a third
+  slower, all answers right (one run a round, two rounds on GitHub's machines), since that
+  helper hands off first anyway. It is not a default: with a made-up model a workflow agent's
+  jobs all finished right from 150,000 up, and jobs that read several big files in one message
+  ended unfinished at 100,000 and 120,000 (Claude Code stops an agent that is compacted four
+  times in a row), but a made-up summary keeps every fact, and a real one does not.
+  <!-- LEAD: A2W and M2 with fewer-window = 200000 against fewer-plugin, from the final benchmark -->
+  Take the line out (then `fewer on`) to go back.
 - Web answers in short where `fewer web` cannot run, with Fewer's plugin. In the VS Code
   extension Claude uses its own WebFetch and WebSearch, and re-reads their whole answers at every
   later reply. Now a long answer (6,000 characters or more) to the main chat's call reaches
@@ -88,6 +98,30 @@
 - In a session a program drives (the VS Code extension, the Agent SDK), Fewer's start now says
   once that `fewer web` cannot run there, so Claude goes to WebFetch and WebSearch at once instead
   of spending a reply on a refused call. Measured: the web jobs, below.
+- Fewer's own web reading now holds to Claude Code's WebFetch permission. Until now, inside a
+  session, the read-ahead read a page your message named wherever no rule denied it or asked
+  about it: also where Claude Code's own WebFetch would have asked you first (its default for a
+  site it has no rule for) or refused (`claude -p`, plan mode, dontAsk). Now Fewer reads a site
+  by itself only when a rule that session surely loads already allows Claude Code's WebFetch
+  for it: `WebFetch` or `WebFetch(domain:HOST)` on the command line, in managed settings, in
+  your own settings.json, or in the start folder's untracked .claude/settings.local.json, where
+  Claude Code's "Yes, and don't ask again" saves one; never a project's committed settings.json.
+  It searches the web only where a WebSearch rule allows it. It holds to `--setting-sources`,
+  `--tools`, the folder after `/cd` and your organization's policy (its MDM profile and
+  server-managed settings), and it leaves the read to Claude Code's WebFetch when a skill, an
+  agent or a command brings hooks in its own file. Otherwise nothing is read ahead: the
+  read-ahead tells Claude at once that `fewer web` cannot read the site there (`web_note = off`
+  turns that line off), Claude uses Claude Code's own WebFetch, and you get one question, as
+  without Fewer. What this costs: in a terminal with no WebFetch rule for a site, the web
+  saving is what Fewer's plugin takes off WebFetch's answer, not the terminal web rows' saving,
+  until you allow the site. `fewer web` typed by hand in your own shell reads as before, but
+  that your organization's policy now holds there too. No switch turns this off: the way to
+  widen it is a WebFetch allow rule of your own.
+  <!-- LEAD: the terminal web rows measured again, the web tools allowed on both sides; lane V2's last findings -->
+- Not built, on purpose: Fewer's own page reading in a session a program drives (the VS Code
+  extension, the Agent SDK). Every way of handing Claude Fewer's reading there either skipped
+  Claude Code's permission check or read the page a second time without saving anything, so
+  there Claude Code's own WebFetch reads, and Fewer's plugin shortens its answer as before.
 - New, opt-in: `fewer threads off`. With Claude Code's message threads on, only a chat's newest
   message is sent after its first request, and Anthropic's API then refuses to leave old tool
   outputs out of a long chat. `fewer threads off` writes `CLAUDE_CODE_TETHER_LIVE=0` into the

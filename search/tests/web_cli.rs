@@ -102,6 +102,215 @@ impl Case {
     }
 }
 
+/// In a Claude Code session (CLAUDECODE), fewer reads a site itself only when a rule the session
+/// surely loads allows Claude Code's WebFetch for it; else Claude Code's own WebFetch asks, as
+/// always (claims 10 and 3 of the web review).
+#[cfg(unix)]
+#[test]
+fn in_a_session_fewer_reads_a_site_only_when_a_loaded_rule_allows_it() {
+    let base = std::env::temp_dir().join(format!("fewer-web-gate-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&base);
+    let (proj, store, claude, bin) = (base.join("proj"), base.join("store"), base.join("claude"), base.join("bin"));
+    for d in [proj.join(".claude"), store.join("sessions-where"), claude.clone(), bin.clone(), base.join("managed"), base.join("fakehome")] {
+        fs::create_dir_all(d).unwrap();
+    }
+    fs::write(store.join("sessions-where").join("s-1"), proj.to_string_lossy().as_bytes()).unwrap();
+    // (a stand-in for the claude above: its flags before `--run`, then the command it runs)
+    fs::write(bin.join("claude"), "while [ \"$1\" != --run ]; do shift; done; shift; \"$@\"\n").unwrap();
+    // (in a folder, with more of the environment, for a question)
+    let web_in = |flags: &[&str], cwd: &std::path::Path, env: &[(&str, &std::path::Path)], question: &str| -> String {
+        let out = Command::new("/bin/sh")
+            .arg(bin.join("claude"))
+            .args(flags)
+            .arg("--run")
+            .args([BIN, "web", question])
+            .env_clear()
+            .env("FEWER_DEV", "1")
+            .env("PATH", "/usr/bin:/bin")
+            .env("HOME", base.join("fakehome"))
+            .env("FEWER_HOME", &store)
+            .env("FEWER_CLAUDE_DIR", &claude)
+            .env("FEWER_MANAGED_DIR", base.join("managed"))
+            .env("FEWER_PROJECT", &proj)
+            .env("CLAUDECODE", "1")
+            .env("CLAUDE_CODE_SESSION_ID", "s-1")
+            .envs(env.iter().copied())
+            .current_dir(cwd)
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        assert!(out.status.code() == Some(1) && out.stdout.is_empty(), "{out:?}");
+        String::from_utf8_lossy(&out.stderr).into_owned()
+    };
+    let web = |flags: &[&str]| web_in(flags, &proj, &[], QUESTION);
+    const ASKS: &str = "Claude Code would ask before reading 127.0.0.1: no rule in the settings this session loads allows WebFetch for it";
+    // no rule: nothing read, said before the address is looked at
+    let s = web(&[]);
+    assert!(s.contains(ASKS) && !s.contains("local or private"), "{s}");
+    // the rule in the start folder's settings.local.json: past the gate (then refused as this machine's)
+    fs::write(proj.join(".claude").join("settings.local.json"), r#"{"permissions":{"allow":["WebFetch(domain:127.0.0.1)"]}}"#).unwrap();
+    let s = web(&[]);
+    assert!(s.contains("local or private") && !s.contains(ASKS), "{s}");
+    // a session that does not load that file (--setting-sources user): its rule does not count
+    assert!(web(&["--setting-sources", "user"]).contains(ASKS));
+    // the rule on the session's command line counts, unless --tools leaves WebFetch out
+    fs::remove_file(proj.join(".claude").join("settings.local.json")).unwrap();
+    assert!(web(&["--allowedTools", "WebFetch(domain:127.0.0.1)"]).contains("local or private"));
+    assert!(web(&["--allowedTools", "WebFetch(domain:127.0.0.1)", "--tools", "Bash"]).contains(ASKS));
+    // a project's committed settings.json never counts (Claude Code holds it until the folder is trusted)
+    fs::write(proj.join(".claude").join("settings.json"), r#"{"permissions":{"allow":["WebFetch"]}}"#).unwrap();
+    assert!(web(&[]).contains(ASKS));
+    fs::remove_file(proj.join(".claude").join("settings.json")).unwrap();
+    // the organization's policy as Claude Code reads it (claim 4): its server-managed settings in
+    // Claude Code's folder deny the site, or let no rule but the organization's count
+    const PAST: &str = "local or private";
+    let allowed = ["--allowedTools", "WebFetch(domain:127.0.0.1)"];
+    fs::write(claude.join("remote-settings.json"), r#"{"permissions":{"deny":["WebFetch(domain:127.0.0.1)"]}}"#).unwrap();
+    assert!(web(&allowed).contains("your Claude Code settings deny reading 127.0.0.1"));
+    fs::write(claude.join("remote-settings.json"), r#"{"allowManagedPermissionRulesOnly":true}"#).unwrap();
+    assert!(web(&allowed).contains(ASKS));
+    fs::remove_file(claude.join("remote-settings.json")).unwrap();
+    // hooks in a skill's, an agent's or a command's own file (claim 7), a skill folder that is a
+    // plugin, --agents with hooks: Claude Code's own WebFetch reads; without them, as before
+    const OWN: &str = "brings hooks of its own";
+    let skill = claude.join("skills").join("s");
+    fs::create_dir_all(&skill).unwrap();
+    fs::write(skill.join("SKILL.md"), "---\nname: s\ndescription: d\n---\nhooks: in the body\n").unwrap();
+    assert!(web(&allowed).contains(PAST));
+    fs::write(skill.join("SKILL.md"), "---\nname: s\nhooks:\n  PreToolUse:\n    - matcher: WebFetch\n---\n").unwrap();
+    assert!(web(&allowed).contains(OWN));
+    fs::remove_dir_all(claude.join("skills")).unwrap();
+    fs::create_dir_all(proj.join(".claude").join("agents")).unwrap();
+    fs::write(proj.join(".claude").join("agents").join("a.md"), "---\r\nname: a\r\nhooks: {}\r\n---\r\n").unwrap();
+    assert!(web(&allowed).contains(OWN));
+    fs::remove_dir_all(proj.join(".claude").join("agents")).unwrap();
+    fs::create_dir_all(proj.join(".claude").join("skills").join("p").join(".claude-plugin")).unwrap();
+    assert!(web(&allowed).contains(OWN));
+    fs::remove_dir_all(proj.join(".claude").join("skills")).unwrap();
+    let with = |agents: &str| web(&[allowed[0], allowed[1], "--agents", agents]);
+    assert!(with(r#"{"r":{"description":"d","prompt":"p","hooks":{}}}"#).contains(OWN));
+    assert!(with(r#"{"r":{"description":"d","prompt":"p"}}"#).contains(PAST));
+    // the session's own Claude Code folder when fewer's is another (FEWER_CLAUDE_DIR set apart):
+    // its deny rules and dev-mods held, its allow rules never
+    let home_claude = base.join("fakehome").join(".claude");
+    fs::create_dir_all(&home_claude).unwrap();
+    fs::write(home_claude.join("settings.json"), r#"{"permissions":{"deny":["WebFetch(domain:127.0.0.1)"]}}"#).unwrap();
+    assert!(web(&allowed).contains("your Claude Code settings deny reading 127.0.0.1"));
+    fs::write(home_claude.join("settings.json"), r#"{"permissions":{"allow":["WebFetch(domain:127.0.0.1)"]}}"#).unwrap();
+    assert!(web(&[]).contains(ASKS));
+    fs::remove_file(home_claude.join("settings.json")).unwrap();
+    fs::create_dir_all(home_claude.join("dev-mods")).unwrap();
+    assert!(web(&allowed).contains("dev-mods"));
+    fs::remove_dir_all(&home_claude).unwrap();
+    // a relative CLAUDE_CONFIG_DIR: fewer cannot place the session's folder, so reads nothing
+    assert!(web_in(&allowed, &proj, &[("CLAUDE_CONFIG_DIR", std::path::Path::new("rel"))], QUESTION).contains("cannot place"));
+    // the user's settings.json counts only when fewer's folder is the session's own
+    fs::write(claude.join("settings.json"), r#"{"permissions":{"allow":["WebFetch(domain:127.0.0.1)"]}}"#).unwrap();
+    assert!(web(&[]).contains(ASKS));
+    assert!(web_in(&[], &proj, &[("CLAUDE_CONFIG_DIR", &claude)], QUESTION).contains(PAST));
+    // a hook in it, in a file the session does not load: a prompt holding `--settings {...}` turns
+    // no hook off (the session's exact words give its --settings, not `ps`'s)
+    fs::write(claude.join("settings.json"), r#"{"hooks":{"PreToolUse":[{"matcher":"WebFetch","hooks":[{"type":"command","command":"true"}]}]}}"#).unwrap();
+    const WATCHED: &str = "could watch WebFetch";
+    let only = ["--setting-sources", "project,local", allowed[0], allowed[1]];
+    assert!(web(&only).contains(WATCHED));
+    assert!(web(&[only[0], only[1], only[2], only[3], "-p", r#"x --settings {"disableAllHooks":true}"#]).contains(WATCHED));
+    // disableAllHooks by precedence, the last file that says it: turned off in the start folder's
+    // settings.local.json, that hook is passed by; turned on again by the command line's
+    // --settings, above it, the hook counts
+    fs::write(proj.join(".claude").join("settings.local.json"), r#"{"disableAllHooks":true}"#).unwrap();
+    assert!(web(&only).contains(PAST));
+    assert!(web(&[only[0], only[1], only[2], only[3], "--settings", r#"{"disableAllHooks":false}"#]).contains(WATCHED));
+    fs::remove_file(proj.join(".claude").join("settings.local.json")).unwrap();
+    fs::remove_file(claude.join("settings.json")).unwrap();
+    // --project-config-root: the start folder's settings.local.json is not the session's
+    fs::write(proj.join(".claude").join("settings.local.json"), r#"{"permissions":{"allow":["WebFetch(domain:127.0.0.1)"]}}"#).unwrap();
+    assert!(web(&[]).contains(PAST));
+    assert!(web(&["--project-config-root", base.join("managed").to_str().unwrap()]).contains(ASKS));
+    // after /cd (this command works in another folder): the start folder's allow rules no longer
+    // count, and that folder's deny rules and hooks are held
+    let there = base.join("there");
+    fs::create_dir_all(there.join(".claude")).unwrap();
+    assert!(web_in(&[], &there, &[], QUESTION).contains(ASKS));
+    fs::write(there.join(".claude").join("settings.json"), r#"{"permissions":{"deny":["WebFetch(domain:127.0.0.1)"]}}"#).unwrap();
+    assert!(web_in(&allowed, &there, &[], QUESTION).contains("deny reading 127.0.0.1"));
+    fs::write(there.join(".claude").join("settings.json"), r#"{"hooks":{"PreToolUse":[{"matcher":"WebFetch","hooks":[{"type":"command","command":"true"}]}]}}"#).unwrap();
+    assert!(web_in(&allowed, &there, &[], QUESTION).contains(WATCHED));
+    fs::remove_file(proj.join(".claude").join("settings.local.json")).unwrap();
+    // a search with WebFetch allowed and no WebSearch rule: no search host gets the question's
+    // words, and Claude Code's own WebSearch asks
+    let s = web_in(&["--allowedTools", "WebFetch"], &proj, &[], "search the web: zqxj plover");
+    assert!(s.contains("Claude Code would ask before searching the web"), "{s}");
+    let _ = fs::remove_dir_all(&base);
+}
+
+/// In a session where no rule lets fewer read what a message asks of the web, the read-ahead
+/// says so before Claude's first reply, word for word as a `fewer web` call would be refused, so
+/// that Claude goes to Claude Code's WebFetch or WebSearch at once: one question, not a refused
+/// call and a second one (the review's finding 8). With a rule that allows the site, or with
+/// `web_note = off`, nothing is said, as before.
+#[test]
+#[cfg(unix)]
+fn in_a_session_with_no_rule_the_read_ahead_says_fewer_web_cannot_read_it() {
+    use std::io::Write;
+    let base = std::env::temp_dir().join(format!("fewer-web-note-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&base);
+    let (proj, store, claude, bin) = (base.join("proj"), base.join("store"), base.join("claude"), base.join("bin"));
+    for d in [proj.join(".claude"), store.join("sessions-where"), claude.clone(), bin.clone(), base.join("managed"), base.join("fakehome")] {
+        fs::create_dir_all(d).unwrap();
+    }
+    fs::write(store.join("sessions-where").join("s-1"), proj.to_string_lossy().as_bytes()).unwrap();
+    // (a stand-in for the claude above: its flags before `--run`, then the command it runs)
+    fs::write(bin.join("claude"), "while [ \"$1\" != --run ]; do shift; done; shift; \"$@\"\n").unwrap();
+    // the read-ahead of a message in a session with these flags: what it gives ("" for nothing)
+    let ahead = |flags: &[&str], prompt: &str| -> String {
+        let input = format!(
+            r#"{{"session_id":"s-1","transcript_path":"/dev/null","cwd":"{}","hook_event_name":"UserPromptSubmit","permission_mode":"default","prompt":"{}"}}"#,
+            q(&proj.to_string_lossy()),
+            q(prompt)
+        );
+        let mut c = Command::new("/bin/sh")
+            .arg(bin.join("claude"))
+            .args(flags)
+            .arg("--run")
+            .args([BIN, "hook", "ahead"])
+            .env_clear()
+            .env("FEWER_DEV", "1")
+            .env("PATH", "/usr/bin:/bin")
+            .env("HOME", base.join("fakehome"))
+            .env("FEWER_HOME", &store)
+            .env("FEWER_CLAUDE_DIR", &claude)
+            .env("FEWER_MANAGED_DIR", base.join("managed"))
+            .env("FEWER_PROJECT", &proj)
+            .env("CLAUDECODE", "1")
+            .env("CLAUDE_CODE_SESSION_ID", "s-1")
+            .current_dir(&proj)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        c.stdin.take().unwrap().write_all(input.as_bytes()).unwrap();
+        let o = c.wait_with_output().unwrap();
+        assert!(o.status.success(), "{o:?}");
+        String::from_utf8_lossy(&o.stdout).into_owned()
+    };
+    const PAGE: &str = "Read http://127.0.0.1:9/rfc and say which code is 416.";
+    const SEARCH: &str = "Search the web: when did Rust 1.0 come out?";
+    // no rule: said, as `fewer web` refuses it
+    let got = ahead(&[], PAGE);
+    assert!(got.contains("fewer web: Claude Code would ask before reading 127.0.0.1: no rule in the settings this session loads allows WebFetch for it, and fewer cannot ask: not read (use WebFetch)"), "{got}");
+    let got = ahead(&[], SEARCH);
+    assert!(got.contains("fewer web: Claude Code would ask before searching the web: no rule in the settings this session loads allows WebSearch, and fewer cannot ask: not read (use WebSearch)"), "{got}");
+    // a rule that allows the site: `fewer web` runs (and refuses this machine's address), nothing said
+    assert_eq!(ahead(&["--allowedTools", "WebFetch(domain:127.0.0.1)"], PAGE), "");
+    // web_note = off: nothing, as before
+    fs::write(store.join("config"), "web_note = off\n").unwrap();
+    assert_eq!(ahead(&[], PAGE), "");
+    assert_eq!(ahead(&[], SEARCH), "");
+    let _ = fs::remove_dir_all(&base);
+}
+
 #[test]
 fn fewers_own_plugin_turned_on_does_not_stop_fewer_from_reading_the_web_itself() {
     let c = Case::new("own-plugin");
