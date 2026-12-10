@@ -549,7 +549,7 @@ are fetched at pinned commits and never kept here.
   plugin reads neither `defer_tools` nor `shared_start`, so tonight's three arms are refused until
   those switches are in it. A key that `fewer install` itself reads (`sessions`, `claude_md`,
   `subagents_claude_md`, `helper_model`, `helper_window`, `tools`, `one_message`, `one_copy`,
-  `autoclear`) is refused too, since it would need the line before the install.
+  `skills`, `autoclear`) is refused too, since it would need the line before the install.
   Before Claude Code starts, `arm-check.sh` checks that the config holds each line once and sets
   the arm's keys nowhere else; a failed check fails the trial, which then counts as no trial, never
   as the arm or as Fewer. A bad name, a name with no file or a bad line is refused before anything
