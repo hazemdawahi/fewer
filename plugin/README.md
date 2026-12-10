@@ -154,6 +154,21 @@ or failed, a short answer, an answer in a form the plugin does not know, and a h
 calls are left as Claude Code gave them. `web_short = off` in Fewer's config turns it off; with
 Fewer off it does nothing.
 
+## A smaller start
+
+Every reply sends Claude Code's own tool descriptions again. The plugin sends some of them
+shorter (Agent, Skill, ToolSearch and Workflow, and ScheduleWakeup where a chat has them), the
+same in every request of a chat, a helper's and a workflow agent's too.
+Every tool stays, its name and its inputs exactly as Claude Code wrote them. What asks for your
+yes, what guards your files, account and secrets, destructive commands, git, limits and what a
+tool returns stay word for word; MCP and plugin tools, and any description that is not exactly
+one the plugin knows (another Claude Code version, your own setup), go as they came, whole. It
+is on with the plugin; `compact_tools = off` in Fewer's config turns it off. It does nothing with
+Fewer off or where an organization's managed settings apply, and stops for the rest of a session
+once the API refused a request sent so. Turned off during a session (`fewer off` or
+`compact_tools = off`), the next request goes as Claude Code wrote it; turned on again, it starts
+with the next session.
+
 ## What `/fewer-install` runs
 
 It shows the command first, asks yes or no, and runs it only after your yes. On Mac and Linux:
