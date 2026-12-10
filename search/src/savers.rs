@@ -1942,11 +1942,14 @@ pub const LEAN_LEAVES_OUT: &str = "mcp__fewer";
 /// as SlopCodeBench's harness sets, and some providers): there a request's start held 21 tools in
 /// full, ~61,000 characters (S/probes/scb_start_probe.py, 2.1.332). Those a new person may want
 /// soon (the worktree tools, NotebookEdit for notebooks) wait for TOOLS_HISTORY chats, as Workflow.
-/// 1.3.0: not TaskStop, kept with Bash for everyone: Claude Code's Bash names it when it moves a
-/// command past its time limit to the background ("If it is no longer needed, stop it with
-/// TaskStop"; a SkillsBench trial without it searched for it). Its cost: its name (10 characters)
-/// where tool search is on, 790 characters (~210 tokens) a request where it is off (2.1.332,
-/// S/lane-T3/tool_probe.py). Monitor stays here: its name (9 characters) where tool search is on,
+/// 1.3.0: not TaskStop, kept in the lean agent (the main chat) whatever its history: Claude Code's
+/// Bash names it when it moves a command past its time limit to the background ("If it is no
+/// longer needed, stop it with TaskStop"; a SkillsBench trial without it searched for it). Its
+/// cost: its name (10 characters) where tool search is on, 790 characters (~210 tokens) a request
+/// where it is off (2.1.332, S/lane-T3/tool_probe.py). Not in a helper's or a workflow agent's
+/// own list (WORKER_TOOLS, workflow_agent_text), though Claude Code names it to them too: they
+/// have no ToolSearch, so there it would load in full in every request, tool search on or off,
+/// +790 characters each (2.1.332, S/lane-T3/repair/hprobe.py), on every helper job Fewer measures. Monitor stays here: its name (9 characters) where tool search is on,
 /// but 7,569 characters (~2,000 tokens) a request where it is off, and which a session has, Claude
 /// Code decides at its start (its environment, settings, provider and model): only its requests
 /// show it, after this file has fixed the agent's tools, so no list written here can tell.

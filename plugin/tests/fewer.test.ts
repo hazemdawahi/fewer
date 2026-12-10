@@ -3597,6 +3597,24 @@ test("the start: Claude Code's texts for Claude Sonnet 5 (<system-reminder>) go 
   expect(known).toEqual([])
 })
 
+// (a session whose start goes as Claude Code wrote it from its first request says why: the
+// switch, Fewer not on, no config, the guard; the switch is read before the guard is asked)
+import { startOffNote } from '../hooks/fewer.mjs'
+test("the start: a session whose start is not shortened at all says why in the plugin's log, never silent", () => {
+  const on = 'savers.on = 2026-11-30T21:00:00\n'
+  const why = "the start: Claude Code's own tool descriptions go as it wrote them this session: "
+  expect(startOffNote(on, false)).toBe('')
+  expect(startOffNote(on + 'compact_tools = on # mine\n', false)).toBe('')
+  expect(startOffNote(on + 'compact_tools = off\n', false)).toBe(why + "compact_tools = off in Fewer's config")
+  expect(startOffNote(on + 'compact_tools = off\n', true)).toBe(why + "compact_tools = off in Fewer's config")
+  expect(startOffNote(on + 'savers.off = 2026-12-01\n', false)).toBe(why + 'Fewer is not on')
+  expect(startOffNote('compact_tools = on\n', false)).toBe(why + 'Fewer is not on')
+  expect(startOffNote('', false)).toBe(why + 'Fewer is not on')
+  expect(startOffNote(null, false)).toBe(why + "Fewer's config is not there")
+  expect(startOffNote(undefined, false)).toBe(why + "Fewer's config is not there")
+  expect(startOffNote(on, true)).toBe(why + 'guarded (managed settings or a managed MCP file on this machine, or a session Fewer started)')
+})
+
 test("the start: a request's tools keep their names, schemas and order, the same in every request of a chat; anything else goes as it came", async () => {
   const schema = { type: 'object', properties: { command: { type: 'string', description: BASH_CD } }, required: ['command'] }
   const tools = [

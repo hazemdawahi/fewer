@@ -1593,9 +1593,11 @@ export function compactToolsSwitchOn(cfg) {
 }
 
 // The switch as the first request found it (a promise, asked for once: session.start reads its
-// own switches too late for a chat's first request); whether the API refused a request sent
+// own switches too late for a chat's first request: '' where the start is sent compact, else
+// startOffNote's note, logged once: compactOffNoted); whether the API refused a request sent
 // compact (none sent so again this session); whose compact requests were noted
 let compactToolsOn = null
+let compactOffNoted = false
 let compactRefused = false
 const compactNoted = new Set()
 // (turned off in Fewer's config since the first request: Fewer off or `compact_tools = off`)
@@ -1627,16 +1629,30 @@ async function compactStillOn($) {
   }
 }
 
+// The plugin's note on a session whose start goes as Claude Code wrote it from its first request,
+// by Fewer's config as that request found it (`cfg`, null where there is none) and whether the
+// session is guarded (asked only with the switch on); '' where the start is sent compact. A
+// start that is not shortened says why, never silent
+const START_OFF = "the start: Claude Code's own tool descriptions go as it wrote them this session: "
+export function startOffNote(cfg, isGuarded) {
+  const why = cfg === null || cfg === undefined ? "Fewer's config is not there"
+    : stateOf(cfg) !== 'on' ? 'Fewer is not on'
+    : !compactToolsSwitchOn(cfg) ? "compact_tools = off in Fewer's config"
+    : isGuarded ? 'guarded (managed settings or a managed MCP file on this machine, or a session Fewer started)'
+    : ''
+  return why ? START_OFF + why : ''
+}
+
 async function compactToolsRead($) {
   try {
     // (the first request may come before session.start has named the system)
     if (!system) system = (await $.session.info().catch(() => ({})))?.platform ?? ''
     const dir = await store($)
     const file = dir ? join(dir, 'config') : ''
-    if (!file || !(await $.fs.exists(file)) || !compactToolsSwitchOn(await $.fs.read(file))) return false
-    return !(await guarded($, system))
+    const cfg = file && (await $.fs.exists(file)) ? await $.fs.read(file) : null
+    return startOffNote(cfg, compactToolsSwitchOn(cfg) && (await guarded($, system)))
   } catch {
-    return false
+    return START_OFF + "Fewer's config could not be read"
   }
 }
 
@@ -1646,7 +1662,15 @@ async function compactStart($, e, next) {
   if (next.origin?.plugin !== 'engine') return e
   try {
     compactToolsOn ??= compactToolsRead($)
-    if (compactRefused || compactOff || !(await compactToolsOn)) return e
+    if (compactRefused || compactOff) return e
+    const off = await compactToolsOn
+    if (off) {
+      if (!compactOffNoted) {
+        compactOffNoted = true
+        await logNote($, off)
+      }
+      return e
+    }
     // (turned off since: this request and every later one as Claude Code wrote it, until Claude
     // Code starts again; turned on again, from the next session)
     if (!(await compactStillOn($))) {

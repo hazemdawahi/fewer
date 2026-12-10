@@ -235,7 +235,8 @@ the plugin's log says once a session which ones and why. Claude Code 2.1.332 wor
 way for Claude Opus 5.5, Fable 5.2, Sonnet 5.5 and Haiku 5.5 and another for Claude Sonnet 5,
 Sonnet 4.5 and Haiku 4.5: the plugin knows both, each line in that model's own words. It
 is on with the plugin; `compact_tools = off` in Fewer's config turns it off. It does nothing with
-Fewer off or where an organization's managed settings apply, and stops for the rest of a session
+Fewer off or where an organization's managed settings apply (the plugin's log says which, once a
+session), and stops for the rest of a session
 once the API, or a gateway set with `ANTHROPIC_BASE_URL`, refused a request sent so for its body
 (400, 413 or 422) but not as Claude Code wrote it: that request is sent once more as Claude Code
 wrote it. Any other answer (a key, a rate limit, a server error) comes back as it came, never
