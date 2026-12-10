@@ -40,6 +40,8 @@ INSTALL_KEYS = ("sessions", "claude_md", "subagents_claude_md", "helper_model", 
 # person's chats never called) at a FIRST install whatever the switch says, and every trial is a
 # first install in a fresh container; the switch itself is read by the plugin as each chat starts.
 # (On a machine installed before the switch was set, `fewer on` writes that line: not a trial's case.)
+# defer_list, the second key of the arm defer-nolist, is in neither list and needs none: `fewer
+# install` does not name it, and the plugin alone reads it, as each chat starts, beside defer_tools.
 AFTER_INSTALL = ("defer_tools",)
 # the plugin of this checkout, the one run.sh copies into the Fewer side's tree (the build under
 # test), and how it reads a key of Fewer's config as a session runs: setting(cfg, 'KEY'). An arm

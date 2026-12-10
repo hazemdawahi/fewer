@@ -124,55 +124,55 @@ class Collect(unittest.TestCase):
                      dict(type="user", message=dict(content=[dict(type="tool_result", tool_use_id="ts_2", content=ref("Agent", "Workflow"))])),
                      dict(type="user", message=dict(content=[dict(type="tool_result", tool_use_id="tu_9", content=ref("Read"))])))
         files = {"fewer/plugin-log.json": log, "sessions/projects/-app/t.jsonl": chat, "arm-check.txt": "ok 2 lines of the arm in /h/.fewer/config, each once\n"}
-        arms = dict(arms="defer sure", arm="sure")
-        r = self.trial(side="fewer+sure", more=arms, extra=files)
-        self.assertEqual((r["clean"], r["why"], r["arm"], r["arms"], r["arm_lines"]), (True, None, "sure", "defer sure", ["defer_tools = on", "shared_start = on"]))
+        arms = dict(arms="defer defer-nolist", arm="defer-nolist")
+        r = self.trial(side="fewer+defer-nolist", more=arms, extra=files)
+        self.assertEqual((r["clean"], r["why"], r["arm"], r["arms"], r["arm_lines"]), (True, None, "defer-nolist", "defer defer-nolist", ["defer_tools = on", "defer_list = off"]))
         self.assertTrue(r["arm_check"].startswith("ok 2 lines"))
         # the sizes: msg_1's cache write; two ToolSearch calls, the tools they loaded; one refusal;
         # the final message (the transcript's last, msg_2) 50 output tokens
         self.assertEqual((r["start_write"], r["toolsearch_calls"], r["toolsearch_loaded"], r["api_refused"], r["final_output"]), (200, 2, ["Agent", "Workflow"], 1, 50))
         json.dumps(r)
         # the check failed, or did not run, or names another arm: never clean
-        files["arm-check.txt"] = "FAIL the line \"shared_start = on\" is in /h/.fewer/config 0 times, not once\n"
-        r = self.trial(side="fewer+sure", more=arms, extra=files)
-        self.assertEqual((r["clean"], r["why"]), (False, "the arm check failed: FAIL the line \"shared_start = on\" is in /h/.fewer/config 0 times, not once"))
+        files["arm-check.txt"] = "FAIL the line \"defer_list = off\" is in /h/.fewer/config 0 times, not once\n"
+        r = self.trial(side="fewer+defer-nolist", more=arms, extra=files)
+        self.assertEqual((r["clean"], r["why"]), (False, "the arm check failed: FAIL the line \"defer_list = off\" is in /h/.fewer/config 0 times, not once"))
         os.remove(os.path.join(self.base, "jobs", "t-fewer-1", "t__abc1234", "agent", "arm-check.txt"))
         del files["arm-check.txt"]
-        r = self.trial(side="fewer+sure", more=arms, extra=files)
+        r = self.trial(side="fewer+defer-nolist", more=arms, extra=files)
         self.assertEqual((r["clean"], r["arm_check"]), (False, None))
         self.assertTrue(r["why"].startswith("the arm check did not run"))
         files["arm-check.txt"] = "ok 1 lines\n"
         r = self.trial(side="fewer+defer", more=arms, extra=files)
         self.assertEqual(r["clean"], False)
         # an arm's side without arms given (no check in its record): not clean
-        r = self.trial(side="fewer+sure", extra=files)
+        r = self.trial(side="fewer+defer-nolist", extra=files)
         self.assertEqual((r["clean"], "arm_check" in r), (False, False))
         # plain and Fewer in a run with arms: no arm, no lines, no check; the sizes (plain: no log)
         shutil.rmtree(os.path.join(self.base, "jobs"))
-        r = self.trial(side="plain", fewer=False, more=dict(arms="defer sure"), extra={"sessions/projects/-app/t.jsonl": chat})
+        r = self.trial(side="plain", fewer=False, more=dict(arms="defer defer-nolist"), extra={"sessions/projects/-app/t.jsonl": chat})
         self.assertEqual((r["clean"], r["arm"], r["arm_lines"], r["arm_check"], r["api_refused"], r["toolsearch_calls"]), (True, "", [], None, None, 2))
-        r = self.trial(side="fewer", more=dict(arms="defer sure"))
+        r = self.trial(side="fewer", more=dict(arms="defer defer-nolist"))
         self.assertEqual((r["clean"], r["arm"], r["arm_check"]), (True, "", None))
         # no trial found: the arms' fields still said
         shutil.rmtree(os.path.join(self.base, "jobs"))
-        r = collect.record(os.path.join(self.base, "jobs"), dict(side="fewer+sure", task="t", run="1", **arms))
-        self.assertEqual((r["clean"], r["arm"], r["arm_check"], r["arm_lines"]), (False, "sure", None, ["defer_tools = on", "shared_start = on"]))
+        r = collect.record(os.path.join(self.base, "jobs"), dict(side="fewer+defer-nolist", task="t", run="1", **arms))
+        self.assertEqual((r["clean"], r["arm"], r["arm_check"], r["arm_lines"]), (False, "defer-nolist", None, ["defer_tools = on", "defer_list = off"]))
 
     def test_the_final_messages_count_is_the_chat_files(self):
         # the transcript's stream events hold the count of a message not yet finished (1 token);
         # the main chat's file holds it finished (371), as read_usage takes it: the file's count.
         # A helper's message of the same id changes nothing
-        arms = dict(arms="defer sure", arm="sure")
+        arms = dict(arms="defer defer-nolist", arm="defer-nolist")
         done = lambda mid, n: dict(type="assistant", message=dict(id=mid, content=[], usage=dict(input_tokens=1, output_tokens=n)))  # noqa: E731
         told = lines(dict(type="assistant", message=dict(id="msg_1", content=[], usage=dict(input_tokens=1, output_tokens=7))),
                      dict(type="assistant", message=dict(id="msg_9", content=[], usage=dict(input_tokens=1, output_tokens=1))),
                      dict(type="result", total_cost_usd=0.5, num_turns=2))
         files = {"claude-code.txt": told, "sessions/projects/-app/t.jsonl": lines(done("msg_1", 90), done("msg_9", 371)),
                  "sessions/projects/-app/t/subagents/h.jsonl": lines(done("msg_9", 5)), "arm-check.txt": "ok 2 lines\n"}
-        self.assertEqual(self.trial(side="fewer+sure", more=arms, extra=files)["final_output"], 371)
+        self.assertEqual(self.trial(side="fewer+defer-nolist", more=arms, extra=files)["final_output"], 371)
         # the chat's file without that message: the transcript's count, as before
         files["sessions/projects/-app/t.jsonl"] = lines(done("msg_1", 90))
-        self.assertEqual(self.trial(side="fewer+sure", more=arms, extra=files)["final_output"], 1)
+        self.assertEqual(self.trial(side="fewer+defer-nolist", more=arms, extra=files)["final_output"], 1)
 
     def test_a_clean_trial(self):
         r = self.trial()
