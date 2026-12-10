@@ -169,6 +169,15 @@ pub fn ahead(j: &Json) -> Option<String> {
     context_with(a.as_ref(), card_on(&prompt)).map(hook_json)
 }
 
+/// Whether the message of a UserPromptSubmit hook's input `j` surely asks for a change in the
+/// project (first_mark_sure, for its own words and what read-ahead finds in them); false for one
+/// read-ahead does not read (Claude Code's own, a slash command, a very long one, `ahead = off`).
+pub fn first_mark_of(j: &Json) -> bool {
+    let Some(prompt) = own_prompt(j) else { return false };
+    let places = asked_in(&prompt, j).is_some_and(|a| a.jobs.iter().any(|x| !matches!(x, Job::Web)));
+    first_mark_sure(&prompt, places)
+}
+
 /// The card a message (`prompt`, its own words) gets in this config: card_for's, none with
 /// `workflow_card = off` in Fewer's config.
 fn card_on(prompt: &str) -> &'static str {
@@ -586,6 +595,21 @@ fn job_words(prompt: &str) -> Vec<JobWord> {
 /// here as there, so the switch only ever lets more jobs count as jobs that only read.
 fn change_asked(prompt: &str) -> bool {
     let words = job_words(prompt);
+    let denied = denied_words(&words);
+    // (an order to edit: every word of change counts)
+    let edits = (0..words.len()).any(|i| edit_verb(&words, i));
+    (0..words.len()).any(|i| {
+        let w = &words[i];
+        let named = w.before == Some('_') || matches!(w.after, Some('_' | '('));
+        let unasked = (denied[i] || denied_after(&words, i)) && !limited(&words, i);
+        change_word(&w.text) && (edits || !unasked && !named && !of_report(&words, i))
+    })
+}
+
+/// Which of a job's words of change a word before them denies (change_asked): a DENIERS word or
+/// a short "not" with only DENIED_OVER words between, in the same clause, and the next words of
+/// change of a list such a word began.
+fn denied_words(words: &[JobWord]) -> Vec<bool> {
     let change = |i: usize| words.get(i).is_some_and(|w| change_word(&w.text));
     let mut denied = vec![false; words.len()];
     let (mut reach, mut i) = (false, 0);
@@ -607,21 +631,122 @@ fn change_asked(prompt: &str) -> bool {
                     i = j + 1;
                 }
             }
-        } else if DENIERS.contains(&w.text.as_str()) || short_not(&words, i) {
+        } else if DENIERS.contains(&w.text.as_str()) || short_not(words, i) {
             reach = true;
         } else if !(reach && DENIED_OVER.contains(&w.text.as_str())) {
             reach = false;
         }
         i += 1;
     }
-    // (an order to edit: every word of change counts)
-    let edits = (0..words.len()).any(|i| edit_verb(&words, i));
-    (0..words.len()).any(|i| {
-        let w = &words[i];
-        let named = w.before == Some('_') || matches!(w.after, Some('_' | '('));
-        let unasked = (denied[i] || denied_after(&words, i)) && !limited(&words, i);
-        change_word(&w.text) && (edits || !unasked && !named && !of_report(&words, i))
+    denied
+}
+
+/// Words of change that, as an order, no reply can carry out alone: each asks for something in
+/// the project to be changed (first_mark_sure). Not "write", "add", "create" or "apply", whose
+/// order a reply can hold ("write a summary", "add up the totals", "create a list", "apply the
+/// discount to 100"), nor the words of editing (EDIT_VERBS: "rewrite this sentence", "convert it
+/// to JSON"), nor "move" ("move on to the next one").
+const ORDER_WORDS: [&str; 13] = ["fix", "edit", "change", "implement", "refactor", "rename", "update", "remove", "delete", "replace", "migrate", "patch", "modify"];
+
+/// Words that make an order's clause one that may need nothing done: "fix any bug you find", "fix
+/// it if needed", "update it when it is stale", "change whatever is wrong".
+const MAYBE_WORDS: [&str; 14] =
+    ["if", "any", "anything", "whatever", "whether", "unless", "when", "where", "maybe", "perhaps", "needed", "necessary", "possible", "otherwise"];
+
+/// The words that may follow an order of ORDER_WORDS as what it changes ("fix the bug", "implement
+/// a program", "fix them"); any other word after it, unless a name, makes it none ("Update me on
+/// it", "Patch notes for it", "Change of plans").
+const OBJECT_WORDS: [&str; 18] = ["the", "this", "that", "these", "those", "it", "them", "all", "each", "every", "both", "a", "an", "my", "our", "your", "its", "their"];
+
+/// Words that, anywhere in an order's sentence, ask for something in the reply or leave the reply
+/// alone as a way out (first_mark_sure): "or tell me there is none", "print the fixed function in
+/// your reply", "show me the diff only", "list what it changes". REPLY_TO_WORDS count only before
+/// "me" or "us" ("show me", not "to show it passes").
+const REPLY_WORDS: [&str; 17] =
+    ["or", "tell", "print", "reply", "answer", "explain", "describe", "diff", "suggest", "propose", "draft", "sketch", "outline", "list", "summarize", "summarise", "report"];
+const REPLY_TO_WORDS: [&str; 3] = ["show", "give", "send"];
+
+/// Whether the message's own words (`prompt`) surely ask for a change in the project, so that
+/// Claude's first reply cannot be its last: its answer is a tool call, and a second request
+/// follows (the plugin's first mark, which pays only when one does: hook.rs note_first_mark). A
+/// sure judgement, made only where nothing is left in doubt; everything else is not sure, as are
+/// the jobs change_asked counts as changes only because it could not tell:
+/// - an order: one of ORDER_WORDS, exactly, as the first word of a sentence or a clause or after
+///   one of IMPERATIVE_AFTER ("Fix the code.", "(1) Fix them", "then update l02.py"), not part
+///   of a name (an underscore, a bracket, a backtick, a dot, a dash or a slash on either side:
+///   `update`, fix.py, update_ledger()) and not a heading or a noun ("Update:", "Change of
+///   plans"), followed in its clause by one of OBJECT_WORDS or a name ("Fix the bug", "Update
+///   calc/pricing.py", "Rename apply_discount": not "Update me on it", "Patch notes for it"), in a
+///   sentence that does not end with a question mark ("Fix l03.py?") and holds none of
+///   REPLY_WORDS ("Fix l03.py, or tell me there is none.", "Rename it: show me the diff only."),
+///   and in a clause without one of MAYBE_WORDS ("fix any bug you find");
+/// - no word of change in the whole message is denied ("Fix it, but do not edit any file: tell
+///   me how" may want a reply alone);
+/// - and it names something of the project to change: read-ahead found a file, a folder, a
+///   table, a log, a commit, a command or the tests in it (`places`), not a web page alone.
+pub(crate) fn first_mark_sure(prompt: &str, places: bool) -> bool {
+    if !places {
+        return false;
+    }
+    let all = job_words(prompt);
+    let denied = denied_words(&all);
+    if (0..all.len()).any(|i| change_word(&all[i].text) && (denied[i] || denied_after(&all, i))) {
+        return false;
+    }
+    sentences(prompt).into_iter().filter(|s| !s.trim_end().ends_with('?')).any(|s| {
+        let words = job_words(s);
+        !reply_asked(&words) && (0..words.len()).any(|i| ordered(&words, i))
     })
+}
+
+/// Whether one of a sentence's words, not part of a name, is one of REPLY_WORDS, or one of
+/// REPLY_TO_WORDS before "me" or "us" (first_mark_sure).
+fn reply_asked(words: &[JobWord]) -> bool {
+    let name = |c: Option<char>| matches!(c, Some('_' | '`' | '.' | '-' | '/' | '(' | '\'' | '"'));
+    words.iter().enumerate().any(|(i, w)| {
+        let to = REPLY_TO_WORDS.contains(&w.text.as_str()) && words.get(i + 1).is_some_and(|n| n.broke == 0 && matches!(n.text.as_str(), "me" | "us"));
+        (REPLY_WORDS.contains(&w.text.as_str()) || to) && !name(w.before) && !name(w.after)
+    })
+}
+
+/// A message cut into its sentences, each with its end: a '.', '!' or '?' with a space or the
+/// end after it, or a line's end (a dot inside a name, as in tests/test_x.py, ends none).
+fn sentences(prompt: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    let mut from = 0;
+    let mut chars = prompt.char_indices().peekable();
+    while let Some((i, c)) = chars.next() {
+        let next = chars.peek().map(|&(_, n)| n);
+        if c == '\n' || matches!(c, '.' | '!' | '?') && next.is_none_or(char::is_whitespace) {
+            let end = i + c.len_utf8();
+            out.push(&prompt[from..end]);
+            from = end;
+        }
+    }
+    if from < prompt.len() {
+        out.push(&prompt[from..]);
+    }
+    out
+}
+
+/// Whether the word at `i` of a sentence's words is an order of ORDER_WORDS (first_mark_sure).
+fn ordered(words: &[JobWord], i: usize) -> bool {
+    let w = &words[i];
+    let first = i == 0 || w.broke == 2 || w.broke == 0 && IMPERATIVE_AFTER.contains(&words[i - 1].text.as_str());
+    let name = |c: Option<char>| matches!(c, Some('_' | '`' | '.' | '-' | '/' | '(' | '\'' | '"'));
+    let next = words.get(i + 1).filter(|n| n.broke == 0);
+    // (what it orders changed: one of OBJECT_WORDS, or a name: a path or a symbol, one in quotes or
+    // backticks, a dotted name as l03.py, a call as total())
+    let dotted = |n: &JobWord| n.after == Some('.') && words.get(i + 2).is_some_and(|m| m.before == Some('.'));
+    let named = |n: &JobWord| matches!(n.after, Some('_' | '/' | '(' | '`')) || matches!(n.before, Some('`' | '\'' | '"')) || dotted(n);
+    first
+        && ORDER_WORDS.contains(&w.text.as_str())
+        && !name(w.before)
+        && !name(w.after)
+        && w.after.is_some_and(char::is_whitespace)
+        && next.is_some_and(|n| OBJECT_WORDS.contains(&n.text.as_str()) || named(n))
+        // (the clause it orders: its words up to the next comma or clause)
+        && !words[i + 1..].iter().take_while(|n| n.broke == 0).any(|n| MAYBE_WORDS.contains(&n.text.as_str()))
 }
 
 /// What limits a denied word of change to other files, after it in its sentence: "Do not change
@@ -2060,6 +2185,65 @@ mod tests {
             std::fs::write(p, t).unwrap();
         }
         d
+    }
+
+    #[test]
+    fn the_first_mark_goes_only_where_a_change_is_surely_asked() {
+        // (sure: an order to change, nothing denied, a place of the project named; the benchmark's
+        // T6 and A1, SlopCodeBench's checkpoint message)
+        for job in [
+            "The test test_discount_rounding in tests/test_pricing.py fails. Fix the code, not the test, so that it passes, then run that test to show it passes.",
+            "Use one helper (a subagent) for this whole job, wait for it, then pass on its final report in full. The job: (1) The test suite `python3 -m unittest discover -s svc_tests -v` has failing tests. Fix them one at a time: fix the code, never the tests, then run the whole suite again with that command to see what is left. (3) Then report: each bug you fixed, with its module.",
+            "Implement a program that 100% solves the specification. That is all you need to do.\nKeep using the same virtual environment you started with, update `requirements.txt` with any new dependencies you need.\nYour task is:\n# Part 2",
+            "Fix the bug in l03.py.",
+            "Please update calc/pricing.py so that TAX is 0.09",
+            "Read calc/pricing.py, then rename apply_discount to discount.",
+        ] {
+            assert!(first_mark_sure(job, true), "{job}");
+            // (no place of the project named: not sure)
+            assert!(!first_mark_sure(job, false), "{job}");
+        }
+        // (not sure: a question, a job of reading, an order a reply can hold, an order that may
+        // need nothing done, a word of change denied anywhere, a word of change that is a name, a
+        // heading or a noun)
+        for job in [
+            "Run the test suite with `python3 -m unittest discover -s tests -v`. Which tests fail, and what exactly does each failure say?",
+            "In logs/app.log, how many requests returned a 5xx status, for each endpoint? Give exact counts.",
+            "Review the modules calc/n01.py to calc/n20.py one at a time, in order, reading each one whole (do not search them with grep). List every function that divides by a value.",
+            "What does the update function in calc/pricing.py do?",
+            "Fix l03.py?",
+            "Can you fix l03.py?",
+            "Fix any bug you find in l03.py.",
+            "Review l03.py and fix it if needed.",
+            "Fix it, but do not edit any file: tell me how.",
+            "Don't fix l03.py; explain the bug.",
+            "Change of plans: read calc/pricing.py and tell me its TAX.",
+            "Update: the tests pass now. What is TAX in calc/pricing.py?",
+            "Write a summary of calc/pricing.py.",
+            "Add up the amounts in data/sales.csv.",
+            "Create a list of the functions in calc/pricing.py.",
+            "Explain how to fix calc/pricing.py.",
+            "`update` in calc/pricing.py: what does it do",
+            "fix.py fails: tell me why",
+            "Rewrite the first line of notes.md in a friendlier tone.",
+            "After each file, write a one-line note of its RATE. Do not read the other files.",
+            // (the W lane's review: a question, a heading or noun after the order, an answer in
+            // the reply asked for, a reply alone left as a way out)
+            "Update me on what calc/pricing.py does.",
+            "Patch notes for calc/pricing.py: list what it defines.",
+            "Rename apply_discount to discount in calc/pricing.py: show me the diff only, I will apply it.",
+            "Fix the bug in l03.py and print the fixed function in your reply.",
+            "Fix the bug in l03.py, or tell me there is none.",
+        ] {
+            assert!(!first_mark_sure(job, true), "{job}");
+        }
+        // (a name after the order: a path, a symbol, one in backticks, a call; a word of
+        // REPLY_WORDS that is part of a name, or "show" not before "me")
+        for job in ["Fix l03.py now.", "Update `requirements.txt` with the version.", "Fix total() in calc/pricing.py.", "Fix print_total in calc/pricing.py.", "Fix the code, then run the test to show it passes."] {
+            assert!(first_mark_sure(job, true), "{job}");
+        }
+        // (sentences end at a dot with a space after it, not at a dot inside a name)
+        assert_eq!(sentences("Fix tests/test_x.py now. Why? Then go.\nNext"), ["Fix tests/test_x.py now.", " Why?", " Then go.", "\n", "Next"]);
     }
 
     #[test]

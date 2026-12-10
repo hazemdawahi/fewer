@@ -7,15 +7,16 @@ name: scbench
 # the key's account), never both. It uses that login's Claude usage: all 8 checkpoints took about
 # $14 for the two sides at Claude API list prices (bench/README.md), and a side starts no further
 # checkpoint once it has spent $7 (bench/scb/agents). It runs only by hand:
-# gh workflow run scbench [-f setup=deep] [-f setup=deep-thinking] [-f checkpoints=3] [-f login=key]
+# gh workflow run scbench [-f setup=cli] [-f setup=deep] [-f setup=deep-thinking] [-f checkpoints=3] [-f login=key]
 on:
   workflow_dispatch:
     inputs:
       setup:
-        description: "the Fewer side: default (Fewer as `fewer on` leaves it), deep (deep mode: Fewer's plugin too, main_memory = on and main_memory_beta = on, Claude Code's message threads off) or deep-thinking (deep mode and main_thinking = 1: the main chat's old thinking cleared too)"
+        description: "the Fewer side: default (Fewer as an install leaves it: fewer on, the install's sessions = on lines and Fewer's plugin, nothing more in Fewer's config), cli (Fewer without its plugin: what default was before it loaded the plugin, to repeat earlier runs), deep (deep mode: Fewer's plugin too, main_memory = on and main_memory_beta = on, Claude Code's message threads off) or deep-thinking (deep mode and main_thinking = 1: the main chat's old thinking cleared too)"
         type: choice
         options:
           - default
+          - cli
           - deep
           - deep-thinking
         default: default
@@ -64,7 +65,7 @@ jobs:
               fi ;;
             *) echo "::error::login must be token or key"; exit 1 ;;
           esac
-          case "$SCB_SETUP" in default | deep | deep-thinking) ;; *) echo "::error::setup must be default, deep or deep-thinking"; exit 1 ;; esac
+          case "$SCB_SETUP" in default | cli | deep | deep-thinking) ;; *) echo "::error::setup must be default, cli, deep or deep-thinking"; exit 1 ;; esac
           case "$SCB_CHECKPOINTS" in [1-8]) ;; *) echo "::error::checkpoints must be a number from 1 to 8"; exit 1 ;; esac
       - uses: actions/checkout@v4
       - name: Build Fewer

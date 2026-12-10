@@ -375,9 +375,10 @@ def wrapped(first, rest, text, width=96):
 
 # (1.2.16: `fewer on` after fewer off or an uninstall decides the smaller start's tools again and
 # says so; a made-up Claude Code folder has no chats, so the three are left out, Workflow kept)
-ON_TOOLS = "✓ Fewer is on. To turn it off: fewer off\n" + wrapped("  ", "  ", "A smaller start: fewer leaves 12 of Claude Code's tools out of Claude's start from the next new chat, as your chats of the last 30 days never used them (about 2,520 tokens less each step; more where Claude Code loads every tool in full). To see them: fewer tools; to bring them back: fewer tools all") + "\n"
-# (the tools a made-up home with no chats leaves out: all but those that wait for 10 chats)
-FRESH_TOOLS = "ScheduleWakeup, ReportFindings, ListAgents, Monitor, SendMessage, CronCreate, CronDelete, CronList, TaskStop, RemoteTrigger, PushNotification, DesignSync"
+ON_TOOLS = "✓ Fewer is on. To turn it off: fewer off\n" + wrapped("  ", "  ", "A smaller start: fewer leaves 11 of Claude Code's tools out of Claude's start from the next new chat, as your chats of the last 30 days never used them (about 2,520 tokens less each step; more where Claude Code loads every tool in full). To see them: fewer tools; to bring them back: fewer tools all") + "\n"
+# (the tools a made-up home with no chats leaves out: all but those that wait for 10 chats;
+# TaskStop never, since 1.3.0: Claude Code names it for a command it moved to the background)
+FRESH_TOOLS = "ScheduleWakeup, ReportFindings, ListAgents, Monitor, SendMessage, CronCreate, CronDelete, CronList, RemoteTrigger, PushNotification, DesignSync"
 
 PLUGIN_WHAT = "a savings line above the prompt, and fresh chats when one grows long"
 BY_HAND = "/plugin marketplace add hazemdawahi/fewer, then /plugin install fewer@fewer"

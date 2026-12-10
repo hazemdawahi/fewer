@@ -369,6 +369,11 @@ pub fn write(file: &Path, was: Option<&[u8]>, new: &Json) -> Result<Option<PathB
     if now.as_deref() != was {
         return Err("it changed while fewer was reading it; nothing was written, run this again".into());
     }
+    // (a file its owner made read-only, itself or the file a link names: theirs, never written
+    // over; no copy made either)
+    if fs::metadata(file).is_ok_and(|m| m.permissions().readonly()) {
+        return Err("it is read-only, so nothing was written (make it writable, then run this again)".into());
+    }
     let dir = file.parent().ok_or("it has no folder")?;
     fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     let mode = fs::metadata(file).map(|m| m.permissions().mode() & 0o777).unwrap_or(0o600);
@@ -489,7 +494,11 @@ mod tests {
         assert_eq!(left("tools = all\n"), Some(vec![]));
         // what to leave out: the never-used ones; Workflow, the worktree tools and NotebookEdit only
         // after TOOLS_HISTORY chats
-        let fresh = ["ScheduleWakeup", "ReportFindings", "ListAgents", "Monitor", "SendMessage", "CronCreate", "CronDelete", "CronList", "TaskStop", "RemoteTrigger", "PushNotification", "DesignSync"];
+        // (TaskStop never, since 1.3.0: kept with Bash, which names it for a command it moved to
+        // the background; a record an earlier version wrote with it leaves it out no more)
+        let fresh = ["ScheduleWakeup", "ReportFindings", "ListAgents", "Monitor", "SendMessage", "CronCreate", "CronDelete", "CronList", "RemoteTrigger", "PushNotification", "DesignSync"];
+        assert_eq!(left("savers.tools = Monitor, CronList, TaskStop, RemoteTrigger\n").unwrap(), ["Monitor", "CronList", "RemoteTrigger"]);
+        assert!(RARE_TOOLS.iter().all(|t| t.name != "TaskStop"));
         let later = ["Workflow", "EnterWorktree", "ExitWorktree", "NotebookEdit"];
         assert_eq!(tools_to_leave_out(0, &[]), fresh);
         assert_eq!(tools_to_leave_out(TOOLS_HISTORY - 1, &["ListAgents", "Monitor"]), fresh.iter().filter(|n| !["ListAgents", "Monitor"].contains(n)).map(|n| n.to_string()).collect::<Vec<_>>());
@@ -1025,7 +1034,7 @@ mod tests {
             format!(
                 "{who} Check facts with commands; never guess. \
 Change only what was asked (fix code, not tests); look before you change; never delete data, force-push or reset unless asked; \
-never print secrets. Take the shortest path to a working result: the smallest complete change that does what was asked, \
+never print secrets. Take the shortest path to a working result: the least change that does all that was asked, \
 reusing what is there; no extras nobody asked for, no rewriting what works. Before you finish, make sure it works (run the tests \
 or try the examples given) and fix what fails. Every step re-reads everything, so: for a question, one Bash call that gets every fact at once (a command, \
 or a small python3 program printing only the facts), then answer. Read only the files a job needs, whole: `{c} read FILE...` (nothing \
@@ -1093,6 +1102,38 @@ numbers, paths, errors."
     use super::*;
 
     const ME: &str = "/opt/fewer/fewer";
+
+    #[test]
+    fn a_read_only_settings_file_is_never_written() {
+        // (made read-only by its owner, itself or the file a link names: refused, nothing
+        // written, no copy made)
+        let d = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target").join("test-tmp").join(format!("{}-read-only", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(d.join("dotfiles")).unwrap();
+        fs::create_dir_all(d.join("claude")).unwrap();
+        let target = d.join("dotfiles").join("settings.json");
+        fs::write(&target, "{}").unwrap();
+        let link = d.join("claude").join("settings.json");
+        crate::portable::symlink(target.clone(), &link).unwrap();
+        let read_only = |ro: bool| {
+            let mut p = fs::metadata(&target).unwrap().permissions();
+            p.set_readonly(ro);
+            fs::set_permissions(&target, p).unwrap();
+        };
+        read_only(true);
+        let new = json::parse(br#"{"a":1}"#).unwrap();
+        for f in [&link, &target] {
+            let e = write(f, Some(b"{}"), &new).unwrap_err();
+            assert!(e.contains("read-only"), "{e}");
+        }
+        assert_eq!(fs::read(&target).unwrap(), b"{}");
+        assert_eq!((fs::read_dir(d.join("claude")).unwrap().count(), fs::read_dir(d.join("dotfiles")).unwrap().count()), (1, 1));
+        // writable again: written through the link as before
+        read_only(false);
+        assert!(write(&link, Some(b"{}"), &new).is_ok());
+        assert_eq!(fs::read_to_string(&target).unwrap(), "{\n  \"a\": 1\n}\n");
+        let _ = fs::remove_dir_all(&d);
+    }
 
     #[test]
     fn a_linked_settings_file_stays_a_link() {
@@ -1480,7 +1521,10 @@ numbers, paths, errors."
 // `savers.start` lists it):
 // - the skills in Claude Code's folder (skills/**/SKILL.md) listed by name only, without their
 //   descriptions: skillOverrides.<name> = "name-only" (each still works, /name still types;
-//   Claude Code does not apply overrides to plugins' skills, so those are left as they are).
+//   Claude Code does not apply overrides to plugins' skills, so those are left as they are);
+//   and so Claude Code's own bundled skills, in no folder: as its newest chat listed them, else
+//   (no chat yet) as BUNDLED_SKILLS names them for the version of Claude Code install found.
+//   `skills = all` in the store's config (SKILLS_SWITCH) keeps every skill whole.
 // Claude Code's own switches are the developer's (the founder, 2026-11-26: "the switch belongs to
 // the user"): versions before 1.2.0 also turned workflows off (env CLAUDE_CODE_DISABLE_WORKFLOWS =
 // 1) and the Artifact tool (enableArtifact = false); an update takes those back (RETIRED_START),
@@ -1573,8 +1617,38 @@ pub fn skills_listed(claude_dir: &Path) -> Vec<Skill> {
 /// those Claude Code listed in the newest chat (skills_listed: its own bundled ones too), each once,
 /// sorted by name.
 pub fn start_skills(claude_dir: &Path) -> Vec<Skill> {
+    start_skills_of(claude_dir, None)
+}
+
+/// Claude Code's own skills, bundled in its program and in no folder, by the version of Claude
+/// Code that lists them in every chat's first message (skillOverrides lists each by name only, as
+/// a skill of the folder; it still loads by its name, with the Skill tool and as /name). Only
+/// the versions named here: for any other none, never a guess (a later version may add, drop or
+/// rename one). 2.1.332: the 14 its first message listed in the SkillsBench trials of 2026-12-09;
+/// 13 of them in a fresh made-up home against a made-up API (schedule is not listed there), where
+/// an override for a name Claude Code does not have changed nothing (probed 2026-12-09).
+pub const BUNDLED_SKILLS: [(&str, &[&str]); 1] = [(
+    "2.1.332",
+    &["claude-api", "code-review", "dataviz", "fewer-permission-prompts", "init", "keybindings-help", "loop", "plugin-authoring", "run", "schedule", "security-review", "simplify", "update-config", "workflow-authoring"],
+)];
+
+/// The bundled skills of this version of Claude Code (BUNDLED_SKILLS); none for a version not
+/// named there, or none known.
+pub fn bundled_skills(version: Option<&str>) -> &'static [&'static str] {
+    version.and_then(|v| BUNDLED_SKILLS.iter().find(|(k, _)| *k == v)).map_or(&[], |(_, names)| names)
+}
+
+/// start_skills, and where no chat shows Claude Code's listing (a machine with no chat yet: a
+/// fresh install, a benchmark's container, a CI runner), Claude Code's own bundled skills of
+/// `version`, the Claude Code that runs (defaults::claude_version), each with a description of
+/// length 0 (not known here); with a listing in the chats, start_skills' own.
+pub fn start_skills_of(claude_dir: &Path, version: Option<&str>) -> Vec<Skill> {
     let mut all = skills_found(claude_dir);
-    for s in skills_listed(claude_dir) {
+    let mut listed = skills_listed(claude_dir);
+    if listed.is_empty() {
+        listed = bundled_skills(version).iter().map(|n| Skill { name: n.to_string(), description: 0 }).collect();
+    }
+    for s in listed {
         if !all.iter().any(|a| a.name == s.name) {
             all.push(s);
         }
@@ -1601,6 +1675,25 @@ pub fn retired_start(record: &str) -> (String, String) {
 pub fn start_plan(settings: &Json, skills: &[Skill]) -> Vec<String> {
     let overrides = settings.get("skillOverrides");
     skills.iter().filter(|s| overrides.and_then(|o| o.get(&s.name)).is_none()).map(|s| s.name.clone()).collect()
+}
+
+/// The store's config switch for the smaller start's skills: `all` keeps every skill whole, none
+/// listed by name only (install, `fewer update` and `fewer on` take back those fewer listed so,
+/// as its record says, the developer's own left as they are); no line, or another value, lists
+/// them by name only.
+pub const SKILLS_SWITCH: &str = "skills";
+
+/// Whether the store's config (`settings`, as config::read gives it) keeps every skill whole:
+/// `skills = all` (SKILLS_SWITCH).
+pub fn skills_whole(settings: &[(String, String)]) -> bool {
+    crate::config::get(settings, SKILLS_SWITCH).is_some_and(|v| v.split('#').next().unwrap_or_default().trim().eq_ignore_ascii_case("all"))
+}
+
+/// The skills `record` (savers.start) says fewer listed by name only, and the rest: (skills,
+/// rest), each a record.
+pub fn recorded_skills(record: &str) -> (String, String) {
+    let (skills, rest): (Vec<&str>, Vec<&str>) = record.split(',').filter(|p| !p.is_empty()).partition(|p| p.starts_with("skill:"));
+    (skills.join(","), rest.join(","))
 }
 
 /// Make the start smaller as planned; the record of what was put there (for `savers.start`).
@@ -1712,6 +1805,48 @@ mod start_tests {
         put("skills/verify/SKILL.md", "---\nname: verify\ndescription: Checks.\n---\n");
         let names: Vec<String> = start_skills(&d).into_iter().map(|s| s.name).collect();
         assert_eq!(names, ["code-review", "dataviz", "loop", "verify"]);
+        // with a listing in the chats, Claude Code's version changes nothing
+        assert_eq!(start_skills_of(&d, Some("2.1.332")), start_skills(&d));
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn claude_codes_own_skills_with_no_chat_yet() {
+        let d = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target").join("test-tmp").join(format!("{}-bundled", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        let put = |rel: &str, text: &str| {
+            let f = d.join(rel);
+            fs::create_dir_all(f.parent().unwrap()).unwrap();
+            fs::write(f, text).unwrap();
+        };
+        put("skills/verify/SKILL.md", "---\nname: verify\ndescription: Checks.\n---\n");
+        let names = |v: Option<&str>| start_skills_of(&d, v).into_iter().map(|s| s.name).collect::<Vec<String>>();
+        // no chat: the folder's own skills and, for 2.1.332, its 14 bundled ones
+        let mut want: Vec<String> = bundled_skills(Some("2.1.332")).iter().map(|n| n.to_string()).chain(["verify".to_string()]).collect();
+        want.sort();
+        assert_eq!((bundled_skills(Some("2.1.332")).len(), names(Some("2.1.332"))), (14, want));
+        // a version fewer does not know, or none: the folder's alone, as before
+        for v in [None, Some("2.1.333"), Some("2.1.33"), Some("")] {
+            assert_eq!(names(v), ["verify"], "{v:?}");
+        }
+        assert_eq!(start_skills(&d), start_skills_of(&d, None));
+        // a name the developer set an override for is left out; what is put is recorded, and
+        // taken back exactly
+        let theirs = r#"{"skillOverrides":{"dataviz":"on","verify":"off"}}"#;
+        let mut s = json::parse(theirs.as_bytes()).unwrap();
+        let plan = start_plan(&s, &start_skills_of(&d, Some("2.1.332")));
+        assert_eq!(plan.len(), 13);
+        assert!(!plan.iter().any(|n| n == "dataviz" || n == "verify"), "{plan:?}");
+        let record = add_start(&mut s, &plan).unwrap();
+        assert_eq!(record, plan.iter().map(|n| format!("skill:{n}")).collect::<Vec<_>>().join(","));
+        assert_eq!(remove_start(&mut s, &record), ["13 skills listed in full again"]);
+        assert_eq!(s.to_string(), theirs);
+        // a chat whose listing names other bundled skills (and a plugin's): today's result, the
+        // table not used
+        let listing = r#"{"type":"attachment","attachment":{"type":"skill_listing","content":"- dataviz: Charts\n- debug: Debug\n- batch\n- x:y: a plugin's","skillCount":4,"isInitial":true,"names":["dataviz","debug","batch","x:y"]}}"#;
+        put("projects/-w-proj/chat.jsonl", &format!("{listing}\n"));
+        assert_eq!(names(Some("2.1.332")), ["batch", "dataviz", "debug", "verify"]);
+        assert_eq!(start_skills_of(&d, Some("2.1.332")), start_skills(&d));
         let _ = fs::remove_dir_all(&d);
     }
 
@@ -1801,7 +1936,9 @@ mod start_tests {
 //   code, 2.1.287); the worker starts with the CLAUDE.md files, as Claude Code's own agents do,
 //   unless `claude_md = off` is in the store's config (CLAUDE_MD_SWITCH; 1.2.13 to 1.2.x: without
 //   them unless `subagents_claude_md = on`);
-// - skills: `fewer skill NAME` prints only the parts of one a job needs;
+// - skills: `fewer skill NAME` prints one's instructions, whole since 1.3 (`safe_skills = part` or
+//   `off` in the store's config gives a long one in part, and that output names `--all` itself, so
+//   the rules say nothing of parts);
 // - helpers: `fewer helper "<job>"`, and workflows: `fewer workflow "<job>"` (fewer's second agent,
 //   fewer-lean-workflow), stay as commands, for a terminal and for earlier versions' habits.
 // Only fewer's own MCP server is off with fewer on (a `deniedMcpServers` entry): its tools are
@@ -2064,7 +2201,18 @@ pub const LEAN_LEAVES_OUT: &str = "mcp__fewer";
 /// as SlopCodeBench's harness sets, and some providers): there a request's start held 21 tools in
 /// full, ~61,000 characters (S/probes/scb_start_probe.py, 2.1.332). Those a new person may want
 /// soon (the worktree tools, NotebookEdit for notebooks) wait for TOOLS_HISTORY chats, as Workflow.
-pub const RARE_TOOLS: [RareTool; 16] = [
+/// 1.3.0: not TaskStop, kept in the lean agent (the main chat) whatever its history: Claude Code's
+/// Bash names it when it moves a command past its time limit to the background ("If it is no
+/// longer needed, stop it with TaskStop"; a SkillsBench trial without it searched for it). Its
+/// cost: its name (10 characters) where tool search is on, 790 characters (~210 tokens) a request
+/// where it is off (2.1.332, S/lane-T3/tool_probe.py). Not in a helper's or a workflow agent's
+/// own list (WORKER_TOOLS, workflow_agent_text), though Claude Code names it to them too: they
+/// have no ToolSearch, so there it would load in full in every request, tool search on or off,
+/// +790 characters each (2.1.332, S/lane-T3/repair/hprobe.py), on every helper job Fewer measures. Monitor stays here: its name (9 characters) where tool search is on,
+/// but 7,569 characters (~2,000 tokens) a request where it is off, and which a session has, Claude
+/// Code decides at its start (its environment, settings, provider and model): only its requests
+/// show it, after this file has fixed the agent's tools, so no list written here can tell.
+pub const RARE_TOOLS: [RareTool; 15] = [
     RareTool { name: "ScheduleWakeup", tokens: 1_320, deferred: false, history: false },
     RareTool { name: "ReportFindings", tokens: 670, deferred: false, history: false },
     RareTool { name: "ListAgents", tokens: 530, deferred: false, history: false },
@@ -2074,7 +2222,6 @@ pub const RARE_TOOLS: [RareTool; 16] = [
     RareTool { name: "CronCreate", tokens: 1_310, deferred: true, history: false },
     RareTool { name: "CronDelete", tokens: 120, deferred: true, history: false },
     RareTool { name: "CronList", tokens: 80, deferred: true, history: false },
-    RareTool { name: "TaskStop", tokens: 210, deferred: true, history: false },
     // (seen in a logged-in account's tool list, not measured: 0)
     RareTool { name: "RemoteTrigger", tokens: 0, deferred: true, history: false },
     RareTool { name: "PushNotification", tokens: 0, deferred: true, history: false },
@@ -2271,7 +2418,7 @@ fn rules_asking(c: &str, who: &str, asks: Asks) -> String {
     format!(
         "{who} Check facts with commands; never guess. \
 Change only what was asked (fix code, not tests); look before you change; never delete data, force-push or reset unless asked; \
-never print secrets. Take the shortest path to a working result: the smallest complete change that does what was asked, \
+never print secrets. Take the shortest path to a working result: the least change that does all that was asked, \
 reusing what is there; no extras nobody asked for, no rewriting what works. Before you finish, make sure it works (run the tests \
 or try the examples given) and fix what fails. Every step re-reads everything, so: for a question, one Bash call that gets every fact at once (a command, \
 or a small python3 program printing only the facts), then answer. Read only the files a job needs, whole: `{c} read FILE...` (nothing \
@@ -2386,7 +2533,7 @@ pub fn feature_rules(c: &str, flow: &str) -> String {
     format!(
         " Claude Code's tools and features are all as the user has them; where fewer has a cheaper way, use it first: \
 the web: `{c} web \"question, or a page's address and question\"` (before WebFetch and WebSearch); a picture or a scanned \
-PDF: `{c} look FILE... \"question\"`; a skill: `{c} skill NAME \"the job\"` (the parts the job needs; `--all`: all of it). \
+PDF: `{c} look FILE... \"question\"`; a skill: `{c} skill NAME \"the job\"`. \
 Subagents and workflows only when the user asks or a job needs several agents at once, then every agent lean, its job with \
 the CLAUDE.md rules it must keep: the Agent \
 tool's subagent_type 'fewer-worker', and in a Workflow script agentType: '{flow}' for every agent() call (each \
