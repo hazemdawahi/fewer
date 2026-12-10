@@ -166,20 +166,26 @@ fn the_starter_runs_the_setup_the_image_was_built_for() {
     let c = Container::new("starter");
     let asked = ARGS.join(" ");
     let answer = "answer to: a task of  two spaces\n".to_string();
-    // default: as an install leaves Fewer: turned on, then Claude Code with Fewer's plugin before
-    // the harness's own arguments; nothing written into Fewer's config and message threads as
-    // Claude Code has them (nothing of deep mode); its output and its exit pass through; the
-    // plugin's log moved out of the store as deep's is
+    // default: as an install leaves Fewer: turned on, the lines `fewer install` writes into
+    // Fewer's config (`sessions = on`, every other agent's chats off: install.rs step 6) and
+    // nothing more, then Claude Code with Fewer's plugin before the harness's own arguments;
+    // message threads as Claude Code has them (nothing of deep mode); its output and its exit
+    // pass through; the plugin's log moved out of the store as deep's is
+    let installed = "sessions = on\nsessions.codex = off\nsessions.aider = off\nsessions.cline = off\nsessions.cursor = off\n";
+    let install = read("search/src/install.rs");
+    assert!(install.contains("config::set(home, \"sessions\", \"on\")") && install.contains("r = config::set(home, &key, \"off\");"), "install.rs still writes the lines the default setup copies");
     let (o, noted) = c.start(Some("default"), "default", 1, 0);
     assert_eq!(noted, ["fewer on".to_string(), format!("claude threads=unset args: --plugin-dir /opt/fewer-plugin {asked}")]);
     assert_eq!((o.status.code(), text(&o.stdout), text(&o.stderr)), (Some(0), answer.clone(), String::new()));
     let home = c.base.join("default");
     assert_eq!(fs::read_to_string(home.join(".fewer").join("scb-on.log")).unwrap(), "made-up fewer: on\n");
-    assert!(!home.join(".fewer").join("config").exists() && !home.join(".fewer").join("plugin-log.json").exists());
+    assert_eq!(fs::read_to_string(home.join(".fewer").join("config")).unwrap(), installed);
+    assert!(!home.join(".fewer").join("plugin-log.json").exists());
     assert_eq!(names(&home.join(".claude").join("projects").join("-workspace").join("fewer-plugin-log")), ["plugin-log-1.json"]);
+    let _ = fs::remove_file(home.join(".fewer").join("config"));
     let (o, _) = c.start(Some("default"), "default", 2, 7);
     assert_eq!(o.status.code(), Some(7));
-    assert!(!home.join(".fewer").join("config").exists());
+    assert_eq!(fs::read_to_string(home.join(".fewer").join("config")).unwrap(), installed);
     // cli: what default was before it loaded the plugin, as it was: Fewer turned on, then Claude
     // Code with the harness's own arguments and nothing more; its output and its exit pass
     // through; no plugin, so no log and nothing moved

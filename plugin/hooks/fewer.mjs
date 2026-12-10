@@ -669,18 +669,13 @@ export function register(on) {
     // and file parts. Runs 47570731680/47570734731, 12-05: M1 $0.26-0.27 with or without it)
     // (the start: its tool descriptions compact first, so what elephant memory sends, and sends
     // again after a refusal of its own, is the compact one; refused still, Claude Code's own)
-    // (and the chat's first request with the first mark where a second surely follows: refused,
-    // the same way, once more as Claude Code wrote it, and none marked again this session)
+    // (and the chat's first request with the first mark where a second surely follows: refused
+    // for its body, once more as Claude Code wrote it, and none marked again this session, the
+    // start not blamed for it: passStart)
     const notes = []
     const compact = await compactStart($, e, next)
     const sent = await firstMark($, compact, next)
-    const marked = sent !== compact
-    const said = !marked ? {} : compact === e ? { what: "the first mark: the API refused the cache mark of a chat's first requests", after: 'none added again this session' } : { what: "the start and the first mark: the API refused the compact tool descriptions with the cache mark of a chat's first requests", after: 'neither sent again this session' }
-    const refuse = () => {
-      if (compact !== e) compactRefused = true
-      if (marked) firstMarkNow.refused = true
-    }
-    const r = await passCompact(e, sent, (x) => sendOn($, x, next), { refuse, notes, ...said })
+    const r = await passStart(e, compact, sent, (x) => sendOn($, x, next), { refuseCompact: () => (compactRefused = true), refuseMark: () => (firstMarkNow.refused = true), notes })
     for (const what of notes) await logNote($, what)
     return r
   })
@@ -1668,6 +1663,26 @@ export async function passCompact(e, sent, send, at) {
   return again
 }
 
+// One request of the http.fetch hook through the start and the first mark: `compact` (the request
+// with its start compact, or `e` itself) and `sent` (`compact` with the first mark, or `compact`
+// itself) on through `send`. Without the mark: passCompact, as before the mark. With it and
+// refused for its body (BODY_REFUSED): once more as Claude Code wrote it, and no mark again this
+// session whatever that one gets (`at.refuseMark()`), so no later request is sent twice for it.
+// The compact start is not blamed for it: should the start be the cause, the next request sent
+// compact is refused and passCompact finds it. So a request is sent twice at most, as with the
+// start alone, and the mark's own retry comes once a session
+export async function passStart(e, compact, sent, send, at) {
+  if (sent === compact) return passCompact(e, compact, send, { refuse: at.refuseCompact, notes: at.notes })
+  const r = await send(sent)
+  const status = r?.value?.status
+  if (!BODY_REFUSED.includes(status)) return r
+  at.refuseMark()
+  const again = await send(e)
+  const same = again?.value?.status === status ? ', and refused the same way as Claude Code wrote it' : ''
+  at.notes?.push(`the first mark: the API refused a request sent with it (${status}), none added again this session${same}: ${String(r?.value?.text ?? '').slice(0, 300)}`)
+  return again
+}
+
 // The statuses that say a request's own body was refused: 400 (the API's answer to a body it will
 // not take), 413 (too large) and 422 (cannot be processed), as a gateway set with
 // ANTHROPIC_BASE_URL may answer. Not about the body, so never sent twice by the plugin and the
@@ -1678,14 +1693,16 @@ export const BODY_REFUSED = [400, 413, 422]
 // The first mark: the chat's first request with one more cache mark, a copy of Claude Code's own
 // last one (its type and time to live), on its last block (on with Fewer's plugin unless
 // `first_mark = off` in Fewer's config; only with Fewer on, never where the guard applies, and no
-// more in a session once the API refused a request sent with it: passCompact). Claude Code
-// 2.1.332, started with its message on the command line (`claude -p MESSAGE`, as SlopCodeBench
-// and Fewer's own benchmark start it), marks the message's own block and sends what follows it in
-// the chat's first request, its own attachment text and Fewer's read-ahead (a message of its own
-// after the person's), as plain input: the second request then writes it into the cache. A mark
-// on the last block writes it in the first request and the second reads it: $8 a million tokens
-// and $0.20 for $4 and $8 (Opus 5.5, an hour's cache). Started any other way (stdin, stream-json:
-// SkillsBench, the VS Code extension) its mark is on that last block already, and nothing changes.
+// more in a session once the API refused a request sent with it: passStart). Claude Code
+// 2.1.332 with its experimental betas off (CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS=1, as
+// SlopCodeBench's harness, some gateways and providers' setups set it; W8_FACTS: that variable
+// alone decides it, not stdin or the command line) marks the message's own block and sends what
+// follows it in the chat's first request, its own attachment text and Fewer's read-ahead (a
+// message of its own after the person's), as plain input: the second request then writes it into
+// the cache. A mark on the last block writes it in the first request and the second reads it: $8
+// a million tokens and $0.20 for $4 and $8 (Opus 5.5, an hour's cache). With the betas on
+// (`claude -p` as Fewer's own benchmark starts it, SkillsBench, the VS Code extension) its mark is
+// on that last block already, and nothing changes.
 // A chat that ends after its first request would pay more (its tail written and never read), so
 // the mark goes only where a second request is sure: on the chat's first request when Fewer's
 // read-ahead noted its session's message as one that surely asks for a change in the project
@@ -1696,7 +1713,8 @@ export const BODY_REFUSED = [400, 413, 422]
 // than FIRST_MARK_REACH blocks between it and Claude Code's last mark, past which the API looks
 // for what the first request wrote (about 20 blocks). Every other request, a helper's and a
 // workflow agent's, goes as it came; a request refused for its body (BODY_REFUSED) goes once more
-// as Claude Code wrote it
+// as Claude Code wrote it (passStart). Not seen from the request: a run cut short after its first
+// reply (`--max-turns 1`), which pays more with the mark (`first_mark = off` for such runs)
 export const FIRST_MARK_DIR = 'first-mark'
 export const FIRST_MARK_TAIL = 1000
 export const FIRST_MARK_REACH = 16

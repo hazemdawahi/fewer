@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # SlopCodeBench (github.com/SprocketLab/slop-code-bench), one side of a run: circuit_eval's first
 # STAGES checkpoints (1 to 8), with Claude Code alone (SIDE alone) or with Fewer (SIDE fewer).
-# SETUP is the Fewer side's: default (Fewer as an install leaves it: `fewer on` and Fewer's plugin,
-# nothing added to Fewer's config), cli (Fewer as `fewer on` leaves it, without the plugin: what
+# SETUP is the Fewer side's: default (Fewer as an install leaves it: `fewer on`, the install's
+# `sessions = on` lines and Fewer's plugin, nothing more in Fewer's config), cli (Fewer as `fewer on` leaves it, without the plugin: what
 # default was before it loaded the plugin, so earlier runs can be repeated), deep (deep mode:
 # Fewer's plugin too, `main_memory = on` and `main_memory_beta = on`, Claude Code's message
 # threads off) or deep-thinking (deep mode and `main_thinking = 1`: the main chat's old thinking cleared too). The

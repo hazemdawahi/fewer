@@ -3,9 +3,11 @@
 # mounts (it keeps the harness's own settings and adds Fewer's), its output kept in a log, then
 # Claude Code with the harness's own arguments. The setup is the one the image was built for
 # (/opt/fewer-setup, written by run.sh; without it nothing is started):
-#   default        Fewer as an install leaves it: `fewer on`, and Fewer's plugin (`fewer install`
-#                  adds it by default) with nothing added to Fewer's config, so the plugin runs
-#                  with its own defaults
+#   default        Fewer as an install leaves it: `fewer on`, the lines `fewer install` writes
+#                  into Fewer's config (`sessions = on`: Claude Code's chats saved and a short
+#                  summary asked for when a chat compacts; every other agent's chats off), and
+#                  Fewer's plugin (`fewer install` adds it by default), nothing more in Fewer's
+#                  config, so the plugin runs with its own defaults
 #   cli            Fewer as `fewer on` leaves it, without the plugin: Fewer's program, rules and
 #                  hooks alone (what `default` was before it loaded the plugin, so earlier runs
 #                  can be repeated)
@@ -29,6 +31,10 @@ default | cli | deep | deep-thinking) ;;
 esac
 mkdir -p "$HOME/.fewer"
 fewer on >>"$HOME/.fewer/scb-on.log" 2>&1 || true
+# (default: what `fewer install` writes besides `fewer on`, its step 6 in install.rs)
+if [ "$setup" = default ]; then
+  printf 'sessions = on\nsessions.codex = off\nsessions.aider = off\nsessions.cline = off\nsessions.cursor = off\n' >>"$HOME/.fewer/config"
+fi
 if [ "$setup" = deep ] || [ "$setup" = deep-thinking ]; then
   printf 'main_memory = on\nmain_memory_beta = on\n' >>"$HOME/.fewer/config"
   if [ "$setup" = deep-thinking ]; then

@@ -3675,13 +3675,14 @@ test("the start: only a description's own text is written anew, so nothing a cha
 })
 
 // The first mark: a chat's first request with one more cache mark where a second surely follows
-import { FIRST_MARK_DIR, FIRST_MARK_REACH, FIRST_MARK_TAIL, firstMark, firstMarkState, firstMarkSwitchOn, withFirstMark } from '../hooks/fewer.mjs'
+import { FIRST_MARK_DIR, FIRST_MARK_REACH, FIRST_MARK_TAIL, firstMark, firstMarkState, firstMarkSwitchOn, passStart, withFirstMark } from '../hooks/fewer.mjs'
 
 const FM_SESSION = '1d6fe98b-6ce6-4c94-8f1a-6bad5e9fb443'
 const FM_HOUR = { type: 'ephemeral', ttl: '1h' }
 const FM_PROMPT = 'Implement a program that 100% solves the specification. That is all you need to do.'
-// (a chat's first request as Claude Code 2.1.332 writes it when started with its message on the
-// command line, as SlopCodeBench starts it (W8_FACTS: a real Claude Code against a made-up API):
+// (a chat's first request as Claude Code 2.1.332 writes it with its experimental betas off
+// (CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS=1), as SlopCodeBench's harness sets them (W8_FACTS: a
+// real Claude Code against a made-up API; that variable alone decides it, not stdin or `-p`):
 // the system's two marks, the person's message marked, then its own attachments and Fewer's
 // read-ahead as a message of its own, a text)
 function fmFirst(tail = 'x'.repeat(FIRST_MARK_TAIL * 4 + 400), mark: any = FM_HOUR): any {
@@ -3733,7 +3734,7 @@ test("the first mark: a chat's first request started SlopCodeBench's way gets ex
 
 test('the first mark: a SkillsBench-shaped first request, four marks already, a short tail, a second or later request, a helper\'s and a workflow agent\'s request, a shorter time to live before a longer: each as it came', async () => {
   const none = (body: any, headers: Record<string, string> = {}, marked = new Map()) => expect(withFirstMark(fmReq(body, headers) as any, marked)).toBe(undefined)
-  // (started with its message on stdin or in stream-json: Claude Code's mark on the last block already)
+  // (the betas on, as SkillsBench and `claude -p` leave them: Claude Code's mark on the last block already)
   const skb = fmFirst()
   skb.messages = [{ role: 'user', content: FM_PROMPT }, { role: 'system', content: [{ type: 'text', text: 'x'.repeat(9000), cache_control: FM_HOUR }] }]
   none(skb)
@@ -3838,22 +3839,41 @@ test("the first mark: only with Fewer on, the switch on, no guard, Claude Code's
   expect(await run()).toBe(want)
 })
 
-test('the first mark: refused for its body (400, 413, 422), the request goes once more as Claude Code wrote it, and none is marked again this session; any other status once, as it came', async () => {
+test('the first mark: refused for its body (400, 413, 422), the request goes once more as Claude Code wrote it, and none is marked again this session whatever that one gets; the compact start not blamed for it; any other status once, as it came', async () => {
   const e = fmReq(fmFirst())
-  const sent = withFirstMark(e as any, new Map()).e
-  const run = async (status: (body: string) => number) => {
-    const bodies: string[] = []
-    const notes: string[] = []
-    let refused = 0
-    const r = await passCompact(e, sent, async (x: any) => {
-      bodies.push(x.init.body === e.init.body ? 'own' : 'marked')
-      return { value: { status: status(x.init.body), text: 'cache_control: too many' } }
-    }, { refuse: () => refused++, notes, what: "the first mark: the API refused the cache mark of a chat's first requests", after: 'none added again this session' })
-    return { status: r.value.status, bodies, refused, said: notes.join('|') }
+  // (with the start as Claude Code wrote it, and with the start compact)
+  const small = { ...e, init: { ...e.init, body: e.init.body.replace('Runs a command.', 'Runs.') } }
+  for (const compact of [e, small]) {
+    const sent = withFirstMark(compact as any, new Map()).e
+    const run = async (status: (body: string) => number) => {
+      const bodies: string[] = []
+      const notes: string[] = []
+      const refused = { mark: 0, start: 0 }
+      const r = await passStart(e, compact, sent, async (x: any) => {
+        bodies.push(x.init.body === e.init.body ? 'own' : x.init.body === compact.init.body ? 'compact' : 'marked')
+        return { value: { status: status(x.init.body), text: 'cache_control: too many' } }
+      }, { refuseMark: () => refused.mark++, refuseCompact: () => refused.start++, notes })
+      return { status: r.value.status, bodies, refused, said: notes.join('|') }
+    }
+    for (const s of [400, 413, 422]) {
+      // (the mark refused, the request as Claude Code wrote it taken: no mark again, the start
+      // stays on, two sends)
+      expect(await run((b) => (b === e.init.body ? 200 : s))).toEqual({ status: 200, bodies: ['marked', 'own'], refused: { mark: 1, start: 0 }, said: `the first mark: the API refused a request sent with it (${s}), none added again this session: cache_control: too many` })
+      // (refused the same way as Claude Code wrote it: no mark again either, so no later request
+      // is sent twice for it; still two sends)
+      expect(await run(() => s)).toEqual({ status: s, bodies: ['marked', 'own'], refused: { mark: 1, start: 0 }, said: `the first mark: the API refused a request sent with it (${s}), none added again this session, and refused the same way as Claude Code wrote it: cache_control: too many` })
+    }
+    expect(await run((b) => (b === e.init.body ? 200 : 429))).toEqual({ status: 429, bodies: ['marked'], refused: { mark: 0, start: 0 }, said: '' })
   }
-  for (const s of [400, 413, 422]) {
-    expect(await run((b) => (b === e.init.body ? 200 : s))).toEqual({ status: 200, bodies: ['marked', 'own'], refused: 1, said: `the first mark: the API refused the cache mark of a chat's first requests (${s}), none added again this session: cache_control: too many` })
-  }
-  expect(await run(() => 400)).toEqual({ status: 400, bodies: ['marked', 'own'], refused: 0, said: '' })
-  expect(await run((b) => (b === e.init.body ? 200 : 429))).toEqual({ status: 429, bodies: ['marked'], refused: 0, said: '' })
+  // (no mark: passCompact as before the mark, the start refused for its own sake)
+  const bodies: string[] = []
+  const refused = { mark: 0, start: 0 }
+  const r = await passStart(e, small, small, async (x: any) => {
+    bodies.push(x.init.body === e.init.body ? 'own' : 'compact')
+    return { value: { status: x.init.body === e.init.body ? 200 : 400, text: 'tools: bad' } }
+  }, { refuseMark: () => refused.mark++, refuseCompact: () => refused.start++, notes: [] })
+  expect([r.value.status, bodies, refused]).toEqual([200, ['compact', 'own'], { mark: 0, start: 1 }])
+  bodies.length = 0
+  expect((await passStart(e, e, e, async (x: any) => (bodies.push('own'), { value: { status: 400 } }), { refuseMark: () => refused.mark++, refuseCompact: () => refused.start++, notes: [] })).value.status).toBe(400)
+  expect([bodies, refused]).toEqual([['own'], { mark: 0, start: 1 }])
 })
