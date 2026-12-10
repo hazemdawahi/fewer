@@ -209,8 +209,9 @@ fn context(prompt: &str, a: Option<&Asked>) -> Option<String> {
 }
 
 /// context with the card `card` ("": none, as before 1.3). And for a message that names a data,
-/// office or media file or a table, the machine line after what is read and run (machine_for),
-/// its room taken from theirs; for any other, what it got before, byte for byte.
+/// office or media file, or a table it asks to change or write from (data_named), the machine
+/// line after what is read and run (machine_for), its room taken from theirs; for any other, a
+/// question about a table too, what it got before, byte for byte.
 fn context_with(a: Option<&Asked>, card: &str) -> Option<String> {
     let text = match a {
         Some(a) => {
@@ -236,12 +237,12 @@ fn card_for(prompt: &str) -> &'static str {
     if workflow_asked(prompt) { crate::ondemand::WORKFLOW_AHEAD } else { "" }
 }
 
-/// The machine line (machine.rs) for a message whose jobs name a data, office or media file or a
-/// table (data_named): what python3 and the programs a data job asks for are on this machine, by
-/// looking only, in folders the session's Read rules let fewer read (one outside the project: a
-/// Read allow rule's, or any in bypassPermissions mode, where Claude Code asks nothing). "" for
-/// any other message, with
-/// `machine_line = off` in Fewer's config, or when fewer is not sure of PATH's folders.
+/// The machine line (machine.rs) for a message whose jobs name a data, office or media file, or a
+/// table in a job that asks for a change (data_named): what python3 and the programs a data job
+/// asks for are on this machine, by looking only, in folders the session's Read rules let fewer
+/// read (one outside the project: a Read allow rule's, or any in bypassPermissions mode, where
+/// Claude Code asks nothing). "" for any other message (a question about a table alone is one),
+/// with `machine_line = off` in Fewer's config, or when fewer is not sure of PATH's folders.
 fn machine_for(a: &Asked) -> String {
     if !machine_wanted(a) {
         return String::new();
@@ -274,12 +275,19 @@ fn machine_scan(a: &Asked) -> String {
     rx.recv_timeout(Duration::from_secs(MACHINE_SECS)).unwrap_or_default()
 }
 
-/// Whether `jobs` name a CSV or TSV read-ahead tables, or a file that is data, office or media by
-/// its first bytes (machine::data_file), each one the Read rules let fewer read; MAX_FILES files
-/// looked at at most. A file of a folder the message names (`prompt`), not named itself, is not
-/// looked at: a picture in a code folder makes no data job.
+/// Whether `jobs` name a file that is data, office or media by its first bytes
+/// (machine::data_file), or a CSV or TSV read-ahead tables in a message (`prompt`) that asks for
+/// a change (change_asked, the judgement a helper's parts go by: a word of writing or changing
+/// that the job wants done); each one the Read rules let fewer read; MAX_FILES files looked at at
+/// most. A table alone in any other message makes no data job: a question that `fewer table`'s
+/// summary answers in one reply needs no python3 (bench T5, "In data/sales.csv, what is the total
+/// amount for each region ...?": the line was 267 characters more in a job that is measured), and
+/// where change_asked sees no change asked for, no line. A file of a folder the message names,
+/// not named itself, is not looked at: a picture in a code folder makes no data job.
 fn data_named(jobs: &[Job], cwd: &Path, rules: &crate::perms::Rules, prompt: &str) -> bool {
     let ok = |f: &str| crate::perms::refused_read(f, &rules.read(Path::new(f), cwd)).is_none() && cwd.join(f).is_file();
+    // (whether the message asks for a change: judged once, and only when it names such a table)
+    let mut change: Option<bool> = None;
     let words: Vec<&str> = prompt.split_whitespace().map(|w| w.trim_matches(|c: char| "`'\"()[]<>,;:!?".contains(c)).trim_end_matches('.').trim_start_matches("./").trim_end_matches('/')).collect();
     let in_folder = |f: &str| {
         !words.contains(&f)
@@ -293,7 +301,7 @@ fn data_named(jobs: &[Job], cwd: &Path, rules: &crate::perms::Rules, prompt: &st
         let files: Vec<&String> = match job {
             Job::Table(f) => {
                 let e = Path::new(f).extension().and_then(|e| e.to_str()).unwrap_or("").to_lowercase();
-                if (e == "csv" || e == "tsv") && ok(f) {
+                if (e == "csv" || e == "tsv") && ok(f) && *change.get_or_insert_with(|| change_asked(prompt)) {
                     return true;
                 }
                 vec![f]
@@ -4487,15 +4495,100 @@ mod tests {
             }
         }
         crate::machine::TEST_SEEN.with(|t| *t.borrow_mut() = None);
-        // (a CSV or TSV tabled is data; a log, or a CSV the Read rules deny, is not)
+        // (a CSV or TSV tabled is data in a message that asks for a change, and only there (the
+        // next test); a log, or a CSV the Read rules deny, is not, in such a message either)
         let rules = crate::perms::Rules::default();
         let table = |f: &str| vec![Job::Table(f.into())];
-        assert!(data_named(&table("data/sales.csv"), &d, &rules, ""));
+        let job = "Add a tax column to the table.";
+        assert!(data_named(&table("data/sales.csv"), &d, &rules, job));
+        assert!(!data_named(&table("data/sales.csv"), &d, &rules, ""));
         std::fs::write(d.join("data/app.log"), "a=1\n").unwrap();
-        assert!(!data_named(&table("data/app.log"), &d, &rules, ""));
-        assert!(!data_named(&table("data/sales.csv"), &d, &crate::perms::Rules::of(&["Read(./data/sales.csv)"], &[], &d), ""));
+        assert!(!data_named(&table("data/app.log"), &d, &rules, job));
+        assert!(!data_named(&table("data/sales.csv"), &d, &crate::perms::Rules::of(&["Read(./data/sales.csv)"], &[], &d), job));
         assert!(!data_named(&[Job::Files(vec!["notes.md".into(), "calc/pricing.py".into()])], &d, &rules, ""));
         assert!(data_named(&[Job::Files(vec!["notes.md".into(), "data/report.pdf".into()])], &d, &rules, ""));
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_question_about_a_table_alone_gets_no_machine_line_and_a_job_on_it_does() {
+        // (1.3, the machine line's table trigger. Bench T5's question, which `fewer table`'s
+        // summary answers in one reply, got the line's 267 characters wherever the session may
+        // read outside the project: the benchmark's bare Read rule, bypassPermissions mode. A CSV
+        // or TSV tabled now counts only in a message that asks for a change (change_asked, the
+        // judgement a helper's parts go by); a file that is data by its first bytes counts as
+        // before, in a question too. On a made-up machine, in bypassPermissions mode; no table is
+        // run here (a unit test's own program is not fewer): tests/machine_line_cli.rs holds the
+        // hook's own output, byte for byte against `machine_line = off`)
+        use std::os::unix::fs::PermissionsExt;
+        let d = project("machine-table");
+        std::fs::write(d.join("data/sales.csv"), "date,region,product,units,amount\n2026-03-02,east,widget,3,29.97\n2026-03-02,west,gadget,1,19.99\n").unwrap();
+        std::fs::write(d.join("data/events.tsv"), "timestamp\tseverity\tmessage\n2026-11-18 10:15:02\tINFO\tstarted\n").unwrap();
+        std::fs::write(d.join("data/report.pdf"), "%PDF-1.7\n\0x").unwrap();
+        std::fs::write(d.join("data/book.xlsx"), b"PK\x03\x04\x14\0\x06\0").unwrap();
+        let m = d.join("machine");
+        std::fs::create_dir_all(m.join("bin")).unwrap();
+        std::fs::write(m.join("bin/ffmpeg"), "").unwrap();
+        std::fs::set_permissions(m.join("bin/ffmpeg"), std::fs::Permissions::from_mode(0o755)).unwrap();
+        let seen = crate::machine::Seen { path: Some(m.join("bin").into_os_string()), home: Some(m.join("home")), vars: Vec::new(), etc: m.join("etc"), cwd: d.clone(), linux: true };
+        let line = crate::machine::lines(&seen, &|_| true);
+        assert!(line.starts_with("fewer's hook looked at this machine as this message came in (it ran nothing): no python3 on the hook's PATH\n"), "{line}");
+        crate::machine::TEST_SEEN.with(|t| *t.borrow_mut() = Some(seen.clone()));
+        let asked = |p: &str| Asked { prompt: p.into(), cwd: d.clone(), mode: "bypassPermissions".into(), jobs: jobs_of(p, &d, &d, "bypassPermissions"), rules: std::sync::Arc::new(crate::perms::Rules::default()) };
+        let tables = |a: &Asked| a.jobs.iter().filter(|j| matches!(j, Job::Table(_))).count();
+        // bench T5's own message (bench/bench.py's text), alone and as the workday's fifth task:
+        // the table and nothing else, so no line, and machine_for's "" is what `machine_line =
+        // off` gives context_with
+        let t5 = bench_jobs().into_iter().find(|(id, _)| id == "T5").expect("bench.py's T5").1;
+        assert_eq!(t5, "In data/sales.csv, what is the total amount for each region (to the cent), and which product sold the most units in all?");
+        assert_eq!(asked(&t5).jobs, [Job::Table("data/sales.csv".into())]);
+        // a table alone in a message that asks for no change: no line. A question; a job
+        // change_asked cannot tell from one ("Summarize"); a word of change that is denied, is
+        // part of a name, or is a "write" of the reply
+        let questions = [
+            t5.as_str(),
+            "In data/sales.csv, the total for each region?",
+            "Summarize data/sales.csv by region.",
+            "How many rows of data/events.tsv are INFO?",
+            "Which region of data/sales.csv has the highest total? Do not change any file.",
+            "What would update_totals() make of data/sales.csv?",
+            "Read data/sales.csv and write one line per region with its total.",
+        ];
+        for p in questions {
+            let a = asked(p);
+            assert_eq!(tables(&a), 1, "{p}");
+            assert!(!change_asked(p) && !data_named(&a.jobs, &d, &a.rules, p) && !machine_wanted(&a), "{p}");
+            assert_eq!(machine_for(&a), "", "{p}");
+        }
+        // the same table in a job that changes files or writes output: the line
+        let jobs = [
+            "Write clean.py that loads data/sales.csv and saves the totals per region to out.csv",
+            "Add a column tax (8% of amount) to data/sales.csv.",
+            "Fix the dates in data/sales.csv: they must be ISO dates.",
+            "Create a chart of the totals per region in data/sales.csv and save it as totals.png.",
+            "In data/events.tsv, replace INFO with info in the severity column.",
+        ];
+        for p in jobs {
+            let a = asked(p);
+            assert_eq!(tables(&a), 1, "{p}: {:?}", a.jobs);
+            assert!(change_asked(p) && data_named(&a.jobs, &d, &a.rules, p), "{p}");
+            assert_eq!(machine_for(&a), line, "{p}");
+        }
+        // a file that is data by its first bytes: the line as before, in a question too, alone
+        // or beside a table
+        for (p, with_table) in [
+            ("What is the total of the amount column in data/book.xlsx?", false),
+            ("Summarize data/report.pdf", false),
+            ("In data/sales.csv and data/book.xlsx, what is the total amount for each region?", true),
+            ("Do the totals of data/report.pdf match data/sales.csv?", true),
+        ] {
+            let a = asked(p);
+            assert_eq!(tables(&a), usize::from(with_table), "{p}");
+            assert!(!change_asked(p) && data_named(&a.jobs, &d, &a.rules, p), "{p}");
+            assert_eq!(machine_for(&a), line, "{p}");
+        }
+        crate::machine::TEST_SEEN.with(|t| *t.borrow_mut() = None);
         let _ = std::fs::remove_dir_all(d);
     }
 }

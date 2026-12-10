@@ -1,9 +1,10 @@
 //! The machine line (1.3; SkillsBench, 2026-12-09: Claude spent requests finding out what the
 //! container had: `pip install` refused without --break-system-packages in 3 of 20 trials,
 //! python-pptx missing, pdftotext missing). For a message whose first reply read-ahead gives a
-//! data, office or media file or a table, two lines on python3 and the programs a data job asks
-//! for, found by looking only: nothing is run (not python3, not a shell), so the hook starts no
-//! program nobody allowed. Each part is there only when fewer is sure of it:
+//! data, office or media file, or a table the message asks to change or write from (not a
+//! question about a table alone: ahead.rs data_named), two lines on python3 and the programs a
+//! data job asks for, found by looking only: nothing is run (not python3, not a shell), so the
+//! hook starts no program nobody allowed. Each part is there only when fewer is sure of it:
 //! - python3: the first file named python3 in a folder of the hook's PATH that is a regular file
 //!   with an execute bit, as a shell finds it, and the file it leads to; a venv (pyvenv.cfg beside
 //!   it or one folder up, as python3 finds one) named as one.
