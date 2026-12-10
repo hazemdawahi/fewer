@@ -37,25 +37,22 @@ pub fn view(what: &str, run: &str, status: &str, secs: Option<f64>, text: &[u8],
 }
 
 /// The filter a command's output came through before fewer saw it (hook.rs cut_down): `filter`
-/// as the command wrote it ("tail -100"), `start` when it was a head (what was asked for is then
-/// the output's start, not its end).
+/// as the command wrote it ("tail -100").
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Cut {
     pub filter: String,
-    pub start: bool,
 }
 
-/// view, for an output the command's own `| tail` or `| head` had cut already (`cut`): its first
-/// line says so, before the lines saved (analyze.rs views() reads that line's end), and after a
-/// head the view keeps the output's first lines in place of its last. With no cut, view itself.
+/// view, for an output that came through the command's own `| tail` (`cut`): its first line
+/// names the tail, before the lines saved (analyze.rs views() reads that line's end), without
+/// saying it cut anything (a `tail -n 400` lets 303 lines through whole). With no cut, view itself.
 #[allow(clippy::too_many_arguments)]
 pub fn view_cut(what: &str, run: &str, status: &str, secs: Option<f64>, text: &[u8], tags: &Tags, file_ms: i64, cut: Option<&Cut>) -> String {
     let lines: Vec<&[u8]> = split_lines(text);
     let after = secs.map(|s| format!(" after {}", seconds(s))).unwrap_or_default();
     // (a command of several lines on one line, its line ends written \n, release check)
     let what = what.replace('\n', "\\n");
-    let note = cut.map(|c| format!("; the output as the command's own `| {}` had cut it already, every line of it one call away", c.filter)).unwrap_or_default();
-    let start = cut.is_some_and(|c| c.start);
+    let note = cut.map(|c| format!("; the output as the command's own `| {}` let it through, every line of it one call away", c.filter)).unwrap_or_default();
     let mut out = format!("{what}: {status}{after}{note}; {} saved as {run}", plural(lines.len() as u64, "line"));
     if lines.len() <= WHOLE_LINES && text.len() <= WHOLE_BYTES {
         out.push_str(", all shown:");
@@ -73,14 +70,8 @@ pub fn view_cut(what: &str, run: &str, status: &str, secs: Option<f64>, text: &[
     let inside = |i: usize| shown_blocks.iter().any(|&(a, b)| i >= a && i < b);
     let ids: Vec<Vec<u8>> = shown_blocks.iter().filter_map(|&(a, _)| head_id(lines[a])).collect();
     let restates = |l: &[u8]| ids.iter().any(|id| l.windows(id.len()).any(|w| w == id.as_slice()));
-    // (after a head, the first lines in their place: what was asked for is the start)
-    let tail: Vec<usize> = if start {
-        (0..lines.len()).filter(|&i| !lines[i].trim_ascii().is_empty() && !separator(lines[i])).take(LAST_LINES).collect()
-    } else {
-        let mut v: Vec<usize> = (0..lines.len()).rev().filter(|&i| !lines[i].trim_ascii().is_empty() && !separator(lines[i])).take(LAST_LINES).collect();
-        v.reverse();
-        v
-    };
+    let mut tail: Vec<usize> = (0..lines.len()).rev().filter(|&i| !lines[i].trim_ascii().is_empty() && !separator(lines[i])).take(LAST_LINES).collect();
+    tail.reverse();
     let in_tail = |i: usize| tail.contains(&i);
     // paths in the folder the command ran in, shown from there (the long prefix said once less)
     let base = std::env::current_dir().ok().and_then(|d| d.to_str().map(|s| format!("{}/", s.trim_end_matches('/')))).filter(|b| b.len() > 2);
@@ -165,9 +156,7 @@ pub fn view_cut(what: &str, run: &str, status: &str, secs: Option<f64>, text: &[
     // the last lines: the last LAST_LINES that are not empty (found above)
     let from = tail.first().copied().unwrap_or(lines.len());
     // the summary lines before the last lines (test results of each test binary, totals)
-    // (after a head, those after the first lines)
-    let range = if start { tail.last().map_or(0, |&i| i + 1)..lines.len() } else { 0..from };
-    let sums: Vec<usize> = range.filter(|&i| summary(lines[i]) && !problem(lines[i])).collect();
+    let sums: Vec<usize> = (0..from).filter(|&i| summary(lines[i]) && !problem(lines[i])).collect();
     if !sums.is_empty() {
         out.push_str(&format!("\nsummary lines: {}", group(sums.len() as u64)));
         for &i in sums.iter().take(SUMMARIES) {
@@ -193,7 +182,7 @@ pub fn view_cut(what: &str, run: &str, status: &str, secs: Option<f64>, text: &[
     // (the lines the failures above showed are not shown again)
     let last: Vec<usize> = tail.iter().copied().filter(|&i| !inside(i)).collect();
     if !last.is_empty() {
-        out.push_str(if start { "\nfirst lines:" } else { "\nlast lines:" });
+        out.push_str("\nlast lines:");
         for i in last {
             out.push_str(&format!("\n  {} {}", i + 1, shown(lines[i], LINE_BYTES)));
         }
@@ -473,18 +462,13 @@ mod tests {
         let plain = view("cargo test 2>&1 | tail -131", "r4", "exit 101", None, t.as_bytes(), &tags(), 1_763_900_000_000);
         // no cut: view itself, byte for byte
         assert_eq!(view_cut("cargo test 2>&1 | tail -131", "r4", "exit 101", None, t.as_bytes(), &tags(), 1_763_900_000_000, None), plain);
-        // after a tail: the first line names it, before the lines saved; the rest as any view
-        let tail = Cut { filter: "tail -131".into(), start: false };
-        let v = view_cut("cargo test 2>&1 | tail -131", "r4", "exit 101", None, t.as_bytes(), &tags(), 1_763_900_000_000, Some(&tail));
-        let first = "cargo test 2>&1 | tail -131: exit 101; the output as the command's own `| tail -131` had cut it already, every line of it one call away; 131 lines saved as r4";
+        // after a tail: the first line names it, before the lines saved, never saying it cut
+        // anything (131 lines through `tail -n 400`: none cut); the rest as any view
+        let tail = Cut { filter: "tail -n 400".into() };
+        let v = view_cut("cargo test 2>&1 | tail -n 400", "r4", "exit 101", None, t.as_bytes(), &tags(), 1_763_900_000_000, Some(&tail));
+        let first = "cargo test 2>&1 | tail -n 400: exit 101; the output as the command's own `| tail -n 400` let it through, every line of it one call away; 131 lines saved as r4";
         assert_eq!(v.split_once('\n').map(|(a, b)| (a.to_string(), b.to_string())), Some((first.to_string(), plain.split_once('\n').unwrap().1.to_string())), "{v}");
-        assert!(v.contains("\n  121 thread 'tests::bad' panicked at src/lib.rs:12:5:") && v.contains("\nlast lines:\n  126 note 2\n") && v.ends_with("lines r4:1-40`, any A-B"), "{v}");
-        // after a head: its first lines in place of the last, the summary lines after them
-        let head = Cut { filter: "head -131".into(), start: true };
-        let h = view_cut("cargo test 2>&1 | head -131", "r5", "exit 101", None, t.as_bytes(), &tags(), 1_763_900_000_000, Some(&head));
-        assert!(h.starts_with("cargo test 2>&1 | head -131: exit 101; the output as the command's own `| head -131` had cut it already, every line of it one call away; 131 lines saved as r5\n"), "{h}");
-        assert!(h.contains("\nfirst lines:\n  1 test tests::case_0 ... ok\n  2 test tests::case_1 ... ok\n") && h.contains("\n  6 test tests::case_5 ... ok\nthe whole output (131 lines)"), "{h}");
-        assert!(!h.contains("last lines:") && !h.contains("note 7") && h.contains("\n  121 thread 'tests::bad' panicked") && h.contains("\n  123 test result: FAILED. 120 passed; 1 failed"), "{h}");
+        assert!(v.contains("\n  121 thread 'tests::bad' panicked at src/lib.rs:12:5:") && v.contains("\nlast lines:\n  126 note 2\n") && v.ends_with("lines r4:1-40`, any A-B") && !v.contains("cut it"), "{v}");
     }
 
     #[test]

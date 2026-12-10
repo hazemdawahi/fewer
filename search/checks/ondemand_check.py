@@ -1,9 +1,10 @@
 """ondemand_check.py SEARCH WORK: fewer's features on demand and its switch, on made-up
 skills and a claude stub; every process with a made-up HOME and agents' folders (safe_env.py):
 - `skill NAME`: the user's, the project's and a plugin's skills, by name; one not found sends
-  Claude to Claude Code's Skill tool; a long one (over 12,000 bytes) for a job in part, its
-  workflow, rules and pointers to its files kept and each piece left out named, a shorter one
-  whole, and with `safe_skills = off` cut as before (past 6,000 bytes);
+  Claude to Claude Code's Skill tool; one for a job whole whatever its size; with
+  `safe_skills = part` a long one (over 12,000 bytes) in part, its workflow, rules and pointers
+  to its files kept and each piece left out named, a shorter one whole; with
+  `safe_skills = off` cut as before (past 6,000 bytes);
 - `helper` and `workflow` with a claude stub answering in Claude Code's JSON: the answer printed,
   two jobs at once (in about the time of one), a failed helper (exit 1), the tokens logged in
   helpers.jsonl, FEWER_HELPER_SETTINGS passed as --settings, a helper as fewer's worker only when
@@ -109,9 +110,10 @@ code, out, err = run(["skill", "anthropic-skills:docx"])
 ok(code == 0 and out.endswith("Word files.\n"), "a plugin's skill: %r" % out)
 code, out, err = run(["skill", "claude-api"])
 ok(code == 1 and "load one with Claude Code's Skill tool (skill: \"claude-api\"); a person can type /claude-api in Claude Code." in err, "a built-in skill: %r" % err)
-# a long skill (over 12,000 bytes) for a job: in part, its workflow, its rules and the lines that
-# name its other files kept, each piece left out named in its place; from 6,000 to 12,000 bytes
-# whole; with safe_skills = off, cut as before (past 6,000 bytes)
+# a skill for a job: whole whatever its size (a part chosen for the job can leave out a step it
+# needs); with safe_skills = part, a long one (over 12,000 bytes) in part, its workflow, its rules
+# and the lines that name its other files kept, each piece left out named in its place, from
+# 6,000 to 12,000 bytes whole; with safe_skills = off, cut as before (past 6,000 bytes)
 FILL = "Background text about other matters, kept here for reference only.\n"
 
 
@@ -130,13 +132,18 @@ put(claude_dir + "/skills/mid/SKILL.md", mid_md)
 ok(len(long_md) > 12000 and 6000 < len(mid_md) <= 12000, "the made-up skills' sizes: %d %d" % (len(long_md), len(mid_md)))
 job = "harmonize the lab features in labs.csv to one unit each, two decimals"
 code, out, err = run(["skill", "units", job])
+ok(code == 0 and out.split("\n", 1)[1] == long_md, "a long skill for a job: whole: %r" % out[:300])
+put(WORK + "/store-part/config", "safe_skills = part\n")
+in_part = safe.env(FEWER_HOME=WORK + "/store-part")
+code, out, err = run(["skill", "units", job], e=in_part)
 said, part = out.split("\n", 2)[1:] if out.count("\n") >= 2 else ("", "")
-ok(code == 0 and said.startswith("(in part for this job, %d of %d bytes: its start, every heading, its steps" % (len(part.encode()), len(long_md))) and len(part) * 4 < len(long_md) * 3, "a long skill in part: %r" % out[:600])
+ok(code == 0 and said.startswith("(in part for this job, %d of %d bytes: its start, every heading, the lines in the shapes it knows for steps" % (len(part.encode()), len(long_md)))
+   and "a step written in another shape can be left out" in said and len(part) * 4 < len(long_md) * 3, "safe_skills = part: a long skill in part: %r" % out[:600])
 ok("## Core Workflow\n\n### Step 0: Drop incomplete rows\n\n```python\ndf = df.dropna()\n```\n" in part and "The ranges: reference/ranges.md\nNEVER round before the conversion.\n" in part, "its workflow, rules and pointers kept: %r" % part)
 ok(all(('## Background %d\n… (left out here: %d bytes of "## Background %d"; all of it: ' % (k, 30 * len(FILL) + (1 if k == 7 else 2), k)) in part for k in range(8)) and " skill units --all)\n" in part and FILL not in part, "each piece left out named: %r" % part)
-code, out, err = run(["skill", "units", job, "--all"])
+code, out, err = run(["skill", "units", job, "--all"], e=in_part)
 ok(code == 0 and out.split("\n", 1)[1] == long_md, "--all: all of it: %r" % out[:300])
-code, out, err = run(["skill", "mid", job])
+code, out, err = run(["skill", "mid", job], e=in_part)
 ok(code == 0 and out.split("\n", 1)[1] == mid_md, "a skill of 6,000 to 12,000 bytes whole: %r" % out[:300])
 put(WORK + "/store-before/config", "safe_skills = off\n")
 before = safe.env(FEWER_HOME=WORK + "/store-before")

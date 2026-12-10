@@ -241,14 +241,16 @@ sent twice, and the start stays on. Turned off during a session (`fewer off` or
 with the next session.
 
 A skill: Fewer's rules have Claude read one with `fewer skill NAME "the job"`, which gives a
-SKILL.md whole up to 12,000 bytes; past that, a part that always keeps, in the file's own order
-and word for word, its start, every heading, every block of steps (under a heading such as
+SKILL.md whole, whatever its size: a part chosen for the job can leave out a step it needs.
+`safe_skills = part` in Fewer's config gives one past 12,000 bytes in part: in the file's own
+order and word for word, its start, every heading, every block of steps (under a heading such as
 Workflow, Steps or Usage, and every numbered list of three items or more, their code with them),
 every line that says MUST, NEVER, ALWAYS, IMPORTANT and the like and every line that names
 another of the skill's files, then the sections that share the most words with the job; each
-piece left out is named in its place, with its size and `fewer skill NAME --all`. Claude Code's
-Skill tool stays, and loads any skill whole. `safe_skills = off` in Fewer's config cuts a skill as
-before (past 6,000 bytes: its start and the sections that share the most words with the job).
+piece left out is named in its place, with its size and `fewer skill NAME --all`; a step written
+in another shape can be left out. Claude Code's Skill tool stays, and loads any skill whole.
+`safe_skills = off` cuts a skill as before (past 6,000 bytes: its start and the sections that
+share the most words with the job).
 
 ## What `/fewer-install` runs
 

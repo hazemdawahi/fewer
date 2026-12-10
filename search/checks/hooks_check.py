@@ -5,8 +5,8 @@
   `lines` reads it back; a short output, another tool, broken input: no output at all; only
   runs and logs are shortened: a file read, a search, output a `| tail` left short, output cut
   by `| grep`, and a command with FEWER_FULL=1 are left whole, while a long log printed by `cat`
-  is shortened, and so is a run's output still long after its own `| tail` or `| head` (its view's
-  first line names the filter; after a head its first lines kept), unless `short_filtered = off`;
+  is shortened, and so is a run's output still long after its own `| tail` (its view's first
+  line names the filter; after a `| head` it stays whole), unless `short_filtered = off`;
 - `hook start`: the start card as SessionStart's additionalContext; nothing for a folder with no
   memory; after a compaction, and after a /clear (`hook end` noting the chat it ended), the
   handoff from the chat before, its "Files changed" with the files shell commands wrote;
@@ -143,22 +143,18 @@ except (ValueError, KeyError):
     v = ""
 ok(code == 0 and ("100,000 lines saved" in v or "100000 lines saved" in v) and "100000" in v, "a long output Claude Code saved itself: all of it: %r" % v[:400])
 # (1.3) a run's output still long after its own `| tail` (303 lines through `tail -n 400`): the
-# short view, whose first line names the filter; after a `| head` its first lines kept; with
+# short view, whose first line names the filter without saying it cut anything (it cut none);
+# after a `| head`, left whole as before (the view would show only its first lines); with
 # `short_filtered = off` in the config, left whole as before
 code, t = hook("post-bash", dict(event, tool_input={"command": "python3 -m unittest -v 2>&1 | tail -n 400"}))
 try:
     v = json.loads(t)["hookSpecificOutput"]["updatedToolOutput"]["stdout"]
 except (ValueError, KeyError):
     v = ""
-ok(code == 0 and v.startswith("python3 -m unittest -v 2>&1 | tail -n 400: done; the output as the command's own `| tail -n 400` had cut it already, every line of it one call away; 303 lines saved as r")
+ok(code == 0 and v.startswith("python3 -m unittest -v 2>&1 | tail -n 400: done; the output as the command's own `| tail -n 400` let it through, every line of it one call away; 303 lines saved as r") and "cut it" not in v
    and "\n  121 test_case_120 ... FAIL\n" in v and "\n  303 FAILED (failures=2)" in v and "\nlast lines:\n" in v and len(v) < len(out) / 5, "a long output after its own tail: shortened, saying so: %r" % v[:400])
 code, t = hook("post-bash", dict(event, tool_input={"command": "python3 -m unittest -v 2>&1 | head -n 303"}))
-try:
-    v = json.loads(t)["hookSpecificOutput"]["updatedToolOutput"]["stdout"]
-except (ValueError, KeyError):
-    v = ""
-ok(code == 0 and "`| head -n 303` had cut it already" in v and "\nfirst lines:\n  1 test_case_000 ... ok\n" in v and "last lines:" not in v and "\n  121 test_case_120 ... FAIL\n" in v,
-   "a long output after its own head: shortened, its start kept: %r" % v[:400])
+ok(code == 0 and t == "", "a long output after its own head: whole, as before: %r" % t[:400])
 with open(HOME + "/config", "a") as f:
     f.write("short_filtered = off\n")
 for c in ("python3 -m unittest -v 2>&1 | tail -n 400", "python3 -m unittest -v 2>&1 | head -n 303"):

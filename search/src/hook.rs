@@ -9,9 +9,9 @@
 //!   `fewer run --short` instead. A long output (over 40 lines or 4,000 bytes) is saved as a run of the project, its
 //!   secrets hidden, and replaced for Claude by `run --short`'s view (`updatedToolOutput`: the
 //!   tool's own result with its stdout replaced, its other fields as they were). A short output
-//!   is left alone. So is an output the command's own filter cut (`| grep`, `| sed`), unless it
-//!   is still long after a `| tail` or `| head`: then the view says what that filter was
-//!   (cut_down; `short_filtered = off` leaves it whole).
+//!   is left alone. So is an output the command's own filter cut (`| grep`, `| sed`, `| head`),
+//!   unless a build, test, lint or install run's is still long after a `| tail`: then the view
+//!   names that filter (cut_down; `short_filtered = off` leaves it whole).
 //! - `fewer hook start` (SessionStart): the start card (history with no input) added to
 //!   a new, resumed, cleared or compacted session (`additionalContext`); nothing in a folder
 //!   with no memory. It also starts, in the background, the save of Claude Code's chats and,
@@ -142,8 +142,8 @@ fn post_bash(b: &[u8]) -> Option<String> {
     if text.lines().count() <= WHOLE_LINES && text.len() <= WHOLE_BYTES {
         return None;
     }
-    // (an output the command's own `| tail` or `| head` cut, still long after it: the short view
-    // too, which says so, unless `short_filtered = off` in Fewer's config: cut_down)
+    // (a run's output still long after the command's own `| tail`: the short view too, which
+    // names the tail, unless `short_filtered = off` in Fewer's config: cut_down)
     let mut cut = None;
     if reads.is_none() && !worth_shortening(raw, text.as_bytes()) {
         let on = || crate::store::home().ok().is_none_or(|h| crate::config::get(&crate::config::read(&h), "short_filtered") != Some("off"));
@@ -151,7 +151,7 @@ fn post_bash(b: &[u8]) -> Option<String> {
     }
     let extras = crate::secrets::store_extras();
     let command = crate::secrets::hide_str(raw, &extras);
-    let cut = cut.map(|c| crate::short::Cut { filter: crate::secrets::hide_str(&c.filter, &extras), ..c });
+    let cut = cut.map(|c| crate::short::Cut { filter: crate::secrets::hide_str(&c.filter, &extras) });
     // (an exit code, when the tool's result gives one)
     let exit = ["exitCode", "exit_code", "returnCode"].iter().find_map(|k| resp.iter().find(|(n, _)| n == k).and_then(|(_, v)| v.int()));
     let argv = vec![OsString::from("sh"), OsString::from("-c"), OsString::from(&command)];
@@ -350,8 +350,8 @@ fn persisted(path: &str) -> Option<String> {
 /// Whether a long output is one the short view serves: a build, test, lint or install run (the
 /// view keeps its problems, warnings, summary lines and end, and every line stays one call
 /// away), or a log. Left whole, as Claude Code shows it: a file, a diff, search results, any
-/// output already cut down by a filter after `|` (unless cut_down finds it still long after a
-/// tail or a head), fewer's own output, and any command with FEWER_FULL=1 in it.
+/// output already cut down by a filter after `|` (unless cut_down finds a run's output still
+/// long after a tail), fewer's own output, and any command with FEWER_FULL=1 in it.
 pub fn worth_shortening(command: &str, text: &[u8]) -> bool {
     worth(&pipelines(command), text)
 }
@@ -360,18 +360,29 @@ pub fn worth_shortening(command: &str, text: &[u8]) -> bool {
 /// the JetBrains-style trials two Maven logs came whole so, 24,633 and 17,850 characters): the
 /// filter it came through, when the short view serves it too. That is when it is still long after
 /// the filter (past WHOLE_LINES lines or WHOLE_BYTES bytes, as any output), is a build, test, lint
-/// or install run's or a log, and the filter is a `tail` or a `head`, the last stage of its
-/// pipeline and that pipeline's only filter: after a tail the end was asked for, which the view
-/// keeps anyway; after a head the start, which the view keeps then (short::view_cut). None, the
-/// output left whole as before: after any other filter (after `| grep X` every line is a match
-/// that was asked for, and the view would leave some out; sed, awk, sort, jq and the like give
-/// what was asked in a shape of their own); a pipeline that starts with a search, a filter, git or
-/// diff (search results, a diff); a command with another filtered pipeline or another run in it
-/// (the note would not hold for all of its output); fewer's own output; FEWER_FULL=1. post_bash
-/// asks it only of an output worth_shortening leaves whole, and never with `short_filtered = off`.
+/// or install run's (runs: a stage of its pipeline is one), and the filter is a `tail`, the last
+/// stage of its pipeline and that pipeline's only filter: the end was asked for, which the view
+/// keeps anyway. None, the output left whole as before: after a head (the view would show only
+/// the first lines of what it asked for); after any other filter (after `| grep X` every line is
+/// a match that was asked for, and the view would leave some out; sed, awk, sort, jq and the like
+/// give what was asked in a shape of their own); a search's name anywhere in the pipeline
+/// (`zgrep`, `xargs grep`, `rg`: search results); a pipeline that starts with a filter, git or
+/// diff; no run in the pipeline (a log, a file's or a query's rows, a diff: rows with clock
+/// times read as a log's, and the view would hide rows that were asked for); a command with
+/// another filtered pipeline or another run in it (the note would not hold for all of its
+/// output); fewer's own output; FEWER_FULL=1. post_bash asks it only of an output
+/// worth_shortening leaves whole, and never with `short_filtered = off`.
 pub(crate) fn cut_down(command: &str, text: &[u8]) -> Option<crate::short::Cut> {
     fn is(stage: &[String], names: &[&str]) -> bool {
         program(stage).is_some_and(|(p, _)| names.contains(&p))
+    }
+    // (a search's name as any word of a stage: `zgrep`, `xargs grep`, `git grep`, `rg`)
+    fn search(stage: &[String]) -> bool {
+        stage.iter().any(|w| {
+            let w = w.rsplit(['/', '\\']).next().unwrap_or(w);
+            let w = w.strip_suffix(".exe").unwrap_or(w);
+            w.ends_with("grep") || ["rg", "ag", "ack"].contains(&w)
+        })
     }
     let all = pipelines(command);
     if all.iter().flatten().flatten().any(|w| w == "FEWER_FULL=1") || all.iter().flatten().any(|s| is(s, &["fewer", "fewer-pack"])) {
@@ -380,12 +391,12 @@ pub(crate) fn cut_down(command: &str, text: &[u8]) -> Option<crate::short::Cut> 
     let mut filtered = all.iter().filter(|p| p.iter().skip(1).any(|s| is(s, &FILTERS)));
     let (Some(pipe), None) = (filtered.next(), filtered.next()) else { return None };
     let last = pipe.last()?;
-    if !is(last, &["tail", "head"]) || pipe[1..pipe.len() - 1].iter().any(|s| is(s, &FILTERS)) || is(&pipe[0], &FILTERS) || is(&pipe[0], &["git", "diff", "fgrep", "ag", "ack"]) {
+    if !is(last, &["tail"]) || pipe[1..pipe.len() - 1].iter().any(|s| is(s, &FILTERS)) || is(&pipe[0], &FILTERS) || is(&pipe[0], &["git", "diff", "fgrep", "ag", "ack"]) || pipe.iter().any(|s| search(s)) {
         return None;
     }
     let other_run = all.iter().filter(|p| !std::ptr::eq(*p, pipe)).flatten().any(|s| runs(s));
     let long = String::from_utf8_lossy(text).lines().count() > WHOLE_LINES || text.len() > WHOLE_BYTES;
-    (long && !other_run && (pipe.iter().any(|s| runs(s)) || log_like(text))).then(|| crate::short::Cut { filter: last.join(" "), start: is(last, &["head"]) })
+    (long && !other_run && pipe.iter().any(|s| runs(s))).then(|| crate::short::Cut { filter: last.join(" ") })
 }
 
 /// worth_shortening, for a command's pipelines.
@@ -2141,32 +2152,43 @@ mod tests {
         let c = "cd calc && mvn -B test 2>&1 | tail -100";
         assert!(!worth_shortening(c, log.as_bytes()), "worth_shortening alone leaves it whole, as before");
         let cut = cut_down(c, log.as_bytes());
-        assert_eq!(cut, Some(Cut { filter: "tail -100".into(), start: false }));
+        assert_eq!(cut, Some(Cut { filter: "tail -100".into() }));
         let tags = crate::catalog::Tags { name: c.into(), file_ms: Some(1_763_900_000_000), zone: None, arrivals: None, errs: Vec::new(), files: Vec::new() };
         let v = crate::short::view_cut(c, "r7", "exit 0", None, log.as_bytes(), &tags, 1_763_900_000_000, cut.as_ref());
-        assert!(v.starts_with("cd calc && mvn -B test 2>&1 | tail -100: exit 0; the output as the command's own `| tail -100` had cut it already, every line of it one call away; 100 lines saved as r7\n"), "{v}");
+        assert!(v.starts_with("cd calc && mvn -B test 2>&1 | tail -100: exit 0; the output as the command's own `| tail -100` let it through, every line of it one call away; 100 lines saved as r7\n"), "{v}");
         for l in ["[ERROR]   PriceTest.roundsHalfUp:42 expected: <10.05> but was: <10.04>", "[ERROR] Tests run: 284, Failures: 1, Errors: 0, Skipped: 0", "[INFO] BUILD FAILURE", "\nlast lines:\n", "  100 [ERROR] -> [Help 1]\nthe whole output (100 lines)"] {
             assert!(v.contains(l), "{l}: {v}");
         }
         assert!(v.len() < log.len() / 3, "{} bytes of {}", v.len(), log.len());
-        // `| head -50`: the start kept, in place of the end
-        let head: String = log.lines().take(50).map(|l| format!("{l}\n")).collect();
-        let c = "./mvnw -q verify 2>&1 | head -50";
-        let cut = cut_down(c, head.as_bytes());
-        assert_eq!(cut, Some(Cut { filter: "head -50".into(), start: true }));
-        let h = crate::short::view_cut(c, "r8", "exit 0", None, head.as_bytes(), &tags, 1_763_900_000_000, cut.as_ref());
-        assert!(h.contains("\nfirst lines:\n  1 [INFO] Tests run: 4, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.00 s -- in com.example.calc.Case000Test\n") && !h.contains("last lines:"), "{h}");
-        // a log, whatever printed it, as worth_shortening has it
-        let code = "fn main() {\n    println!(\"hi\");\n}\n".repeat(100);
-        assert_eq!(cut_down("cat logs/app.log | tail -300", log.as_bytes()).map(|c| c.filter), Some("tail -300".to_string()));
-        assert_eq!(cut_down("docker logs web 2>&1 | tail -n 200", code.as_bytes()).map(|c| c.filter), Some("tail -n 200".to_string()));
         // left whole, as before: an output its filter left short; grep's matches; another filter,
-        // or a tail not last; a diff; a file; search results; another run or filtered pipeline;
-        // fewer's own output; FEWER_FULL=1; no filter at all (worth_shortening's to say)
+        // or a tail not last; a head (the view would show only its first lines); a diff; a file;
+        // search results; no run (a log, a file's or a query's rows, a diff: rows with clock times
+        // read as a log's); another run or filtered pipeline; fewer's own output; FEWER_FULL=1; no
+        // filter at all (worth_shortening's to say)
+        let code = "fn main() {\n    println!(\"hi\");\n}\n".repeat(100);
+        // (`docker logs` and `kubectl logs` are runs, as worth_shortening has them: whatever they print)
+        assert_eq!(cut_down("docker logs web 2>&1 | tail -n 200", code.as_bytes()).map(|c| c.filter), Some("tail -n 200".to_string()));
         let short: String = log.lines().skip(70).map(|l| format!("{l}\n")).collect();
         assert!(short.lines().count() <= WHOLE_LINES && short.len() <= WHOLE_BYTES);
         let diff = (0..200).map(|i| format!("+2026-11-23 12:00:{:02} INFO line {i}\n", i % 60)).collect::<String>();
+        let matches = (0..100).map(|i| format!("2026-11-23 12:{:02}:{:02} WARN db timeout after 30 s, query {i}\n", i / 60, i % 60)).collect::<String>();
+        let rows = (0..100).map(|i| format!("2024-01-02 09:{:02}:00,AAPL,{}.25,{}.50,{}\n", i % 60, 180 + i % 7, 181 + i % 7, 1000 + i)).collect::<String>();
+        let head: String = log.lines().take(50).map(|l| format!("{l}\n")).collect();
+        assert!([&matches, &rows].iter().all(|t| log_like(t.as_bytes()) && t.lines().count() > WHOLE_LINES), "long rows that read as a log's");
         for (c, t) in [
+            ("./mvnw -q verify 2>&1 | head -50", &head),
+            ("mvn -B compile 2>&1 | head -300", &log),
+            ("zgrep -h ERROR logs/app.log.gz | tail -100", &matches),
+            ("find logs -name '*.log' | xargs grep -h timeout | tail -100", &matches),
+            ("mvn -B test 2>&1 | xargs grep -h timeout | tail -100", &matches),
+            ("mvn -B test 2>&1 | zgrep -v DEBUG | tail -100", &log),
+            ("cat data/prices.csv | head -100", &rows),
+            ("cat data/prices.csv | tail -100", &rows),
+            ("python3 query.py | head -100", &rows),
+            ("sqlite3 app.db 'select * from prices' | tail -100", &rows),
+            ("gh pr diff 7 | head -300", &diff),
+            ("gh pr diff 7 | tail -300", &diff),
+            ("cat logs/app.log | tail -300", &log),
             ("mvn -B test 2>&1 | tail -30", &short),
             ("mvn -B test 2>&1 | grep -E \"ERROR|FAIL\"", &log),
             ("mvn -B test 2>&1 | grep -v DEBUG | tail -100", &log),

@@ -38,18 +38,23 @@ fewer skill NAME [\"THE JOB\"] [--all] - print a skill's instructions (its SKILL
 Looks for the skill named NAME (its SKILL.md's `name:`, else its folder's name) in Claude Code's
 skills folder (FEWER_CLAUDE_DIR/skills), the project's .claude/skills folders (from this folder
 up to the project's root) and the plugins' skills (FEWER_CLAUDE_DIR/plugins; PLUGIN:NAME names
-one plugin's). Prints the file's path, then the file. Given the job, a long skill (over 12,000
-bytes) is printed in part, in its own order and word for word: its start (to the end of its first
-section, to 4,000 bytes), every heading, every block of steps (under a heading such as Workflow,
-Steps or Usage, and every numbered list of three items or more, their code with them), every line
-that says MUST, NEVER, ALWAYS, IMPORTANT and the like, every line that names another of the
-skill's files, and its sections that match the job's words, whole; each piece left out is named
-in its place, with its size. --all prints all of it; `safe_skills = off` in Fewer's config cuts a
-skill as before (over 6,000 bytes: its start and the sections that match the job's words).
+one plugin's). Prints the file's path, then the file, whole whatever its size (a part chosen for
+the job could leave out a step it needs). `safe_skills = part` in Fewer's config prints a long
+skill (over 12,000 bytes) in part for the job, in its own order and word for word: its start (to
+the end of its first section, to 4,000 bytes), every heading, every block of steps (under a
+heading such as Workflow, Steps or Usage, and every numbered list of three items or more, their
+code with them), every line that says MUST, NEVER, ALWAYS, IMPORTANT and the like, every line
+that names another of the skill's files, and its sections that match the job's words, whole; a
+step written in another shape can be left out; each piece left out is named in its place, with
+its size. `safe_skills = off` cuts a skill as before (over 6,000 bytes: its start and the
+sections that match the job's words). --all prints all of it.
 Claude Code's own built-in skills are not files: Claude loads one with Claude Code's Skill tool,
 and a person can type /NAME in Claude Code.";
 
-/// A skill longer than this (bytes) is printed in part when the job is given. Of the 24 skills of
+/// With `safe_skills = part` (skill_job), a skill longer than this (bytes) is printed in part when
+/// the job is given (without the line, whole whatever its size: a part can still leave out a
+/// step written in a shape skill_kept does not know, a review's five made-up skills showed). Of
+/// the 24 skills of
 /// ten SkillsBench tasks, every SKILL.md whose part (as before, from 6,000 bytes) left out lines
 /// the task's tests need was 11,348 bytes or less (image-ocr; lab-unit-harmonization 10,735,
 /// xlsx 10,627) but pptx's 25,534, whose part now keeps them: whole up to here, none of the
@@ -153,6 +158,16 @@ fn skill_part(text: &str, job: &str) -> Option<(String, Vec<String>)> {
 const SKILL_NAMED: usize = 8;
 const SKILL_NAMES_CHARS: usize = 1_200;
 
+/// The job `fewer skill` cuts a skill for, and whether skill_shown's cut is the safe one, by
+/// `safe_skills` in Fewer's config (`mode`): unset, no job: the skill whole whatever its size (a
+/// part chosen by its lines' shapes and the job's words can leave out a step the job needs);
+/// `part`, the job, safe (whole up to SKILL_ALL, past it skill_kept's part); `off`, the job, not
+/// safe (as before: past SKILL_ALL_BEFORE, skill_part's). With --all (`all`), no job.
+fn skill_job<T>(job: Option<T>, mode: Option<&str>, all: bool) -> (Option<T>, bool) {
+    let safe = mode != Some("off");
+    (job.filter(|_| !all && (!safe || mode == Some("part"))), safe)
+}
+
 /// What `fewer skill NAME ["JOB"]` prints after the file's path: the whole file, or a long one's
 /// part for the job with a line that says so. `safe` (unless `safe_skills = off`): whole up to
 /// SKILL_ALL, past it skill_kept's part; else as before: whole up to SKILL_ALL_BEFORE, past it
@@ -162,7 +177,7 @@ fn skill_shown(text: &str, job: Option<&str>, safe: bool, files: &[String], all:
     if safe {
         if let Some(part) = job.filter(|_| text.len() > SKILL_ALL).and_then(|j| skill_kept(text, j, files, all)) {
             return format!(
-                "(in part for this job, {} of {} bytes: its start, every heading, its steps, the lines that say MUST, NEVER and the like or name its other files, and the sections with the most of the job's words; each piece left out is named in its place; all of it: {all})\n{part}",
+                "(in part for this job, {} of {} bytes: its start, every heading, the lines in the shapes it knows for steps, rules and pointers to its other files, and the sections with the most of the job's words; a step written in another shape can be left out; each piece left out is named in its place; all of it: {all})\n{part}",
                 part.len(),
                 text.len()
             );
@@ -581,9 +596,9 @@ pub fn cmd_skill(args: Vec<OsString>) -> i32 {
         Some(f) => match std::fs::read_to_string(&f) {
             Ok(text) => {
                 println!("skill {name}: {} (its other files are in that folder)", f.display());
-                // (`safe_skills = off`: a long skill cut as before)
-                let safe = crate::store::home().ok().is_none_or(|h| crate::config::get(&crate::config::read(&h), "safe_skills") != Some("off"));
-                let job = job.filter(|_| !all);
+                // (`safe_skills` in Fewer's config: skill_job; unset, the skill whole)
+                let mode = crate::store::home().ok().and_then(|h| crate::config::get(&crate::config::read(&h), "safe_skills").map(str::to_string));
+                let (job, safe) = skill_job(job, mode.as_deref(), all);
                 let files = if safe && job.is_some() && text.len() > SKILL_ALL { skill_folder(f.parent().unwrap_or(Path::new("."))) } else { Vec::new() };
                 print!("{}", skill_shown(&text, job.as_deref(), safe, &files, &format!("{} skill {name} --all", crate::savers::me())));
                 0
@@ -1562,7 +1577,10 @@ mod tests {
         let p = skill_kept(&r, "write the sales by region report", &[], "fewer skill reports --all").unwrap();
         assert!(p.contains("- Rule 44 of the region report") && !p.contains("Rule 0 of the invoice report") && p.contains("## Invoices\n… (left out here: "), "{p}");
         let shown = skill_shown(&r, Some("write the sales by region report"), true, &[], "fewer skill reports --all");
-        assert!(shown.starts_with(&format!("(in part for this job, {} of {} bytes: its start, every heading, its steps", p.len(), r.len())) && shown.ends_with(&p), "{shown}");
+        // (its first line never says its steps are all there: a step in a shape it does not know
+        // can be left out)
+        assert!(shown.starts_with(&format!("(in part for this job, {} of {} bytes: its start, every heading, the lines in the shapes it knows for steps", p.len(), r.len())) && shown.ends_with(&p), "{shown}");
+        assert!(shown.contains("; a step written in another shape can be left out; each piece left out is named in its place; all of it: fewer skill reports --all)\n") && !shown.contains("its steps"), "{shown}");
         // 6,000 to 12,000 bytes: whole now; in part as before with `safe_skills = off`
         let mid = r[..r.find("## Customer lists").unwrap()].to_string();
         assert!(mid.len() > SKILL_ALL_BEFORE && mid.len() <= SKILL_ALL, "{}", mid.len());
@@ -1575,6 +1593,17 @@ mod tests {
             assert_eq!(skill_shown(&r, None, safe, &[], "x"), r);
             assert_eq!(skill_shown("# A\n\nShort.", Some("short"), safe, &[], "x"), "# A\n\nShort.\n");
         }
+        // `safe_skills` unset: no job, so the skill whole whatever its size; `part`: skill_kept's
+        // part past SKILL_ALL; `off`: as before; --all: whole
+        let j = Some("write the sales by region report");
+        assert_eq!(skill_job(j, None, false), (None, true));
+        assert_eq!(skill_job(j, Some("on"), false), (None, true));
+        assert_eq!(skill_job(j, Some("part"), false), (j, true));
+        assert_eq!(skill_job(j, Some("off"), false), (j, false));
+        assert_eq!(skill_job(j, Some("part"), true), (None, true));
+        assert_eq!(skill_job(j, Some("off"), true), (None, false));
+        let (job, safe) = skill_job(j, None, false);
+        assert_eq!(skill_shown(&r, job, safe, &[], "x"), r);
     }
 
     #[test]
