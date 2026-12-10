@@ -2979,15 +2979,10 @@ fn plugin_watches(on: &[String], tools: &[&str]) -> bool {
 
 /// The same, with Claude Code's folder given (its list of installed plugins says where each is).
 fn plugin_watches_in(dir: &Path, on: &[String], tools: &[&str]) -> bool {
-    let Some(installed) = std::fs::read(dir.join("plugins").join("installed_plugins.json")).ok().and_then(|b| json::parse(&b).ok()) else { return true };
-    on.iter().any(|id| {
-        let installs: Vec<&Json> = match installed.get("plugins").and_then(|p| p.get(id)) {
-            Some(Json::Arr(a)) => a.iter().collect(),
-            Some(one @ Json::Obj(_)) => vec![one],
-            _ => return false,
-        };
-        installs.iter().filter_map(|i| i.get("installPath").and_then(Json::str)).any(|p| {
-            let p = Path::new(p);
+    let Some(roots) = plugin_roots(dir, on) else { return true };
+    roots.iter().any(|p| {
+        {
+            let p = p.as_path();
             // (hooks.json's events may sit under "hooks" or at its top; plugin.json's only under
             // "hooks": its other lists are keywords, commands and agents)
             [(p.join("hooks").join("hooks.json"), true), (p.join(".claude-plugin").join("plugin.json"), false)].iter().any(|(f, top)| match std::fs::read(f) {
@@ -3011,8 +3006,24 @@ fn plugin_watches_in(dir: &Path, on: &[String], tools: &[&str]) -> bool {
                 },
                 Err(_) => false,
             })
-        })
+        }
     })
+}
+
+/// Where the plugins turned on are installed (Claude Code's list of installed plugins says);
+/// None when that list cannot be read.
+fn plugin_roots(dir: &Path, on: &[String]) -> Option<Vec<PathBuf>> {
+    let installed = std::fs::read(dir.join("plugins").join("installed_plugins.json")).ok().and_then(|b| json::parse(&b).ok())?;
+    let mut v = Vec::new();
+    for id in on {
+        let installs: Vec<&Json> = match installed.get("plugins").and_then(|p| p.get(id)) {
+            Some(Json::Arr(a)) => a.iter().collect(),
+            Some(one @ Json::Obj(_)) => vec![one],
+            _ => continue,
+        };
+        v.extend(installs.iter().filter_map(|i| i.get("installPath").and_then(Json::str)).map(PathBuf::from));
+    }
+    Some(v)
 }
 
 /// How a WebFetch rule holds a host, as Claude Code 2.1.287 matches them: WebFetch, WebFetch() and
@@ -3199,6 +3210,10 @@ struct Grant {
     managed: Vec<Json>,
     none: bool,
     project_root: bool,
+    /// its --add-dir folders (their skills come too)
+    add_dirs: Vec<PathBuf>,
+    /// its --agents may give an agent hooks of its own (agents_hook)
+    agents_hooked: bool,
 }
 
 impl Grant {
@@ -3210,7 +3225,7 @@ impl Grant {
 
 fn grant_of(words: &[String], base: Option<&Path>) -> Grant {
     let line = line_of(words, base);
-    let mut g = Grant { tools: line.tools.clone(), none: line.unseen.is_some(), project_root: line.project_config_root.is_some(), ..Grant::default() };
+    let mut g = Grant { tools: line.tools.clone(), none: line.unseen.is_some(), project_root: line.project_config_root.is_some(), add_dirs: line.add_dirs.clone(), ..Grant::default() };
     for (j, _, _) in &line.settings {
         g.allow.extend(web_allow(j));
     }
@@ -3244,11 +3259,170 @@ fn grant_of(words: &[String], base: Option<&Path>) -> Grant {
                 }
                 g.allow.extend(vals.iter().flat_map(|v| rule_list(v)));
             }
+            "--agents" => {
+                let v = match inline {
+                    Some(v) => v,
+                    None => {
+                        i += 1;
+                        words.get(i).cloned().unwrap_or_default()
+                    }
+                };
+                g.agents_hooked |= agents_hook(&v, base);
+            }
             _ => {}
         }
         i += 1;
     }
     g
+}
+
+/// Whether a session's --agents (its JSON, or a file of it) may give an agent hooks of its own:
+/// the text names "hooks" (or holds an escape that could spell it), or it is a file fewer cannot
+/// read.
+fn agents_hook(v: &str, base: Option<&Path>) -> bool {
+    let t = v.trim_start();
+    let text = if t.starts_with('{') || t.starts_with('[') {
+        v.to_string()
+    } else {
+        match std::fs::read(base.map_or_else(|| PathBuf::from(v), |b| b.join(v))) {
+            Ok(b) => String::from_utf8_lossy(&b).into_owned(),
+            Err(_) => return true,
+        }
+    };
+    text.contains("hooks") || text.contains("\\u")
+}
+
+/// Whether a skill, an agent or a command Claude Code may load from one of these folders (a
+/// `.claude` folder, a plugin's) brings hooks of its own, which fewer does not read (claim 7 and
+/// R7 of the web review): a `hooks` key in its file's front matter, a file there fewer cannot
+/// read, or a skill folder that is a plugin of its own (`.claude-plugin`: Claude Code's
+/// NAME@skills-dir).
+fn own_hooks_at(roots: &[PathBuf]) -> bool {
+    roots.iter().any(|r| skill_hooks(&r.join("skills"), 2) || ["agents", "commands"].iter().any(|k| md_hooks(&r.join(k), 2)))
+}
+
+fn skill_hooks(dir: &Path, depth: u32) -> bool {
+    let Ok(rd) = std::fs::read_dir(dir) else { return false };
+    rd.flatten().any(|e| {
+        let p = e.path();
+        if !p.is_dir() || e.file_name().to_string_lossy().starts_with('.') {
+            return false;
+        }
+        p.join(".claude-plugin").exists() || p.join("SKILL.md").exists() && front_hooks_file(&p.join("SKILL.md")) || depth > 0 && skill_hooks(&p, depth - 1)
+    })
+}
+
+fn md_hooks(dir: &Path, depth: u32) -> bool {
+    let Ok(rd) = std::fs::read_dir(dir) else { return false };
+    rd.flatten().any(|e| {
+        let p = e.path();
+        if p.is_dir() {
+            depth > 0 && md_hooks(&p, depth - 1)
+        } else {
+            p.extension().is_some_and(|x| x == "md") && front_hooks_file(&p)
+        }
+    })
+}
+
+/// front_hooks of a file's front matter, read up to its end; true when it cannot be read.
+fn front_hooks_file(f: &Path) -> bool {
+    use std::io::BufRead;
+    let Ok(file) = std::fs::File::open(f) else { return true };
+    let mut r = std::io::BufReader::new(file);
+    let (mut front, mut line, mut n) = (String::new(), Vec::new(), 0);
+    loop {
+        line.clear();
+        match r.read_until(b'\n', &mut line) {
+            Ok(0) => break,
+            Ok(_) => {}
+            Err(_) => return true,
+        }
+        let l = String::from_utf8_lossy(&line).into_owned();
+        front.push_str(&l);
+        n += 1;
+        if (n == 1 && l.trim_start_matches('\u{feff}').trim_end() != "---") || (n > 1 && l.trim_end() == "---") {
+            break;
+        }
+    }
+    front_hooks(&front)
+}
+
+/// Whether a text's YAML front matter (from a first line `---` to the next) has a top-level
+/// `hooks` key.
+fn front_hooks(text: &str) -> bool {
+    let mut lines = text.strip_prefix('\u{feff}').unwrap_or(text).lines();
+    if lines.next().map(str::trim_end) != Some("---") {
+        return false;
+    }
+    for l in lines {
+        if l.trim_end() == "---" {
+            return false;
+        }
+        if let Some((key, _)) = l.split_once(':')
+            && !l.starts_with([' ', '\t'])
+            && key.trim().trim_matches(['"', '\'']) == "hooks"
+        {
+            return true;
+        }
+    }
+    false
+}
+
+/// The folders whose skills, agents and commands a session may load (own_hooks_at): the user's
+/// Claude Code folder, the organization's, each `.claude` from the session's folder and from this
+/// command's up to their project's root, the --add-dir folders', the plugins' turned on; and of a
+/// git project, the nested `.claude` folders git lists (true when there are too many to look at).
+fn session_hooks_own(dir: &Path, plugins: &[String], g: &Grant) -> bool {
+    let mut roots = vec![dir.to_path_buf(), managed_dir(), managed_dir().join(".claude")];
+    let mut here: Vec<PathBuf> = session_folder().into_iter().chain(std::env::current_dir().ok()).collect();
+    here.dedup();
+    for h in &here {
+        let root = crate::store::project_root(h);
+        for a in h.ancestors() {
+            roots.push(a.join(".claude"));
+            if a == root {
+                break;
+            }
+        }
+    }
+    roots.extend(g.add_dirs.iter().map(|d| d.join(".claude")));
+    match plugin_roots(dir, plugins) {
+        Some(p) => roots.extend(p),
+        None if !plugins.is_empty() => return true,
+        None => {}
+    }
+    if own_hooks_at(&roots) {
+        return true;
+    }
+    // (nested ones, which Claude Code loads when it works in their folder)
+    for h in &here {
+        let Ok(out) = Command::new("git")
+            .arg("-C")
+            .arg(h)
+            .args(["ls-files", "-z", "--full-name", "--", ":(top,glob)**/.claude/skills/**", ":(top,glob)**/.claude/agents/**", ":(top,glob)**/.claude/commands/**"])
+            .stdin(Stdio::null())
+            .stderr(Stdio::null())
+            .output()
+        else {
+            continue;
+        };
+        if !out.status.success() {
+            continue;
+        }
+        let Some(top) = Command::new("git").arg("-C").arg(h).args(["rev-parse", "--show-toplevel"]).stdin(Stdio::null()).stderr(Stdio::null()).output().ok().filter(|o| o.status.success()).map(|o| PathBuf::from(String::from_utf8_lossy(&o.stdout).trim())) else { return true };
+        let files: Vec<&[u8]> = out.stdout.split(|b| *b == 0).filter(|f| !f.is_empty()).collect();
+        if files.len() > 2000 {
+            return true;
+        }
+        for f in files {
+            let f = String::from_utf8_lossy(f);
+            let skill = f.contains(".claude/skills/");
+            if skill && f.contains("/.claude-plugin/") || (f.ends_with(".md") && (!skill || f.ends_with("/SKILL.md")) && front_hooks_file(&top.join(f.as_ref()))) {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 /// The claude this command runs under (CLAUDE_PID, else the first above it), with its words
@@ -3304,8 +3478,8 @@ fn local_counts(start: &Path) -> bool {
 /// own, and the start folder's settings.local.json when this command works there (local_counts);
 /// never a project's settings.json (Claude Code holds its allow rules until the folder is
 /// trusted). None with --safe-mode, a line fewer cannot read, or allowManagedPermissionRulesOnly.
-fn session_allow(dir: &Path, managed: &[&Json], g: &Grant) -> Vec<String> {
-    if g.none || managed.iter().copied().chain(g.managed.iter()).any(|j| j.get("allowManagedPermissionRulesOnly").and_then(Json::bool) == Some(true)) {
+fn session_allow(dir: &Path, managed: &[&Json], policy: &[Json], g: &Grant) -> Vec<String> {
+    if g.none || managed.iter().copied().chain(policy.iter()).chain(g.managed.iter()).any(|j| j.get("allowManagedPermissionRulesOnly").and_then(Json::bool) == Some(true)) {
         return Vec::new();
     }
     let loads = |s: &str| g.sources.as_ref().is_none_or(|v| v.iter().any(|x| x == s));
@@ -3371,7 +3545,13 @@ fn web_rules(tools: &[&str]) -> Result<WebRules, String> {
     // files, above the project's, its --disallowedTools rules)
     let flags = session_flags()?;
     files.extend(flags.settings.into_iter().map(|j| (j, true, false, false)));
-    files.extend(managed_settings(&managed_dir()).into_iter().map(|j| (j, true, true, false)));
+    let org = managed_settings(&managed_dir());
+    let managed_count = org.len();
+    files.extend(org.into_iter().map(|j| (j, true, true, false)));
+    // (the organization's policy too, as Claude Code reads it (perms::more_managed): its deny and
+    // ask rules, hooks and switches; its allow rules never)
+    let policy = crate::perms::more_managed(Some(Path::new(&dir)));
+    files.extend(policy.iter().map(|j| (j.clone(), true, true, false)));
     let mut r = WebRules { deny: Vec::new(), ask: Vec::new(), watched: false, watched_unrun: false, skip_preflight: false, permission_hooked: false, proxied: crate::page::proxy_in_env(), gated, allow: Vec::new() };
     // (switches only from the files the session reads: a project's above this folder, read for
     // more rules when the session's folder is not known, turns nothing off; disableAllHooks by
@@ -3429,8 +3609,14 @@ fn web_rules(tools: &[&str]) -> Result<WebRules, String> {
         if prepended || Path::new(&dir).join("dev-mods").exists() {
             return Err("Claude Code loads plugins fewer cannot list (prependPlugins, dev-mods), whose code could watch WebFetch: not read (use WebFetch)".into());
         }
-        let managed: Vec<&Json> = files.iter().filter(|f| f.2).map(|f| &f.0).collect();
-        r.allow = session_allow(Path::new(&dir), &managed, &grant);
+        // (hooks in a skill's, an agent's or a command's own file, or a skill folder that is a
+        // plugin: they run in the session, and fewer reads none of them)
+        if grant.agents_hooked || session_hooks_own(Path::new(&dir), &plugins, &grant) {
+            return Err("a skill, an agent or a command this session may load brings hooks of its own (in its file's front matter, its --agents, or a skill folder that is a plugin), which fewer does not read: not read (use WebFetch)".into());
+        }
+        // (allow rules from the managed settings files, never the policy's)
+        let managed: Vec<&Json> = files.iter().filter(|f| f.2).map(|f| &f.0).take(managed_count).collect();
+        r.allow = session_allow(Path::new(&dir), &managed, &policy, &grant);
     }
     Ok(r)
 }
@@ -4526,6 +4712,39 @@ mod tests {
         let unseen = line_of(&["claude".to_string(), "--managed-settings-in-initialize".into()], None);
         assert!(Line::from_noted(&json::parse(unseen.noted().to_string().as_bytes()).unwrap()).unwrap().unseen.is_some());
         assert!(Line::from_noted(&json::parse(br#"{"settings":[]}"#).unwrap()).is_none());
+    }
+
+    #[test]
+    fn hooks_in_a_files_own_front_matter_are_seen() {
+        // (claim 7 of the web review: a skill's, an agent's or a command's own hooks)
+        assert!(front_hooks("---\nname: s\nhooks:\n  PreToolUse: []\n---\nbody\n"));
+        assert!(front_hooks("\u{feff}---\r\nname: a\r\n\"hooks\": {}\r\n---\r\n"));
+        assert!(front_hooks("---\nhooks : x\n"));
+        assert!(!front_hooks("---\nname: s\n  hooks: nested\n---\nhooks: in the body\n"));
+        assert!(!front_hooks("hooks: no front matter\n"));
+        assert!(!front_hooks("---\nname: hooks\nmy-hooks: x\n---\n"));
+        let d = std::env::temp_dir().join(format!("fewer-front-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("skills").join("cat").join("s")).unwrap();
+        std::fs::create_dir_all(d.join("agents")).unwrap();
+        std::fs::write(d.join("skills").join("cat").join("s").join("SKILL.md"), "---\nname: s\n---\nhooks:\n").unwrap();
+        std::fs::write(d.join("agents").join("a.md"), "---\nname: a\n---\n").unwrap();
+        assert!(!own_hooks_at(std::slice::from_ref(&d)));
+        std::fs::write(d.join("skills").join("cat").join("s").join("SKILL.md"), "---\nname: s\nhooks:\n---\n").unwrap();
+        assert!(own_hooks_at(std::slice::from_ref(&d)));
+        std::fs::write(d.join("skills").join("cat").join("s").join("SKILL.md"), "---\nname: s\n---\n").unwrap();
+        std::fs::create_dir_all(d.join("skills").join("p").join(".claude-plugin")).unwrap();
+        assert!(own_hooks_at(std::slice::from_ref(&d)), "a skill folder that is a plugin");
+        std::fs::remove_dir_all(d.join("skills").join("p")).unwrap();
+        std::fs::create_dir_all(d.join("commands").join("deep")).unwrap();
+        std::fs::write(d.join("commands").join("deep").join("c.md"), "---\nhooks: {}\n---\n").unwrap();
+        assert!(own_hooks_at(std::slice::from_ref(&d)));
+        let _ = std::fs::remove_dir_all(&d);
+        // (--agents: its JSON, or a file of it)
+        assert!(agents_hook(r#"{"r":{"prompt":"p","hooks":{}}}"#, None));
+        assert!(agents_hook(r#"{"r":{"prompt":"p","hooks":{}}}"#, None));
+        assert!(!agents_hook(r#"{"r":{"description":"d","prompt":"p"}}"#, None));
+        assert!(agents_hook("no-such-file.json", Some(Path::new("/nonexistent"))));
     }
 
     #[test]

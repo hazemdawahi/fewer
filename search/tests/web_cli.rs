@@ -157,6 +157,36 @@ fn in_a_session_fewer_reads_a_site_only_when_a_loaded_rule_allows_it() {
     // a project's committed settings.json never counts (Claude Code holds it until the folder is trusted)
     fs::write(proj.join(".claude").join("settings.json"), r#"{"permissions":{"allow":["WebFetch"]}}"#).unwrap();
     assert!(web(&[]).contains(ASKS));
+    fs::remove_file(proj.join(".claude").join("settings.json")).unwrap();
+    // the organization's policy as Claude Code reads it (claim 4): its server-managed settings in
+    // Claude Code's folder deny the site, or let no rule but the organization's count
+    const PAST: &str = "local or private";
+    let allowed = ["--allowedTools", "WebFetch(domain:127.0.0.1)"];
+    fs::write(claude.join("remote-settings.json"), r#"{"permissions":{"deny":["WebFetch(domain:127.0.0.1)"]}}"#).unwrap();
+    assert!(web(&allowed).contains("your Claude Code settings deny reading 127.0.0.1"));
+    fs::write(claude.join("remote-settings.json"), r#"{"allowManagedPermissionRulesOnly":true}"#).unwrap();
+    assert!(web(&allowed).contains(ASKS));
+    fs::remove_file(claude.join("remote-settings.json")).unwrap();
+    // hooks in a skill's, an agent's or a command's own file (claim 7), a skill folder that is a
+    // plugin, --agents with hooks: Claude Code's own WebFetch reads; without them, as before
+    const OWN: &str = "brings hooks of its own";
+    let skill = claude.join("skills").join("s");
+    fs::create_dir_all(&skill).unwrap();
+    fs::write(skill.join("SKILL.md"), "---\nname: s\ndescription: d\n---\nhooks: in the body\n").unwrap();
+    assert!(web(&allowed).contains(PAST));
+    fs::write(skill.join("SKILL.md"), "---\nname: s\nhooks:\n  PreToolUse:\n    - matcher: WebFetch\n---\n").unwrap();
+    assert!(web(&allowed).contains(OWN));
+    fs::remove_dir_all(claude.join("skills")).unwrap();
+    fs::create_dir_all(proj.join(".claude").join("agents")).unwrap();
+    fs::write(proj.join(".claude").join("agents").join("a.md"), "---\r\nname: a\r\nhooks: {}\r\n---\r\n").unwrap();
+    assert!(web(&allowed).contains(OWN));
+    fs::remove_dir_all(proj.join(".claude").join("agents")).unwrap();
+    fs::create_dir_all(proj.join(".claude").join("skills").join("p").join(".claude-plugin")).unwrap();
+    assert!(web(&allowed).contains(OWN));
+    fs::remove_dir_all(proj.join(".claude").join("skills")).unwrap();
+    let with = |agents: &str| web(&[allowed[0], allowed[1], "--agents", agents]);
+    assert!(with(r#"{"r":{"description":"d","prompt":"p","hooks":{}}}"#).contains(OWN));
+    assert!(with(r#"{"r":{"description":"d","prompt":"p"}}"#).contains(PAST));
     let _ = fs::remove_dir_all(&base);
 }
 

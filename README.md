@@ -292,7 +292,8 @@ site by itself only when a rule that session surely loads already allows Claude 
 for it (`WebFetch` or `WebFetch(domain:HOST)`; Claude Code's "Yes, and don't ask again" for a
 site saves one in the project's .claude/settings.local.json, which counts in a session started
 at the project's root); otherwise Claude uses Claude Code's own WebFetch, which asks
-you as always. A project's committed settings.json never counts for this.
+you as always. A project's committed settings.json never counts for this, and a skill or an
+agent that brings hooks in its own file leaves every read to Claude Code's WebFetch.
 
 **How do I remove it?** `fewer uninstall` takes Fewer out of Claude Code and removes its programs.
 It asks before it deletes what Fewer saved.

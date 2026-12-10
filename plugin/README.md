@@ -139,7 +139,9 @@ Claude Code's own WebFetch, which asks you as always. Answering its "Yes, and do
 for a site saves such a rule in the project's local settings (it counts in a session started at
 the project's root). `fewer web` typed by hand in your own shell reads as before. A
 Bash rule that allows `fewer web` lets a helper agent run it too, past that agent's own tool
-limits, as Bash allows curl. In the VS Code extension, and in any session a program runs,
+limits, as Bash allows curl. Your organization's policy holds there too (its MDM profile and
+server-managed settings), and when a skill, an agent or a command brings hooks in its own file (or
+a skill folder is a plugin of its own), Fewer leaves the read to Claude Code's WebFetch. In the VS Code extension, and in any session a program runs,
 `fewer web` reads nothing (it cannot see that program's permission answers), so Claude uses
 Claude Code's own WebFetch and WebSearch there, and reads a long answer of theirs again with
 every later reply. There the plugin does what `fewer web` does, after the call: Claude Code
