@@ -2,6 +2,7 @@ import { expect, mock, test } from 'claude-code/testing'
 // (elephant memory's own functions: the test kit's engine raises no http.fetch, so its requests
 // are passed through them here)
 import { mainMemorySwitchOn, managedBy, passOn, requestShape, switchOn } from '../hooks/fewer.mjs'
+import { DEFER_TOOLS, DEFER_TOOLS_DEFAULT, asksForHelpers, deferToolsSwitchOn, deferredNote, firstMessageOf, toolsByName } from '../hooks/fewer.mjs'
 
 // What Claude Code passes to a ui.render hook for the band, apart from the app
 const BAND = {
@@ -3672,4 +3673,143 @@ test("the start: only a description's own text is written anew, so nothing a cha
   expect(JSON.parse(own).tools[0].description).toBe(WORKFLOW_TEXT)
   expect(JSON.parse(own).messages[0].content).toBe('a "tools": [ } text \\')
   expect(sent(own)).toBe(own.replace(`"description" : ${escaped}`, `"description" : ${now}`))
+})
+
+// Agent and Workflow by name only (`defer_tools = on`): Claude Code's note of deferred tools as
+// its prompt.attachment hook hands it (2.1.332, claude-sonnet-5 and claude-opus-5-5 alike: the
+// reminder tags, or Opus's system channel, go around it)
+const NOTE_HEAD = 'The following deferred tools are now available via ToolSearch. Their schemas are NOT loaded — calling them directly will fail with InputValidationError. Use ToolSearch with query "select:<name>[,<name>...]" to load tool schemas before calling them:'
+const OWN_DEFERRED = ['CronCreate', 'CronDelete', 'CronList', 'EnterWorktree', 'ExitWorktree', 'Monitor', 'NotebookEdit', 'SendMessage', 'TaskStop', 'WebFetch', 'WebSearch']
+const FIRST_NOTE = `${NOTE_HEAD}\n${OWN_DEFERRED.join('\n')}`
+const BY_NAME_CONFIG = 'savers.on = 2026-12-04\nsavers.defer = Agent, Workflow\ndefer_tools = on\n'
+const ENGINE = { plugin: 'engine', tier: 'core' } as const
+
+test('by name only: the switch is off unless `defer_tools = on` with Fewer on; an unknown word is off', () => {
+  expect(DEFER_TOOLS).toEqual(['Agent', 'Workflow'])
+  expect(DEFER_TOOLS_DEFAULT).toBe('off')
+  expect(deferToolsSwitchOn('savers.on = 2026-12-04\n')).toBe(false)
+  expect(deferToolsSwitchOn('savers.on = 2026-12-04\ndefer_tools = on\n')).toBe(true)
+  expect(deferToolsSwitchOn('savers.on = 2026-12-04\ndefer_tools = ON   # measuring\n')).toBe(true)
+  expect(deferToolsSwitchOn('savers.on = 2026-12-04\ndefer_tools = off\n')).toBe(false)
+  expect(deferToolsSwitchOn('savers.on = 2026-12-04\ndefer_tools = yes\n')).toBe(false)
+  expect(deferToolsSwitchOn('savers.on = 2026-12-04\ndefer_tools =\n')).toBe(false)
+  expect(deferToolsSwitchOn('savers.on = 2026-12-04\nsavers.off = 2026-12-05\ndefer_tools = on\n')).toBe(false)
+  expect(deferToolsSwitchOn('defer_tools = on\n')).toBe(false)
+})
+
+test("by name only: a first message that says helper, subagent, workflow or Explore keeps both whole; the bare word agent does not", () => {
+  for (const asks of ['Use one helper (a subagent) for this whole job', 'Use four helpers (subagents) at the same time', 'Use helpers to review', 'Run one workflow (Claude Code\'s Workflow tool) of four agents', 'Use one Explore agent (subagent_type Explore) for this', 'HELPERS please', 'a sub-agent each', 'Workflows, then'])
+    expect(asksForHelpers(asks)).toBe(true)
+  for (const plain of ['Run the test suite', 'Which agent wrote this?', 'the agents.md file', 'explore the code and fix the bug', 'helpful hints', 'subagent_type', '', null, undefined])
+    expect(asksForHelpers(plain)).toBe(false)
+  expect(toolsByName(BY_NAME_CONFIG, 'Fix the failing test')).toEqual(['Agent', 'Workflow'])
+  expect(toolsByName(BY_NAME_CONFIG, 'Use one helper (a subagent) for this whole job')).toEqual([])
+  // (the person's chats of the last 30 days called a tool: fewer install left it out of the line)
+  expect(toolsByName(BY_NAME_CONFIG.replace('Agent, Workflow', 'Workflow'), 'Fix it')).toEqual(['Workflow'])
+  expect(toolsByName(BY_NAME_CONFIG.replace('Agent, Workflow', 'none'), 'Fix it')).toEqual([])
+  expect(toolsByName(BY_NAME_CONFIG.replace('savers.defer = Agent, Workflow\n', ''), 'Fix it')).toEqual([])
+  expect(toolsByName(BY_NAME_CONFIG.replace('Agent, Workflow', 'Bash, Read, Agentic'), 'Fix it')).toEqual([])
+  expect(toolsByName(BY_NAME_CONFIG.replace('defer_tools = on', 'defer_tools = off'), 'Fix it')).toEqual([])
+})
+
+test("by name only: a chat's first message as its transcript holds it", () => {
+  const rows = (...r: unknown[]) => r.map((x) => JSON.stringify(x)).join('\n') + '\n'
+  expect(firstMessageOf(rows({ type: 'queue-operation' }, { type: 'user', message: { role: 'user', content: 'Fix the bug' } }, { type: 'user', message: { role: 'user', content: 'Use a helper' } }))).toBe('Fix the bug')
+  expect(firstMessageOf(rows({ type: 'user', isMeta: true, message: { role: 'user', content: 'Use a helper' } }, { type: 'user', message: { role: 'user', content: [{ type: 'text', text: 'one' }, { type: 'image' }, { type: 'text', text: 'two' }] } }))).toBe('one\ntwo')
+  expect(firstMessageOf(rows({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't', content: 'helper' }] } }, { type: 'user', message: { role: 'user', content: 'later' } }))).toBe('later')
+  expect(firstMessageOf(rows({ type: 'attachment', attachment: { type: 'deferred_tools_delta' } }) + 'not json "type":"user"\n')).toBeNull()
+  expect(firstMessageOf('')).toBeNull()
+})
+
+test("by name only: the first request's note names the two in Claude Code's own form; Claude Code's later note of them left out; any other note as it came", () => {
+  const both = deferredNote(FIRST_NOTE, ['Agent', 'Workflow'], ['Bash', 'Agent', 'Workflow'], [])
+  expect(both).toEqual({ text: `${NOTE_HEAD}\n${['Agent', ...OWN_DEFERRED, 'Workflow'].join('\n')}`, added: ['Agent', 'Workflow'] })
+  // (Claude Code's own later note: the two, or the one not loaded yet)
+  expect(deferredNote(`${NOTE_HEAD}\nAgent\nWorkflow`, ['Agent', 'Workflow'], [], both.added)).toEqual({ text: null, added: ['Agent', 'Workflow'] })
+  expect(deferredNote(`${NOTE_HEAD}\nWorkflow`, ['Agent', 'Workflow'], [], both.added).text).toBeNull()
+  // (a later note of another tool, as an MCP server's that joins late: as it came; and a
+  // compacted chat's first note, which names them itself)
+  expect(deferredNote(`${NOTE_HEAD}\nAgent\nmcp__x__y`, ['Agent', 'Workflow'], [], both.added).text).toBe(`${NOTE_HEAD}\nAgent\nmcp__x__y`)
+  const compacted = `${NOTE_HEAD}\n${['Agent', ...OWN_DEFERRED, 'Workflow'].join('\n')}`
+  expect(deferredNote(compacted, ['Agent', 'Workflow'], ['Agent', 'Workflow'], both.added).text).toBe(compacted)
+  // (a session without Workflow, as the lean agent's that leaves it out: Agent alone; neither:
+  // as it came, and no later note left out)
+  expect(deferredNote(FIRST_NOTE, ['Agent', 'Workflow'], ['Agent'], [])).toEqual({ text: `${NOTE_HEAD}\n${['Agent', ...OWN_DEFERRED].join('\n')}`, added: ['Agent'] })
+  expect(deferredNote(FIRST_NOTE, ['Agent', 'Workflow'], [], [])).toEqual({ text: FIRST_NOTE, added: [] })
+  expect(deferredNote(`${NOTE_HEAD}\nAgent\nWorkflow`, ['Agent', 'Workflow'], [], []).text).toBe(`${NOTE_HEAD}\nAgent\nWorkflow`)
+  // (nothing by name, or a note of another form: as it came)
+  expect(deferredNote(FIRST_NOTE, [], ['Agent', 'Workflow'], [])).toEqual({ text: FIRST_NOTE, added: [] })
+  const other = `${FIRST_NOTE}\n\nThe following deferred tools are no longer available:\nMonitor`
+  expect(deferredNote(other, ['Agent', 'Workflow'], ['Agent', 'Workflow'], []).text).toBe(other)
+  expect(deferredNote(null, ['Agent'], ['Agent'], []).text).toBeNull()
+})
+
+async function byNameSession($: any, on: any, config: string | null, first: string, transcript?: string, policy: Record<string, unknown> = {}) {
+  const files: Files = { '/home/u/.fewer': '' }
+  if (config !== null) files['/home/u/.fewer/config'] = config
+  if (transcript !== undefined) files['/home/u/chat.jsonl'] = transcript
+  machine(on, files, { HOME: '/home/u' }, 'macos', false, transcript === undefined ? undefined : '/home/u/chat.jsonl')
+  on('fs.write', () => ({ value: undefined }))
+  on('settings.read', () => ({ value: policy }))
+  on('tool.list', () => ({ value: ['Agent', 'Bash', 'Read', 'ToolSearch', 'Workflow'].map((name) => ({ name, description: name, mcp: false })) }))
+  // (the engine: the message as typed, each description and note as it computed them)
+  on('prompt.submit', ($: unknown, e: any) => ({ text: e.text, origin: e.origin }))
+  on('tool.describe', ($: unknown, e: any) => ({ description: e.description }))
+  on('prompt.attachment', ($: unknown, e: any) => ({ text: e.text }))
+  await start($)
+  await $.prompt.submit({ text: first, ...TYPED })
+  const describe = async (tool: string) => await $.tool.describe({ tool, description: `${tool}'s own words`, provider: ENGINE })
+  const note = async (text: string, agentId?: string) => (await $.prompt.attachment({ type: 'deferred_tools_delta', text, origin: { kind: 'engine' }, ...(agentId ? { agentId } : {}) }))?.text
+  return { describe, note }
+}
+
+test('by name only, on: Agent and Workflow behind ToolSearch, named in the first note; Claude Code\'s later note of them left out; a helper\'s note and every other tool as they came', async ($, on) => {
+  const s = await byNameSession($, on, BY_NAME_CONFIG, 'Fix the failing test')
+  expect(await s.note(FIRST_NOTE)).toBe(`${NOTE_HEAD}\n${['Agent', ...OWN_DEFERRED, 'Workflow'].join('\n')}`)
+  expect(await s.describe('Agent')).toEqual({ description: "Agent's own words", isDeferred: true })
+  expect(await s.describe('Workflow')).toEqual({ description: "Workflow's own words", isDeferred: true })
+  expect(await s.describe('Bash')).toEqual({ description: "Bash's own words" })
+  expect(await s.note(`${NOTE_HEAD}\nAgent\nWorkflow`)).toBeNull()
+  expect(await s.note(`${NOTE_HEAD}\nAgent\nEnterWorktree`, 'a1')).toBe(`${NOTE_HEAD}\nAgent\nEnterWorktree`)
+  // (another plugin's tool of the same name: as it came)
+  expect(await $.tool.describe({ tool: 'Agent', description: 'theirs', provider: { plugin: 'other', tier: 'user' } })).toEqual({ description: 'theirs' })
+})
+
+for (const [what, config, first] of [
+  ['the switch absent', 'savers.on = 2026-12-04\nsavers.defer = Agent, Workflow\n', 'Fix it'],
+  ['defer_tools = off', BY_NAME_CONFIG.replace('defer_tools = on', 'defer_tools = off'), 'Fix it'],
+  ['an unknown word', BY_NAME_CONFIG.replace('defer_tools = on', 'defer_tools = maybe'), 'Fix it'],
+  ['Fewer off', BY_NAME_CONFIG + 'savers.off = 2026-12-05\n', 'Fix it'],
+  ['no line of the tools', BY_NAME_CONFIG.replace('savers.defer = Agent, Workflow\n', ''), 'Fix it'],
+  ['helpers asked for', BY_NAME_CONFIG, 'Use four helpers (subagents) at the same time'],
+  ['a workflow asked for', BY_NAME_CONFIG, "Run one workflow (Claude Code's Workflow tool) of four agents"],
+  ['no config', null, 'Fix it'],
+] as const) {
+  test(`by name only, ${what}: every answer as Claude Code gave it`, async ($, on) => {
+    const s = await byNameSession($, on, config, first)
+    expect(await s.note(FIRST_NOTE)).toBe(FIRST_NOTE)
+    expect(await s.describe('Agent')).toEqual({ description: "Agent's own words" })
+    expect(await s.describe('Workflow')).toEqual({ description: "Workflow's own words" })
+    expect(await s.note(`${NOTE_HEAD}\nAgent\nWorkflow`)).toBe(`${NOTE_HEAD}\nAgent\nWorkflow`)
+  })
+}
+
+test("by name only: a resumed chat keeps its own first message's choice, read from its transcript", async ($, on) => {
+  const chat = (first: string) => [{ type: 'queue-operation' }, { type: 'user', message: { role: 'user', content: first } }].map((x) => JSON.stringify(x)).join('\n') + '\n'
+  const s = await byNameSession($, on, BY_NAME_CONFIG, 'Now use a helper for the rest', chat('Fix the failing test'))
+  expect((await s.describe('Agent')).isDeferred).toBe(true)
+  expect(await s.note(FIRST_NOTE)).toBe(`${NOTE_HEAD}\n${['Agent', ...OWN_DEFERRED, 'Workflow'].join('\n')}`)
+})
+
+test("by name only: an organization's managed settings (the guard): every answer as Claude Code gave it", async ($, on) => {
+  const s = await byNameSession($, on, BY_NAME_CONFIG, 'Fix it', undefined, { permissions: { deny: [] } })
+  expect(await s.note(FIRST_NOTE)).toBe(FIRST_NOTE)
+  expect(await s.describe('Agent')).toEqual({ description: "Agent's own words" })
+})
+
+test("by name only: a resumed chat that first asked for helpers keeps both whole", async ($, on) => {
+  const chat = [{ type: 'user', message: { role: 'user', content: 'Use one helper (a subagent) for this' } }].map((x) => JSON.stringify(x)).join('\n') + '\n'
+  const s = await byNameSession($, on, BY_NAME_CONFIG, 'and now the rest', chat)
+  expect(await s.describe('Agent')).toEqual({ description: "Agent's own words" })
+  expect(await s.note(FIRST_NOTE)).toBe(FIRST_NOTE)
 })

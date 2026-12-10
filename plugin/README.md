@@ -240,6 +240,17 @@ sent twice, and the start stays on. Turned off during a session (`fewer off` or
 `compact_tools = off`), the next request goes as Claude Code wrote it; turned on again, it starts
 with the next session.
 
+`defer_tools = on` in Fewer's config (off unless set: being measured) sends Claude Code's Agent
+and Workflow tools by name only, through Claude Code's own tool.describe hook: Claude Code keeps
+them behind its ToolSearch, as it does its other rarely used tools, and the plugin names both in
+the first request's note of deferred tools, so Claude loads one (`select:Agent`) when a job needs
+it. A tool your chats of the last 30 days called stays whole (Fewer's install writes the others
+into its config, `savers.defer`; after an earlier install, `fewer on` writes it once the switch is
+set; with no such line both stay whole), and both stay whole for a session whose first message asks for a
+helper, subagent, workflow or Explore agent; a resumed chat keeps its first message's choice.
+Nothing is removed or rewritten in a request: where Claude Code's tool search is off, every tool
+goes whole; with Fewer off or where an organization's managed settings apply, nothing changes.
+
 ## What `/fewer-install` runs
 
 It shows the command first, asks yes or no, and runs it only after your yes. On Mac and Linux:

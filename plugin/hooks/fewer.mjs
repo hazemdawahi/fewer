@@ -487,6 +487,8 @@ export function register(on) {
 
   // Fewer's own /clear: the person's message held back for a fresh chat (the watcher sends it)
   on('prompt.submit', async ($, e, next) => {
+    // (the main chat's first message: whether Agent and Workflow go by name, toolsByNameNow)
+    if (firstPrompt === null && !e.agentId && e.origin?.kind !== 'task-notification') firstPrompt = String(e.text ?? '')
     // (a background task's notification: that task has ended, its result is in the chat)
     backgroundEnded(e)
     if (e.origin?.kind === 'task-notification') noticeSince = true
@@ -498,6 +500,31 @@ export function register(on) {
     if (!clearsFirst(e)) return next(e)
     held = e.text
     return { drop: `Fewer: this chat re-reads ${short(size)} tokens a reply, so your message goes to a fresh chat; where you were is carried over` }
+  })
+
+  // Agent and Workflow by name only (`defer_tools = on`): Claude Code's own placement of the tool,
+  // behind ToolSearch, for the session; any other answer as Claude Code gave it
+  on('tool.describe', { tool: DEFER_TOOLS }, async ($, e, next) => {
+    const result = await next(e)
+    if (e.provider?.plugin !== 'engine' || !result || typeof result !== 'object') return result
+    return (await toolsByNameNow($)).includes(e.tool) ? { ...result, isDeferred: true } : result
+  })
+
+  // ... and named in the main chat's first request (deferredNote); a helper's note as it came
+  // (Claude Code names them there itself)
+  on('prompt.attachment', { type: 'deferred_tools_delta' }, async ($, e, next) => {
+    const result = await next(e)
+    try {
+      if (e.agentId || (e.origin && e.origin.kind !== 'engine') || typeof result?.text !== 'string') return result
+      const names = await toolsByNameNow($)
+      if (names.length === 0) return result
+      const tools = (await $.tool.list().catch(() => [])).map((t) => t?.name)
+      const note = deferredNote(result.text, names, tools, noteAdded)
+      noteAdded = note.added
+      return note.text === result.text ? result : { ...result, text: note.text }
+    } catch {
+      return result
+    }
   })
 
   // Work started in the background: its results come into the chat, so this chat is not cleared while
@@ -1575,6 +1602,122 @@ export function withCompactTools(e) {
 export function compactToolsSwitchOn(cfg) {
   const word = setting(cfg, 'compact_tools').split('#')[0].trim().toLowerCase()
   return stateOf(cfg) === 'on' && (word || COMPACT_TOOLS_DEFAULT) === 'on'
+}
+
+// Agent and Workflow by name only (1.3; off unless `defer_tools = on` in Fewer's config: being
+// measured, DEFER_TOOLS_DEFAULT). Claude Code's own tool.describe hook answers isDeferred: true for
+// each, so Claude Code itself sends the tool's name alone until the model loads it (ToolSearch
+// `select:Agent`), keeps that for the session, a helper's chat too, and sends every tool whole
+// wherever its tool search is off: no tool is removed and no request is edited. A tool stays whole
+// where the person's chats of the last 30 days called it (Fewer's install writes the others into
+// its config, DEFER_LINE: no line, none goes by name), and both stay whole in a chat whose first
+// message asks for helpers (asksForHelpers). Fewer off, the guard, an unknown word: nothing
+// changes. Claude Code 2.1.332 raises the hook once a session (again after /clear), after the
+// first message's prompt.submit and attachments, just before its first request: so the first
+// message is known; a resumed chat's is read from its transcript, so it keeps the choice it had.
+// The first request's note of deferred tools is made before the hook is asked, so Fewer puts the
+// two names into it, in Claude Code's own form (deferredNote), and leaves out Claude Code's own
+// later note that names them again.
+export const DEFER_TOOLS = ['Agent', 'Workflow']
+export const DEFER_TOOLS_DEFAULT = 'off'
+const DEFER_LINE = 'savers.defer'
+
+// Whether the two may go by name (with Fewer on: `defer_tools = on`; an unknown word is off)
+export function deferToolsSwitchOn(cfg) {
+  const word = setting(cfg, 'defer_tools').split('#')[0].trim().toLowerCase()
+  return stateOf(cfg) === 'on' && (word || DEFER_TOOLS_DEFAULT) === 'on'
+}
+
+// Whether a chat's first message asks for helpers: helper, subagent, workflow or Explore (the
+// agent type, as written), never the bare word agent
+export function asksForHelpers(text) {
+  const t = String(text ?? '')
+  return /\b(?:helpers?|sub-?agents?|workflows?)\b/i.test(t) || /\bExplore\b/.test(t)
+}
+
+// The tools that go by name in a chat, by Fewer's config and the chat's first message
+export function toolsByName(cfg, first) {
+  if (!deferToolsSwitchOn(cfg) || asksForHelpers(first)) return []
+  const line = setting(cfg, DEFER_LINE).split('#')[0]
+  return DEFER_TOOLS.filter((n) => line.split(',').some((w) => w.trim() === n))
+}
+
+// A chat's first message as its transcript holds it: the text of its first record of the
+// person's (not a meta one, not a tool's result); null where there is none
+export function firstMessageOf(transcript) {
+  const text = String(transcript ?? '')
+  for (let at = 0; at < text.length; ) {
+    const end = text.indexOf('\n', at)
+    const line = text.slice(at, end < 0 ? text.length : end)
+    at = end < 0 ? text.length : end + 1
+    if (!line.includes('"type":"user"')) continue
+    let r
+    try {
+      r = JSON.parse(line)
+    } catch {
+      continue
+    }
+    const c = r?.message?.content
+    if (r?.type !== 'user' || r.isMeta || r.message?.role !== 'user') continue
+    if (typeof c === 'string') return c
+    if (!Array.isArray(c) || c.some((b) => b?.type === 'tool_result')) continue
+    return c.filter((b) => b?.type === 'text').map((b) => b.text).join('\n')
+  }
+  return null
+}
+
+// Claude Code's note of deferred tools, as its prompt.attachment hook hands it (one name a line)
+const DEFERRED_NOTE = /^(The following deferred tools are now available via ToolSearch\.[^\n]*)\n([\w.-]+(?:\n[\w.-]+)*)$/
+
+// A main chat's note of deferred tools (`text`), with `names` going by name and `tools` the ones
+// the session has; `added`, the names Fewer put into the chat's first note. A first note (none
+// of `names` in it): those of them the session has and it does not name put in, each in its
+// sorted place, as Claude Code writes the list. A later note of Claude Code's own that names only
+// those added: left out (text null). Any other: as it came. Returns { text, added }
+export function deferredNote(text, names, tools, added) {
+  const m = DEFERRED_NOTE.exec(typeof text === 'string' ? text : '')
+  if (!m || names.length === 0) return { text, added }
+  const listed = m[2].split('\n')
+  if (added.length > 0 && listed.every((n) => added.includes(n))) return { text: null, added }
+  if (listed.some((n) => names.includes(n))) return { text, added }
+  const more = names.filter((n) => tools.includes(n))
+  if (more.length === 0) return { text, added: [] }
+  const all = [...listed]
+  for (const n of more) {
+    const i = all.findIndex((x) => x > n)
+    all.splice(i < 0 ? all.length : i, 0, n)
+  }
+  return { text: `${m[1]}\n${all.join('\n')}`, added: more }
+}
+
+// The main chat's first message as prompt.submit gave it; the tools going by name (a promise,
+// decided once a process); the names Fewer put into the chat's first note
+let firstPrompt = null
+let byName = null
+let noteAdded = []
+
+function toolsByNameNow($) {
+  if (!byName) {
+    byName = (async () => {
+      try {
+        if (!system) system = (await $.session.info().catch(() => ({})))?.platform ?? ''
+        const dir = await store($)
+        const file = dir ? join(dir, 'config') : ''
+        if (!file || !(await $.fs.exists(file))) return []
+        const cfg = await $.fs.read(file)
+        if (!deferToolsSwitchOn(cfg) || (await guarded($, system))) return []
+        const transcript = (await $.session.info().catch(() => null))?.transcriptPath
+        const kept = typeof transcript === 'string' && transcript !== '' && (await $.fs.exists(transcript).catch(() => false))
+        const first = (kept ? firstMessageOf(await $.fs.read(transcript)) : null) ?? firstPrompt ?? ''
+        const names = toolsByName(cfg, first)
+        await logNote($, names.length ? `by name only in this session: ${names.join(', ')}` : 'by name only: none in this session (helpers asked for, or every tool used)')
+        return names
+      } catch {
+        return []
+      }
+    })()
+  }
+  return byName
 }
 
 // The switch as the first request found it (a promise, asked for once: session.start reads its

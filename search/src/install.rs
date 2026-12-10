@@ -2224,6 +2224,7 @@ fn tenx_step(s: &Setup, o: Opts, t: &mut Talk, me: &Path, plan_shown: Plan) -> i
     // (the smaller start's tools: as the store's config says, or decided now from the person's
     // chats, written to the config unless nothing is to change yet)
     let (left, decided) = tools_for(s, &dir, o.dry_run || plan_shown == Plan::Preview);
+    defer_for(s, &dir, o.dry_run || plan_shown == Plan::Preview, decided);
     // (the agents' files are this version's for the switch's other state: it changed since)
     let switched = savers::agents_there(&dir, &word, !md, model.as_deref(), window, &left);
     // (1.3: on by the default, over a worker's file an earlier version wrote without the CLAUDE.md
@@ -2630,6 +2631,9 @@ fn take_back(s: &Setup, (file, was, after, said, _): &TakeBack) -> Result<Option
         // (the smaller start's tools decided again from the chats when fewer is turned on again:
         // the person may have used one while it was off)
         let _ = config::set(h, savers::TOOLS_LEFT_OUT, "");
+        if config::get(&config::read(h), savers::DEFER_LINE).is_some() {
+            let _ = config::set(h, savers::DEFER_LINE, "");
+        }
         // (no line above the prompt while fewer is off or out: Fewer's plugin draws none)
         crate::tokens::line_off(h);
         // (a time the person set on fewer's read-ahead hook goes out with the hook: kept, for fewer
@@ -3227,6 +3231,25 @@ fn tools_for(s: &Setup, dir: &Path, dry: bool) -> (Vec<String>, bool) {
         let _ = config::set(h, savers::TOOLS_LEFT_OUT, &if left.is_empty() { "none".to_string() } else { left.join(", ") });
     }
     (left, true)
+}
+
+/// The tools Fewer's plugin may send by name only (savers::DEFER_TOOLS, with `defer_tools = on`):
+/// where the store's config has no savers::DEFER_LINE yet, those the person's chats of the last
+/// TOOLS_DAYS days in Claude Code's folder (`dir`) never called, written to it unless `dry`; only
+/// when the smaller start's tools were decided now too (`decided`: a first install, fewer on after
+/// fewer off) or the switch is on, so a config is changed by nothing else. Said nowhere: the
+/// plugin reads it only while the switch is on.
+fn defer_for(s: &Setup, dir: &Path, dry: bool, decided: bool) {
+    let Ok(h) = &s.home else { return };
+    let settings = config::read(h);
+    let switch_on = config::get(&settings, "defer_tools").is_some_and(|v| v.split('#').next().unwrap_or_default().trim().eq_ignore_ascii_case("on"));
+    if dry || !(decided || switch_on) || config::get(&settings, savers::DEFER_LINE).is_some_and(|v| !v.trim().is_empty()) {
+        return;
+    }
+    let days = std::time::Duration::from_secs(savers::TOOLS_DAYS * 86_400);
+    let since = std::time::SystemTime::now().checked_sub(days).unwrap_or(std::time::UNIX_EPOCH);
+    let (_, used) = savers::calls_since(dir, since, &savers::DEFER_TOOLS);
+    let _ = config::set(h, savers::DEFER_LINE, &savers::tools_to_defer(&used));
 }
 
 /// Names as a person reads them: "A", "A and B", "A, B and C".
