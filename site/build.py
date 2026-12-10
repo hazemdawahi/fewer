@@ -127,7 +127,8 @@ def parts(data, assets):
     out["pictures"] = "\n".join(pics)
     out["gif"] = '<p class="gif"><img src="assets/cartoon.gif" alt="%s" width="720" loading="lazy"></p>' % esc(GIF_ALT) if "cartoon.gif" in assets else ""
     out["data"] = '<script type="application/json" id="data">\n%s\n</script>' % json.dumps(data, indent=1, sort_keys=True).replace("</", "<\\/")
-    icon = [f for f in ("logo-mark-light.svg", "logo-small-light.svg") if f in assets]
+    # the tab icon is drawn at 16 pixels: the small form, drawn for that size, before the full mark
+    icon = [f for f in ("logo-small-light.svg", "logo-mark-light.svg") if f in assets]
     out["icon"] = '<link rel="icon" href="assets/%s" type="image/svg+xml">' % icon[0] if icon else ""
     return out
 
