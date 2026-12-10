@@ -505,13 +505,21 @@ are fetched at pinned commits and never kept here.
   own runs**: with a paid key `fewer look`, `fewer web`, `fewer helper` and `fewer workflow` each
   start a Claude Code of their own, whose cost is in no total of the trial's own Claude Code (in
   the probe of 2026-12-10 one trial ran `fewer look` four times, $0.117, and its record said
-  $0.130), so collect.py adds every such run, from the line Fewer writes of it (the store's
+  $0.130), so collect.py adds every such run that wrote its line, from that line (the store's
   helpers.jsonl; `fewer_runs` in the record), to the trial's dollars and, where the run left no
   chat file (`look` and `web`, one step each), its tokens to the trial's tokens and one request to
   its requests. Under the totals a line a side says how many such runs, in how many trials, their
-  dollars, and that the numbers above count them (a line that is not one Fewer writes leaves the
-  trial out, with the reason; as a paid key pays, a `look` run's tokens are priced with the
-  trial's, and a run of another kind without a chat file keeps its own dollars). **The
+  dollars, and that the numbers above count them (a line that is not one Fewer writes, of a kind
+  it does not write or with a number past what one run's can be, leaves the trial out, with the
+  reason, as does a store reached through a link; as a paid key pays, a `look` run's tokens are
+  priced with the trial's, and a run of another kind without a chat file keeps its own dollars).
+  Not every run writes a line: one that ended without a result (stopped at its 300 seconds, by
+  the Bash tool's time limit, or a helper that gave none) writes none, and a store's helpers.jsonl
+  past 1 MB is not kept; what such a run spent is in no number. Where a trial's chats hold more
+  Bash calls of `fewer look`, `fewer helper` or `fewer workflow` than its store has lines of that
+  kind, its record says how many more (`no_line`) and that line of the report names the trial; it
+  stays in its pair, for a call that started no run (a file it refused) writes no line either
+  (`fewer web` is not compared: it answers from its free search where it can, with no model). **The
   starts**: a line a side says how many trials' first request read nothing from the cache (started
   cold: the start written at the write price) or less than the side's most, and names them; and a
   line gives the warm-up's dollars a side, in no pair (below). It reads a folder's own record.json

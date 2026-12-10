@@ -278,6 +278,28 @@ class OwnRuns(unittest.TestCase):
         recs[1] = rec("a", "fewer", 0.8)
         self.assertIn(head + "none in the 1 clean pairs' trials." + rest, stats.report(recs))
 
+    def test_a_call_that_left_no_line_is_said(self):
+        # collect.py's `no_line`: a trial whose chats hold more calls of `fewer look`, `fewer
+        # helper` or `fewer workflow` than its store has lines of that kind (a run that ended
+        # without a result writes none, and is in no number): the line names the trial, and the
+        # report is otherwise the one without it, byte for byte
+        recs = [rec("a", "plain", 1.0), rec("a", "fewer", 0.8), rec("b", "plain", 2.0), rec("b", "fewer", 2.2), rec("c", "fewer", 0.5)]
+        before = stats.report(recs)
+        recs[1]["fewer_runs"] = dict(OWN, runs=0, kinds=dict(), dollars=0.0, no_line=dict(look=2))
+        tail = (" left no line in Fewer's helpers.jsonl. A run that ended without a result (stopped at its time limit, or from outside) writes none, and what it spent is in no number here; "
+                "a call that started no run (a file it refused) writes none either.\n")
+        totals = "plain $3.00, Fewer $3.00 (+0.0%).\n"
+        self.assertEqual(stats.report(recs), before.replace(totals, totals + "\n" + OWN_HEAD % "Fewer" + "none in the 2 clean pairs' trials. Not counted: 2 calls of such a command (look 2) in 1 of this side's trials (a run 1)" + tail))
+        # beside runs that are counted, and in a trial out of the pairs; a kind or a number that
+        # is none of collect.py's is not said
+        recs[3]["fewer_runs"] = dict(OWN, no_line=dict(helper=1, zzz=5, look=-2))
+        recs[4]["fewer_runs"] = dict(OWN, runs=0, kinds=dict(), dollars=0.0, no_line=dict(workflow=1))
+        self.assertIn("counted in the dollars, tokens and requests above: each run's own dollars, its tokens by kind and one request." + OWN_PRICE
+                      + ". Not counted: 4 calls of such a command (helper 1, look 2, workflow 1) in 3 of this side's trials (a run 1, b run 1, c run 1)" + tail, stats.report(recs))
+        for r in recs:
+            r.pop("fewer_runs", None)
+        self.assertEqual(stats.report(recs), before)
+
     def test_as_a_paid_key_pays(self):
         # the trial's tokens at the list prices (1,000 x $2 + 2,000 x $2.50 + 30,000 x $0.20 + 400
         # x $10, a million: $0.017): a `look` run's tokens are among them, one step on the chat's
@@ -300,7 +322,9 @@ class OwnRuns(unittest.TestCase):
         flat = lambda a, b: " ".join(readme[readme.index(a):readme.index(b)].split())  # noqa: E731
         told = flat("- **The report** (`stats.py`", "The tests are written out and checked")
         for said in ["**Fewer's own runs**: with a paid key `fewer look`, `fewer web`, `fewer helper` and `fewer workflow` each start a Claude Code of their own, whose cost is in no total of the trial's own Claude Code",
-                     "collect.py adds every such run, from the line Fewer writes of it (the store's helpers.jsonl; `fewer_runs` in the record), to the trial's dollars",
+                     "collect.py adds every such run that wrote its line, from that line (the store's helpers.jsonl; `fewer_runs` in the record), to the trial's dollars",
+                     "Not every run writes a line: one that ended without a result (stopped at its 300 seconds, by the Bash tool's time limit, or a helper that gave none) writes none",
+                     "what such a run spent is in no number", "its record says how many more (`no_line`) and that line of the report names the trial; it stays in its pair",
                      "Under the totals a line a side says how many such runs, in how many trials, their dollars, and that the numbers above count them"]:
             self.assertIn(said, told)
         choose = flat("`login` (`key`", "One trial a job.")

@@ -26,8 +26,10 @@ its check, are refused. Without arms the report is what it was before arms, byte
 side's trials ran commands of Fewer's that start a Claude Code of their own (collect.py's
 `fewer_runs`: `fewer look`, `fewer web`, `fewer helper`, `fewer workflow`), a line under the
 totals says how many, in how many trials, their dollars, and that the dollars, tokens and requests
-above count them (and how the line "As a paid key pays" prices them); with no such run in the
-records the report is what it was before them, byte for byte. Python 3.9 and the standard library
+above count them (and how the line "As a paid key pays" prices them), and names the trials whose
+chats hold more calls of such a command than their store has lines (`no_line`: a run that ended
+without a result writes none, and is in no number); with no such run or call in the records the
+report is what it was before them, byte for byte. Python 3.9 and the standard library
 only."""
 
 import csv
@@ -229,6 +231,16 @@ def runs_of(rec):
     return got if isinstance(got, dict) and value(got, "runs") else None
 
 
+def no_line_of(rec):
+    """By kind, a trial's Bash calls of `fewer look`, `fewer helper` and `fewer workflow` more than
+    the lines of that kind in its store's helpers.jsonl (collect.py's `fewer_runs`, `no_line`), or
+    None when it has none."""
+    got = rec.get("fewer_runs")
+    got = got.get("no_line") if isinstance(got, dict) else None
+    got = dict((k, n) for k, n in got.items() if k in ("look", "helper", "workflow") and isinstance(n, int) and not isinstance(n, bool) and n > 0) if isinstance(got, dict) else None
+    return got or None
+
+
 def priced(rec, write):
     """The trial's dollars from its tokens by kind at its model's list prices, every cache write at
     the price WRITE (write_5m: as a paid key pays; write_1h); None without the prices or tokens.
@@ -255,8 +267,11 @@ def runs_lines(kept, names, recs, sides, price=False):
     to the commands it runs): how many runs, by kind, in how many of the clean pairs' trials (KEPT),
     their dollars, and how the numbers above count them (collect.py's `fewer_runs`); then the same
     for the side's trials of RECS out of those pairs, which only a bill counts. PRICE: also how
-    the line "As a paid key pays" prices them. A side whose trials ran none has no line: the report
-    is then what it was before these runs were counted."""
+    the line "As a paid key pays" prices them. Last, the side's trials of RECS whose chats hold more
+    calls of `fewer look`, `fewer helper` or `fewer workflow` than their store has lines of that
+    kind (collect.py's `no_line`): how many calls, and the trials by name (the first five). A side
+    whose trials ran none and have no such call has no line: the report is then what it was before
+    these runs were counted."""
     lines = []
 
     def said(rs):
@@ -270,7 +285,8 @@ def runs_lines(kept, names, recs, sides, price=False):
         mine = [pair[2 + i] for pair in kept]
         had = [r for r in mine if runs_of(r)]
         rest = [r for r in recs if r.get("side") == side and runs_of(r) and not any(r is m for m in mine)]
-        if not had and not rest:
+        gone = [r for r in recs if r.get("side") == side and no_line_of(r)]
+        if not had and not rest and not gone:
             continue
         line = "Fewer's own model runs, %s (`fewer look`, `fewer web`, a helper or workflow command: each starts a Claude Code of its own, as a paid key's login lets it): " % name
         if had:
@@ -292,6 +308,16 @@ def runs_lines(kept, names, recs, sides, price=False):
             line += "none in the %d clean pairs' trials." % len(mine)
         if rest:
             line += " In this side's trials out of the clean pairs (a bill counts them, no table): %s in %d trial%s, $%.3f." % (said(rest)[0], len(rest), "" if len(rest) == 1 else "s", said(rest)[1])
+        if gone:
+            kinds = dict()
+            for r in gone:
+                for k, n in no_line_of(r).items():
+                    kinds[k] = kinds.get(k, 0) + n
+            n = sum(kinds.values())
+            line += (" Not counted: %d call%s of such a command (%s) in %d of this side's trials (%s%s) left no line in Fewer's helpers.jsonl. A run that ended without a result "
+                     "(stopped at its time limit, or from outside) writes none, and what it spent is in no number here; a call that started no run (a file it refused) writes none either." % (
+                         n, "" if n == 1 else "s", ", ".join("%s %d" % kn for kn in sorted(kinds.items())), len(gone),
+                         ", ".join("%s run %s" % (r.get("task"), r.get("run")) for r in gone[:5]), "" if len(gone) <= 5 else ", and %d more" % (len(gone) - 5)))
         lines.append(line)
     return lines
 

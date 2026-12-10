@@ -451,6 +451,90 @@ class Collect(unittest.TestCase):
         # (and the oracle's, which runs no model)
         self.assertEqual(said_once(self.again(side="oracle", fewer=False, extra={RUNS: "not json\n"})), said_once(self.again(side="oracle", fewer=False)))
 
+    def test_a_number_past_what_one_run_can_be_and_a_kind_fewer_does_not_write(self):
+        # a line with Fewer's keys and well-formed numbers is still the container's: a number past
+        # what one run's can be, or a kind Fewer does not write, is not counted, and the trial is
+        # not clean (tokens of 10**300 that add up gave a clean record, on which stats.py ended
+        # with no report; a kind of other letters reached the record and the report)
+        good = ran("look", 0.25, 2, 8825, 0, 316)
+        whole, cost = "its %s is more than the 1000000000000 one run is taken to have at the most", "its cost_usd is more than the 1000000 dollars one run is taken to spend at the most"
+        for wrong, why in [
+            (dict(good, cost_usd=1e308), cost), (dict(good, cost_usd=10 ** 6 + 1), cost), (dict(good, cost_usd=1000000.5), cost),
+            (dict(good, input=10 ** 300, tokens=10 ** 300 + 8825), whole % "tokens"), (dict(good, output=10 ** 12 + 1), whole % "output"), (dict(good, turns=10 ** 300), whole % "turns"),
+            (dict(good, kind="zzz"), "its kind is none Fewer writes (look, web, helper, workflow)"), (dict(good, kind="Look"), "its kind is none Fewer writes (look, web, helper, workflow)"),
+        ]:
+            r = self.again(extra={RUNS: lines(good, wrong)})
+            self.assertEqual((r["clean"], r["why"]), (False, "Fewer's helpers.jsonl: 1 of its 2 lines is not as Fewer writes them, and not counted (line 2: %s)" % why), str(wrong)[:80])
+            self.assertEqual((r["dollars"], r["requests"], r["fewer_runs"]["kinds"], r["fewer_runs"]["not_counted"]), (1.0, 4, dict(look=1), 1), str(wrong)[:80])
+        # two lines whose dollars are each finite and add past a float's most (math.fsum raised
+        # OverflowError: collect.py ended with no record at all)
+        r = self.again(extra={RUNS: lines(dict(good, cost_usd=1e308), dict(good, cost_usd=1e308))})
+        self.assertEqual((r["clean"], r["dollars"], r["fewer_runs"]["runs"], r["fewer_runs"]["not_counted"]), (False, 0.75, 0, 2))
+        # the most itself is a run's: counted (the made-up trial alone: $0.75, 125 output tokens)
+        r = self.again(extra={RUNS: lines(dict(good, cost_usd=10 ** 6, output=10 ** 12))})
+        self.assertEqual((r["clean"], r["dollars"], r["tokens"]["output"]), (True, 1000000.75, 10 ** 12 + 125))
+        # 3,500 lines, each of a kind of its own (under the 1 MB kept): no kind of the container's
+        # is in the record, which stays small
+        letters = lambda i: "".join(chr(97 + int(d)) for d in str(i))  # noqa: E731
+        r = self.again(extra={RUNS: lines(*[dict(good, kind="k" + letters(i)) for i in range(3500)])})
+        self.assertEqual((r["clean"], r["dollars"], r["fewer_runs"]["kinds"], r["fewer_runs"]["not_counted"]), (False, 0.75, dict(), 3500))
+        self.assertLess(len(json.dumps(r)), 3000)
+        # every kind Fewer writes is one
+        r = self.again(extra={RUNS: lines(*[ran(k, 0.25, 1, 0, 0, 1) for k in collect.RUN_KINDS])})
+        self.assertEqual((r["clean"], r["fewer_runs"]["kinds"]), (True, dict(look=1, web=1, helper=1, workflow=1)))
+
+    def test_a_link_on_the_way_to_the_store_is_never_followed(self):
+        # the container writes agent/: with the store's folder itself a link, the helpers.jsonl of
+        # a folder outside the trial was read and counted ($99 more, the trial clean)
+        outside = os.path.join(self.base, "outside")
+        put(os.path.join(outside, "helpers.jsonl"), lines(ran("look", 99.0, 2, 8825, 0, 316)))
+        agent = os.path.join(self.base, "jobs", "t-fewer-1", "t__abc1234", "agent")
+        os.makedirs(agent)
+        os.symlink(outside, os.path.join(agent, "fewer"))
+        r = self.trial()
+        self.assertEqual((r["clean"], r["why"], r["dollars"], r["requests"], "fewer_runs" in r), (
+            False, "Fewer's store folder is reached through a link, not kept in the trial's own folder: its helpers.jsonl not read, its runs not counted", 0.75, 3, False))
+        # (a link to a folder without the file: nothing there to read, the record as it was)
+        os.remove(os.path.join(outside, "helpers.jsonl"))
+        self.assertEqual((self.trial()["clean"], "fewer_runs" in self.trial()), (True, False))
+
+    def test_a_call_that_left_no_line_is_said(self):
+        # a run that ended without a result (stopped at its time limit, or from outside) writes
+        # no line: "no line" was taken for "no run". The chats' Bash calls of `fewer look`, `fewer
+        # helper` and `fewer workflow` are compared with the lines of that kind, and `no_line`
+        # says the calls that left none; the trial stays clean (a call that started no run, as
+        # with a file it refused, writes none either), and nothing is counted for them
+        def bash(i, command, tid=None):
+            return dict(type="assistant", message=dict(id="msg_b%d" % i, content=[dict(type="tool_use", id=tid or "tu_b%d" % i, name="Bash", input=dict(command=command))]))
+        chat, look = "sessions/projects/-app/s2.jsonl", ran("look", 0.25, 2, 8825, 0, 316)
+        # two calls of look (one after `cd`), and what is no call of one: its help, a text that
+        # names it, `fewer web` (it can answer with no model), another command of Fewer's
+        calls = lines(bash(1, 'fewer look a.png "what is on it"'), bash(2, 'cd img && fewer look b.png "and here"'), bash(3, "fewer look --help"), bash(4, "echo fewer look c.png"),
+                      bash(5, 'fewer web "a question"'), bash(6, "fewer read notes.txt"), bash(7, "fewer helper -h"), bash(8, "fewer look"))
+        r = self.again(extra={chat: calls, RUNS: lines(look, look)})
+        self.assertEqual((r["clean"], r["dollars"], "no_line" in r["fewer_runs"]), (True, 1.25, False))
+        self.assertEqual(json.dumps(r, sort_keys=True), json.dumps(self.again(extra={chat: calls.replace("fewer look", "fewer read"), RUNS: lines(look, look)}), sort_keys=True))
+        r = self.again(extra={chat: calls, RUNS: lines(look)})
+        self.assertEqual((r["clean"], r["why"], r["dollars"], r["requests"], r["fewer_runs"]["runs"], r["fewer_runs"]["no_line"]), (True, None, 1.0, 4, 1, dict(look=1)))
+        # no store file at all, a helper's call with two jobs and a workflow's beside them; the
+        # same call in a second chat file is one call; an id that is no text does not end it
+        more = calls + lines(bash(9, 'fewer helper "one job" "another"'), bash(10, 'x=$(fewer workflow "a job"); fewer look d.png "q"', tid=["no", "text"]))
+        base = self.again()
+        r = self.again(extra={chat: more, "sessions/projects/-app/s3.jsonl": more})
+        none = dict(input=0, cache_write=0, cache_read=0, output=0)
+        self.assertEqual(r["fewer_runs"], dict(runs=0, kinds=dict(), dollars=0.0, in_chats=0, requests=0, tokens=none, other=dict(runs=0, dollars=0.0, tokens=none), not_counted=0, spent_nothing=0,
+                                               no_line=dict(look=4, helper=1, workflow=2)))
+        self.assertEqual(dict(r, fewer_runs=None), dict(base, fewer_runs=None))
+        # a run that could not log in wrote its line (it spent nothing): a line all the same, and
+        # the record is the one without the store's file, byte for byte; with a line that is not
+        # Fewer's the kinds are not known: only that is said
+        idle = self.again(extra={chat: lines(bash(1, 'fewer look a.png "q"')), RUNS: lines(ran("look", 0, 0, 0, 0, 0, ok=False))})
+        self.assertEqual(json.dumps(idle, sort_keys=True), json.dumps(base, sort_keys=True))
+        bad = self.again(extra={chat: calls, RUNS: "x\n"})
+        self.assertEqual((bad["clean"], "no_line" in bad["fewer_runs"]), (False, False))
+        # plain's chats are never read for it
+        self.assertNotIn("fewer_runs", self.again(side="plain", fewer=False, extra={chat: more}))
+
     def test_the_lines_keys_are_the_ones_fewer_writes(self):
         # collect.py's RUN_KEYS against the line `fewer` writes (usage_line's own keys, in order):
         # a key added there without one here would make every trial with such a run not clean
@@ -470,6 +554,22 @@ class Collect(unittest.TestCase):
         self.assertIn('one_step: true,', texts["web.rs"])
         self.assertNotIn('"--no-session-persistence"', texts["ondemand.rs"])
         self.assertEqual(collect.ONE_MODEL, ("look",))
+        # the kinds: every file of Fewer's that writes a line is one of those three, and the kinds
+        # they give are collect.py's RUN_KINDS (a kind added there without one here would make
+        # every trial with such a run not clean); a helper's and a workflow's line comes from
+        # run_one, one a job, and look's after its result only (a run without one writes none)
+        src = os.path.join(HERE, "..", "..", "search", "src")
+        writers = []
+        for n in sorted(os.listdir(src)):
+            if n.endswith(".rs"):
+                with open(os.path.join(src, n), encoding="utf-8") as f:
+                    if "log_usage(&" in f.read():
+                        writers.append(n)
+        self.assertEqual(writers, ["look.rs", "ondemand.rs", "web.rs"])
+        self.assertEqual(collect.RUN_KINDS, ("look", "web", "helper", "workflow"))
+        for call in ('run("helper", ', 'run("workflow", ', "log_usage(&usage_line(kind, &r, !failed, &parent_session()));"):
+            self.assertIn(call, texts["ondemand.rs"])
+        self.assertLess(texts["look.rs"].index('return Err(format!("Claude Code gave no answer within {} seconds"'), texts["look.rs"].index('usage_line("look", '))
 
 
 if __name__ == "__main__":
