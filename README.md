@@ -288,7 +288,9 @@ Fewer itself is built with Fewer on. My own map, from building it, last 30 days:
 On by default: every step re-reads each tool's description, so Fewer leaves out the Claude Code
 tools your chats of the last 30 days never used (ScheduleWakeup for `/loop`, ReportFindings for
 `/code-review`, ListAgents, and Workflow once you have 10 chats). It says which when it turns on.
-To keep them all: `fewer tools all`.
+To keep them all: `fewer tools all`. TaskStop always stays: Claude Code names it to stop a
+command it moved to the background (its name alone in a step, or about 210 tokens where Claude
+Code loads every tool in full).
 
 </details>
 
