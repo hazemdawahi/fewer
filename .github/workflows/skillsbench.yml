@@ -8,9 +8,10 @@ name: skillsbench
 # ten three times: about $26), pass (the 87 tasks on each side: about $76). The dollars are the
 # login's: an API key of its own with a spend limit (the repository secret SKB_ANTHROPIC_API_KEY;
 # that limit is the hard stop: no trial has a cap of its own, as in JetBrains' runs) or a plan's
-# token (CLAUDE_CODE_OAUTH_TOKEN). It runs only by hand:
+# token (CLAUDE_CODE_OAUTH_TOKEN). Both sides get the task's own skills (skills=on, the default;
+# off: none, as the first look of 2026-12-10 ran). It runs only by hand:
 # gh workflow run skillsbench -f step=oracle
-# gh workflow run skillsbench -f step=ten [-f effort=low] [-f model=claude-sonnet-5] [-f login=key]
+# gh workflow run skillsbench -f step=ten [-f effort=low] [-f model=claude-sonnet-5] [-f login=key] [-f skills=on]
 on:
   workflow_dispatch:
     inputs:
@@ -44,6 +45,13 @@ on:
           - key
           - token
         default: key
+      skills:
+        description: "on (each task's own skills given to both sides, as SkillsBench means) or off (none: the run as the first look of 2026-12-10 had it)"
+        type: choice
+        options:
+          - "on"
+          - "off"
+        default: "on"
 permissions:
   contents: read
 jobs:
@@ -109,6 +117,7 @@ jobs:
           SKB_STEP: ${{ inputs.step }}
           SKB_EFFORT: ${{ inputs.effort }}
           SKB_MODEL: ${{ inputs.model }}
+          SKB_SKILLS: ${{ inputs.skills }}
         run: bash bench/skb/run.sh "$SKB_SIDE" "$SKB_TASK" "$SKB_RUN"
       - name: The results without the login
         id: clean
