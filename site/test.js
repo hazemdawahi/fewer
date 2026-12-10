@@ -69,4 +69,54 @@ assert.deepStrictEqual(unknown, [], "numbers on the page that data.json does not
 assert.ok(!/(src|href)="https?:\/\/(?!github\.com\/hazemdawahi\/fewer)/.test(html), "a request to another server");
 assert.ok(!/<script[^>]+src="https?:/.test(html) && !/url\(\s*["']?https?:/.test(fs.readFileSync(path.join(__dirname, "style.css"), "utf8")));
 assert.ok(!/(src|href)="\//.test(html), "an absolute path: the page must work under a sub-path");
+
+// The page made cartoon-first: one living scene, one slider toy, three cards, the table behind one click.
+const style = fs.readFileSync(path.join(__dirname, "style.css"), "utf8");
+const app = fs.readFileSync(path.join(__dirname, "app.js"), "utf8");
+const calcJs = fs.readFileSync(path.join(__dirname, "calc.js"), "utf8");
+// every number on the page is data.json's: outside the data block and build.py's marked copies (<!--g:NAME-->)
+// index.html holds no digit before a % and no dollar amount, and the script and the style type none either
+const bare = html.replace(/<!--g:([a-z-]+)-->[\s\S]*?<!--\/g-->/g, " ");
+assert.ok(!/\d\s*%/.test(bare), "a percent typed into index.html: " + (bare.match(/.{0,40}\d\s*%/) || [""])[0]);
+assert.ok(!/\$\s*\d/.test(bare), "a dollar amount typed into index.html: " + (bare.match(/.{0,40}\$\s*\d/) || [""])[0]);
+const literals = (src) => src.match(/"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'/g) || [];
+for (const [name, src] of [["app.js", app], ["calc.js", calcJs]]) {
+  assert.deepStrictEqual(literals(src).filter((s) => /\d\s*%|\$\s*\d/.test(s)), [], name + " types a percent or a dollar amount");
+}
+assert.ok(!/content:\s*["'][^"']*\d/.test(style), "style.css types a number into the page");
+// the big number and the two prices are the headline's and the long review's, read by the script from the data
+assert.ok(/data\.headline/.test(app) && /usd_alone/.test(app) && /usd_fewer/.test(app), "app.js does not read its numbers from the data");
+// no address on the page but Fewer's own on GitHub (and the svg namespace its inline pictures name); no request from its code
+const addrs = (html.match(/https?:\/\/[^\s"'<>)\\]+/g) || []).filter((u) => u !== "http://www.w3.org/2000/svg" && !u.startsWith("https://github.com/hazemdawahi/fewer"));
+assert.deepStrictEqual(addrs, [], "addresses on the page that are not Fewer's on GitHub");
+for (const [name, src] of [["app.js", app], ["calc.js", calcJs], ["style.css", style]]) {
+  assert.ok(!/https?:\/\//.test(src), name + " names an address");
+  assert.ok(!/\bfetch\(|XMLHttpRequest|WebSocket|sendBeacon|EventSource|\bimport\(|@import|url\(/.test(src), name + " makes a request");
+}
+// the toy keeps calc.js's arithmetic: app.js calls it and has no copy of its own
+assert.ok(/C\.calc\(/.test(app) && /C\.rebalance\(/.test(app) && !/function (calc|rebalance)\(/.test(app), "app.js does its own arithmetic");
+// with prefers-reduced-motion: reduce nothing moves: the style ends every animation and transition, the script plays nothing;
+// and no endless animation in the style (the script's story rests on blinks and breathing)
+const calmRule = style.match(/@media \(prefers-reduced-motion: reduce\) \{([\s\S]*?\})\s*\}/);
+assert.ok(calmRule && /\*, \*::before, \*::after \{[^}]*animation: none !important;[^}]*transition: none !important;/.test(calmRule[1]), "no reduced-motion rule that ends every animation and transition");
+assert.ok(/prefers-reduced-motion: reduce/.test(app), "app.js does not ask for reduced motion");
+assert.ok(!/infinite/.test(style), "an endless animation in style.css");
+// few words: about 60 on the first screen, at most 250 on the page before anything a visitor must click to open
+const words = (s) => s.replace(/<script[\s\S]*?<\/script>|<svg[\s\S]*?<\/svg>|<details[\s\S]*?<\/details>|<noscript[\s\S]*?<\/noscript>|<head[\s\S]*?<\/head>/g, " ")
+  .replace(/<[^>]*>/g, " ").replace(/&[a-z]+;/g, " ").split(/\s+/).filter((w) => /[A-Za-z0-9]/.test(w));
+assert.ok(html.includes("<!--/first-->"), "the end of the first screen is not marked");
+const first = html.slice(html.indexOf("<body"), html.indexOf("<!--/first-->"));
+assert.ok(words(first).length <= 64, "words on the first screen: " + words(first).length);
+assert.ok(words(html).length <= 250, "words on the page: " + words(html).length);
+// it does its job on the first screen: the install command with Copy, Fewer on GitHub, free and open source
+assert.ok(first.includes('id="install"') && first.includes('id="copy"') && first.includes(">Fewer on GitHub<") && first.includes("Apache 2.0"), "the first screen misses its job");
+assert.ok(/Savings depend on your own work/.test(html), "the honest line is missing");
+// the table, all its rows, behind one click, with where the numbers were measured
+const table = html.slice(html.indexOf('<details class="all">'), html.indexOf("</details>", html.indexOf('<details class="all">')));
+assert.strictEqual((table.match(/<tr>/g) || []).length, data.rows.length + 1, "the table behind the click does not hold every row");
+assert.ok(/Every number is measured: <!--g:source-->/.test(html), "the line that every number is measured, and where");
+// the cartoon's new cast: no sentence says bowl; the footer says once that Fewer is not Anthropic's
+assert.ok(!/\bbowl/i.test(visible), "a sentence on the page still says bowl");
+const legal = "Fewer is an independent project, not affiliated with or endorsed by Anthropic. Claude and Claude Code are trademarks of Anthropic, PBC.";
+assert.strictEqual(html.split(legal).length, 2, "the footer's line, once and exactly");
 console.log("site/test.js: all passed");

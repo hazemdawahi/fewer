@@ -4,61 +4,438 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Fewer: an elephant's memory for Claude Code</title>
-<meta name="description" content="Fewer makes Claude Code use far fewer tokens, with the same answers. Work out what it would save you.">
+<meta name="description" content="Fewer gives Claude Code an elephant's memory: far fewer tokens, the same answers. Free and open source.">
 <meta name="color-scheme" content="light dark">
 <!--g:icon--><link rel="icon" href="assets/logo-mark-light.svg" type="image/svg+xml"><!--/g-->
 <link rel="stylesheet" href="style.css">
+<script src="calc.js" defer></script>
+<script src="app.js"></script>
 </head>
 <body>
-<header class="top">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/logo-dark.svg">
-    <img class="logo" src="assets/logo-light.svg" alt="Fewer: an elephant holding up a goldfish in its bowl" width="340">
-  </picture>
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/cartoon/hero-dark.svg">
-    <img class="scene" src="assets/cartoon/hero-light.svg" alt="Claude Code, drawn as a small terminal, is buried in chat papers beside a goldfish in its bowl, while the elephant, Fewer, holds out the one exact page it needs." width="1200" height="500">
-  </picture>
+<header class="bar">
+  <a class="brand" href="#top"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/logo-small-dark.svg"><img src="assets/logo-small-light.svg" alt="" width="36" height="36"></picture>fewer</a>
+  <span class="tag">an elephant's memory for Claude Code</span>
+  <a class="gh" href="https://github.com/hazemdawahi/fewer">Fewer on GitHub</a>
 </header>
 
-<main>
+<main id="top">
 <section class="hero">
-  <h1><!--g:headline-->Fewer, an elephant's memory for Claude Code: up to 97% fewer tokens, up to 30 Claude Code sessions for the price of 1 (in API dollars). Same answers, nothing forgotten.<!--/g--></h1>
-  <p class="story">Claude Code has a goldfish memory. Fewer gives it an elephant's.</p>
+  <div class="stage" id="stage">
+<!--g:hero--><svg class="scene scene-l" xmlns="http://www.w3.org/2000/svg" width="1200" height="500" viewBox="0 0 1200 500" role="img" aria-labelledby="l-hero-light-t l-hero-light-d">
+  <title id="l-hero-light-t">Fewer: the elephant brings back the one exact page</title>
+  <desc id="l-hero-light-d">A cartoon. On the left, Claude Code, drawn as a small terminal window whose head is a glass dome shaped like a brain, full of water, with a goldfish for a brain, is buried in a pile of chat papers, a question mark over its head: it forgets. A name tag at the top left says Claude Code. On the right, the elephant (Fewer), which never forgets, holds out the one exact page with its trunk.</desc>
+  <defs>
+    <g id="l-sheet" transform="scale(1.08)">
+      <rect x="-35" y="-44" width="70" height="88" rx="8" fill="#FFFFFF" stroke="#1E1B4B" stroke-width="6"/>
+      <g stroke="none">
+        <rect x="-25" y="-31" width="34" height="11" rx="5.5" fill="#C7D2FE"/>
+        <rect x="-9" y="-13" width="34" height="11" rx="5.5" fill="#A5B4FC"/>
+        <rect x="-25" y="5" width="28" height="11" rx="5.5" fill="#C7D2FE"/>
+        <rect x="-3" y="23" width="28" height="11" rx="5.5" fill="#A5B4FC"/>
+      </g>
+    </g>
+    <path id="l-spark" d="M0 -14Q2 -2 14 0Q2 2 0 14Q-2 2 -14 0Q-2 -2 0 -14Z" stroke="#1E1B4B" stroke-width="3" stroke-linejoin="round"/>
+    <clipPath id="l-skull"><path d="M-100 -60V-84A34 34 0 0 1 -86.6 -133A34 34 0 0 1 -50 -169A34 34 0 0 1 0 -182A34 34 0 0 1 50 -169A34 34 0 0 1 86.6 -133A34 34 0 0 1 100 -84V-60Z"/></clipPath>
+  </defs>
+  <!-- the room -->
+  <rect width="1200" height="500" rx="40" fill="#EEF2FF"/>
+  <path d="M0 398H1200V460A40 40 0 0 1 1160 500H40A40 40 0 0 1 0 460Z" fill="#E0E7FF"/>
+  <g fill="#C7D2FE">
+    <ellipse cx="380" cy="446" rx="240" ry="13"/>
+    <ellipse cx="925" cy="412" rx="118" ry="12"/>
+  </g>
 
+  <!-- the left: the chat papers, the terminal buried in them, a goldfish for a brain in the glass of its head -->
+  <g id="l-pile">
+    <g id="l-paper-1" transform="translate(233 351) rotate(-24)"><use href="#l-sheet"/></g>
+    <g id="l-paper-2" transform="translate(529 338) rotate(22)"><use href="#l-sheet"/></g>
+    <g id="l-paper-3" transform="translate(268 232) rotate(-34)"><use href="#l-sheet"/></g>
+    <g id="l-paper-4" transform="translate(496 225) rotate(28)"><use href="#l-sheet"/></g>
+    <g id="l-terminal" transform="translate(380 256) rotate(-6) scale(1.05)" stroke="#1E1B4B" stroke-linecap="round" stroke-linejoin="round">
+      <g id="l-arm-left">
+        <path d="M-94 10C-128 10 -148 -14 -152 -46" fill="none" stroke-width="21"/>
+        <path d="M-94 10C-128 10 -148 -14 -152 -46" fill="none" stroke="#C7D2FE" stroke-width="9"/>
+        <circle cx="-153" cy="-53" r="11" fill="#C7D2FE" stroke-width="6"/>
+      </g>
+      <g id="l-arm-right">
+        <path d="M94 10C128 10 148 -14 152 -46" fill="none" stroke-width="21"/>
+        <path d="M94 10C128 10 148 -14 152 -46" fill="none" stroke="#C7D2FE" stroke-width="9"/>
+        <circle cx="153" cy="-53" r="11" fill="#C7D2FE" stroke-width="6"/>
+      </g>
+      <rect id="l-window" x="-100" y="-78" width="200" height="156" rx="20" fill="#C7D2FE" stroke-width="7"/>
+      <!-- the head: a glass dome with a brain's bumps and folds, full of water; the goldfish is the brain -->
+      <g id="l-goldfish">
+        <path id="l-bowl" d="M-100 -60V-84A34 34 0 0 1 -86.6 -133A34 34 0 0 1 -50 -169A34 34 0 0 1 0 -182A34 34 0 0 1 50 -169A34 34 0 0 1 86.6 -133A34 34 0 0 1 100 -84V-60Z" fill="#FFFFFF" stroke="none"/>
+        <path id="l-water" clip-path="url(#l-skull)" d="M-112 -166q8 -6 16 0t16 0t16 0t16 0t16 0t16 0t16 0t16 0t16 0t16 0t16 0t16 0t16 0t16 0V-50H-112Z" fill="#2DD4BF" stroke="none"/>
+        <g id="l-folds" clip-path="url(#l-skull)" fill="none" stroke-width="6" opacity="0.75">
+          <path d="M-86.6 -133q10 0 14 8M-50 -169q11 4 11 20M0 -182q-7 11 0 22M50 -169q-11 4 -11 20M86.6 -133q-10 0 -14 8"/>
+          <path d="M92 -106q-9 -9 -19 -3M-74 -150q4 8 14 8"/>
+        </g>
+        <g id="l-bubbles" fill="#FFFFFF" stroke-width="2.6">
+          <circle id="l-bubble-1" cx="52" cy="-112" r="4"/>
+          <circle id="l-bubble-2" cx="60" cy="-127" r="5.5"/>
+          <circle id="l-bubble-3" cx="52" cy="-142" r="3.5"/>
+        </g>
+        <g id="l-fish" transform="translate(2 -121) scale(-1.1 1.1)" stroke-width="3.6">
+          <path id="l-tail" d="M12.5 11.3C22.5 -1.3 31.3 -8.8 38.8 -7.5C35 3.8 35 18.8 38.8 30C31.3 31.3 22.5 23.8 12.5 11.3Z" fill="#FB923C"/>
+          <path id="l-fin-top" d="M-15 -2C-10 -16 5 -17 11 -3Z" fill="#EA580C"/>
+          <ellipse cx="-5" cy="11.3" rx="25" ry="17.5" fill="#FB923C"/>
+          <path id="l-fin-side" d="M-1 12C5 7 13 9 16 16C10 19 3 18 -1 12Z" fill="#EA580C"/>
+          <g id="l-fish-eye"><circle cx="-15" cy="5" r="8.5" fill="#FFFFFF"/><circle cx="-17" cy="1.6" r="4.6" fill="#1E1B4B" stroke="none"/><circle cx="-15.3" cy="0" r="1.6" fill="#FFFFFF" stroke="none"/></g>
+          <circle id="l-fish-mouth" cx="-28" cy="15" r="3.2" fill="#EA580C" stroke-width="2.4"/>
+        </g>
+        <path id="l-glint" d="M-88.6 -119.7Q-98.7 -110 -94.9 -96.5" fill="none" stroke="#FFFFFF" stroke-width="6" opacity="0.85"/>
+        <path id="l-glass-edge" d="M-100 -60V-84A34 34 0 0 1 -86.6 -133A34 34 0 0 1 -50 -169A34 34 0 0 1 0 -182A34 34 0 0 1 50 -169A34 34 0 0 1 86.6 -133A34 34 0 0 1 100 -84V-60" fill="none" stroke-width="7"/>
+      </g>
+      <rect id="l-title-bar" x="-108" y="-86" width="216" height="40" rx="14" fill="#A5B4FC" stroke-width="7"/>
+      <g id="l-dots" stroke-width="3">
+        <circle cx="-82" cy="-66" r="6" fill="#FB923C"/>
+        <circle cx="-62" cy="-66" r="6" fill="#FFFFFF"/>
+        <circle cx="-42" cy="-66" r="6" fill="#2DD4BF"/>
+      </g>
+      <rect id="l-screen" x="-86" y="-32" width="172" height="98" rx="12" fill="#1E1B4B" stroke="none"/>
+      <g id="l-face" stroke="#2DD4BF">
+        <path id="l-prompt" d="M-74 -24l8 6-8 6" fill="none" stroke="#818CF8" stroke-width="4"/>
+        <g id="l-term-eye-left"><rect x="-42" y="-14" width="16" height="26" rx="5" fill="#2DD4BF" stroke="none"/><rect x="-35" y="-10" width="4" height="7" rx="2" fill="#FFFFFF" stroke="none"/></g>
+        <g id="l-term-eye-right"><rect x="26" y="-14" width="16" height="26" rx="5" fill="#2DD4BF" stroke="none"/><rect x="33" y="-10" width="4" height="7" rx="2" fill="#FFFFFF" stroke="none"/></g>
+        <path id="l-term-mouth" d="M-18 30q9 -7 18 0t18 0" fill="none" stroke-width="5"/>
+      </g>
+    </g>
+    <g id="l-paper-5" transform="translate(212 398) rotate(-12)"><use href="#l-sheet"/></g>
+    <g id="l-paper-6" transform="translate(314 368) rotate(30)"><use href="#l-sheet"/></g>
+    <g id="l-paper-7" transform="translate(446 364) rotate(-26)"><use href="#l-sheet"/></g>
+    <g id="l-paper-8" transform="translate(290 404) rotate(12)"><use href="#l-sheet"/></g>
+    <g id="l-paper-9" transform="translate(380 408) rotate(-6)"><use href="#l-sheet"/></g>
+    <g id="l-paper-10" transform="translate(470 400) rotate(16)"><use href="#l-sheet"/></g>
+    <g id="l-paper-11" transform="translate(548 406) rotate(-14)"><use href="#l-sheet"/></g>
+    <g id="l-paper-12" transform="translate(508 84) rotate(24)"><use href="#l-sheet"/></g>
+    <g id="l-paper-13" transform="translate(150 160) rotate(-28)"><use href="#l-sheet"/></g>
+    <g id="l-paper-14" transform="translate(598 196) rotate(20)"><use href="#l-sheet"/></g>
+  </g>
+  <!-- the goldfish has lost the thread -->
+  <g id="l-question" transform="translate(274 52) rotate(-10)">
+    <path d="M-12 -12C-12 -30 14 -30 14 -13C14 -2 1 0 1 11" fill="none" stroke="#1E1B4B" stroke-width="15" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M-12 -12C-12 -30 14 -30 14 -13C14 -2 1 0 1 11" fill="none" stroke="#FB923C" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="1" cy="27" r="6.5" fill="#FB923C" stroke="#1E1B4B" stroke-width="4"/>
+  </g>
+  <!-- the name tag: Anthropic's own mark as they made it, beside the words; it stands apart from the character -->
+  <g id="l-name-tag">
+    <rect x="32" y="25" width="188" height="50" rx="25" fill="#FFFFFF" stroke="#1E1B4B" stroke-width="3"/>
+    <g id="l-anthropic-mark" transform="translate(54 35) scale(1.25)"><path d="M4.709 15.955l4.72-2.647.08-.23-.08-.128H9.2l-.79-.048-2.698-.073-2.339-.097-2.266-.122-.571-.121L0 11.784l.055-.352.48-.321.686.06 1.52.103 2.278.158 1.652.097 2.449.255h.389l.055-.157-.134-.098-.103-.097-2.358-1.596-2.552-1.688-1.336-.972-.724-.491-.364-.462-.158-1.008.656-.722.881.06.225.061.893.686 1.908 1.476 2.491 1.833.365.304.145-.103.019-.073-.164-.274-1.355-2.446-1.446-2.49-.644-1.032-.17-.619a2.97 2.97 0 01-.104-.729L6.283.134 6.696 0l.996.134.42.364.62 1.414 1.002 2.229 1.555 3.03.456.898.243.832.091.255h.158V9.01l.128-1.706.237-2.095.23-2.695.08-.76.376-.91.747-.492.584.28.48.685-.067.444-.286 1.851-.559 2.903-.364 1.942h.212l.243-.242.985-1.306 1.652-2.064.73-.82.85-.904.547-.431h1.033l.76 1.129-.34 1.166-1.064 1.347-.881 1.142-1.264 1.7-.79 1.36.073.11.188-.02 2.856-.606 1.543-.28 1.841-.315.833.388.091.395-.328.807-1.969.486-2.309.462-3.439.813-.042.03.049.061 1.549.146.662.036h1.622l3.02.225.79.522.474.638-.079.485-1.215.62-1.64-.389-3.829-.91-1.312-.329h-.182v.11l1.093 1.068 2.006 1.81 2.509 2.33.127.578-.322.455-.34-.049-2.205-1.657-.851-.747-1.926-1.62h-.128v.17l.444.649 2.345 3.521.122 1.08-.17.353-.608.213-.668-.122-1.374-1.925-1.415-2.167-1.143-1.943-.14.08-.674 7.254-.316.37-.729.28-.607-.461-.322-.747.322-1.476.389-1.924.315-1.53.286-1.9.17-.632-.012-.042-.14.018-1.434 1.967-2.18 2.945-1.726 1.845-.414.164-.717-.37.067-.662.401-.589 2.388-3.036 1.44-1.882.93-1.086-.006-.158h-.055L4.132 18.56l-1.13.146-.487-.456.061-.746.231-.243 1.908-1.312-.006.006z" fill="#D97757"/></g>
+    <text x="96" y="57" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="20" font-weight="700" fill="#1E1B4B">Claude Code</text>
+  </g>
+
+  <!-- the one exact page, held out -->
+  <circle id="l-glow" cx="728" cy="170" r="96" fill="#FFFFFF" opacity="0.7"/>
+  <g id="l-sparkles">
+    <use id="l-sparkle-1" href="#l-spark" transform="translate(644 98)" fill="#2DD4BF"/>
+    <use id="l-sparkle-2" href="#l-spark" transform="translate(800 70) scale(0.8)" fill="#FB923C"/>
+    <use id="l-sparkle-3" href="#l-spark" transform="translate(670 280) scale(0.7)" fill="#FB923C"/>
+  </g>
+  <g id="l-page" transform="translate(728 170) rotate(-8)">
+    <rect x="-55" y="-68" width="110" height="136" rx="10" fill="#FFFFFF" stroke="#1E1B4B" stroke-width="7"/>
+    <g stroke="none">
+      <rect x="-40" y="-51" width="50" height="13" rx="6.5" fill="#C7D2FE"/>
+      <rect x="-12" y="-29" width="52" height="13" rx="6.5" fill="#A5B4FC"/>
+      <rect x="-40" y="17" width="44" height="13" rx="6.5" fill="#C7D2FE"/>
+      <rect x="-6" y="39" width="46" height="13" rx="6.5" fill="#A5B4FC"/>
+    </g>
+    <rect id="l-page-line" x="-42" y="-8" width="84" height="17" rx="8.5" fill="#2DD4BF" stroke="#1E1B4B" stroke-width="3.5"/>
+  </g>
+
+  <!-- the right: the elephant, calm, holding out the page with its trunk -->
+  <g id="l-elephant" transform="translate(925 175) scale(2.2)" stroke="#1E1B4B" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round">
+    <g id="l-legs">
+      <rect x="-46" y="70" width="19" height="34" rx="8" fill="#A5B4FC"/>
+      <rect x="27" y="70" width="19" height="34" rx="8" fill="#A5B4FC"/>
+      <rect x="-27" y="66" width="21" height="42" rx="9" fill="#C7D2FE"/>
+      <rect x="6" y="66" width="21" height="42" rx="9" fill="#C7D2FE"/>
+    </g>
+    <path id="l-body" d="M-38 16C-54 40 -54 84 -34 88H34C54 84 54 40 38 16Z" fill="#C7D2FE"/>
+    <g id="l-toes" fill="#FFFFFF" stroke-width="1.8">
+      <circle cx="-22" cy="104" r="2.6"/><circle cx="-16.5" cy="104.5" r="2.6"/><circle cx="-11" cy="104" r="2.6"/>
+      <circle cx="11" cy="104" r="2.6"/><circle cx="16.5" cy="104.5" r="2.6"/><circle cx="22" cy="104" r="2.6"/>
+    </g>
+    <g id="l-ear-left">
+      <path d="M-23 -20C-37 -40 -65 -32 -65 -4C-65 20 -45 31 -25 18Z" fill="#818CF8"/>
+      <path d="M-29 -13C-39 -25 -54 -20 -54 -3C-54 12 -42 18 -31 12Z" fill="#A5B4FC" stroke="none"/>
+    </g>
+    <g id="l-ear-right">
+      <path d="M23 -20C37 -40 65 -32 65 -4C65 20 45 31 25 18Z" fill="#818CF8"/>
+      <path d="M29 -13C39 -25 54 -20 54 -3C54 12 42 18 31 12Z" fill="#A5B4FC" stroke="none"/>
+    </g>
+    <ellipse id="l-head" rx="34" ry="29.5" fill="#C7D2FE"/>
+    <g id="l-tusks" fill="none">
+      <path d="M-9 22C-11 31 -17 36 -26 36M9 22C11 31 17 36 26 36" stroke-width="13.4"/>
+      <path d="M-9 22C-11 31 -17 36 -26 36M9 22C11 31 17 36 26 36" stroke="#FFFFFF" stroke-width="7"/>
+    </g>
+    <g id="l-trunk">
+      <path d="M-13 6C-13 8.1 -12.8 14.8 -12.9 18.7C-12.9 22.6 -13.1 26.2 -13.4 29.3C-13.8 32.4 -14.3 35.2 -15 37.5C-15.6 39.8 -16.4 41.6 -17.4 43.2C-18.4 44.9 -19.4 46.1 -21 47.4C-22.6 48.6 -24.8 49.9 -27.3 50.8C-29.7 51.7 -33 52.4 -35.8 52.7C-38.7 53 -41.7 52.9 -44.5 52.5C-47.3 52.1 -50.1 51.2 -52.6 50.1C-55.2 48.9 -57.6 47.4 -59.8 45.4C-62 43.4 -64 41.1 -65.7 38.3C-67.3 35.4 -69 29.9 -69.7 28.2A8.5 8.5 0 0 1 -86.3 31.8C-85.5 34.3 -83.5 42.3 -81.2 46.8C-79 51.2 -76 55.3 -72.7 58.7C-69.3 62.1 -65.4 65 -61.4 67.2C-57.4 69.4 -52.9 71.1 -48.4 72.1C-44 73.1 -39.2 73.6 -34.6 73.4C-30 73.3 -25.2 72.6 -20.7 71.2C-16.3 69.9 -11.9 68 -8.2 65.5C-4.5 63.1 -1.2 59.9 1.4 56.5C4 53.1 5.9 49.2 7.5 45.3C9 41.3 10 37.2 10.8 33C11.6 28.7 12 24.4 12.4 19.9C12.7 15.4 12.9 8.3 13 6Z" fill="#C7D2FE"/>
+      <ellipse cy="5" rx="17" ry="12" fill="#C7D2FE" stroke="none"/>
+      <path d="M-12.4 43.3Q-7.2 48.9 0.3 50.1M-15.7 48.1Q-12.3 54.8 -5.5 57.8M-20.3 52Q-19 59.1 -13.5 63.8" fill="none" stroke-width="2.2"/>
+    </g>
+    <g id="l-cheeks" fill="#FB923C" stroke="none" opacity="0.45">
+      <ellipse cx="-25" cy="9" rx="5.5" ry="3.2"/><ellipse cx="25" cy="9" rx="5.5" ry="3.2"/>
+    </g>
+    <path id="l-mouth" d="M14 15Q19 21 24 16" fill="none" stroke-width="2.4"/>
+    <path id="l-brows" d="M-24 -14Q-18 -18.5 -12 -15.5M12 -15.5Q18 -18.5 24 -14" fill="none" stroke-width="2.4"/>
+    <g id="l-eye-left" stroke="none">
+      <circle cx="-17.5" cy="-3" r="6.8" fill="#2DD4BF"/><circle cx="-19.8" cy="-1.7" r="4.1" fill="#1E1B4B"/><circle cx="-21.4" cy="-4.2" r="1.7" fill="#FFFFFF"/>
+    </g>
+    <g id="l-eye-right" stroke="none">
+      <circle cx="17.5" cy="-3" r="6.8" fill="#2DD4BF"/><circle cx="15.2" cy="-1.7" r="4.1" fill="#1E1B4B"/><circle cx="13.6" cy="-4.2" r="1.7" fill="#FFFFFF"/>
+    </g>
+  </g>
+</svg>
+<svg class="scene scene-d" xmlns="http://www.w3.org/2000/svg" width="1200" height="500" viewBox="0 0 1200 500" role="img" aria-labelledby="d-hero-dark-t d-hero-dark-d">
+  <title id="d-hero-dark-t">Fewer: the elephant brings back the one exact page</title>
+  <desc id="d-hero-dark-d">A cartoon, for a dark page. On the left, Claude Code, drawn as a small terminal window whose head is a glass dome shaped like a brain, full of water, with a goldfish for a brain, is buried in a pile of chat papers, a question mark over its head: it forgets. A name tag at the top left says Claude Code. On the right, the elephant (Fewer), which never forgets, holds out the one exact page with its trunk.</desc>
+  <defs>
+    <g id="d-sheet" transform="scale(1.08)">
+      <rect x="-35" y="-44" width="70" height="88" rx="8" fill="none" stroke="#E0E7FF" stroke-width="12"/>
+      <rect x="-35" y="-44" width="70" height="88" rx="8" fill="#FFFFFF" stroke="#1E1B4B" stroke-width="6"/>
+      <g stroke="none">
+        <rect x="-25" y="-31" width="34" height="11" rx="5.5" fill="#C7D2FE"/>
+        <rect x="-9" y="-13" width="34" height="11" rx="5.5" fill="#A5B4FC"/>
+        <rect x="-25" y="5" width="28" height="11" rx="5.5" fill="#C7D2FE"/>
+        <rect x="-3" y="23" width="28" height="11" rx="5.5" fill="#A5B4FC"/>
+      </g>
+    </g>
+    <path id="d-spark" d="M0 -14Q2 -2 14 0Q2 2 0 14Q-2 2 -14 0Q-2 -2 0 -14Z" stroke="#1E1B4B" stroke-width="3" stroke-linejoin="round"/>
+    <clipPath id="d-skull"><path d="M-100 -60V-84A34 34 0 0 1 -86.6 -133A34 34 0 0 1 -50 -169A34 34 0 0 1 0 -182A34 34 0 0 1 50 -169A34 34 0 0 1 86.6 -133A34 34 0 0 1 100 -84V-60Z"/></clipPath>
+  </defs>
+  <!-- the room -->
+  <rect width="1200" height="500" rx="40" fill="#312E81"/>
+  <path d="M0 398H1200V460A40 40 0 0 1 1160 500H40A40 40 0 0 1 0 460Z" fill="#29266F"/>
+  <g fill="#1E1B4B" opacity="0.55">
+    <ellipse cx="380" cy="446" rx="240" ry="13"/>
+    <ellipse cx="925" cy="412" rx="118" ry="12"/>
+  </g>
+
+  <!-- the left: the chat papers, the terminal buried in them, a goldfish for a brain in the glass of its head -->
+  <g id="d-pile">
+    <g id="d-paper-1" transform="translate(233 351) rotate(-24)"><use href="#d-sheet"/></g>
+    <g id="d-paper-2" transform="translate(529 338) rotate(22)"><use href="#d-sheet"/></g>
+    <g id="d-paper-3" transform="translate(268 232) rotate(-34)"><use href="#d-sheet"/></g>
+    <g id="d-paper-4" transform="translate(496 225) rotate(28)"><use href="#d-sheet"/></g>
+    <!-- a light edge around the terminal, so its outline holds on the dark room -->
+    <g id="d-edge" transform="translate(380 256) rotate(-6) scale(1.05)" fill="#E0E7FF" stroke="#E0E7FF" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M-94 10C-128 10 -148 -14 -152 -46M94 10C128 10 148 -14 152 -46" fill="none" stroke-width="31"/>
+      <circle cx="-153" cy="-53" r="11" stroke-width="16"/>
+      <circle cx="153" cy="-53" r="11" stroke-width="16"/>
+      <rect x="-100" y="-78" width="200" height="156" rx="20" stroke-width="17"/>
+      <rect x="-108" y="-86" width="216" height="40" rx="14" stroke-width="17"/>
+      <path d="M-100 -60V-84A34 34 0 0 1 -86.6 -133A34 34 0 0 1 -50 -169A34 34 0 0 1 0 -182A34 34 0 0 1 50 -169A34 34 0 0 1 86.6 -133A34 34 0 0 1 100 -84V-60Z" stroke-width="17"/>
+    </g>
+    <g id="d-terminal" transform="translate(380 256) rotate(-6) scale(1.05)" stroke="#1E1B4B" stroke-linecap="round" stroke-linejoin="round">
+      <g id="d-arm-left">
+        <path d="M-94 10C-128 10 -148 -14 -152 -46" fill="none" stroke-width="21"/>
+        <path d="M-94 10C-128 10 -148 -14 -152 -46" fill="none" stroke="#C7D2FE" stroke-width="9"/>
+        <circle cx="-153" cy="-53" r="11" fill="#C7D2FE" stroke-width="6"/>
+      </g>
+      <g id="d-arm-right">
+        <path d="M94 10C128 10 148 -14 152 -46" fill="none" stroke-width="21"/>
+        <path d="M94 10C128 10 148 -14 152 -46" fill="none" stroke="#C7D2FE" stroke-width="9"/>
+        <circle cx="153" cy="-53" r="11" fill="#C7D2FE" stroke-width="6"/>
+      </g>
+      <rect id="d-window" x="-100" y="-78" width="200" height="156" rx="20" fill="#C7D2FE" stroke-width="7"/>
+      <!-- the head: a glass dome with a brain's bumps and folds, full of water; the goldfish is the brain -->
+      <g id="d-goldfish">
+        <path id="d-bowl" d="M-100 -60V-84A34 34 0 0 1 -86.6 -133A34 34 0 0 1 -50 -169A34 34 0 0 1 0 -182A34 34 0 0 1 50 -169A34 34 0 0 1 86.6 -133A34 34 0 0 1 100 -84V-60Z" fill="#FFFFFF" stroke="none"/>
+        <path id="d-water" clip-path="url(#d-skull)" d="M-112 -166q8 -6 16 0t16 0t16 0t16 0t16 0t16 0t16 0t16 0t16 0t16 0t16 0t16 0t16 0t16 0V-50H-112Z" fill="#2DD4BF" stroke="none"/>
+        <g id="d-folds" clip-path="url(#d-skull)" fill="none" stroke-width="6" opacity="0.75">
+          <path d="M-86.6 -133q10 0 14 8M-50 -169q11 4 11 20M0 -182q-7 11 0 22M50 -169q-11 4 -11 20M86.6 -133q-10 0 -14 8"/>
+          <path d="M92 -106q-9 -9 -19 -3M-74 -150q4 8 14 8"/>
+        </g>
+        <g id="d-bubbles" fill="#FFFFFF" stroke-width="2.6">
+          <circle id="d-bubble-1" cx="52" cy="-112" r="4"/>
+          <circle id="d-bubble-2" cx="60" cy="-127" r="5.5"/>
+          <circle id="d-bubble-3" cx="52" cy="-142" r="3.5"/>
+        </g>
+        <g id="d-fish" transform="translate(2 -121) scale(-1.1 1.1)" stroke-width="3.6">
+          <path id="d-tail" d="M12.5 11.3C22.5 -1.3 31.3 -8.8 38.8 -7.5C35 3.8 35 18.8 38.8 30C31.3 31.3 22.5 23.8 12.5 11.3Z" fill="#FB923C"/>
+          <path id="d-fin-top" d="M-15 -2C-10 -16 5 -17 11 -3Z" fill="#EA580C"/>
+          <ellipse cx="-5" cy="11.3" rx="25" ry="17.5" fill="#FB923C"/>
+          <path id="d-fin-side" d="M-1 12C5 7 13 9 16 16C10 19 3 18 -1 12Z" fill="#EA580C"/>
+          <g id="d-fish-eye"><circle cx="-15" cy="5" r="8.5" fill="#FFFFFF"/><circle cx="-17" cy="1.6" r="4.6" fill="#1E1B4B" stroke="none"/><circle cx="-15.3" cy="0" r="1.6" fill="#FFFFFF" stroke="none"/></g>
+          <circle id="d-fish-mouth" cx="-28" cy="15" r="3.2" fill="#EA580C" stroke-width="2.4"/>
+        </g>
+        <path id="d-glint" d="M-88.6 -119.7Q-98.7 -110 -94.9 -96.5" fill="none" stroke="#FFFFFF" stroke-width="6" opacity="0.85"/>
+        <path id="d-glass-edge" d="M-100 -60V-84A34 34 0 0 1 -86.6 -133A34 34 0 0 1 -50 -169A34 34 0 0 1 0 -182A34 34 0 0 1 50 -169A34 34 0 0 1 86.6 -133A34 34 0 0 1 100 -84V-60" fill="none" stroke-width="7"/>
+      </g>
+      <rect id="d-title-bar" x="-108" y="-86" width="216" height="40" rx="14" fill="#A5B4FC" stroke-width="7"/>
+      <g id="d-dots" stroke-width="3">
+        <circle cx="-82" cy="-66" r="6" fill="#FB923C"/>
+        <circle cx="-62" cy="-66" r="6" fill="#FFFFFF"/>
+        <circle cx="-42" cy="-66" r="6" fill="#2DD4BF"/>
+      </g>
+      <rect id="d-screen" x="-86" y="-32" width="172" height="98" rx="12" fill="#1E1B4B" stroke="none"/>
+      <g id="d-face" stroke="#2DD4BF">
+        <path id="d-prompt" d="M-74 -24l8 6-8 6" fill="none" stroke="#818CF8" stroke-width="4"/>
+        <g id="d-term-eye-left"><rect x="-42" y="-14" width="16" height="26" rx="5" fill="#2DD4BF" stroke="none"/><rect x="-35" y="-10" width="4" height="7" rx="2" fill="#FFFFFF" stroke="none"/></g>
+        <g id="d-term-eye-right"><rect x="26" y="-14" width="16" height="26" rx="5" fill="#2DD4BF" stroke="none"/><rect x="33" y="-10" width="4" height="7" rx="2" fill="#FFFFFF" stroke="none"/></g>
+        <path id="d-term-mouth" d="M-18 30q9 -7 18 0t18 0" fill="none" stroke-width="5"/>
+      </g>
+    </g>
+    <g id="d-paper-5" transform="translate(212 398) rotate(-12)"><use href="#d-sheet"/></g>
+    <g id="d-paper-6" transform="translate(314 368) rotate(30)"><use href="#d-sheet"/></g>
+    <g id="d-paper-7" transform="translate(446 364) rotate(-26)"><use href="#d-sheet"/></g>
+    <g id="d-paper-8" transform="translate(290 404) rotate(12)"><use href="#d-sheet"/></g>
+    <g id="d-paper-9" transform="translate(380 408) rotate(-6)"><use href="#d-sheet"/></g>
+    <g id="d-paper-10" transform="translate(470 400) rotate(16)"><use href="#d-sheet"/></g>
+    <g id="d-paper-11" transform="translate(548 406) rotate(-14)"><use href="#d-sheet"/></g>
+    <g id="d-paper-12" transform="translate(508 84) rotate(24)"><use href="#d-sheet"/></g>
+    <g id="d-paper-13" transform="translate(150 160) rotate(-28)"><use href="#d-sheet"/></g>
+    <g id="d-paper-14" transform="translate(598 196) rotate(20)"><use href="#d-sheet"/></g>
+  </g>
+  <!-- the goldfish has lost the thread -->
+  <g id="d-question" transform="translate(274 52) rotate(-10)">
+    <path d="M-12 -12C-12 -30 14 -30 14 -13C14 -2 1 0 1 11" fill="none" stroke="#E0E7FF" stroke-width="21" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="1" cy="27" r="6.5" fill="#E0E7FF" stroke="#E0E7FF" stroke-width="10"/>
+    <path d="M-12 -12C-12 -30 14 -30 14 -13C14 -2 1 0 1 11" fill="none" stroke="#1E1B4B" stroke-width="15" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M-12 -12C-12 -30 14 -30 14 -13C14 -2 1 0 1 11" fill="none" stroke="#FB923C" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="1" cy="27" r="6.5" fill="#FB923C" stroke="#1E1B4B" stroke-width="4"/>
+  </g>
+  <!-- the name tag: Anthropic's own mark as they made it, beside the words, on a light ground; it stands apart from the character -->
+  <g id="d-name-tag">
+    <rect x="32" y="25" width="188" height="50" rx="25" fill="#FFFFFF" stroke="#E0E7FF" stroke-width="3"/>
+    <g id="d-anthropic-mark" transform="translate(54 35) scale(1.25)"><path d="M4.709 15.955l4.72-2.647.08-.23-.08-.128H9.2l-.79-.048-2.698-.073-2.339-.097-2.266-.122-.571-.121L0 11.784l.055-.352.48-.321.686.06 1.52.103 2.278.158 1.652.097 2.449.255h.389l.055-.157-.134-.098-.103-.097-2.358-1.596-2.552-1.688-1.336-.972-.724-.491-.364-.462-.158-1.008.656-.722.881.06.225.061.893.686 1.908 1.476 2.491 1.833.365.304.145-.103.019-.073-.164-.274-1.355-2.446-1.446-2.49-.644-1.032-.17-.619a2.97 2.97 0 01-.104-.729L6.283.134 6.696 0l.996.134.42.364.62 1.414 1.002 2.229 1.555 3.03.456.898.243.832.091.255h.158V9.01l.128-1.706.237-2.095.23-2.695.08-.76.376-.91.747-.492.584.28.48.685-.067.444-.286 1.851-.559 2.903-.364 1.942h.212l.243-.242.985-1.306 1.652-2.064.73-.82.85-.904.547-.431h1.033l.76 1.129-.34 1.166-1.064 1.347-.881 1.142-1.264 1.7-.79 1.36.073.11.188-.02 2.856-.606 1.543-.28 1.841-.315.833.388.091.395-.328.807-1.969.486-2.309.462-3.439.813-.042.03.049.061 1.549.146.662.036h1.622l3.02.225.79.522.474.638-.079.485-1.215.62-1.64-.389-3.829-.91-1.312-.329h-.182v.11l1.093 1.068 2.006 1.81 2.509 2.33.127.578-.322.455-.34-.049-2.205-1.657-.851-.747-1.926-1.62h-.128v.17l.444.649 2.345 3.521.122 1.08-.17.353-.608.213-.668-.122-1.374-1.925-1.415-2.167-1.143-1.943-.14.08-.674 7.254-.316.37-.729.28-.607-.461-.322-.747.322-1.476.389-1.924.315-1.53.286-1.9.17-.632-.012-.042-.14.018-1.434 1.967-2.18 2.945-1.726 1.845-.414.164-.717-.37.067-.662.401-.589 2.388-3.036 1.44-1.882.93-1.086-.006-.158h-.055L4.132 18.56l-1.13.146-.487-.456.061-.746.231-.243 1.908-1.312-.006.006z" fill="#D97757"/></g>
+    <text x="96" y="57" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="20" font-weight="700" fill="#1E1B4B">Claude Code</text>
+  </g>
+
+  <!-- the one exact page, held out -->
+  <circle id="d-glow" cx="728" cy="170" r="96" fill="#818CF8" opacity="0.35"/>
+  <g id="d-sparkles">
+    <use id="d-sparkle-1" href="#d-spark" transform="translate(644 98)" fill="#2DD4BF"/>
+    <use id="d-sparkle-2" href="#d-spark" transform="translate(800 70) scale(0.8)" fill="#FB923C"/>
+    <use id="d-sparkle-3" href="#d-spark" transform="translate(670 280) scale(0.7)" fill="#FB923C"/>
+  </g>
+  <g id="d-page" transform="translate(728 170) rotate(-8)">
+    <rect x="-55" y="-68" width="110" height="136" rx="10" fill="none" stroke="#E0E7FF" stroke-width="15"/>
+    <rect x="-55" y="-68" width="110" height="136" rx="10" fill="#FFFFFF" stroke="#1E1B4B" stroke-width="7"/>
+    <g stroke="none">
+      <rect x="-40" y="-51" width="50" height="13" rx="6.5" fill="#C7D2FE"/>
+      <rect x="-12" y="-29" width="52" height="13" rx="6.5" fill="#A5B4FC"/>
+      <rect x="-40" y="17" width="44" height="13" rx="6.5" fill="#C7D2FE"/>
+      <rect x="-6" y="39" width="46" height="13" rx="6.5" fill="#A5B4FC"/>
+    </g>
+    <rect id="d-page-line" x="-42" y="-8" width="84" height="17" rx="8.5" fill="#2DD4BF" stroke="#1E1B4B" stroke-width="3.5"/>
+  </g>
+
+  <!-- a light edge around the elephant: its own shapes again, under it, drawn wider in a light colour -->
+  <g id="d-elephant-edge" transform="translate(925 175) scale(2.2)" stroke="#E0E7FF" stroke-width="7.8" stroke-linecap="round" stroke-linejoin="round">
+    <use href="#d-legs"/><use href="#d-body"/><use href="#d-ear-left"/><use href="#d-ear-right"/><use href="#d-head"/><use href="#d-trunk"/>
+  </g>
+  <!-- the right: the elephant, calm, holding out the page with its trunk -->
+  <g id="d-elephant" transform="translate(925 175) scale(2.2)" stroke="#1E1B4B" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round">
+    <g id="d-legs">
+      <rect x="-46" y="70" width="19" height="34" rx="8" fill="#A5B4FC"/>
+      <rect x="27" y="70" width="19" height="34" rx="8" fill="#A5B4FC"/>
+      <rect x="-27" y="66" width="21" height="42" rx="9" fill="#C7D2FE"/>
+      <rect x="6" y="66" width="21" height="42" rx="9" fill="#C7D2FE"/>
+    </g>
+    <path id="d-body" d="M-38 16C-54 40 -54 84 -34 88H34C54 84 54 40 38 16Z" fill="#C7D2FE"/>
+    <g id="d-toes" fill="#FFFFFF" stroke-width="1.8">
+      <circle cx="-22" cy="104" r="2.6"/><circle cx="-16.5" cy="104.5" r="2.6"/><circle cx="-11" cy="104" r="2.6"/>
+      <circle cx="11" cy="104" r="2.6"/><circle cx="16.5" cy="104.5" r="2.6"/><circle cx="22" cy="104" r="2.6"/>
+    </g>
+    <g id="d-ear-left">
+      <path d="M-23 -20C-37 -40 -65 -32 -65 -4C-65 20 -45 31 -25 18Z" fill="#818CF8"/>
+      <path d="M-29 -13C-39 -25 -54 -20 -54 -3C-54 12 -42 18 -31 12Z" fill="#A5B4FC" stroke="none"/>
+    </g>
+    <g id="d-ear-right">
+      <path d="M23 -20C37 -40 65 -32 65 -4C65 20 45 31 25 18Z" fill="#818CF8"/>
+      <path d="M29 -13C39 -25 54 -20 54 -3C54 12 42 18 31 12Z" fill="#A5B4FC" stroke="none"/>
+    </g>
+    <ellipse id="d-head" rx="34" ry="29.5" fill="#C7D2FE"/>
+    <g id="d-tusks" fill="none">
+      <path d="M-9 22C-11 31 -17 36 -26 36M9 22C11 31 17 36 26 36" stroke-width="13.4"/>
+      <path d="M-9 22C-11 31 -17 36 -26 36M9 22C11 31 17 36 26 36" stroke="#FFFFFF" stroke-width="7"/>
+    </g>
+    <g id="d-trunk">
+      <path d="M-13 6C-13 8.1 -12.8 14.8 -12.9 18.7C-12.9 22.6 -13.1 26.2 -13.4 29.3C-13.8 32.4 -14.3 35.2 -15 37.5C-15.6 39.8 -16.4 41.6 -17.4 43.2C-18.4 44.9 -19.4 46.1 -21 47.4C-22.6 48.6 -24.8 49.9 -27.3 50.8C-29.7 51.7 -33 52.4 -35.8 52.7C-38.7 53 -41.7 52.9 -44.5 52.5C-47.3 52.1 -50.1 51.2 -52.6 50.1C-55.2 48.9 -57.6 47.4 -59.8 45.4C-62 43.4 -64 41.1 -65.7 38.3C-67.3 35.4 -69 29.9 -69.7 28.2A8.5 8.5 0 0 1 -86.3 31.8C-85.5 34.3 -83.5 42.3 -81.2 46.8C-79 51.2 -76 55.3 -72.7 58.7C-69.3 62.1 -65.4 65 -61.4 67.2C-57.4 69.4 -52.9 71.1 -48.4 72.1C-44 73.1 -39.2 73.6 -34.6 73.4C-30 73.3 -25.2 72.6 -20.7 71.2C-16.3 69.9 -11.9 68 -8.2 65.5C-4.5 63.1 -1.2 59.9 1.4 56.5C4 53.1 5.9 49.2 7.5 45.3C9 41.3 10 37.2 10.8 33C11.6 28.7 12 24.4 12.4 19.9C12.7 15.4 12.9 8.3 13 6Z" fill="#C7D2FE"/>
+      <ellipse cy="5" rx="17" ry="12" fill="#C7D2FE" stroke="none"/>
+      <path d="M-12.4 43.3Q-7.2 48.9 0.3 50.1M-15.7 48.1Q-12.3 54.8 -5.5 57.8M-20.3 52Q-19 59.1 -13.5 63.8" fill="none" stroke-width="2.2"/>
+    </g>
+    <g id="d-cheeks" fill="#FB923C" stroke="none" opacity="0.45">
+      <ellipse cx="-25" cy="9" rx="5.5" ry="3.2"/><ellipse cx="25" cy="9" rx="5.5" ry="3.2"/>
+    </g>
+    <path id="d-mouth" d="M14 15Q19 21 24 16" fill="none" stroke-width="2.4"/>
+    <path id="d-brows" d="M-24 -14Q-18 -18.5 -12 -15.5M12 -15.5Q18 -18.5 24 -14" fill="none" stroke-width="2.4"/>
+    <g id="d-eye-left" stroke="none">
+      <circle cx="-17.5" cy="-3" r="6.8" fill="#2DD4BF"/><circle cx="-19.8" cy="-1.7" r="4.1" fill="#1E1B4B"/><circle cx="-21.4" cy="-4.2" r="1.7" fill="#FFFFFF"/>
+    </g>
+    <g id="d-eye-right" stroke="none">
+      <circle cx="17.5" cy="-3" r="6.8" fill="#2DD4BF"/><circle cx="15.2" cy="-1.7" r="4.1" fill="#1E1B4B"/><circle cx="13.6" cy="-4.2" r="1.7" fill="#FFFFFF"/>
+    </g>
+  </g>
+</svg><!--/g-->
+    <span class="say say-q" id="say-q" aria-hidden="true">wait, what were we doing?</span>
+    <span class="say say-s" id="say-s" aria-hidden="true">SHLOOP!</span>
+    <span class="say say-a" id="say-a" aria-hidden="true">ACHOO!</span>
+  </div>
+  <div class="prices">
+    <p class="price alone"><b id="usd-alone"><!--g:usd-alone-->$1.98<!--/g--></b> Claude Code alone</p>
+    <p class="price with"><b id="usd-fewer"><!--g:usd-fewer-->$0.06<!--/g--></b> with Fewer</p>
+    <p class="replay"><!--g:replay-->One long review, replayed from 24 measured runs<!--/g--></p>
+  </div>
+  <h1 class="big"><span class="upto">up to</span> <span class="num" id="num"><span id="pct"><!--g:pct-->97<!--/g--></span>%</span> <span class="what">fewer tokens <em>for Claude Code</em></span></h1>
+  <ul class="badges">
+    <li><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="4"/><path d="M7 10l3 2-3 2M13 15h4"/></svg><span><!--g:sessions-->30 sessions for the price of 1<!--/g--> <small>(API dollars)</small></span></li>
+    <li><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M7 12.5l3.2 3L17 9"/></svg>Same answers</li>
+    <li><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="2" width="14" height="20" rx="3"/><path d="M9 9h6M9 13h6M9 17h3"/></svg>Nothing forgotten</li>
+  </ul>
   <div class="install">
+    <span class="prompt" aria-hidden="true">$</span>
     <code id="install"><!--g:install-->curl -fsSL https://github.com/hazemdawahi/fewer/releases/latest/download/install.sh | sh<!--/g--></code>
     <button id="copy" type="button">Copy</button>
   </div>
-  <p class="small">Works on macOS, Linux and Windows. It shows every change and asks you first. <code>fewer uninstall</code> takes it all out. Nothing leaves your computer.</p>
+  <p class="free">Free and open source, Apache 2.0</p>
+</section><!--/first-->
+
+<section class="toy" id="try">
+  <h2>How much do you spend a month?</h2>
+  <div class="spend">
+    <input id="spend" type="range" min="0" max="1000" step="10" aria-label="What you spend on Claude Code a month, in dollars">
+    <output id="spend-out" for="spend">-</output>
+  </div>
+  <div class="duel">
+    <div class="side alone">
+      <p class="who">Without Fewer</p>
+      <p class="money" id="before">-</p>
+      <div class="stack"><div class="pile" id="pile-a"></div><img src="assets/cartoon/terminal.svg" alt="Claude Code, a small terminal with a goldfish for a brain" width="88" height="88"></div>
+    </div>
+    <p class="mid"><b id="times">-</b> <span>the work, same money</span></p>
+    <div class="side with">
+      <p class="who">With Fewer</p>
+      <p class="money" id="after">-</p>
+      <div class="stack"><div class="pile" id="pile-b"></div><img src="assets/cartoon/elephant.svg" alt="The elephant, Fewer" width="88" height="88"></div>
+    </div>
+  </div>
+  <noscript><p class="note">This toy needs JavaScript. Every measured number is in the table below.</p></noscript>
+  <p class="note">An even mix of the measured kinds of work. Savings depend on your own work: <code>fewer tokens</code> shows yours.</p>
+  <details class="mix">
+    <summary>Your own mix of work</summary>
+    <div id="sliders" class="sliders"></div>
+  </details>
 </section>
 
-<section id="calculator" class="card wide">
-  <h2>What would it save you?</h2>
-  <noscript><p>The calculator needs JavaScript. The measured rows are in the table below.</p></noscript>
-  <div class="inputs">
-    <label for="spend">You spend on Claude Code a month, in dollars</label>
-    <div class="spend"><span aria-hidden="true">$</span><input id="spend" type="number" min="0" step="1" inputmode="decimal"></div>
-  </div>
-  <h3>Your mix of work</h3>
-  <p class="small">The four sliders always add up to a whole.</p>
-  <div id="sliders" class="sliders"></div>
-
-  <div class="versus">
-    <div class="who fish"><img src="assets/cartoon/terminal.svg" alt="Claude Code with a goldfish for a brain: a chat without Fewer" width="240" height="240"></div>
-    <div class="who ele"><img src="assets/cartoon/elephant.svg" alt="The elephant: Fewer" width="240" height="240"></div>
-  </div>
-
-  <div id="answer" class="answer" aria-live="polite"></div>
-  <p class="small">Every number comes from the benchmark's measured jobs, below, and only from those: a kind of work with no measured row says "not measured yet" and is left out of the sum. Your own saving depends on your own work: <code>fewer tokens</code> says yours. Dollars are at Claude Code's own list prices.</p>
+<section class="how">
+  <h2>How it works</h2>
+  <ol class="cards">
+    <li><span class="disc fish"><img src="assets/cartoon/terminal.svg" alt="" width="104" height="104"></span><p>Every reply, Claude Code rereads the whole chat.</p></li>
+    <li><span class="disc ele"><img src="assets/cartoon/elephant.svg" alt="" width="104" height="104"></span><p>Fewer hands it short versions instead.</p></li>
+    <li><span class="disc home"><svg class="pic" viewBox="0 0 120 120" aria-hidden="true"><rect class="lap" x="24" y="30" width="72" height="50" rx="7"/><path class="lap" d="M12 86h96l-8 11H20z"/><rect class="sheet" x="46" y="37" width="28" height="36" rx="4"/><path class="line" d="M52 47h14M52 55h17M52 63h10"/></svg></span><p>The full text stays on your computer, word for word.</p></li>
+  </ol>
 </section>
 
-<section id="benchmark" class="card wide">
-  <h2>The benchmark</h2>
-  <p>Measured on GitHub's clean machines; the runs are in the repository. <!--g:source-->Claude Opus 5.5, Claude Code 2.1.332: 340 runs on GitHub's clean Linux and Windows machines.<!--/g--> <a href="https://github.com/hazemdawahi/fewer/tree/main/bench">The benchmark and its runs, on GitHub</a>.</p>
-  <table>
-    <thead><tr><th scope="col">Job</th><th scope="col" class="n">Tokens</th><th scope="col" class="n">Dollars</th></tr></thead>
-    <tbody>
+<section class="proof">
+  <p class="source">Every number is measured: <!--g:source-->Claude Opus 5.5, Claude Code 2.1.332: 340 runs on GitHub's clean Linux and Windows machines.<!--/g--> <a href="https://github.com/hazemdawahi/fewer/tree/main/bench/results">See the runs</a></p>
+  <details class="all">
+    <summary>All <!--g:rows-->13<!--/g--> measured jobs, the weak ones too</summary>
+    <table>
+      <thead><tr><th scope="col">Job</th><th scope="col" class="n">Tokens</th><th scope="col" class="n">Dollars</th></tr></thead>
+      <tbody>
 <!--g:table--><tr><td>Review 20 files one by one (a long chat)</td><td class="n">98% fewer</td><td class="n">97% less</td></tr>
 <tr><td>Find two status codes in a web page</td><td class="n">94% fewer</td><td class="n">69% less</td></tr>
 <tr><td>One Explore agent reviews 20 files one by one <small>(Fewer's plugin)</small></td><td class="n">80% fewer</td><td class="n">79% less</td></tr>
@@ -72,30 +449,22 @@
 <tr><td>Fix a bug, then run its test</td><td class="n">65% fewer</td><td class="n">41% less</td></tr>
 <tr><td>Find why the tests fail</td><td class="n">64% fewer</td><td class="n">53% less</td></tr>
 <tr><td>A workflow of four agents reviews 20 files, five each <small>(Fewer's plugin)</small></td><td class="n">26% fewer</td><td class="n">46% less</td></tr><!--/g-->
-    </tbody>
-  </table>
-  <p class="small">Every measured job is here, the weak ones too. Short coding jobs save the least.</p>
-  <div class="pics">
+      </tbody>
+    </table>
+    <p class="note">Each row: Claude Code alone against Claude Code with Fewer, on the same job. Short coding jobs save the least.</p>
+    <div class="pics">
 <!--g:pictures--><picture><source media="(prefers-color-scheme: dark)" srcset="assets/headline-dark.svg"><img src="assets/headline-light.svg" alt="Fewer in numbers: up to 97% fewer tokens on a long review; on the 9 everyday jobs together, each round, 89–94% fewer tokens, 83–91% less in dollars, 64–69% less time; 216 of 216 answers right. Claude Opus 5.5, Claude Code 2.1.332, measured on GitHub's machines: 216 real runs." loading="lazy"></picture>
 <picture><source media="(prefers-color-scheme: dark)" srcset="assets/before-after-dark.svg"><img src="assets/before-after-light.svg" alt="One job, before and after: review 20 files one by one (a long chat). Claude Code alone: 1,116,089 tokens, $1.97, 24.1 s, 39 tool calls; With Fewer: 15,948 tokens, $0.011, 5.0 s, 0 tool calls. Same answer under both." loading="lazy"></picture><!--/g-->
-  </div>
-</section>
-
-<section id="how" class="card wide">
-  <h2>How it works</h2>
-<!--g:gif--><p class="gif"><img src="assets/cartoon.gif" alt="A goldfish forgets and Claude Code, a small terminal, is buried in chat papers; the elephant, Fewer, vacuums the papers up with its trunk, then sneezes back the one exact page." width="720" loading="lazy"></p><!--/g-->
-  <ol>
-    <li>Every reply, Claude Code reads your whole chat again, so a long chat costs the most.</li>
-    <li>Fewer gives Claude short versions of long output, and reads ahead what your message names.</li>
-    <li>The full text stays on your computer, word for word, and Claude finds it when it needs it.</li>
-    <li>A fresh chat picks up where you left off.</li>
-  </ol>
+    </div>
+  </details>
 </section>
 </main>
 
-<footer>
+<footer class="foot">
+  <picture><source media="(prefers-color-scheme: dark)" srcset="assets/logo-small-dark.svg"><img class="logo" src="assets/logo-small-light.svg" alt="" width="64" height="64"></picture>
   <p><a class="button" href="https://github.com/hazemdawahi/fewer">Fewer on GitHub</a></p>
-  <p class="small">Free and open source, Apache 2.0.</p>
+  <p>Free and open source, Apache 2.0.</p>
+  <p class="legal">Fewer is an independent project, not affiliated with or endorsed by Anthropic. Claude and Claude Code are trademarks of Anthropic, PBC.</p>
 </footer>
 
 <!--g:data--><script type="application/json" id="data">
@@ -297,6 +666,5 @@
  }
 }
 </script><!--/g-->
-<script src="calc.js"></script>
 </body>
 </html>

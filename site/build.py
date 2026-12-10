@@ -42,6 +42,29 @@ GIF_ALT = ("A goldfish forgets and Claude Code, a small terminal, is buried in c
            "vacuums the papers up with its trunk, then sneezes back the one exact page.")
 
 MARK = re.compile(r"<!--g:([a-z-]+)-->(.*?)<!--/g-->", re.S)
+# The scene at the top of the page: the cartoon's own two pictures, inline, so they stay the one source and the
+# page's script can move their parts by id. Each one's ids (and what points at them) get a prefix, l- or d-, so
+# both can stand in one page, and its svg element a class by which the style shows the one for the system's
+# light or dark setting; nothing else in them changes (the name tag and its mark least of all).
+HERO = (("cartoon/hero-light.svg", "l-", "scene scene-l"), ("cartoon/hero-dark.svg", "d-", "scene scene-d"))
+# The headline's own numbers, which the page shows big: its percent, and its sessions for the price of one.
+HEADLINE_PCT = re.compile(r"up to (\d+)% fewer tokens")
+HEADLINE_SESSIONS = re.compile(r"up to (\d+) Claude Code sessions for the price of (\d+)")
+
+
+def inline_svg(text, prefix, cls):
+    """One picture, ready to stand inline in the page: its ids prefixed, and a class on its svg element."""
+    s = text.strip()
+    s = re.sub(r'(\s)id="([^"]+)"', lambda m: '%sid="%s%s"' % (m.group(1), prefix, m.group(2)), s)
+    s = re.sub(r'href="#([^"]+)"', lambda m: 'href="#%s%s"' % (prefix, m.group(1)), s)
+    s = re.sub(r"url\(#([^)]+)\)", lambda m: "url(#%s%s)" % (prefix, m.group(1)), s)
+    s = re.sub(r'aria-labelledby="([^"]+)"', lambda m: 'aria-labelledby="%s"' % " ".join(prefix + i for i in m.group(1).split()), s)
+    return s.replace("<svg ", '<svg class="%s" ' % cls, 1)
+
+
+def money(x):
+    """calc.js's money(), for the copies of the prices the page holds before its script runs."""
+    return "$" + format(int(round(x)), ",") if x >= 100 else "$%.2f" % x
 
 
 def usd_say(x):
@@ -106,7 +129,7 @@ def pct_say(p, word_less, word_more):
     return "%d%% %s" % (p, word_less) if p >= 0 else "%d%% %s" % (-p, word_more)
 
 
-def parts(data, assets):
+def parts(data, assets, root=ROOT):
     """name -> the text between <!--g:NAME--> marks in index.html."""
     s = data["source"]
     systems = " and ".join(s["systems"])
@@ -129,6 +152,19 @@ def parts(data, assets):
     out["data"] = '<script type="application/json" id="data">\n%s\n</script>' % json.dumps(data, indent=1, sort_keys=True).replace("</", "<\\/")
     icon = [f for f in ("logo-mark-light.svg", "logo-small-light.svg") if f in assets]
     out["icon"] = '<link rel="icon" href="assets/%s" type="image/svg+xml">' % icon[0] if icon else ""
+    # the first screen: the scene, the headline's big number and its sessions, the long review's two prices
+    pct, sessions = HEADLINE_PCT.search(data["headline"]), HEADLINE_SESSIONS.search(data["headline"])
+    if not (pct and sessions):
+        raise SystemExit("site/build.py: the headline no longer says 'up to N% fewer tokens' and 'up to N Claude Code sessions "
+                         "for the price of M': change the page's big number and its badge with it")
+    out["pct"] = pct.group(1)
+    out["sessions"] = "%s sessions for the price of %s" % (sessions.group(1), sessions.group(2))
+    long_ = [k for k in data["kinds"] if k["id"] == "long" and k["measured"]]
+    out["usd-alone"] = money(long_[0]["usd_alone"]) if long_ else "-"
+    out["usd-fewer"] = money(long_[0]["usd_fewer"]) if long_ else "-"
+    out["replay"] = "One long review, replayed from %d measured runs" % long_[0]["runs"] if long_ else "One long review: not measured yet"
+    out["rows"] = str(len(data["rows"]))
+    out["hero"] = "\n".join(inline_svg(pictures.slurp(os.path.join(root, "assets", f)), pre, cls) for f, pre, cls in HERO if f in assets)
     return out
 
 
@@ -143,7 +179,7 @@ def main(argv):
     want[os.path.join(site, "data.json")] = json.dumps(data, indent=1, sort_keys=True) + "\n"
     ip = os.path.join(site, "index.html")
     html = pictures.slurp(ip)
-    new = parts(data, assets)
+    new = parts(data, assets, root)
     used = set()
 
     def put(m):
