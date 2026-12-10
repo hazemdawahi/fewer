@@ -168,6 +168,12 @@ tokens while background work still runs), add `fewer-busy` beside `fewer-plugin`
 `busy = compact` (it stops where the plugin under test does not know that line). `fewer-busy-fresh`
 is the other way: `busy = fresh` with `busy_at = 80000`, so from a chat of 80K tokens the next message
 goes to a fresh chat while background work still runs too (for W1, whose chat stays under 150K).
+Since 1.3 that is the plugin's default (`fewer-plugin` measures it); `fewer-nobusy` is the control,
+the plugin's defaults with `busy = off`: a fresh chat only once nothing runs, as 1.3 was before
+(it stops where the plugin under test does not read `busy = off` as off).
+
+W1's long chat is driven by a program in every mode, where `fewer web` refuses, so Fewer's setups
+get WebFetch and WebSearch for W1 with or without `--sdk`, as Claude Code alone has them.
 
 Claude Code's own tool descriptions go compact with the plugin by default since 1.3.0 (the same
 tools, a shorter start), so `fewer-plugin` and every other plugin setup measure them; `fewer` runs

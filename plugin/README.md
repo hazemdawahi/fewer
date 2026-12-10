@@ -54,32 +54,50 @@ word for word, into the new chat. Fewer keeps the chat before word for word: its
 search tools find anything in it.
 
 It leaves in the chat: a short reply (under 4 words, such as "yes", which answers the last
-reply), a slash command, a message with a picture or an `@file`, a message sent while Claude is
-working, and every message while work the chat started in the background still runs: a command,
-a monitor, a workflow or a helper. Once the last of it has ended and
-its result is in the chat, your next message goes to a fresh chat as any other. It hears every
-end: Claude Code's notice, a stop, and the ends no notice tells (a monitor at its time limit),
-from Claude Code's own list of the work still running at the end of each reply. If the message
+reply), a slash command, a message with a picture or an `@file`, and a message sent while Claude
+is working. A fresh chat whose very first request was already that long (a long carry-over, many
+tools) is not made fresh again until it has grown 30,000 tokens past that first request, with or
+without work running (before 1.3, each message there went to another fresh chat). If the message
 cannot be sent again, it goes back into the prompt box. `fewer autoclear off` turns it off; with
-Fewer off it does nothing.
+Fewer off it does nothing; either counts from your next message, as a `busy` line you add does.
 
-### A small chat while work runs (off unless you turn it on)
+### While work runs in the background
 
-If you keep commands, monitors, helpers or workflows running in the background most of the time,
-your chat is never cleared, and each of their notices re-reads it whole. One line in Fewer's
-config (`config` in Fewer's folder) makes it small while work runs:
+<!-- For the lead (measured: 64% fewer tokens on the benchmark's way-of-working job, against 42% before). -->
+Your next message goes to a fresh chat at 80,000 tokens also while work you started still runs:
+a command, a workflow, a helper or a monitor. The work goes on, and its results come into the
+fresh chat, which the plugin tells of each task still running, with its id and what it was
+started for, so Claude can still read or stop it; of a monitor also when it started and the
+latest its time limit stops it, since no notice comes then (nor for a task you stop yourself) and
+Claude Code gives Claude no tool that shows whether a task still runs. A helper that hands off
+in the fresh chat (its own chat grew long) brings the job it was given, whole, which was in the
+chat before alone, and Fewer reads that helper's chat in the parts each /clear splits it into.
+A helper resumed with SendMessage keeps the job it was first given, and one Claude Code moved to
+the background counts as running once its list names it. The message stays in the chat, until
+that work has ended, while a helper runs whose job the plugin did not note (a named helper, a
+fork, a helper's own helper, a workflow's agent) or a monitor whose time limit it was not given,
+while a helper's handoff is held until the other helpers started with it are done (Fewer's record
+of that helper is found only from the chat it ran in), and while work runs that was started with
+no task named. It also stays while Claude Code's list of
+the work still running, at the end of the last reply, does not name each task: before the first
+reply's end, or for a task started after it; the next reply's end lists it. It hears every end:
+Claude Code's notice, a stop, and the ends a notice may not tell (a monitor at its time limit), from
+Claude Code's own list of the work still running at the end of each reply.
+
+To keep every message in the chat while work runs, add `busy = off` to Fewer's config (`config`
+in Fewer's folder): then the next message goes to a fresh chat once the last of the work has ended
+and its result is in the chat. `fewer autoclear off` turns off every fresh chat, this one too.
+Other lines:
 
 - `busy = compact`: once a reply re-reads 150,000 tokens and work still runs, the plugin runs
-  Claude Code's own `/compact` right after that reply. The work goes on, its notices come into
-  the compacted chat, and Claude is told what still runs (Claude Code names the commands,
-  monitors and helpers; the plugin adds each workflow). The next one waits until the chat has
-  grown past that size again.
-- `busy = fresh`: from that size, your next message goes to a fresh chat even while work runs.
-  The work goes on and reports into the fresh chat, which the plugin tells of each task still
-  running, with its id, so Claude can still read or stop it.
+  Claude Code's own `/compact` right after that reply, and makes no fresh chat while work runs.
+  The work goes on, its notices come into the compacted chat, and Claude is told what still runs
+  (Claude Code names the commands, monitors and helpers; the plugin adds each workflow). The next
+  one waits until the chat has grown past that size again.
+- `busy = fresh`: the fresh chat while any work runs, from 150,000 tokens, also while a helper
+  whose job the plugin did not note or a monitor whose time limit it was not given runs.
 
-`busy_at = 200000` sets the size (a whole number from 50,000 to 900,000). Without the line nothing
-changes.
+`busy_at = 200000` sets the size for any of them (a whole number from 50,000 to 900,000).
 
 For helpers (subagents) the same can be turned on, with `fresh_helpers = on` in Fewer's config
 (off by default: on our long helper benchmark it cost more, as a fresh helper redoes work): once
@@ -232,8 +250,8 @@ For fresh chats it reads the `autoclear` line of Fewer's settings file (`config`
 folder) after each reply, runs Claude Code's own `/clear`, and sends your message again through
 Claude Code; it notes the work a chat started in the background (the task each tool call's
 result names) and each task's end (Claude Code's notification of it, and Claude Code's own list
-of the work still running at the end of each reply). With `busy` it reads the `busy` and
-`busy_at` lines too, runs Claude Code's own `/compact` or `/clear`, and notes the chat's size
+of the work still running at the end of each reply). It reads the `busy` and `busy_at` lines
+too, runs Claude Code's own `/compact` or `/clear` while work runs, and notes the chat's size
 before and after each in its log (`plugin-log.json`: numbers only).
 
 For elephant memory it reads the same file's `agent_memory` line, and looks at the requests

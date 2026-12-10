@@ -28,22 +28,35 @@
   days", and no reason is given under it that reads as a cost. Before, a total that small on the
   losing side read "fewer saved you no tokens", as if Fewer had cost you. A real loss or a real
   saving (0.1% or more) keeps its own words.
-- Fresh chats for chats that ran work in the background. Until now a chat that had once started
-  a command, a monitor, a workflow or a helper in the background was never moved to a fresh
-  chat, however its work ended, so a long one re-read itself whole at every reply for good. Now
-  Fewer's plugin notes each task by the id Claude Code gives it, and its end by Claude Code's
-  notification and by Claude Code's own list of what ended, read at each reply's end: while any of
-  it still runs the chat stays, and once the last has ended, with its result in the chat, your
-  next message goes to a fresh chat as any other. A command you moved to the background yourself
-  counts too, and a task you stopped or a monitor at its time limit counts as ended; work whose
-  end Claude Code does not report keeps the chat where it is, as before. Measured on W1, below.
-  <!-- LEAD: lane Z (a fresh chat past 80K also while work runs, the default; busy = off) is not merged yet: when it is, this item says it; measured: W1 63.5% and 64.1% fewer tokens with it, 42% before -->
-- New, off unless set, with Fewer's plugin (`busy = compact` in Fewer's config): a chat that
-  re-reads 150,000 tokens while work runs in the background gets Claude Code's own `/compact`
-  right after that reply. The work goes on and Claude is told what still runs. `busy = fresh`:
-  from that size your next message goes to a fresh chat even while work runs, and the plugin
-  tells it of each task still running, with its id. `busy_at = N` sets the size (50,000 to
-  900,000). Without `busy` nothing changes.
+- Fresh chats for chats that run work in the background, with Fewer's plugin. Until now a chat
+  that had once started a command, a monitor, a workflow or a helper in the background was never
+  moved to a fresh chat, however its work ended, so a long one re-read itself whole at every
+  reply for good. Now the plugin notes each task by the id Claude Code gives it, and its end by
+  Claude Code's notification and by Claude Code's own list of the work still running, read at
+  each reply's end (a command you moved to the background yourself counts too, and a task you
+  stopped or a monitor at its time limit counts as ended). And from 80,000 tokens your next
+  message goes to a fresh chat also while that work still runs. The work goes on, its results
+  come into the fresh chat, and the plugin tells the fresh chat of each task still running, with
+  its id and what it was started for; of a monitor also when it started and the latest its time
+  limit stops it, since no notice may come then. A helper that hands its job off in the fresh
+  chat brings the job it was given, whole (also after SendMessage, and with `<`, `>` and `&` as
+  you wrote them), and Fewer reads that helper's chat in the parts a `/clear` splits it into.
+  The message stays in the chat, until that work has ended, while a helper runs whose job the
+  plugin did not note (a named helper, a fork, a helper's own helper, a workflow's agent), a
+  monitor whose time limit it was not given, a helper's handoff held for the helpers started
+  with it, or work started with no task named; and until Claude Code's list names each task. A
+  chat that starts past 80,000 tokens (a long carry-over, many tools) is not made fresh again
+  until it has grown 30,000 past its first request. `busy = off` in Fewer's config keeps every
+  message in the chat until all the work has ended; `fewer autoclear off` turns off every
+  fresh chat, this one too. Shown with the real Claude Code against a made-up API: a command,
+  a background helper and a monitor carried through two fresh chats in a row.
+  <!-- LEAD: W1 with this default, from the final benchmark (with busy = fresh at 150,000: 63.5% and 64.1% fewer tokens; 42% before); lane Z3: a workflow's agents, and monitors with no time limit -->
+- New, off unless set, with Fewer's plugin: two more forms of it. `busy = compact` in Fewer's
+  config: a chat that re-reads 150,000 tokens while work runs gets Claude Code's own `/compact`
+  right after that reply, and no fresh chat while work runs; the work goes on and Claude is told
+  what still runs. `busy = fresh`: from that size your next message goes to a fresh chat while
+  any work runs, also a helper whose job the plugin did not note or a monitor whose time limit
+  it was not given. `busy_at = N` sets the size for either (50,000 to 900,000).
 - A long helper hands its job to a fresh one sooner: at 60,000 tokens, or 40,000 past the size
   its chat started at where that is more (before: at 100,000 for every helper). A helper re-reads
   its whole chat at every step; one that starts big (many tools, a long job) still gets 40,000

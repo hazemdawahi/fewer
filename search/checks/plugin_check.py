@@ -24,13 +24,22 @@ stand-in on PATH, which prints a stand-in install script (or fails as curl does 
   not count; a compaction takes the size away (the mod's 30-second look), /clear at once, and the
   next reply brings its own; each change asks for a redraw; a resumed chat (--continue) shows its
   size before its first reply; with Fewer off, no line whatever the size;
-- fresh chats after background work (1.3), in such a session with `autoclear = on` and a chat
-  that re-reads 90,000 tokens a reply: while a command its reply started in the background runs,
+- fresh chats after background work (1.3), in such a session with `autoclear = on`, `busy = off`
+  and a chat that re-reads 90,000 tokens a reply: while a command its reply started in the background runs,
   the next message stays in the chat; once the command has ended and Claude Code's notification
   of it is in the chat, the next message goes to a fresh chat (its request holds nothing of the
   chat before); the same when the command ended while Claude was still working; and once a
   monitor was stopped at its time limit, of which no notification comes (Claude Code no longer
   lists it at the next reply's end);
+- the fresh chat while work runs (1.3, the default: no `busy` line), in such a session: a reply
+  read 90,000 tokens while a command and a helper started in the background run; the next message
+  goes to a fresh chat holding nothing of the chat before, told of both; the helper hands off
+  there, and its report comes into the fresh chat with the job it was given, whole; its chat is in
+  two parts, found from the fresh chat's path back to the one before as Fewer's hooks find them
+  (helper_parts); the fresh chat's first request read 120,000 tokens, so the messages typed there
+  stay until a reply there read 150,000 (one answered at 125,000 stays too); the command's end
+  comes into it; then the next message goes to a second fresh chat, told of nothing; the plugin's
+  log has the first fresh chat's sizes;
 - the small chat while work runs (1.3), in such a session with `busy = compact`: a reply that read
   160,000 tokens started a command in the background, and right after it the plugin's /compact
   compacts the chat (Claude Code's own summary, the made-up API's); the command goes on, its
@@ -130,6 +139,13 @@ REQS = []
 # reads HELPER_SIZE. What each helper's reply read is kept in HELPERS)
 HELPER_SIZE = 500000
 HELPERS = []
+
+
+# The fresh chat's background helper's report: a handoff (HANDOFF_LINE in search/src/hook.rs first)
+FRESH_HANDOFF = ("HANDOFF: not finished. Do not send this helper more (its chat is full): start a new general-purpose helper with the Agent tool, "
+                 "giving it the original job and this note.\nDONE: FRESH-HELPER-REPORT the gate is there. OPEN: the report. FACTS: none. NEXT: report.")
+# (the same, of the helper that runs through two fresh chats in a row)
+TWICE_HANDOFF = FRESH_HANDOFF.replace("FRESH-HELPER-REPORT", "TWICE-HELPER-REPORT")
 
 
 def usage_of(req):
@@ -368,6 +384,37 @@ class Api(http.server.BaseHTTPRequestHandler):
             # (an id as the API makes them: Claude Code refuses ids it keeps for its own calls)
             block = dict(type="tool_use", id="toolu_01SizeCheckHelperCall000001", name=agent, input=dict(description="a helper", prompt="HELPER-TASK SIZE=%d: say ok" % HELPER_SIZE, subagent_type="general-purpose", run_in_background=False))
             stop = "tool_use"
+        elif "FRESH-HELPER-JOB" in said[0] or "SPLIT-HELPER-JOB" in said[0] or "TWICE-HELPER-JOB" in said[0]:
+            # (the fresh chat while work runs: the background helper's own chat runs a command that
+            # ends once the file WORK/gate-fresh-h is there, then reports; SPLIT-: WORK/gate-split-h;
+            # TWICE-: WORK/gate-twice-h)
+            if "tool_result" not in last:
+                gate = "gate-split-h" if "SPLIT-HELPER-JOB" in said[0] else "gate-twice-h" if "TWICE-HELPER-JOB" in said[0] else "gate-fresh-h"
+                wait = "while [ ! -f '%s' ]; do sleep 0.2; done; echo the-gate-is-there" % os.path.join(WORK, gate)
+                block = dict(type="tool_use", id="toolu_01FreshCheckHelperWait%05d" % len(REQS), name="Bash", input=dict(command=wait, description="wait for the gate"))
+                stop = "tool_use"
+            elif "SPLIT-HELPER-JOB" in said[0]:
+                block = dict(type="text", text="FRESH-HELPER-REPORT: the job is done")
+            else:
+                # (FRESH- and TWICE-: a handoff, as a helper whose chat grew long ends its job)
+                block = dict(type="text", text=TWICE_HANDOFF if "TWICE-HELPER-JOB" in said[0] else FRESH_HANDOFF)
+        elif "FRESH-AGENT" in last and ("agent", "fresh") not in BG_SENT and {"Agent", "Task"} & set(t.get("name") for t in req.get("tools") or []):
+            # (FRESH-AGENT in the newest message, which may hold the last tool's result too: the
+            # reply starts a helper in the background, once)
+            BG_SENT.add(("agent", "fresh"))
+            agent = "Agent" if "Agent" in [t.get("name") for t in req.get("tools") or []] else "Task"
+            block = dict(type="tool_use", id="toolu_01FreshCheckAgentCall%06d" % len(REQS), name=agent, input=dict(description="the check's helper", prompt="FRESH-HELPER-JOB: wait for the gate, then report", subagent_type="general-purpose", run_in_background=True))
+            stop = "tool_use"
+        elif "TWICE-AGENT" in last and ("agent", "twice") not in BG_SENT and {"Agent", "Task"} & set(t.get("name") for t in req.get("tools") or []):
+            BG_SENT.add(("agent", "twice"))
+            agent = "Agent" if "Agent" in [t.get("name") for t in req.get("tools") or []] else "Task"
+            block = dict(type="tool_use", id="toolu_01TwiceCheckAgentCall%06d" % len(REQS), name=agent, input=dict(description="the twice helper", prompt="TWICE-HELPER-JOB: wait for the gate, then report", subagent_type="general-purpose", run_in_background=True))
+            stop = "tool_use"
+        elif "SPLIT-AGENT" in last and ("agent", "split") not in BG_SENT and {"Agent", "Task"} & set(t.get("name") for t in req.get("tools") or []):
+            BG_SENT.add(("agent", "split"))
+            agent = "Agent" if "Agent" in [t.get("name") for t in req.get("tools") or []] else "Task"
+            block = dict(type="tool_use", id="toolu_01SplitCheckAgentCall%06d" % len(REQS), name=agent, input=dict(description="the split helper", prompt="SPLIT-HELPER-JOB: wait for the gate, then report", subagent_type="general-purpose", run_in_background=True))
+            stop = "tool_use"
         elif "Web page content:" in last and not req.get("tools"):
             # (WebFetch's small model, asked about the page WebFetch read: its answer is the
             # page's own text, a long one)
@@ -405,6 +452,18 @@ class Api(http.server.BaseHTTPRequestHandler):
             elif "load" not in BG_SENT:
                 BG_SENT.add("load")
                 block = dict(type="tool_use", id="toolu_01BgCheckLoadsMonitor%07d" % len(REQS), name="ToolSearch", input=dict(query="select:Monitor", max_results=1))
+                stop = "tool_use"
+        # (LONG-MONITOR in the chat: the reply loads the Monitor tool, then starts a monitor whose
+        # command exits once the file WORK/gate-twice-m is there, its time limit 5 minutes, once)
+        if any("LONG-MONITOR" in t for t in said) and req.get("tools") and ("monitor", "long") not in BG_SENT:
+            if "Monitor" in [t.get("name") for t in req.get("tools") or []]:
+                BG_SENT.add(("monitor", "long"))
+                watch = "while [ ! -f '%s' ]; do sleep 0.2; done" % os.path.join(WORK, "gate-twice-m")
+                block = dict(type="tool_use", id="toolu_01LongCheckMonitorCall%07d" % len(REQS), name="Monitor", input=dict(description="watch for the gate", command=watch, timeout_ms=300000))
+                stop = "tool_use"
+            elif ("load", "long") not in BG_SENT:
+                BG_SENT.add(("load", "long"))
+                block = dict(type="tool_use", id="toolu_01LongCheckLoadsMonitor%07d" % len(REQS), name="ToolSearch", input=dict(query="select:Monitor", max_results=1))
                 stop = "tool_use"
         # (the small chat while work runs: in its chat, Claude Code's own compaction asks for a
         # summary, given with its mark; a notification of a task is answered with the task's id; a
@@ -784,14 +843,15 @@ code, err = c.close()
 ok(code == 0 and done == "success" and not [t for t in got if "Fewer" in t or "/clear" in t], "Fewer off: no line at 180K tokens a reply: %r %d %r" % (got, code, err[-300:]))
 
 # ---------------------------------------------------------------------------- fresh chats after background work
-# (1.3; the session as the VS Code extension runs it) With autoclear on and a chat that re-reads
-# 90,000 tokens a reply: a message stays in the chat while a command the reply started in the
-# background still runs; once it has ended and Claude Code's notification of it is in the chat,
-# the next message goes to a fresh chat. The same when it ended while Claude was still working.
+# (1.3; the session as the VS Code extension runs it) With autoclear on, `busy = off`, and a chat
+# that re-reads 90,000 tokens a reply: a message stays in the chat while a command the reply
+# started in the background still runs; once it has ended and Claude Code's notification of it is
+# in the chat, the next message goes to a fresh chat. The same when it ended while Claude was still
+# working. (`busy = off`: by default a message goes to a fresh chat while work runs too, below)
 auto_store = os.path.join(WORK, "auto-store")
 write_line(auto_store, SAVED)
 with open(os.path.join(auto_store, "config"), "w") as f:
-    f.write("autoclear = on\n")
+    f.write("autoclear = on\nbusy = off\n")
 
 
 def user_texts(req):
@@ -857,7 +917,10 @@ while len(notices()) < 1 and time.time() < end:
     c.wait(lambda j: j.get("type") == "result", 1)
 calm(c)
 ok(len(notices()) == 1, "fresh chats after background work: the command ended and Claude Code's notification says so in the chat: %r" % sorted(notices()))
-moved = ask(c, "PLUGIN-CHECK-AUTO MOVE-ONE SIZE=90000: now review the parser module", "MOVE-ONE")
+# (each message that goes to a fresh chat says SIZE=20000, so the fresh chat starts small as a real
+# one does: one whose first request read 80,000 stays until it has grown 30,000, one fresh chat
+# after another, none)
+moved = ask(c, "PLUGIN-CHECK-AUTO MOVE-ONE SIZE=20000: now review the parser module", "MOVE-ONE")
 turns = calm(c)
 ok(moved is False, "fresh chats after background work: once it has ended, the next message goes to a fresh chat (the chat before came with it: %r)" % moved)
 # the same, the command ending while Claude still works (its notification into the running turn)
@@ -866,7 +929,7 @@ end = time.time() + 90
 while len(notices()) < 2 and time.time() < end:
     c.wait(lambda j: j.get("type") == "result", 1)
 turns = calm(c) - turns
-moved = ask(c, "PLUGIN-CHECK-AUTO MOVE-TWO SIZE=90000: now review the lexer module", "MOVE-TWO")
+moved = ask(c, "PLUGIN-CHECK-AUTO MOVE-TWO SIZE=20000: now review the lexer module", "MOVE-TWO")
 calm(c)
 ok(len(notices()) == 2 and moved is False, "fresh chats after background work: a command that ended while Claude worked (%d turn(s) ended meanwhile): the next message goes to a fresh chat (the chat before came with it: %r; ended: %r)" % (turns, moved, sorted(notices())))
 # a monitor stopped at its time limit: no notification comes into the chat (Claude Code's own
@@ -895,6 +958,292 @@ text, bad = problems(debug)
 # (the plugin's own /clear and its sending the message again do not run its own hooks: no fault)
 bad = [l for l in bad if "skipped: re-entry (the plugin's own code raised it" not in l]
 ok(code == 0 and not bad, "fresh chats after background work: the session ended well, no error of the plugin in its debug log: %d %r %r" % (code, bad[:5], err[-300:]))
+
+# ---------------------------------------------------------------------------- the fresh chat while work runs
+# (1.3, the default: no `busy` line; the session as the VS Code extension runs it) A reply read
+# 90,000 tokens while a command and a helper the chat started in the background still run: the
+# next message stays in the chat while the helper runs (its job is in this chat alone), and the
+# helper's report comes into it. Then the next message goes to a fresh chat, whose first request
+# holds nothing of the chat before and the plugin's lines naming the command. That request read
+# 120,000 tokens (as a long carry-over would), so the messages typed there stay until the chat has
+# grown 30,000 past it (one fresh chat after another, none): one sent at 120,000 and one at 125,000
+# (that one went to a fresh chat before this guard grew); the command's end comes into the fresh
+# chat between them. Once a reply there read 150,000, the next goes to a second fresh chat, told of
+# nothing (nothing runs)
+fresh_store = os.path.join(WORK, "fresh-store")
+write_line(fresh_store, SAVED)
+with open(os.path.join(fresh_store, "config"), "w") as f:
+    f.write("savers.on = 2026-12-04\n")
+FRESH_OLD = "PLUGIN-CHECK-FRESH-OLD"
+
+
+def took(mark):
+    """The main chat's request that took a message holding `mark` (the first with tools whose newest
+    message holds it); None while none came."""
+    for req in REQS:
+        texts = user_texts(req)
+        if req.get("tools") and texts and mark in texts[-1]:
+            return req
+    return None
+
+
+def sent(c, text, mark, seconds=90):
+    """Sends a prompt and waits until a request took it, then until no turn has ended for 3 seconds:
+    that request's messages, as text ('' if none came)."""
+    c.send(dict(type="user", message=dict(role="user", content=[dict(type="text", text=text)])))
+    end = time.time() + seconds
+    while took(mark) is None and time.time() < end:
+        c.wait(lambda j: j.get("type") == "result", 1)
+    calm(c)
+    return json.dumps(took(mark) or "")
+
+
+def told(req_text):
+    """The plugin's lines in a fresh chat's first request: the kinds of the work it names."""
+    m = re.search(r"Fewer: this fresh chat goes on from a longer one[^\"]*", req_text)
+    return sorted(re.findall(r"\\n- (\w+) ", m.group(0))) if m else None
+
+
+debug = os.path.join(WORK, "debug-fresh.txt")
+c = Chat(PLUG, cenv(FEWER_HOME=fresh_store), debug)
+c.until("session.start", 1)
+first = len(REQS)
+started = [c.prompt("%s BG-COMMAND GATE=gate-fresh-c SIZE=50000: start the command" % FRESH_OLD, "turn.complete"),
+           c.prompt("%s FRESH-AGENT SIZE=90000: start the helper" % FRESH_OLD, "turn.complete")]
+calm(c)
+moved = sent(c, "PLUGIN-CHECK-FRESH MOVE-FRESH SIZE=120000: now tell me about the parser module please", "MOVE-FRESH")
+ok(started == ["success", "success"] and moved and FRESH_OLD not in moved and told(moved) == ["shell", "subagent"] and not notices(first),
+   "the fresh chat while work runs (the default): from 90K a reply, with a command and a helper running, the next message goes to a fresh chat that holds nothing of the chat before and is told of both: %r %r %r" % (started, told(moved), sorted(notices(first))))
+# the helper hands off there: its report comes into the fresh chat, with the job it was given
+mark = len(REQS)
+with open(os.path.join(WORK, "gate-fresh-h"), "w"):
+    pass
+end = time.time() + 90
+reports = []
+while not reports and time.time() < end:
+    c.wait(lambda j: j.get("type") == "result", 1)
+    reports = [json.dumps(r.get("messages")) for r in REQS[mark:] if r.get("tools") and "FRESH-HELPER-REPORT" in json.dumps(user_texts(r))]
+calm(c)
+JOB_TOLD = "this helper was started in the chat before this fresh one, so the original job its note names is not in this chat"
+ok(reports and "MOVE-FRESH" in reports[0] and FRESH_OLD not in reports[0] and JOB_TOLD in reports[0] and "up to the line (end of the original job): give the new helper this job and the note above.\\nFRESH-HELPER-JOB: wait for the gate, then report\\n(end of the original job)" in reports[0],
+   "the fresh chat while work runs: the helper's handoff came into the fresh chat with the job it was given, whole: %r" % ([("MOVE-FRESH" in t, FRESH_OLD in t, JOB_TOLD in t) for t in reports],))
+# (the ends so far: the helper's alone; the command still runs)
+helper_ended = notices(first)
+ok(len(helper_ended) == 1, "the fresh chat while work runs: the helper's end alone came so far: %r" % sorted(helper_ended))
+stayed = sent(c, "PLUGIN-CHECK-FRESH STAY-FRESH SIZE=125000: say what the parser module does", "STAY-FRESH")
+ok("MOVE-FRESH" in stayed, "the fresh chat while work runs: its first request read 120K, and the next message typed there stays in it (one fresh chat after another, none): %r" % ("MOVE-FRESH" in stayed,))
+# the command ends: its notification comes into the fresh chat
+mark = len(REQS)
+with open(os.path.join(WORK, "gate-fresh-c"), "w"):
+    pass
+end = time.time() + 60
+while not notices(mark) and time.time() < end:
+    c.wait(lambda j: j.get("type") == "result", 1)
+calm(c)
+ended = [json.dumps(r.get("messages")) for r in REQS[mark:] if "<task-notification>" in json.dumps(user_texts(r)[-1:]) and "FRESH-HELPER-JOB" not in json.dumps(user_texts(r)[:1])]
+ok(len(notices(mark) - helper_ended) == 1 and ended and "MOVE-FRESH" in ended[0] and FRESH_OLD not in ended[0], "the fresh chat while work runs: the command's end came into the fresh chat: %r %r" % (sorted(notices(mark)), [("MOVE-FRESH" in t, FRESH_OLD in t) for t in ended]))
+# answered at 125K, under 30K past its first request: the next message typed there stays too
+grown = sent(c, "PLUGIN-CHECK-FRESH GROW-FRESH SIZE=150000: say what the lexer module does", "GROW-FRESH")
+ok("MOVE-FRESH" in grown, "the fresh chat while work runs: answered at 125K, under 30K past its first request of 120K, the next message typed there stays in it too: %r" % ("MOVE-FRESH" in grown,))
+# that one answered at 150K: the next message goes to a second fresh chat, told of nothing
+again = sent(c, "PLUGIN-CHECK-FRESH AGAIN-FRESH SIZE=20000: now look at the lexer module please", "AGAIN-FRESH")
+ok(again and "MOVE-FRESH" not in again and FRESH_OLD not in again and told(again) is None, "the fresh chat while work runs: once a reply there read 150K, 30K past its first request, the next message goes to a second fresh chat, told of nothing as nothing runs: %r" % (told(again),))
+try:
+    log = [n.get("what") for n in json.load(open(os.path.join(fresh_store, "plugin-log.json"))) if n.get("what", "").startswith("busy ")]
+except (OSError, ValueError):
+    log = []
+ok(log == ["busy fresh: 90000 tokens a reply before, 120000 after"], "the fresh chat while work runs: the plugin's log has the fresh chat's sizes before and after: %r" % log)
+with open(os.path.join(WORK, "fresh-requests.jsonl"), "w") as f:
+    for i, req in enumerate(REQS[first:]):
+        f.write(json.dumps(dict(request=first + i, agent=bool(user_texts(req)) and "FRESH-HELPER-JOB" in user_texts(req)[0], messages=req.get("messages"))) + "\n")
+try:
+    code, err = c.close()
+except subprocess.TimeoutExpired:
+    c.p.kill()
+    c.timer.cancel()
+    code, err = -9, "the session did not end within 60 seconds of its input closing"
+text, bad = problems(debug)
+bad = [l for l in bad if "skipped: re-entry (the plugin's own code raised it" not in l]
+ok(code == 0 and not bad, "the fresh chat while work runs: the session ended well, no error of the plugin in its debug log: %d %r %r" % (code, bad[:5], err[-300:]))
+
+
+def helper_parts(needle):
+    """The chat of the background helper whose job holds `needle`, in the parts a /clear split it
+    into, as Fewer's hooks find them (helper_parts in search/src/hook.rs): from the part under the
+    fresh chat, whose first line names a parent, back through the part of the same name under
+    another chat of the same project folder that holds that parent's line; and every file of
+    that name."""
+    every = [os.path.join(root, name) for root, dirs, files in os.walk(os.path.join(claude_dir, "projects")) for name in files if os.path.basename(root) == "subagents" and name.endswith(".jsonl")]
+    names = set(os.path.basename(p) for p in every if needle in open(p).read())
+    same = [p for p in every if os.path.basename(p) in names]
+    first = lambda p: json.loads(open(p).readline() or "{}").get("parentUuid")
+    parts = [p for p in same if first(p)][:1]
+    while parts and first(parts[0]):
+        project = os.path.dirname(os.path.dirname(os.path.dirname(parts[0])))
+        before = [p for p in same if p not in parts and os.path.dirname(os.path.dirname(os.path.dirname(p))) == project and ('"uuid":"%s"' % first(parts[0])) in open(p).read()]
+        if not before:
+            break
+        parts.insert(0, before[0])
+    return parts, same
+
+
+# (the helper's chat: its job in the chat before's part, its handoff in the fresh chat's, both found)
+parts, same = helper_parts("FRESH-HELPER-JOB: wait for the gate")
+ok(len(parts) == 2 and sorted(parts) == sorted(same) and "FRESH-HELPER-JOB" in open(parts[0]).readline() and "FRESH-HELPER-REPORT" in open(parts[1]).read() and "FRESH-HELPER-REPORT" not in open(parts[0]).read(),
+   "the fresh chat while work runs: the helper's chat is found in its two parts, from the fresh chat's path back to the chat before's: %r" % [os.path.relpath(p, claude_dir) for p in same])
+
+# ---------------------------------------------------------------------------- two fresh chats while the same work runs
+# (1.3, the default: no `busy` line) A command, a helper and a monitor with a time limit, started in
+# the background, run through two fresh chats in a row: the second is made while all three still
+# run. That holds only if Claude Code's own list at a reply's end in a fresh chat (the Stop event's
+# background_tasks) still names the work started before its /clear. Each fresh chat holds nothing
+# of the chat before it and is told of the three, the monitor with its time limit; the helper's
+# handoff then comes into the second with the job it was given in the first chat, whole; and Fewer's
+# own program (`fewer hook agent-job`, for a fresh helper whose job holds that note) finds the
+# helper's chat in its parts from the second fresh chat's path, on Claude Code's real files (the
+# mark of a helper asked for its handoff, which agent-size writes, made here: this helper's note is
+# the made-up API's). The command's end comes into the second fresh chat too
+twice_store = os.path.join(WORK, "twice-store")
+write_line(twice_store, SAVED)
+with open(os.path.join(twice_store, "config"), "w") as f:
+    f.write("savers.on = 2026-12-04\n")
+TWICE_OLD = "PLUGIN-CHECK-TWICE-OLD"
+LIMIT = r"\(started [0-9: -]+ UTC: it ends when its command exits, TaskStop or the user stops it, or by [0-9: -]+ UTC at the latest, its time limit"
+debug = os.path.join(WORK, "debug-twice.txt")
+c = Chat(PLUG, cenv(FEWER_HOME=twice_store), debug)
+c.until("session.start", 1)
+first = len(REQS)
+started = [c.prompt("%s BG-COMMAND GATE=gate-twice-c SIZE=50000: start the command" % TWICE_OLD, "turn.complete"),
+           c.prompt("%s TWICE-AGENT SIZE=60000: start the helper" % TWICE_OLD, "turn.complete"),
+           c.prompt("%s LONG-MONITOR SIZE=90000: start the monitor" % TWICE_OLD, "turn.complete")]
+calm(c)
+one = sent(c, "PLUGIN-CHECK-TWICE TWICE-FIRST SIZE=100000: now tell me about the parser module please", "TWICE-FIRST")
+ok(started == ["success"] * 3 and ("monitor", "long") in BG_SENT and one and TWICE_OLD not in one and told(one) == ["monitor", "shell", "subagent"] and re.search(LIMIT, one) and not notices(first),
+   "two fresh chats while the same work runs: from 90K a reply, with a command, a helper and a monitor running, the next message goes to a fresh chat that holds nothing of the chat before and is told of the three, the monitor with its time limit: %r %r %r %r" % (started, told(one), bool(re.search(LIMIT, one)), sorted(notices(first))))
+grow = sent(c, "PLUGIN-CHECK-TWICE TWICE-GROW SIZE=135000: say what the parser module does", "TWICE-GROW")
+ok("TWICE-FIRST" in grow, "two fresh chats while the same work runs: its first request read 100K, and the next message typed there stays in it: %r" % ("TWICE-FIRST" in grow,))
+two = sent(c, "PLUGIN-CHECK-TWICE TWICE-SECOND SIZE=20000: now look at the lexer module please", "TWICE-SECOND")
+ok(two and "TWICE-FIRST" not in two and TWICE_OLD not in two and told(two) == ["monitor", "shell", "subagent"] and re.search(LIMIT, two) and not notices(first),
+   "two fresh chats while the same work runs: once a reply in the fresh chat read 135K, the next message goes to a second fresh chat, told of the same three still running (Claude Code's list in the first fresh chat named the work started before its /clear): %r %r %r" % (told(two), bool(re.search(LIMIT, two)), sorted(notices(first))))
+# the helper hands off in the second fresh chat: its report comes there, with the job it was given
+mark = len(REQS)
+with open(os.path.join(WORK, "gate-twice-h"), "w"):
+    pass
+end = time.time() + 90
+reports = []
+while not reports and time.time() < end:
+    c.wait(lambda j: j.get("type") == "result", 1)
+    reports = [json.dumps(r.get("messages")) for r in REQS[mark:] if r.get("tools") and "TWICE-HELPER-REPORT" in json.dumps(user_texts(r))]
+calm(c)
+ok(reports and "TWICE-SECOND" in reports[0] and "TWICE-FIRST" not in reports[0] and TWICE_OLD not in reports[0] and JOB_TOLD in reports[0] and "up to the line (end of the original job): give the new helper this job and the note above.\\nTWICE-HELPER-JOB: wait for the gate, then report\\n(end of the original job)" in reports[0],
+   "two fresh chats while the same work runs: the helper's handoff came into the second fresh chat with the job it was given in the first chat, whole: %r" % ([("TWICE-SECOND" in t, "TWICE-FIRST" in t, JOB_TOLD in t) for t in reports],))
+# Fewer's own program, from the second fresh chat's path: the helper's chat in its parts, the
+# part under the chat it started in first (its job), the part under the second fresh chat last
+# (its report), and one under the first fresh chat between them, where it wrote any there
+mains = [os.path.join(root, name) for root, dirs, files in os.walk(os.path.join(claude_dir, "projects")) for name in files if name.endswith(".jsonl") and os.path.basename(root) != "subagents" and "subagents" not in root.split(os.sep)]
+held = lambda word, before: [p for p in mains if word in open(p).read() and p not in before]
+# (a chat file may hold the message typed there that was moved to the next fresh chat too)
+chats = [held(TWICE_OLD, [])]
+chats.append(held("TWICE-FIRST", chats[0]))
+chats.append(held("TWICE-SECOND", chats[0] + chats[1]))
+own = lambda chat: os.path.join(chat[:-len(".jsonl")], "subagents")
+names = [n for n in (os.listdir(own(chats[0][0])) if len(chats[0]) == 1 and os.path.isdir(own(chats[0][0])) else []) if "TWICE-HELPER-JOB" in open(os.path.join(own(chats[0][0]), n)).readline()]
+parts = [os.path.join(own(ch[0]), names[0]) for ch in chats if len(ch) == 1 and names and os.path.isfile(os.path.join(own(ch[0]), names[0]))]
+record = ""
+if [len(ch) for ch in chats] == [1, 1, 1] and len(names) == 1 and parts:
+    os.makedirs(os.path.join(twice_store, "handoffs"), exist_ok=True)
+    open(os.path.join(twice_store, "handoffs", names[0][len("agent-"):-len(".jsonl")]), "w").close()
+    job_in = dict(session_id="twice", transcript_path=chats[2][0], cwd=proj, hook_event_name="PreToolUse", tool_name="Agent",
+                  tool_input=dict(description="go on", prompt="TWICE-HELPER-JOB: wait for the gate, then report\n\nThe helper before you stopped with this note:\n" + TWICE_HANDOFF, subagent_type="general-purpose"))
+    r = subprocess.run([SEARCH, "hook", "agent-job"], cwd=proj, env=safe.env(FEWER_HOME=twice_store), input=json.dumps(job_in), capture_output=True, text=True, timeout=120)
+    try:
+        record = json.loads(r.stdout)["hookSpecificOutput"]["updatedInput"]["prompt"]
+    except (ValueError, KeyError, TypeError):
+        record = r.stdout + r.stderr
+whole = "Its whole chat, word for word: %s (" % " then ".join(parts)
+ok(len(parts) >= 2 and parts[0].startswith(own(chats[0][0])) and parts[-1].startswith(own(chats[2][0])) and "TWICE-HELPER-REPORT" in open(parts[-1]).read() and "TWICE-HELPER-REPORT" not in open(parts[0]).read()
+   and "fewer's record of the helper before you (it handed off; agent %s)" % names[0][len("agent-"):-len(".jsonl")] in record and whole in record,
+   "two fresh chats while the same work runs: Fewer's own program finds the helper's chat in its parts from the second fresh chat's path, the chat it started in first: %r %r" % ([os.path.relpath(p, claude_dir) for p in parts], record[-700:]))
+# the command ends: its notification comes into the second fresh chat (the helper's, which the
+# chat's later requests hold too, left out); then the monitor's command exits, and the session
+# ends well
+helper_ended = notices(first)
+mark = len(REQS)
+with open(os.path.join(WORK, "gate-twice-c"), "w"):
+    pass
+end = time.time() + 60
+while not notices(mark) - helper_ended and time.time() < end:
+    c.wait(lambda j: j.get("type") == "result", 1)
+calm(c)
+ended = [json.dumps(r.get("messages")) for r in REQS[mark:] if "<task-notification>" in json.dumps(user_texts(r)[-1:]) and "TWICE-HELPER-JOB" not in json.dumps(user_texts(r)[:1])]
+ok(len(helper_ended) == 1 and len(notices(mark) - helper_ended) == 1 and ended and "TWICE-SECOND" in ended[0] and "TWICE-FIRST" not in ended[0], "two fresh chats while the same work runs: the command's end came into the second fresh chat: %r %r %r" % (sorted(helper_ended), sorted(notices(mark)), [("TWICE-SECOND" in t, "TWICE-FIRST" in t) for t in ended]))
+with open(os.path.join(WORK, "gate-twice-m"), "w"):
+    pass
+calm(c, 5)
+try:
+    log = [n.get("what") for n in json.load(open(os.path.join(twice_store, "plugin-log.json"))) if n.get("what", "").startswith("busy ")]
+except (OSError, ValueError):
+    log = []
+ok(log == ["busy fresh: 90000 tokens a reply before, 100000 after", "busy fresh: 135000 tokens a reply before, 20000 after"], "two fresh chats while the same work runs: the plugin's log has each fresh chat's sizes before and after: %r" % log)
+with open(os.path.join(WORK, "twice-requests.jsonl"), "w") as f:
+    for i, req in enumerate(REQS[first:]):
+        f.write(json.dumps(dict(request=first + i, agent=bool(user_texts(req)) and "TWICE-HELPER-JOB" in user_texts(req)[0], messages=req.get("messages"))) + "\n")
+try:
+    code, err = c.close()
+except subprocess.TimeoutExpired:
+    c.p.kill()
+    c.timer.cancel()
+    code, err = -9, "the session did not end within 60 seconds of its input closing"
+text, bad = problems(debug)
+bad = [l for l in bad if "skipped: re-entry (the plugin's own code raised it" not in l]
+ok(code == 0 and not bad, "two fresh chats while the same work runs: the session ended well, no error of the plugin in its debug log: %d %r %r" % (code, bad[:5], err[-300:]))
+
+# (1.3, kept: where a background helper's own chat file is after a /clear, Claude Code 2.1.332)
+# With `busy = fresh` and `busy_at = 80000` (which carry a helper into a fresh chat), a helper
+# runs across the plugin's /clear: its chat is SPLIT. Its lines from before stay in
+# <old chat>/subagents/agent-ID.jsonl (its job first); every line after goes to
+# <new chat>/subagents/agent-ID.jsonl, whose first line's parentUuid is the old part's last uuid
+# (a probe saw the helper's hooks after the /clear given the new chat's transcript_path, and
+# SubagentStop's agent_transcript_path the new part). A look for the helper's chat under one path
+# alone finds half of it: its job and first size in the old part, its last size and report in the new
+split_store = os.path.join(WORK, "split-store")
+write_line(split_store, SAVED)
+with open(os.path.join(split_store, "config"), "w") as f:
+    f.write("savers.on = 2026-12-04\nbusy = fresh\nbusy_at = 80000\n")
+debug = os.path.join(WORK, "debug-split.txt")
+c = Chat(PLUG, cenv(FEWER_HOME=split_store), debug)
+c.until("session.start", 1)
+first = len(REQS)
+c.prompt("PLUGIN-CHECK-SPLIT-OLD SPLIT-AGENT SIZE=90000: start the helper", "turn.complete")
+calm(c)
+moved = sent(c, "PLUGIN-CHECK-SPLIT MOVE-SPLIT SIZE=20000: now tell me about the parser module please", "MOVE-SPLIT")
+mark = len(REQS)
+with open(os.path.join(WORK, "gate-split-h"), "w"):
+    pass
+end = time.time() + 90
+while not [r for r in REQS[mark:] if r.get("tools") and "FRESH-HELPER-REPORT" in json.dumps(user_texts(r))] and time.time() < end:
+    c.wait(lambda j: j.get("type") == "result", 1)
+calm(c)
+try:
+    c.close()
+except subprocess.TimeoutExpired:
+    c.p.kill()
+    c.timer.cancel()
+every = [os.path.join(root, name) for root, dirs, files in os.walk(os.path.join(claude_dir, "projects")) for name in files if os.path.basename(root) == "subagents" and name.endswith(".jsonl")]
+# (the helper's file name: the one whose part holds its job; then each part of that name)
+names = set(os.path.basename(p) for p in every if "SPLIT-HELPER-JOB" in open(p).read())
+parts = [p for p in every if os.path.basename(p) in names]
+lines = dict((p, [json.loads(l) for l in open(p) if l.strip()]) for p in parts)
+old = [p for p in parts if lines[p] and lines[p][0].get("parentUuid") is None]
+new = [p for p in parts if p not in old]
+chained = len(old) == 1 and len(new) == 1 and lines[new[0]][0].get("parentUuid") == [l.get("uuid") for l in lines[old[0]] if l.get("uuid")][-1]
+# (the chat's own lines, user and assistant: Claude Code's api-request-blob lines of the new part
+# hold the job too, as the request it records sent it)
+said_in = lambda p: json.dumps([l for l in lines[p] if l.get("type") in ("user", "assistant")])
+ok(moved and "PLUGIN-CHECK-SPLIT-OLD" not in moved and len(names) == 1 and chained
+   and "SPLIT-HELPER-JOB" in said_in(old[0]) and "FRESH-HELPER-REPORT" not in said_in(old[0])
+   and "FRESH-HELPER-REPORT" in said_in(new[0]) and "SPLIT-HELPER-JOB" not in said_in(new[0]),
+   "a background helper across a /clear: its chat is split, the job and its lines before in the old chat's subagents/ folder, the lines after and its report in the new chat's, chained by parentUuid: %r %r %r" % ([(os.path.relpath(p, claude_dir), len(lines[p])) for p in parts], bool(moved) and "PLUGIN-CHECK-SPLIT-OLD" not in moved, chained))
 
 # ---------------------------------------------------------------------------- the small chat while work runs
 # (1.3; `busy = compact`; the session as the VS Code extension runs it) A reply that read 160,000

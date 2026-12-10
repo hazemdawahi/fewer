@@ -689,20 +689,26 @@ PLUGIN_SETUPS, ALL_SETUPS = PLUGIN_SETUPS + REPORT_SETUPS, ALL_SETUPS + REPORT_S
 # others above are.
 LEARN_SETUPS = ("fewer-learn",)
 PLUGIN_SETUPS, ALL_SETUPS = PLUGIN_SETUPS + LEARN_SETUPS, ALL_SETUPS + LEARN_SETUPS
-# "fewer-busy": the plugin's defaults with the small chat while work runs (`busy = compact`; off
-# unless set): once a reply of the main chat re-reads 150K tokens while work it started in the
-# background still runs, the plugin runs Claude Code's own /compact right after that reply. A
-# plugin setup as the others above are; bench.py stops before any run where the plugin under test
-# does not read that line (BUSY_LINE in its hooks/fewer.mjs).
+# "fewer-busy": the plugin's defaults with the small chat while work runs as `busy = compact`: once
+# a reply of the main chat re-reads 150K tokens while work it started in the background still
+# runs, the plugin runs Claude Code's own /compact right after that reply. A plugin setup as the
+# others above are; bench.py stops before any run where the plugin under test does not read that
+# line (BUSY_LINE in its hooks/fewer.mjs).
 # "fewer-busy-fresh": the same with `busy = fresh` and `busy_at = 80000`: from a chat of 80K tokens
 # (the point of Fewer's own fresh chat when nothing runs) the person's next message goes to a fresh
 # chat while background work still runs too. For W1, whose chat is near 120K while its command and
 # its helper run (under fewer-busy's 150K, so fewer-busy changes nothing there), against claude and
 # fewer-plugin; bench.py stops where the plugin does not read `busy_at` either (BUSY_AT_LINE).
-BUSY = {"fewer-busy": ("busy = compact",), "fewer-busy-fresh": ("busy = fresh", "busy_at = 80000")}
+# Since 1.3 that is the plugin's default (no `busy` line: fresh from 80K while work runs, where the
+# fresh chat can be told of each task), so fewer-plugin measures it too.
+# "fewer-nobusy": the control, the plugin's defaults with `busy = off`: a fresh chat only once
+# nothing runs in the background, as 1.3 was before that default; bench.py stops before any run
+# where the plugin under test does not read `busy = off` as off (BUSY_OFF_LINE).
+BUSY = {"fewer-busy": ("busy = compact",), "fewer-busy-fresh": ("busy = fresh", "busy_at = 80000"), "fewer-nobusy": ("busy = off",)}
 BUSY_SETUPS = tuple(BUSY)
 BUSY_LINE = "setting(cfg, 'busy')"
 BUSY_AT_LINE = "setting(cfg, 'busy_at')"
+BUSY_OFF_LINE = "busyWord === 'off'"
 PLUGIN_SETUPS, ALL_SETUPS = PLUGIN_SETUPS + BUSY_SETUPS, ALL_SETUPS + BUSY_SETUPS
 # "fewer-window": the plugin's defaults with a Workflow script's agents compacted at a point of
 # their own: `helper_window = 200000` in Fewer's config (off unless set), so the install writes
@@ -2618,6 +2624,9 @@ def run(work, argv):
     # (and the size it starts from, where a setup writes one)
     if any(line.startswith("busy_at") for s in setups if s in BUSY for line in BUSY[s]) and BUSY_AT_LINE not in open(os.path.join(PLUGIN_DIR, "hooks", "fewer.mjs"), encoding="utf-8").read():
         die("Fewer's plugin in %s does not know the line `busy_at = N` (no \"%s\" in its hooks/fewer.mjs): fewer-busy-fresh would not measure what it says" % (PLUGIN_DIR, BUSY_AT_LINE))
+    # (and `busy = off` read as off, where a setup writes it)
+    if "busy = off" in [line for s in setups if s in BUSY for line in BUSY[s]] and BUSY_OFF_LINE not in open(os.path.join(PLUGIN_DIR, "hooks", "fewer.mjs"), encoding="utf-8").read():
+        die("Fewer's plugin in %s does not read the line `busy = off` as off (no \"%s\" in its hooks/fewer.mjs): fewer-nobusy would not measure what it says" % (PLUGIN_DIR, BUSY_OFF_LINE))
     project = os.path.join(work, "project")
     if not os.path.exists(project):
         facts = make_project(project, long)
@@ -2673,8 +2682,11 @@ def tree_rss(root):
     return total
 
 
-# (--sdk, a web task: the person's yes at Claude Code's question, as the claude setup has it with
-# --allowedTools; the fewer setups get it too, where Fewer's own `fewer web` cannot run)
+# (a web task: the person's yes at Claude Code's question, as the claude setup has it with
+# --allowedTools; the fewer setups get it too, with --sdk and without: since 1.3 Fewer's own web
+# reading reads a site only where a rule allows Claude Code's WebFetch for it, and W1's long chat
+# is driven by a program in every mode (stream-json), where `fewer web` refuses by design, so a
+# plain run of it had no web tool)
 SDK_WEB = ["WebFetch", "WebSearch"]
 
 
