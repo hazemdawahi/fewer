@@ -3190,8 +3190,8 @@ fn agents_for(s: &Setup, md: bool, left: &[String]) -> bool {
     me.to_str().is_some_and(|me| savers::agents_there_asking(settings.parent().unwrap_or(Path::new("")), &agents_word(me), md, model.as_deref(), window, left, asks))
 }
 
-/// What the store's config says of the output switches (savers::LEAST_CODE_SWITCH and its two
-/// neighbours, savers::Asks): the sentences the main chat's rules get. None on when the config
+/// What the store's config says of the output switches (savers::ONE_MESSAGE_SWITCH and
+/// savers::ONE_COPY_SWITCH, savers::Asks): the sentences the main chat's rules get. None on when the config
 /// says nothing, or when the store is not known.
 fn asks_in_config(s: &Setup) -> savers::Asks {
     s.home.as_ref().ok().map(|h| savers::Asks::of(&config::text(h))).unwrap_or_default()
@@ -5759,8 +5759,8 @@ mod tests {
 
     #[test]
     fn the_output_switches_follow_fewer_on_in_the_main_chats_file_alone() {
-        // `least_code = on` (and work_in_programs, one_copy) in the store's config: off unless
-        // set. The main chat's agent gets its sentence at install and at the next `fewer on`; the
+        // `one_message = on` (and one_copy) in the store's config: off unless set. The main
+        // chat's agent gets its sentence at install and at the next `fewer on`; the
         // line taken out, `off` or another word: the file byte for byte as before. A helper's, the
         // workflow session's agent and Claude Code's settings never change with it
         let (d, s) = setup("output-switches");
@@ -5771,32 +5771,38 @@ mod tests {
         let others = || (fs::read_to_string(agents.join("fewer-worker.md")).unwrap(), fs::read_to_string(agents.join("fewer-lean-workflow.md")).unwrap(), fs::read_to_string(d.join("claude").join("settings.json")).unwrap());
         let done = "✓ Fewer is on. To turn it off: fewer off\n";
         let already = "Fewer is on already. To turn it off: fewer off\n";
-        let sentence = " Write the least code that does the whole job:";
+        let sentence = " Changes to several files likewise, unless the job asks otherwise:";
         let (code, out, err) = talk(install, &s, yes, false, "");
         assert_eq!((code, err.as_str()), (0, ""), "{out}");
         let (plain, rest) = (main(), others());
         assert!(!plain.contains(sentence));
         // off, or a word that is not on: nothing to write
         for word in ["off", "yes", "1"] {
-            config::set(&home, savers::LEAST_CODE_SWITCH, word).unwrap();
+            config::set(&home, savers::ONE_MESSAGE_SWITCH, word).unwrap();
             assert_eq!(talk(ON, &s, Opts::default(), false, "").1, already, "{word}");
             assert_eq!((main(), others()), (plain.clone(), rest.clone()), "{word}");
         }
+        // the two switches built and taken out again are no switches: their lines write nothing
+        for k in ["least_code", "work_in_programs"] {
+            config::set(&home, k, "on").unwrap();
+            assert_eq!(talk(ON, &s, Opts::default(), false, "").1, already, "{k}");
+            assert_eq!((main(), others()), (plain.clone(), rest.clone()), "{k}");
+            assert_eq!(config::remove_lines(&home, k, &|_| true).unwrap(), 1);
+        }
         // on: `fewer on` writes the main chat's file with the sentence, and nothing else
-        config::set(&home, savers::LEAST_CODE_SWITCH, "on").unwrap();
+        config::set(&home, savers::ONE_MESSAGE_SWITCH, "on").unwrap();
         assert_eq!(talk(ON, &s, Opts::default(), false, "").1, done);
         let with = main();
         assert_eq!(with.matches(sentence).count(), 1, "{with}");
         assert_eq!(others(), rest);
         assert_eq!(talk(ON, &s, Opts::default(), false, "").1, already);
-        // all three on, then the lines taken out: the first file back byte for byte
-        config::set(&home, savers::WORK_IN_PROGRAMS_SWITCH, "on").unwrap();
+        // both on, then the lines taken out: the first file back byte for byte
         config::set(&home, savers::ONE_COPY_SWITCH, "on   # being measured").unwrap();
         assert_eq!(talk(ON, &s, Opts::default(), false, "").1, done);
-        let three = main();
-        assert!(three.len() > with.len() && three.contains(sentence) && three.contains(" work out with a small program you run, never in your head.") && three.contains(" never a copy under a new name;"), "{three}");
+        let both = main();
+        assert!(both.len() > with.len() && both.contains(sentence) && both.contains(" never a copy of it under a new name (unless the old one is still running)."), "{both}");
         assert_eq!(others(), rest);
-        for k in [savers::LEAST_CODE_SWITCH, savers::WORK_IN_PROGRAMS_SWITCH, savers::ONE_COPY_SWITCH] {
+        for k in [savers::ONE_MESSAGE_SWITCH, savers::ONE_COPY_SWITCH] {
             assert_eq!(config::remove_lines(&home, k, &|_| true).unwrap(), 1);
         }
         assert_eq!(talk(ON, &s, Opts::default(), false, "").1, done);
@@ -5805,7 +5811,7 @@ mod tests {
         // the main chat's file with it
         let (code, out, _) = talk(uninstall, &s, yes, false, "");
         assert!(code == 0 && !agents.join("fewer-lean.md").exists(), "{out}");
-        config::set(&home, savers::LEAST_CODE_SWITCH, "on").unwrap();
+        config::set(&home, savers::ONE_MESSAGE_SWITCH, "on").unwrap();
         let (code, out, _) = talk(install, &s, yes, false, "");
         assert_eq!(code, 0, "{out}");
         assert_eq!(main(), with);

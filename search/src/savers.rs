@@ -939,12 +939,17 @@ mod tests {
 
     #[test]
     fn the_output_switches_add_their_sentence_to_the_main_chats_rules_alone() {
-        // least_code, work_in_programs and one_copy: off unless set. No line, `off` or any other
-        // word after `=`: the rules and every file the install writes byte for byte as before
+        // one_message and one_copy: off unless set. No line, `off` or any other word after `=`:
+        // the rules and every file the install writes byte for byte as before. least_code and
+        // work_in_programs, built and taken out again (the studies refuted them), are no switches
         let none = Asks::default();
-        for config in ["", "least_code = off\nwork_in_programs = off\none_copy = off\n", "least_code = yes\nwork_in_programs = 1\none_copy = onn\n", "least_code =\none_copy = true\nwork_in_programs = enabled # on\nleast_code_x = on\n"] {
+        for config in ["", "one_message = off\none_copy = off\n", "one_message = yes\none_copy = onn\n", "one_message =\none_copy = true\none_message_x = on\n", "one_copy = enabled # on\n", "least_code = on\nwork_in_programs = on\n"] {
             assert_eq!(Asks::of(config), none, "{config}");
         }
+        // the skeptics' conditions stay in the words: several files only unless the job asks
+        // otherwise (one fix at a time, when asked, stays); a copy only of a program this chat wrote
+        // (a data file's new version under a new name, when the job asks for it, stays)
+        assert!(ONE_MESSAGE.contains(", unless the job asks otherwise:") && ONE_COPY.starts_with(" A program you wrote in this chat "));
         let left = vec!["NotebookEdit".to_string()];
         let plain = lean_agent_text("fewer", &left, Window::Default);
         assert_eq!(main_agent_text("fewer", &left, Window::Default, none), plain);
@@ -952,8 +957,7 @@ mod tests {
         assert_eq!(rules_asking("fewer", WORKER_WHO, none), core_rules("fewer", WORKER_WHO));
         // each alone: its one sentence, once, right after the rule it belongs to; nothing else
         let each = [
-            (LEAST_CODE_SWITCH, Asks { least_code: true, ..none }, LEAST_CODE, "no rewriting what works."),
-            (WORK_IN_PROGRAMS_SWITCH, Asks { work_in_programs: true, ..none }, WORK_IN_PROGRAMS, "printing only the facts), then answer."),
+            (ONE_MESSAGE_SWITCH, Asks { one_message: true, ..none }, ONE_MESSAGE, "the command that checks them last in that same message."),
             (ONE_COPY_SWITCH, Asks { one_copy: true, ..none }, ONE_COPY, "the command that tests it in the same message."),
         ];
         for (name, asks, sentence, after) in each {
@@ -967,11 +971,11 @@ mod tests {
                 assert_eq!(text.replacen(sentence, "", 1), lean_agent_text(c, &left, window), "{name}");
             }
         }
-        // all three: the three sentences, nothing else
-        let all = Asks { least_code: true, work_in_programs: true, one_copy: true };
-        assert_eq!(Asks::of("least_code = on\nwork_in_programs = on\none_copy = on\n"), all);
+        // both: the two sentences, nothing else
+        let all = Asks { one_message: true, one_copy: true };
+        assert_eq!(Asks::of("one_message = on\none_copy = on\n"), all);
         let text = main_agent_text("fewer", &left, Window::Default, all);
-        assert_eq!([LEAST_CODE, WORK_IN_PROGRAMS, ONE_COPY].iter().fold(text.clone(), |t, s| t.replacen(s, "", 1)), plain);
+        assert_eq!([ONE_MESSAGE, ONE_COPY].iter().fold(text.clone(), |t, s| t.replacen(s, "", 1)), plain);
         // the files: off, as before; on, the main chat's file alone changes, and a helper's, a
         // Workflow script's agent's and a workflow session's are as without the switches
         let d = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target").join("test-tmp").join(format!("{}-output-switches", std::process::id()));
@@ -980,12 +984,12 @@ mod tests {
         for md in [false, true] {
             write_lean_agent(&d, "fewer", md, Some("haiku"), Some(FLOW_WINDOW), &left).unwrap();
             let before = files();
-            for asks in [none, Asks::of("least_code = off\none_copy = maybe\n")] {
+            for asks in [none, Asks::of("one_message = off\none_copy = maybe\nleast_code = on\n")] {
                 assert!(agents_there_asking(&d, "fewer", md, Some("haiku"), Some(FLOW_WINDOW), &left, asks));
                 write_lean_agent_asking(&d, "fewer", md, Some("haiku"), Some(FLOW_WINDOW), &left, asks).unwrap();
                 assert_eq!(files(), before);
             }
-            for asks in [Asks { least_code: true, ..none }, Asks { work_in_programs: true, ..none }, Asks { one_copy: true, ..none }, all] {
+            for asks in [Asks { one_message: true, ..none }, Asks { one_copy: true, ..none }, all] {
                 assert!(!agents_there_asking(&d, "fewer", md, Some("haiku"), Some(FLOW_WINDOW), &left, asks));
                 write_lean_agent_asking(&d, "fewer", md, Some("haiku"), Some(FLOW_WINDOW), &left, asks).unwrap();
                 let after = files();
@@ -2200,19 +2204,18 @@ pub fn core_rules(c: &str, who: &str) -> String {
 }
 
 /// core_rules with the sentences the output switches ask for (`asks`), each after the rule it
-/// belongs to: least_code's after the shortest path's, work_in_programs' after the one Bash call's,
-/// one_copy's after New code's. With none on, core_rules' bytes (each placeholder is "").
+/// belongs to: one_message's after the one-file rule's, one_copy's after New code's. With none
+/// on, core_rules' bytes (each placeholder is "").
 fn rules_asking(c: &str, who: &str, asks: Asks) -> String {
-    let least = if asks.least_code { LEAST_CODE } else { "" };
-    let programs = if asks.work_in_programs { WORK_IN_PROGRAMS } else { "" };
+    let message = if asks.one_message { ONE_MESSAGE } else { "" };
     let copy = if asks.one_copy { ONE_COPY } else { "" };
     format!(
         "{who} Check facts with commands; never guess. \
 Change only what was asked (fix code, not tests); look before you change; never delete data, force-push or reset unless asked; \
 never print secrets. Take the shortest path to a working result: the smallest complete change that does what was asked, \
-reusing what is there; no extras nobody asked for, no rewriting what works.{least} Before you finish, make sure it works (run the tests \
+reusing what is there; no extras nobody asked for, no rewriting what works. Before you finish, make sure it works (run the tests \
 or try the examples given) and fix what fails. Every step re-reads everything, so: for a question, one Bash call that gets every fact at once (a command, \
-or a small python3 program printing only the facts), then answer.{programs} Read only the files a job needs, whole: `{c} read FILE...` (nothing \
+or a small python3 program printing only the facts), then answer. Read only the files a job needs, whole: `{c} read FILE...` (nothing \
 lost, a repeated block once; one file shows a folder's style), several in one call, also to go through them one at a time (read them \
 together, then answer about each); never cut its output with head or tail;{READ_ONE} never print long files; list a project's files with git \
 ls-files, a folder's with ls (not ls -l, find or ls -R: they list ignored caches too). A CSV, TSV or log question: `{c} table FILE` \
@@ -2225,7 +2228,7 @@ each failure with the code it points at; Bash and PowerShell alike). Builds and 
 in Bash (a long output comes back short, all of it saved; PowerShell: the command alone); a commit's changes: `{c} changes [REV]`. \
 Change files only with Edit and Write, never with python3 or the shell, so the user's rewind and permission rules cover every change; \
 many changes to one file: all its Edits in one message, or one Write of the whole file when most of it changes, and the command that \
-checks them last in that same message. New code: Write each file once, the command that tests it in the same message.{copy} A change: Edit with an exact piece of text you have seen, never a \
+checks them last in that same message.{message} New code: Write each file once, the command that tests it in the same message.{copy} A change: Edit with an exact piece of text you have seen, never a \
 whole file again, no Read first (only if Edit says to, Read just the lines you change, with offset and limit). A fix: the failing \
 test and the code it uses in one step, the Edit and `{c} test` again in one step, then answer. Answer briefly: exact names, \
 numbers, paths, errors."
@@ -2257,42 +2260,45 @@ const READ_ONE: &str = " where the user asks for the Read tool instead, every Re
 /// sentence out of the installed file: bench.py's SPLIT_RULE is these bytes (the test reads it).
 const SPLIT_RULE: &str = " When helpers do a job: one helper unless the user says how many or its files do not fit in one (each costs a start and a report).";
 
-/// The output switches (1.3, being measured): three lines of the store's config, written by hand,
-/// each off unless set (`least_code = on`). Each adds one sentence to the main chat's rules (the
+/// The output switches (1.3, being measured): two lines of the store's config, written by hand,
+/// each off unless set (`one_message = on`). Each adds one sentence to the main chat's rules (the
 /// lean agent's file, rules_asking) and nothing else; a helper's, a Workflow script's agent's and
-/// a workflow session's rules stay as they are. Fewer has cut what Claude reads; these ask Claude
-/// to write less, where a token costs most (on the JetBrains-style test, SkillsBench, output was
-/// 49% of Fewer's side's bill, and the one tool shown cheaper there made Claude write less code).
-/// Read where Fewer writes its agents' files (install, update, `fewer on`, `fewer claude-md`,
+/// a workflow session's rules stay as they are. Fewer has cut what Claude reads; these ask for
+/// fewer steps and less written, where a token costs most (on the JetBrains-style test,
+/// SkillsBench, output was 49% of Fewer's side's bill). Two more were built and taken out again,
+/// as the studies of that test's records refuted them: least_code (the least code: the rules'
+/// shortest-path sentence already says it and both runs had it; Fewer still wrote 13.4% more in
+/// one run and 3.7% less in the other, and its code was shorter than the reference in 8 of 10
+/// tasks) and work_in_programs (a program, not thinking: one task's one think, the median task 0,
+/// and words about thinking reach every task: measure first). Read where Fewer writes its agents' files (install, update, `fewer on`, `fewer claude-md`,
 /// `fewer tools`), as HELPER_MODEL_SWITCH is: a changed line counts from the first chat after the
 /// next `fewer on`. Not at a chat's start: Claude Code (2.1.332, made-up API) reads the main
 /// agent's file before its SessionStart hook runs, so a file written there reaches only the chat
 /// after, and the start (tools and system, the same bytes in every chat) is never written by a
 /// chat. Each sentence leaves the rules around it standing: what the job asks for is written, the
 /// checks before finishing stay, files change only with Edit and Write.
-pub const LEAST_CODE_SWITCH: &str = "least_code";
-/// See LEAST_CODE_SWITCH.
-pub const WORK_IN_PROGRAMS_SWITCH: &str = "work_in_programs";
-/// See LEAST_CODE_SWITCH.
+pub const ONE_MESSAGE_SWITCH: &str = "one_message";
+/// See ONE_MESSAGE_SWITCH.
 pub const ONE_COPY_SWITCH: &str = "one_copy";
-/// least_code's sentence: the least code that does the whole job. 153 characters, ~42 tokens a
-/// request (characters / 3.6).
-const LEAST_CODE: &str = " Write the least code that does the whole job: no options, classes, comments, logging, error handling or files the job did not ask for; one way, not two.";
-/// work_in_programs' sentence: what a program can work out is worked out by one that is run (on
-/// SkillsBench one task's 36,545-token think did what the plain side's solver program did). 163
-/// characters, ~45 tokens a request.
-const WORK_IN_PROGRAMS: &str = " What a program can work out (counting, sorting, searching, sums, schedules over more than a few items), work out with a small program you run, never in your head.";
-/// one_copy's sentence: a second version is an Edit of the first (SkillsBench: `calib2.py`, 98%
-/// the same as `calib.py`), and several files' Edits in one message (pptx: five Edits, one a
-/// request). 128 characters, ~36 tokens a request.
-const ONE_COPY: &str = " A second version of a program is an Edit of the first, never a copy under a new name; Edits to several files go in one message.";
+/// one_message's sentence, after the one-file rule: changes to several files likewise (SkillsBench:
+/// pptx's slides, nine one-Edit requests; a mkdir before the Write in every azure and fjsp trial),
+/// unless the job asks otherwise (bench.py's L2 asks for one fix at a time), with the reason the
+/// rules never gave: Claude Code 2.1.332 runs a message's calls in order, each after the one
+/// before ends, and a failed call does not stop the next one; its Write makes missing folders.
+/// 257 characters, ~71 tokens a request (characters / 3.6).
+const ONE_MESSAGE: &str = " Changes to several files likewise, unless the job asks otherwise: Claude Code runs a message's calls in order, each after the one before ends (if an Edit fails, the command after it still runs, on the old file); Write makes missing folders, no mkdir first.";
+/// one_copy's sentence: a program the chat wrote is changed, not copied under a new name
+/// (SkillsBench: `calib2.py`, 98% the same as `calib.py`; `solve2.py`, 68%). Only a program
+/// written in this chat: a data file's new version under a new name is what lab, paper and pptx
+/// ask for, and an input changed in place loses data. The bracket: bash reads a running script
+/// as it goes. 147 characters, ~41 tokens a request.
+const ONE_COPY: &str = " A program you wrote in this chat that needs changing: change that file, never a copy of it under a new name (unless the old one is still running).";
 
-/// What the output switches say (LEAST_CODE_SWITCH and its two neighbours): each on only with
+/// What the output switches say (ONE_MESSAGE_SWITCH and ONE_COPY_SWITCH): each on only with
 /// `on` (any case, a `# note` after it allowed); no line, `off` or any other word: off.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Asks {
-    pub least_code: bool,
-    pub work_in_programs: bool,
+    pub one_message: bool,
     pub one_copy: bool,
 }
 
@@ -2301,7 +2307,7 @@ impl Asks {
     pub fn of(config: &str) -> Asks {
         let settings = crate::store::read_settings(config);
         let on = |k: &str| crate::config::get(&settings, k).is_some_and(|v| v.split('#').next().unwrap_or_default().trim().eq_ignore_ascii_case("on"));
-        Asks { least_code: on(LEAST_CODE_SWITCH), work_in_programs: on(WORK_IN_PROGRAMS_SWITCH), one_copy: on(ONE_COPY_SWITCH) }
+        Asks { one_message: on(ONE_MESSAGE_SWITCH), one_copy: on(ONE_COPY_SWITCH) }
     }
 }
 
