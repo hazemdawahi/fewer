@@ -15,8 +15,12 @@ model, nothing spent. It shows
      record says skills on, names them, counts them listed and holds the Fewer side's skills check;
      and `fewer skill NAME`, which the made-up model calls in the main chat after the helper, finds
      the task's first skill in Claude Code's folder in the container (and the record counts it).
+  6. with SKB_WIRING_ARM=NAME (an arm of bench/skb/arms/), the trial is that arm's (run.sh
+     fewer+NAME with SKB_ARMS=NAME): the container's Fewer config, as the trial kept it
+     (agent/fewer/config), holds each of the arm's lines once, and the record says the arm, its
+     lines and its check's good verdict.
 It also prints what Fewer's start says about skills (its rules and its SessionStart context).
-    FEWER_BIN=DIR python3 bench/skb/wiring.py [TASK]
+    FEWER_BIN=DIR [SKB_WIRING_ARM=NAME] python3 bench/skb/wiring.py [TASK]
 TASK: a task of tasks.txt (citation-check unless given; the task's own tests then score the
 made-up model's empty work 0). Needs what run.sh needs; SKB_WIRING_HOST: the address the task's
 container reaches this machine at (this machine's own outward address unless given). Its results
@@ -34,9 +38,14 @@ import threading
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+import collect  # noqa: E402
+import plan  # noqa: E402
 import stats  # noqa: E402
 
 TASK = sys.argv[1] if len(sys.argv) > 1 else "citation-check"
+# the arm the trial runs with (none unless given): its side fewer+NAME
+WIRING_ARM = os.environ.get("SKB_WIRING_ARM", "")
+SIDE = "fewer+" + WIRING_ARM if WIRING_ARM else "fewer"
 WORK = os.environ.get("WORK") or os.path.join(os.environ.get("RUNNER_TEMP") or "/tmp", "skb")
 OUT = os.path.join(WORK, "out")
 JOB = "SKBWIRING-JOB say ok."
@@ -207,15 +216,33 @@ def result_of(msgs, call):
     return "\n".join(text(b) for b in found) if found else None
 
 
+def arm_lines_kept():
+    """The arm's lines and how many times each is in the container's Fewer config as the trial
+    kept it (agent/fewer/config of the one trial under the out folder's jobs/)."""
+    want = plan.arm_lines(WIRING_ARM)
+    found = collect.trials(os.path.join(OUT, "jobs"))
+    try:
+        with open(os.path.join(found[0][0], "agent", "fewer", "config"), encoding="utf-8") as f:
+            config = f.read().split("\n")
+    except (IndexError, OSError):
+        config = None
+    return want, [config.count(line) if config is not None else None for line in want]
+
+
 def main():
+    if WIRING_ARM:
+        try:
+            plan.arm_lines(WIRING_ARM)
+        except ValueError as e:
+            sys.exit("SKB_WIRING_ARM: %s" % e)
     srv = http.server.ThreadingHTTPServer(("0.0.0.0", 0), Api)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     host = os.environ.get("SKB_WIRING_HOST") or outward()
-    env = dict(os.environ, ANTHROPIC_API_KEY="sk-ant-api03-skb-wiring-not-a-key", ANTHROPIC_BASE_URL="http://%s:%d" % (host, srv.server_address[1]), SKB_STEP="ten", SKB_SKILLS="on", WORK=WORK)
+    env = dict(os.environ, ANTHROPIC_API_KEY="sk-ant-api03-skb-wiring-not-a-key", ANTHROPIC_BASE_URL="http://%s:%d" % (host, srv.server_address[1]), SKB_STEP="ten", SKB_SKILLS="on", WORK=WORK, SKB_ARMS=WIRING_ARM)
     env.pop("CLAUDE_CODE_OAUTH_TOKEN", None)
-    code = subprocess.run(["bash", os.path.join(HERE, "run.sh"), "fewer", TASK, "1"], env=env).returncode
+    code = subprocess.run(["bash", os.path.join(HERE, "run.sh"), SIDE, TASK, "1"], env=env).returncode
     srv.shutdown()
-    lines, bad = ["run.sh fewer %s: exit %d; the made-up API at %s got %d requests (%s)" % (TASK, code, env["ANTHROPIC_BASE_URL"], len(REQS), ", ".join("%s %d" % (k, len(v)) for k, v in SENT.items()))], []
+    lines, bad = ["run.sh %s %s: exit %d; the made-up API at %s got %d requests (%s)" % (SIDE, TASK, code, env["ANTHROPIC_BASE_URL"], len(REQS), ", ".join("%s %d" % (k, len(v)) for k, v in SENT.items()))], []
 
     def ok(cond, what):
         lines.append(("ok   " if cond else "FAIL ") + what)
@@ -256,6 +283,12 @@ def main():
     ok(found is not None and ("skill %s: " % name) in found and ("/skills/%s/SKILL.md" % name) in found,
        "5. `fewer skill %s` in the container finds the task's skill in Claude Code's folder: %r" % (name, (found or "no result").strip().splitlines()[0][:300] if (found or "").strip() else found))
     ok(rec.get("fewer_skill_calls") == 1 and rec.get("skill_calls") == 0, "5. the record counts that call: `fewer skill` %r, the Skill tool %r" % (rec.get("fewer_skill_calls"), rec.get("skill_calls")))
+    if WIRING_ARM:
+        want, times = arm_lines_kept()
+        ok(bool(want) and times == [1] * len(want), "6. the container's Fewer config (agent/fewer/config) holds each of the arm %s's lines once: %s" % (
+            WIRING_ARM, "; ".join("%r %s times" % (x, n) for x, n in zip(want, times))))
+        ok(rec.get("side") == SIDE and rec.get("arm") == WIRING_ARM and rec.get("arms") == WIRING_ARM and rec.get("arm_lines") == want and str(rec.get("arm_check") or "").startswith("ok "),
+           "6. the record says the arm: side %r, arm %r, arms %r, lines %r; its check: %r" % (rec.get("side"), rec.get("arm"), rec.get("arms"), rec.get("arm_lines"), rec.get("arm_check")))
     said = text(first.get("messages"))
     at = said.find(START_HOOK)
     context = said[at: said.find("</system-reminder>", at) if "</system-reminder>" in said[at:] else len(said)] if at >= 0 else ""

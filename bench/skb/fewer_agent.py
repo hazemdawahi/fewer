@@ -3,7 +3,10 @@ Claude Code at the same version, the same command line, flags and environment, b
 with Fewer installed as a person installs it from the build under test (install-fewer.sh) before
 the run, the task's skills (when the trial has them) checked to be in Claude Code's folder as on
 the plain side before Claude Code starts (skills-check.sh), and Fewer's own small files kept in the
-trial's folder after it (agent/fewer/).
+trial's folder after it (agent/fewer/). On an arm's side (run.sh fewer+NAME: the tree holds
+arm.conf), the arm's lines are then added to Fewer's config, after `fewer install --yes` (the
+plugin reads its keys as each session starts), and checked before Claude Code starts
+(arm-check.sh): a failing check fails the setup, and its verdict is kept (agent/arm-check.txt).
 Loaded by run.sh with `--agent fewer_agent:FewerClaudeCode` (its folder on PYTHONPATH); the tree
 it uploads is the folder SKB_FEWER_SRC names (run.sh makes it)."""
 
@@ -19,6 +22,12 @@ KEEP = (
     "mkdir -p {out}; fewer --version >{out}/version.txt 2>&1; "
     'for f in "${{FEWER_HOME:-$HOME/.fewer}}"/*; do '
     '[ -f "$f" ] && [ "$(wc -c <"$f")" -le 1048576 ] && cp "$f" {out}/; done; true'
+)
+# an arm's lines at the end of Fewer's config (on a line of their own), then their check
+ARM = (
+    'c="${{FEWER_HOME:-$HOME/.fewer}}/config"; mkdir -p "${{c%/*}}" && '
+    '{{ if [ -s "$c" ] && [ -n "$(tail -c 1 "$c")" ]; then echo; fi; cat {tree}/arm.conf; }} >>"$c" && '
+    "sh {tree}/arm-check.sh {tree}/arm.conf {out}"
 )
 
 
@@ -43,6 +52,13 @@ class FewerClaudeCode(ClaudeCode):
             command=f'export PATH="$HOME/.local/bin:$PATH"; mkdir -p {sessions} && sh {TREE}/install-fewer.sh {TREE}',
             env={"CLAUDE_CONFIG_DIR": (self.environment_logs_dir / "sessions").as_posix()},
         )
+        if os.path.isfile(os.path.join(src, "arm.conf")):
+            out = shlex.quote((self.environment_logs_dir / "arm-check.txt").as_posix())
+            await self.exec_as_agent(
+                environment,
+                command=ARM.format(tree=TREE, out=out),
+                env={"CLAUDE_CONFIG_DIR": (self.environment_logs_dir / "sessions").as_posix()},
+            )
 
     def _build_register_skills_command(self):
         """Harbor's own copy of the task's skills into Claude Code's folder, as on the plain side

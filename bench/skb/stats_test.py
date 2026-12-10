@@ -238,6 +238,96 @@ class Report(unittest.TestCase):
             shutil.rmtree(base)
 
 
+class Arms(unittest.TestCase):
+    """Made-up records of a run with two arms: plain, Fewer, fewer+defer and fewer+sure, three
+    tasks."""
+
+    def recs(self):
+        out = []
+        # (request 1's cache read and the dollars a side: plain 5,000 and $0.40, Fewer 3,000,
+        # defer 2,000, sure 1,000; ten requests each)
+        for side, read, dollars in [("plain", 5000, 0.40), ("fewer", 3000, 0.36), ("fewer+defer", 2000, 0.34), ("fewer+sure", 1000, 0.30)]:
+            for i, task in enumerate(["a", "b", "c"]):
+                r = rec(task, side, dollars + i / 100)
+                arm = side[len("fewer+"):] if side.startswith("fewer+") else ""
+                r.update(arms="defer sure", arm=arm, arm_lines=dict(defer=["defer_tools = on"], sure=["defer_tools = on", "shared_start = on"]).get(arm, []),
+                         arm_check="ok 1 lines" if arm else None, requests=10, start_read=read, start_cached=0.9, start_write=100 + i,
+                         toolsearch_calls=1 if arm and i == 0 else 0, toolsearch_loaded=["Agent"] if arm and i == 0 else [],
+                         api_refused=None if side == "plain" else 0, final_output=40 + i)
+                out.append(r)
+        return out
+
+    def test_the_arms_tables_sizes_and_sure_part(self):
+        recs = self.recs()
+        # the arm sure's check failed on task c: out of its pairs, never counted
+        bad = next(r for r in recs if r["side"] == "fewer+sure" and r["task"] == "c")
+        bad.update(arm_check="FAIL the line \"shared_start = on\" is in C 0 times, not once", clean=False, why="the arm check failed: FAIL x")
+        text = stats.report(recs)
+        # plain against Fewer: the report of those two sides alone, as before arms, then the arms
+        alone = [dict((k, v) for k, v in r.items() if k not in ("arms", "arm", "arm_lines", "arm_check")) for r in recs if r["side"] in ("plain", "fewer")]
+        before = stats.report(alone)
+        # (but for the bill line, which then says it counts plain and Fewer only)
+        said = before.replace("The bill, every trial of these records with a dollar total (the left-out ones too)",
+                              "The bill, every plain and Fewer trial of these records with a dollar total (the left-out ones too; each arm's bill in its own part)")
+        self.assertNotEqual(said, before)
+        self.assertTrue(text.startswith(said[:-1] + "\n\n## The arm defer: Fewer with `defer_tools = on` in its config\n"), text)
+        for said in ["### Fewer+defer against Plain: 3 clean pairs, 0 left out", "### Fewer+defer against Fewer: 3 clean pairs, 0 left out",
+                     "## The arm sure: Fewer with `defer_tools = on` and `shared_start = on` in its config",
+                     "good in 2 of its 3 trials", "### Fewer+sure against Plain: 2 clean pairs, 1 left out", "- c (run 1): fewer+sure: the arm check failed: FAIL x",
+                     "| Measure | Pairs | Plain, median | Fewer+sure, median |", "| Measure | Pairs | Fewer, median | Fewer+sure, median |",
+                     "| Cost ($) | 2 | 0.405 | 0.305 | -24.7% |",
+                     "- Plain, 3 clean trials: request 1's cache read, median 5,000; its cache write, median 101; ToolSearch called in 0 of 3 trials counted (loaded: nothing); the API refused - (no plugin log); the final message's output tokens, median 41.",
+                     "- Fewer+sure, 2 clean trials: request 1's cache read, median 1,000; its cache write, median 100.5; ToolSearch called in 1 of 2 trials counted (loaded: Agent in 1); the API refused 0 requests, by the plugin's log of 2 trials;",
+                     # (Fewer: (3,000 - 5,000) x 10 requests x $0.2 a million = -$0.004, of plain's median $0.41)
+                     "times plain's median requests a task (10), at the cache-read price ($0.20 a million tokens), as a percent of plain's median dollars ($0.410)",
+                     "Fewer -1.0% (-2,000 tokens a request, $-0.0040 a task); Fewer+defer -1.5% (-3,000 tokens a request, $-0.0060 a task); Fewer+sure -2.0% (-4,000"]:
+            self.assertIn(said, text)
+        self.assertNotIn("fewer+", before)
+
+    def test_the_main_part_counts_plain_and_fewer_only(self):
+        # records that do not name the login, with one-hour cache writes on every side: the main
+        # part's login line counts plain's and Fewer's six trials only, and its bill says it
+        # counts those two sides ($0.40 + $0.41 + $0.42 + $0.36 + $0.37 + $0.38)
+        recs = self.recs()
+        for r in recs:
+            r["cache_write_1h"] = 1000
+        text = stats.report(recs)
+        main = text[:text.index("## The arm defer")]
+        self.assertIn("its records do not name it, but 6,000 of their cache-write tokens had the one-hour life", main)
+        self.assertIn("\nThe bill, every plain and Fewer trial of these records with a dollar total (the left-out ones too; each arm's bill in its own part): $2.34 over 6 trials.\n", main)
+        self.assertIn("The arm's bill, every trial of it with a dollar total (the left-out ones too): $1.05 over 3 trials.", text)
+
+    def test_the_sure_part_is_the_same_however_warm_plains_start(self):
+        # plain's start partly warm (3,000 more tokens read, 3,000 fewer written, as 5 of plain's 10
+        # starts in the run of 2026-12-10 were): the start's size, read plus written, is the same,
+        # and so is the sure part
+        cold, warm = self.recs(), self.recs()
+        for r in warm:
+            if r["side"] == "plain":
+                r.update(start_read=r["start_read"] - 3000, start_write=r["start_write"] + 3000)
+        part = lambda t: t[t.index("The sure part"):]  # noqa: E731
+        self.assertEqual(part(stats.report(warm)), part(stats.report(cold)))
+        self.assertIn("each side's median request-1 start, its cache read plus its cache write (the same however warm the cache was), less plain's", part(stats.report(cold)))
+        self.assertIn("Fewer -1.0% (-2,000 tokens a request, $-0.0040 a task); Fewer+defer -1.5% (-3,000 tokens a request, $-0.0060 a task)", part(stats.report(cold)))
+
+    def test_mixed_records_are_refused(self):
+        recs = self.recs()
+        # a record of a run without arms among them
+        old = dict((k, v) for k, v in recs[0].items() if k != "arms")
+        with self.assertRaisesRegex(ValueError, "mix trials of a run with arms"):
+            stats.report(recs + [dict(old, task="d")])
+        # an arm's trial without its check in its record
+        with self.assertRaisesRegex(ValueError, "without its arm's check"):
+            stats.report([dict((k, v) for k, v in r.items() if k != "arm_check" or r["side"] != "fewer+sure") for r in recs])
+        # an arm the run did not ask for, and runs with other arms
+        with self.assertRaisesRegex(ValueError, "without its arm's check in its record, or of an arm"):
+            stats.report(recs + [dict(recs[-1], side="fewer+shared", arm="shared")])
+        with self.assertRaisesRegex(ValueError, "runs with other arms"):
+            stats.report(recs + [dict(recs[0], arms="sure", task="d")])
+        # a warm-up (plain and Fewer only, no arms) is no mix
+        stats.report(recs + [dict(rec("a", "fewer", 0.01), run="warmup")])
+
+
 class Lists(unittest.TestCase):
     def test_ten_is_its_draw(self):
         out = set(["bike-rebalance", "fix-druid-loophole-cve", "earthquake-phase-association", "fix-erlang-ssh-cve", "gravitational-wave-detection",

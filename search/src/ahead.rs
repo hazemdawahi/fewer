@@ -85,6 +85,10 @@ enum Job {
     Run(Vec<String>),
     /// A test command to run through `fewer test` (its words), in its folder.
     Test(Vec<String>, PathBuf),
+    /// What is left out of what the message names (a folder's files past MAX_FILES, below its
+    /// third level or not held by git; files past MAX_FILES in all): its name and what is left
+    /// out of it, given as a line at the end with the others on what was left out (folder_files).
+    Unread(String, String),
 }
 
 /// The read-ahead hooks after the first: savers.rs adds a UserPromptSubmit hook for each, `fewer
@@ -110,7 +114,7 @@ struct Asked {
     cwd: PathBuf,
     mode: String,
     jobs: Vec<Job>,
-    rules: crate::perms::Rules,
+    rules: std::sync::Arc<crate::perms::Rules>,
 }
 
 /// What a message asks read-ahead for; None when it names nothing fewer reads ahead, or
@@ -151,7 +155,7 @@ fn asked_in(prompt: &str, j: &Json) -> Option<Asked> {
     if jobs.is_empty() {
         return None;
     }
-    let rules = crate::perms::Rules::load_session(&cwd);
+    let rules = std::sync::Arc::new(crate::perms::Rules::load_session(&cwd));
     Some(Asked { prompt: prompt.to_string(), cwd, mode: mode.to_string(), jobs, rules })
 }
 
@@ -174,8 +178,15 @@ pub fn ahead(j: &Json) -> Option<String> {
 /// read-ahead does not read (Claude Code's own, a slash command, a very long one, `ahead = off`).
 pub fn first_mark_of(j: &Json) -> bool {
     let Some(prompt) = own_prompt(j) else { return false };
-    let places = asked_in(&prompt, j).is_some_and(|a| a.jobs.iter().any(|x| !matches!(x, Job::Web)));
+    let places = asked_in(&prompt, j).is_some_and(|a| places_in(&a.jobs));
     first_mark_sure(&prompt, places)
+}
+
+/// Whether read-ahead's jobs for a message (`jobs`) hold a place of the project (first_mark_of):
+/// a job but a web page alone or a line on what it left out (Job::Unread), so that the first mark
+/// goes as it did before those lines.
+fn places_in(jobs: &[Job]) -> bool {
+    jobs.iter().any(|x| !matches!(x, Job::Web | Job::Unread(..)))
 }
 
 /// The card a message (`prompt`, its own words) gets in this config: card_for's, none with
@@ -197,13 +208,17 @@ fn context(prompt: &str, a: Option<&Asked>) -> Option<String> {
     context_with(a, card_for(prompt))
 }
 
-/// context with the card `card` ("": none, as before 1.3).
+/// context with the card `card` ("": none, as before 1.3). And for a message that names a data,
+/// office or media file or a table, the machine line after what is read and run (machine_for),
+/// its room taken from theirs; for any other, what it got before, byte for byte.
 fn context_with(a: Option<&Asked>, card: &str) -> Option<String> {
     let text = match a {
         Some(a) => {
             let me = crate::savers::me();
-            let moved = long_file_with(a, &me, card);
-            give_in(&a.prompt, &a.jobs, &a.cwd, &a.rules, &a.mode, moved.as_ref().map(|(i, _, p)| (*i, p.len())), ROOM - card_room(card), true)
+            let machine = machine_for(a);
+            let moved = long_file_with(a, &me, card, machine.len());
+            let text = give_in(&a.prompt, &a.jobs, &a.cwd, &a.rules, &a.mode, moved.as_ref().map(|(i, _, p)| (*i, p.len())), (ROOM - card_room(card)).saturating_sub(machine.len()), true);
+            if text.is_empty() || machine.is_empty() { text } else { with_end(text) + &machine }
         }
         None => String::new(),
     };
@@ -219,6 +234,84 @@ fn context_with(a: Option<&Asked>, card: &str) -> Option<String> {
 /// a workflow (workflow_asked), else none ("").
 fn card_for(prompt: &str) -> &'static str {
     if workflow_asked(prompt) { crate::ondemand::WORKFLOW_AHEAD } else { "" }
+}
+
+/// The machine line (machine.rs) for a message whose jobs name a data, office or media file or a
+/// table (data_named): what python3 and the programs a data job asks for are on this machine, by
+/// looking only, in folders the session's Read rules let fewer read (one outside the project: a
+/// Read allow rule's, or any in bypassPermissions mode, where Claude Code asks nothing). "" for
+/// any other message, with
+/// `machine_line = off` in Fewer's config, or when fewer is not sure of PATH's folders.
+fn machine_for(a: &Asked) -> String {
+    if !machine_wanted(a) {
+        return String::new();
+    }
+    machine_scan(a)
+}
+
+/// Whether a message gets the machine line: `machine_line` not off (asked first: no file is
+/// looked at when it is), and data_named.
+fn machine_wanted(a: &Asked) -> bool {
+    !crate::config::off("machine_line") && data_named(&a.jobs, &a.cwd, &a.rules, &a.prompt)
+}
+
+/// The most seconds read-ahead waits for the machine line: past them, no line.
+const MACHINE_SECS: u64 = 2;
+
+/// machine::lines, in a thread of its own waited for MACHINE_SECS at most: a folder that hangs
+/// (a network one in PATH) costs the line, not the read-ahead.
+fn machine_scan(a: &Asked) -> String {
+    let (seen, rules, cwd, mode) = (crate::machine::Seen::here(&a.cwd), a.rules.clone(), a.cwd.clone(), a.mode.clone());
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let may = |p: &Path| match rules.read(p, &cwd) {
+            crate::perms::Verdict::Free => true,
+            crate::perms::Verdict::Outside(_) => mode == "bypassPermissions",
+            _ => false,
+        };
+        let _ = tx.send(crate::machine::lines(&seen, &may));
+    });
+    rx.recv_timeout(Duration::from_secs(MACHINE_SECS)).unwrap_or_default()
+}
+
+/// Whether `jobs` name a CSV or TSV read-ahead tables, or a file that is data, office or media by
+/// its first bytes (machine::data_file), each one the Read rules let fewer read; MAX_FILES files
+/// looked at at most. A file of a folder the message names (`prompt`), not named itself, is not
+/// looked at: a picture in a code folder makes no data job.
+fn data_named(jobs: &[Job], cwd: &Path, rules: &crate::perms::Rules, prompt: &str) -> bool {
+    let ok = |f: &str| crate::perms::refused_read(f, &rules.read(Path::new(f), cwd)).is_none() && cwd.join(f).is_file();
+    let words: Vec<&str> = prompt.split_whitespace().map(|w| w.trim_matches(|c: char| "`'\"()[]<>,;:!?".contains(c)).trim_end_matches('.').trim_start_matches("./").trim_end_matches('/')).collect();
+    let in_folder = |f: &str| {
+        !words.contains(&f)
+            && Path::new(f).ancestors().skip(1).any(|d| {
+                let d = d.to_string_lossy();
+                !d.is_empty() && words.contains(&d.as_ref())
+            })
+    };
+    let mut looked = 0;
+    for job in jobs {
+        let files: Vec<&String> = match job {
+            Job::Table(f) => {
+                let e = Path::new(f).extension().and_then(|e| e.to_str()).unwrap_or("").to_lowercase();
+                if (e == "csv" || e == "tsv") && ok(f) {
+                    return true;
+                }
+                vec![f]
+            }
+            Job::Files(fs) => fs.iter().filter(|f| !in_folder(f)).collect(),
+            _ => Vec::new(),
+        };
+        for f in files {
+            looked += 1;
+            if looked > MAX_FILES {
+                return false;
+            }
+            if ok(f) && crate::machine::data_file(&cwd.join(f)) {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 /// The room a card takes in the first hook's ROOM: its characters and a line end, or none.
@@ -1056,7 +1149,12 @@ fn helper_jobs(jobs: Vec<Job>, cwd: &Path) -> Vec<Job> {
 pub fn ahead_more(j: &Json, k: usize) -> Option<String> {
     let a = asked(j)?;
     let me = crate::savers::me();
-    let (_, label, pieces) = long_file_with(&a, &me, card_on(&a.prompt))?;
+    let card = card_on(&a.prompt);
+    // (no long file even with the most room the machine line takes: the machine not looked at)
+    let bound = if machine_wanted(&a) { crate::machine::MAX_LINE } else { 0 };
+    long_file_with(&a, &me, card, bound)?;
+    let machine = if bound > 0 { machine_scan(&a).len() } else { 0 };
+    let (_, label, pieces) = long_file_with(&a, &me, card, machine)?;
     let piece = pieces.get(k.checked_sub(2)?)?;
     let n = pieces.len();
     let which = if n > 1 { format!(", piece {} of {n}", k - 1) } else { String::new() };
@@ -1069,13 +1167,14 @@ pub fn ahead_more(j: &Json, k: usize) -> Option<String> {
 /// another.
 #[cfg(test)]
 fn long_file(a: &Asked, me: &str) -> Option<(usize, String, Vec<String>)> {
-    long_file_with(a, me, card_for(&a.prompt))
+    long_file_with(a, me, card_for(&a.prompt), machine_for(a).len())
 }
 
-/// long_file, where the first hook gives the card `card` ("": none; card_on).
-fn long_file_with(a: &Asked, me: &str, card: &str) -> Option<(usize, String, Vec<String>)> {
-    // (a workflow's card takes its room in the first hook: context)
-    let first = ROOM.saturating_sub(HEAD.len() + 1 + 200 + card_room(card));
+/// long_file, where the first hook gives the card `card` ("": none; card_on) and a machine line
+/// of `machine` characters (machine_for).
+fn long_file_with(a: &Asked, me: &str, card: &str, machine: usize) -> Option<(usize, String, Vec<String>)> {
+    // (a workflow's card and the machine line take their room in the first hook: context)
+    let first = ROOM.saturating_sub(HEAD.len() + 1 + 200 + card_room(card) + machine);
     a.jobs.iter().enumerate().find_map(|(i, job)| {
         let Job::Files(files) = job else { return None };
         if files.is_empty() || files.len() > MORE_FILES || !files.iter().all(|f| a.cwd.join(f).is_file()) {
@@ -1355,16 +1454,171 @@ fn give(prompt: &str, jobs: &[Job], cwd: &Path, rules: &crate::perms::Rules, mod
 /// HELPER_ROOM); `first`: for a message's first reply (context_with), whose files that do not all
 /// fit are shown by read::first_view (the files that fit whole in the room left given whole),
 /// else as before (a helper's: read::ahead_view).
+/// Every named file it leaves out with no line of its own (no room left, its time up, a table
+/// that did not finish) gets a line at the end with its command and size (with_left_out): HEAD
+/// promises that nothing is left out unless a line says so (SkillsBench lab-unit-harmonization,
+/// 2026-12-09: the table of a 1.2 MB CSV took the room and the 5.9 KB file of its column names
+/// was left out with no line). And `first`, when a table the message names was left out for
+/// room beside a big file, under `ahead_small_first = on` (off by default): the tables it names
+/// under SMALL_WHOLE bytes given whole first, then the rest (give_with's `small_first`).
 #[allow(clippy::too_many_arguments)]
 fn give_in(prompt: &str, jobs: &[Job], cwd: &Path, rules: &crate::perms::Rules, mode: &str, moved: Option<(usize, usize)>, total: usize, first: bool) -> String {
+    give_with(prompt, jobs, cwd, rules, mode, moved, total, first, first && small_first_on())
+}
+
+/// `ahead_small_first = on` in Fewer's config: off unless that line is there (the review of
+/// 2026-12-09: its second pass put the small tables before every named file, code included, and
+/// pushed out the code and the test run a first reply needs).
+fn small_first_on() -> bool {
+    crate::store::home().is_ok_and(|h| crate::config::get(&crate::config::read(&h), "ahead_small_first") == Some("on"))
+}
+
+/// A named table under this many bytes (8 KB) is given whole first when a big file took the room
+/// (give_with).
+const SMALL_WHOLE: u64 = 8_192;
+
+/// Past give_in's `total`, the most its lines on what it left out take (ROOM's 9,000 and these
+/// within the 10,000 characters Claude Code gives a hook's text).
+const LEFT_ROOM: usize = 800;
+
+/// The outputs of the jobs a pass ran, kept for give_with's second pass: nothing runs twice.
+type Ran = Vec<(Job, String, Option<(String, Option<i32>)>)>;
+
+/// What one pass of give_with gave: its text; the lines for what it left out with no line of its
+/// own (with_left_out puts them at the end); whether a table the message names was left out for
+/// room (`short`), a view of its files was not whole (`cut`), and its time was up (`late`).
+struct Pass {
+    out: String,
+    left: Vec<String>,
+    short: bool,
+    cut: bool,
+    late: bool,
+}
+
+/// give_in, `small_first` or not.
+#[allow(clippy::too_many_arguments)]
+fn give_with(prompt: &str, jobs: &[Job], cwd: &Path, rules: &crate::perms::Rules, mode: &str, moved: Option<(usize, usize)>, total: usize, first: bool, small_first: bool) -> String {
     let start = Instant::now();
     let me = crate::savers::me();
+    let mut ran: Ran = Vec::new();
+    let pass = give_pass(prompt, jobs, cwd, rules, mode, moved, total, first, start, &me, &mut ran, false);
+    if small_first && pass.short && !pass.late {
+        let small: Vec<String> = jobs.iter().filter_map(|j| if let Job::Table(f) = j && small_text(&cwd.join(f)) { Some(f.clone()) } else { None }).collect();
+        let big = pass.cut || jobs.iter().any(|j| matches!(j, Job::Table(f) if !small.contains(f)));
+        if !small.is_empty() && big {
+            let mut again = vec![Job::Files(small.clone())];
+            again.extend(jobs.iter().filter(|j| !matches!(j, Job::Table(f) if small.contains(f))).cloned());
+            let pass = give_pass(prompt, &again, cwd, rules, mode, moved.map(|(i, n)| (i + 1, n)), total, first, start, &me, &mut ran, true);
+            return with_left_out(pass.out, &pass.left, total);
+        }
+    }
+    with_left_out(pass.out, &pass.left, total)
+}
+
+/// Whether a named command or test runs ahead under the session's rules and mode, as give_pass
+/// runs one.
+fn may_run(words: &[String], rules: &crate::perms::Rules, mode: &str) -> bool {
+    let argv: Vec<OsString> = words.iter().map(OsString::from).collect();
+    mode != "plan" && (rules.allows_command(&argv) || mode == "bypassPermissions" && rules.command(&argv) == crate::perms::Verdict::Free)
+}
+
+/// A named text file under SMALL_WHOLE bytes.
+fn small_text(p: &Path) -> bool {
+    std::fs::metadata(p).is_ok_and(|m| m.is_file() && m.len() < SMALL_WHOLE) && crate::table::not_text(p).is_none()
+}
+
+/// `out` and the lines on what it left out (`left`) after it, within `total` and LEFT_ROOM; those
+/// past it named by their commands in one last line as far as they fit within the room that line
+/// had (120 characters past it), the rest counted.
+fn with_left_out(mut out: String, left: &[String], total: usize) -> String {
+    let mut over: Vec<&str> = Vec::new();
+    for (k, line) in left.iter().enumerate() {
+        let after = if k + 1 < left.len() { 120 } else { 0 };
+        if over.is_empty() && HEAD.len() + 1 + out.len() + line.len() + after <= total + LEFT_ROOM {
+            out.push_str(line);
+        } else {
+            over.push(line.split(": left out").next().unwrap_or(line).trim_end());
+        }
+    }
+    if !over.is_empty() {
+        let lead = "… left out too (files or commands your message names), no room for their lines: ";
+        let room = (total + LEFT_ROOM + 120).saturating_sub(HEAD.len() + 1 + out.len() + lead.len() + 40);
+        let mut named: Vec<&str> = Vec::new();
+        let mut len = 0;
+        for o in &over {
+            if len + o.len() + 2 > room {
+                break;
+            }
+            len += o.len() + 2;
+            named.push(o);
+        }
+        let rest = over.len() - named.len();
+        let tail = if rest == 0 { String::new() } else if named.is_empty() { format!("{rest} of them") } else { format!("; and {rest} more") };
+        out.push_str(&format!("{lead}{}{tail}\n", named.join("; ")));
+    }
+    out
+}
+
+/// The lines for the named files and commands of `jobs`, left out (`why`): each file's command,
+/// its size, why; a command or test run only where give_pass would run it (may_run).
+fn not_reached(jobs: &[Job], cwd: &Path, me: &str, why: &str, rules: &crate::perms::Rules, mode: &str) -> Vec<String> {
+    let line = |cmd: &str, f: &str| {
+        let size = std::fs::metadata(cwd.join(f)).map(|m| format!(", {} bytes", group(m.len() as usize))).unwrap_or_default();
+        format!("$ {me} {cmd} {f}: left out{size}, {why} (run it if the job needs it)\n")
+    };
+    let ran = |label: String| vec![format!("{label}: left out, {why} (run it if the job needs it)\n")];
+    jobs.iter()
+        .flat_map(|j| match j {
+            Job::Files(fs) => fs.iter().map(|f| line("read", f)).collect(),
+            Job::Table(f) => vec![line("table", f)],
+            Job::Changes(rev) => ran(format!("$ {me} changes {rev}")),
+            Job::Run(words) if may_run(words, rules, mode) => ran(format!("$ {me} run --short -- {}", words.join(" "))),
+            Job::Test(words, dir) if may_run(words, rules, mode) => ran(test_label(me, words, dir, cwd)),
+            Job::Unread(name, what) => vec![format!("{name}: left out, {what}\n")],
+            _ => Vec::new(),
+        })
+        .collect()
+}
+
+/// What `job` gave when this give_with ran it before (its second pass) with the same `key` (a
+/// test run's: the files given whole above it, whose code at its failures it leaves out), else
+/// `run`'s, kept.
+fn ran_once(ran: &mut Ran, job: &Job, key: &str, run: impl FnOnce() -> Option<(String, Option<i32>)>) -> Option<(String, Option<i32>)> {
+    if let Some((_, _, r)) = ran.iter().find(|(j, k, _)| j == job && k == key) {
+        return r.clone();
+    }
+    let r = run();
+    ran.push((job.clone(), key.to_string(), r.clone()));
+    r
+}
+
+/// One pass of give_with over `jobs` (`again`: the second, where only a job not run yet waits
+/// for the time left).
+#[allow(clippy::too_many_arguments)]
+fn give_pass(prompt: &str, jobs: &[Job], cwd: &Path, rules: &crate::perms::Rules, mode: &str, moved: Option<(usize, usize)>, total: usize, first: bool, start: Instant, me: &str, ran: &mut Ran, again: bool) -> Pass {
     let mut out = String::new();
+    let mut left: Vec<String> = Vec::new();
+    let (mut short, mut cut, mut late) = (false, false, false);
     // (the files given whole above: a test run does not show their lines again)
     let mut seen: Vec<String> = Vec::new();
+    // (the jobs from `k` on but the one given in the next hooks)
+    let rest = |k: usize| -> Vec<Job> { jobs.iter().enumerate().skip(k).filter(|(i, _)| moved.is_none_or(|(m, _)| m != *i)).map(|(_, j)| j.clone()).collect() };
+    // (only lines saying the named files are refused: no read-ahead, as before 1.3)
+    let mut only_refused = true;
     for (k, job) in jobs.iter().enumerate() {
+        // (a test run's output holds no code of the files given whole above it: one run per list)
+        let key = if matches!(job, Job::Test(..)) { seen.join("\n") } else { String::new() };
         if start.elapsed() > Duration::from_secs(ALL_SECS) {
-            break;
+            let why = format!("not reached in read-ahead's {ALL_SECS} seconds");
+            if !again {
+                late = true;
+                left.extend(not_reached(&rest(k), cwd, me, &why, rules, mode));
+                break;
+            }
+            if !matches!(job, Job::Files(_)) && !ran.iter().any(|(j, r, _)| j == job && *r == key) {
+                left.extend(not_reached(std::slice::from_ref(job), cwd, me, &why, rules, mode));
+                continue;
+            }
         }
         if let (Some((i, n)), Job::Files(files)) = (moved, job)
             && i == k
@@ -1372,13 +1626,18 @@ fn give_in(prompt: &str, jobs: &[Job], cwd: &Path, rules: &crate::perms::Rules, 
             let parts = if n == 1 { "part 2".to_string() } else { format!("parts 2 to {}", n + 1) };
             out.push_str(&format!("$ {me} read {}\n(given whole with this message, in read-ahead's {parts}: no need to read it again)\n", names(files)));
             seen.extend(files.iter().map(|f| cwd.join(f).to_string_lossy().into_owned()));
+            only_refused = false;
             continue;
         }
         let room = total.saturating_sub(HEAD.len() + 1 + out.len());
         if room < 400 {
+            let rest = rest(k);
+            short |= rest.iter().any(|j| matches!(j, Job::Table(_)));
+            left.extend(not_reached(&rest, cwd, me, "no room left", rules, mode));
             break;
         }
         let mut whole: Vec<String> = Vec::new();
+        let mut all_refused = false;
         let (label, body) = match job {
             Job::Files(files) => {
                 // (a file the Read rules deny or ask about is not read: Claude reads it with Claude
@@ -1392,25 +1651,41 @@ fn give_in(prompt: &str, jobs: &[Job], cwd: &Path, rules: &crate::perms::Rules, 
                     }
                 }
                 if ok.is_empty() {
-                    continue;
+                    // (each refused: the lines that say so, as when one of several is)
+                    all_refused = true;
+                    (format!("$ {me} read {}", names(files)), notes)
+                } else {
+                    let view_of = if first { crate::read::first_view } else { crate::read::ahead_view };
+                    let (view, all) = view_of(&ok, room.saturating_sub(notes.len() + 200), me);
+                    if all {
+                        whole = ok.iter().map(|f| cwd.join(f).to_string_lossy().into_owned()).collect();
+                    } else {
+                        cut = true;
+                    }
+                    (format!("$ {me} read {}", names(files)), format!("{notes}{view}"))
                 }
-                let view_of = if first { crate::read::first_view } else { crate::read::ahead_view };
-                let (view, all) = view_of(&ok, room.saturating_sub(notes.len() + 200), &me);
-                if all {
-                    whole = ok.iter().map(|f| cwd.join(f).to_string_lossy().into_owned()).collect();
-                }
-                (format!("$ {me} read {}", names(files)), format!("{notes}{view}"))
             }
             Job::Table(f) => {
-                if crate::perms::refused_read(f, &rules.read(Path::new(f), cwd)).is_some() {
-                    continue;
-                }
-                match run_self(&["table", f.as_str()], RUN_SECS, cwd) {
-                    Some((t, Some(0))) => (format!("$ {me} table {f}"), t),
-                    _ => continue,
+                let label = format!("$ {me} table {f}");
+                // (refused by the Read rules: said, as a file of a read is)
+                match crate::perms::refused_read(f, &rules.read(Path::new(f), cwd)) {
+                    Some(line) => (label, format!("== {line}\n")),
+                    None => match ran_once(ran, job, &key, || run_self(&["table", f.as_str()], RUN_SECS, cwd)) {
+                        Some((t, Some(0))) => (label, t),
+                        // (a file it refuses: its own line, which says why)
+                        Some((t, Some(_))) if !t.trim().is_empty() => (label, t),
+                        Some((_, None)) => {
+                            left.extend(not_reached(std::slice::from_ref(job), cwd, me, &format!("still running after {RUN_SECS} seconds: stopped"), rules, mode));
+                            continue;
+                        }
+                        _ => {
+                            left.extend(not_reached(std::slice::from_ref(job), cwd, me, "fewer table gave no answer", rules, mode));
+                            continue;
+                        }
+                    },
                 }
             }
-            Job::Changes(rev) => match run_self(&["changes", rev.as_str()], RUN_SECS, cwd) {
+            Job::Changes(rev) => match ran_once(ran, job, &key, || run_self(&["changes", rev.as_str()], RUN_SECS, cwd)) {
                 Some((t, Some(0))) => (format!("$ {me} changes {rev}"), t),
                 _ => continue,
             },
@@ -1422,7 +1697,7 @@ fn give_in(prompt: &str, jobs: &[Job], cwd: &Path, rules: &crate::perms::Rules, 
             // `web_note = off`: as before)
             Job::Web => match web_note_on().then(|| crate::web::asks_first(prompt)).flatten() {
                 Some(why) => (format!("$ {me} web \"(your message)\""), format!("fewer web: {why}\n")),
-                None => match run_self_with(&["web", prompt], WEB_SECS, cwd, &[(crate::ondemand::AHEAD_VAR, "1".into())]) {
+                None => match ran_once(ran, job, &key, || run_self_with(&["web", prompt], WEB_SECS, cwd, &[(crate::ondemand::AHEAD_VAR, "1".into())])) {
                     // (refused by the session's web rules, or no answer: Claude reads the web itself)
                     Some((t, Some(0))) => (format!("$ {me} web \"(your message)\""), t),
                     _ => continue,
@@ -1436,7 +1711,7 @@ fn give_in(prompt: &str, jobs: &[Job], cwd: &Path, rules: &crate::perms::Rules, 
                 }
                 let mut args = vec!["run", "--short", "--"];
                 args.extend(words.iter().map(String::as_str));
-                match run_self(&args, RUN_SECS, cwd) {
+                match ran_once(ran, job, &key, || run_self(&args, RUN_SECS, cwd)) {
                     Some((t, Some(_))) => {
                         let extra = asked_lines(prompt, words, &t, cwd);
                         (format!("$ {me} run --short -- {}", words.join(" ")), with_end(t) + &extra)
@@ -1455,8 +1730,8 @@ fn give_in(prompt: &str, jobs: &[Job], cwd: &Path, rules: &crate::perms::Rules, 
                 }
                 let mut args = vec!["test", "--"];
                 args.extend(words.iter().map(String::as_str));
-                let label = test_label(&me, words, dir, cwd);
-                match run_self_with(&args, RUN_SECS, dir, &[(crate::test::SEEN_VAR, seen.join("\n"))]) {
+                let label = test_label(me, words, dir, cwd);
+                match ran_once(ran, job, &key, || run_self_with(&args, RUN_SECS, dir, &[(crate::test::SEEN_VAR, seen.join("\n"))])) {
                     Some((t, Some(_))) => {
                         let extra = asked_lines(prompt, words, &t, dir);
                         (label, with_end(t) + &extra)
@@ -1465,7 +1740,13 @@ fn give_in(prompt: &str, jobs: &[Job], cwd: &Path, rules: &crate::perms::Rules, 
                     None => continue,
                 }
             }
+            // (what is left out of a named folder, or past MAX_FILES: its line at the end)
+            Job::Unread(..) => {
+                left.extend(not_reached(std::slice::from_ref(job), cwd, me, "", rules, mode));
+                continue;
+            }
         };
+        only_refused &= all_refused;
         let mut piece = format!("{label}\n{body}");
         if !piece.ends_with('\n') {
             piece.push('\n');
@@ -1473,15 +1754,22 @@ fn give_in(prompt: &str, jobs: &[Job], cwd: &Path, rules: &crate::perms::Rules, 
         // (an output too long for the room left: named, for Claude to run)
         if piece.len() > room {
             let note = format!("{label}: left out, {} characters (run it if the job needs it)\n", group(piece.len()));
+            // (a note past the room: at the end, with the other lines on what was left out)
             if note.len() <= room {
                 out.push_str(&note);
+            } else {
+                left.push(note);
             }
+            short |= matches!(job, Job::Table(_));
             continue;
         }
         out.push_str(&piece);
         seen.extend(whole);
     }
-    out
+    if only_refused && left.is_empty() {
+        out.clear();
+    }
+    Pass { out, left, short, cut, late }
 }
 
 /// The most lines of a run given for the message's own words, below its view.
@@ -1601,13 +1889,21 @@ fn group(n: usize) -> String {
 /// (`root`: the project's, whose bounds nothing is read past; `mode`: the session's permission
 /// mode)
 fn jobs_of(prompt: &str, cwd: &Path, root: &Path, mode: &str) -> Vec<Job> {
+    jobs_of_in(prompt, cwd, root, mode, !crate::config::off("ahead_braces"))
+}
+
+/// jobs_of, with paths in one brace group taken or not (`braces`; `ahead_braces = off` in
+/// Fewer's config: not, as before).
+fn jobs_of_in(prompt: &str, cwd: &Path, root: &Path, mode: &str, braces: bool) -> Vec<Job> {
     let lower = prompt.to_lowercase();
     let ws = words(prompt);
     let mut jobs: Vec<Job> = Vec::new();
     let mut files: Vec<String> = Vec::new();
-    let add_file = |f: String, files: &mut Vec<String>| {
-        if !files.contains(&f) && files.len() < MAX_FILES {
-            files.push(f);
+    // (what is left out of what it names: lines at the end; `ahead_folder_lines = off`: none)
+    let mut unsaid = Unsaid { on: !crate::config::off("ahead_folder_lines"), ..Unsaid::default() };
+    let add_file = |f: String, files: &mut Vec<String>, unsaid: &mut Unsaid| {
+        if !add_named(&f, files) && !unsaid.past.contains(&f) {
+            unsaid.past.push(f);
         }
     };
     // commands to run, from the message's backticks
@@ -1636,25 +1932,27 @@ fn jobs_of(prompt: &str, cwd: &Path, root: &Path, mode: &str) -> Vec<Job> {
             let there: Vec<String> = between.into_iter().filter(|f| inside(f, cwd, root).is_some_and(|p| p.is_file())).collect();
             if there.len() >= 2 {
                 for f in there {
-                    add_file(f, &mut files);
+                    add_file(f, &mut files, &mut unsaid);
                 }
                 skip_next = 2;
                 continue;
             }
         }
-        let Some(p) = path_named(w, cwd, root) else { continue };
-        if p.is_dir() {
-            for f in folder_files(w, cwd) {
-                add_file(f, &mut files);
+        // (a path with one brace group, as a shell writes several: `paper{1-3}.pdf`, `{a,b}.csv`;
+        // each name it stands for that is there, taken as if named plainly, under the same
+        // checks; none there: as before. SkillsBench paper-anonymizer, 2026-12-09:
+        // `/root/paper{1-3}.pdf` got no read-ahead)
+        if braces {
+            let there: Vec<(String, PathBuf)> = braced(&brace_word(prompt, at, w)).unwrap_or_default().into_iter().filter_map(|x| path_named(&x, cwd, root).map(|p| (x, p))).collect();
+            if !there.is_empty() {
+                for (x, p) in there {
+                    take(&x, &p, cwd, &mut jobs, &mut files, &mut unsaid);
+                }
+                continue;
             }
-        } else if is_table(w) {
-            let job = Job::Table(w.to_string());
-            if !jobs.contains(&job) {
-                jobs.push(job);
-            }
-        } else {
-            add_file(w.to_string(), &mut files);
         }
+        let Some(p) = path_named(w, cwd, root) else { continue };
+        take(w, &p, cwd, &mut jobs, &mut files, &mut unsaid);
     }
     // a failing Python test: the modules it imports, and its run
     let failing = ["fail", "broken", "breaks", "does not pass", "doesn't pass", "not passing"].iter().any(|w| lower.contains(w));
@@ -1662,7 +1960,7 @@ fn jobs_of(prompt: &str, cwd: &Path, root: &Path, mode: &str) -> Vec<Job> {
         let tests: Vec<String> = files.iter().filter(|f| is_python_test(f)).cloned().collect();
         for t in tests.iter().take(2) {
             for m in python_imports(t, cwd, root) {
-                add_file(m, &mut files);
+                add_file(m, &mut files, &mut unsaid);
             }
             if let Some(run) = python_test_run(t, cwd) {
                 let job = Job::Test(run, cwd.to_path_buf());
@@ -1697,7 +1995,114 @@ fn jobs_of(prompt: &str, cwd: &Path, root: &Path, mode: &str) -> Vec<Job> {
     if web_asked(&lower, &ws) {
         jobs.push(Job::Web);
     }
+    // (the lines on what is left out of what it names, last: before them every job as before)
+    if unsaid.on {
+        if !unsaid.past.is_empty() {
+            unsaid.jobs.push(Job::Unread(listed(&unsaid.past, 3), format!("past the {MAX_FILES} files read-ahead takes for one message (read them if the job needs them)")));
+        }
+        jobs.extend(unsaid.jobs);
+    }
     jobs
+}
+
+/// What jobs_of leaves out of what a message names, for the lines that say so (`on`; take): the
+/// folders' (Job::Unread), and the files past MAX_FILES in all (`past`).
+#[derive(Default)]
+struct Unsaid {
+    on: bool,
+    jobs: Vec<Job>,
+    past: Vec<String>,
+}
+
+/// `f` among the files a message names, once each and MAX_FILES at most: false for one past them.
+fn add_named(f: &str, files: &mut Vec<String>) -> bool {
+    if files.iter().any(|x| x == f) {
+        return true;
+    }
+    if files.len() >= MAX_FILES {
+        return false;
+    }
+    files.push(f.to_string());
+    true
+}
+
+/// Up to `n` of `names`, then how many more: "a, b, c and 4 more".
+fn listed(names: &[String], n: usize) -> String {
+    let shown = names.iter().take(n).map(String::as_str).collect::<Vec<_>>().join(", ");
+    if names.len() > n { format!("{shown} and {} more", group(names.len() - n)) } else { shown }
+}
+
+/// A path the message names (`w`, there at `p`), as jobs_of takes it: a folder's files; a table
+/// or a log (`fewer table`), but for one whose first bytes say it is not text (table::not_text),
+/// which is read as a file (its line says what it is); else a file to read. What it leaves out
+/// (past MAX_FILES in all, or of a folder: folder_files) goes to `unsaid`.
+fn take(w: &str, p: &Path, cwd: &Path, jobs: &mut Vec<Job>, files: &mut Vec<String>, unsaid: &mut Unsaid) {
+    if p.is_dir() {
+        let (all, mut what) = folder_files(w, cwd, unsaid.on);
+        let over = all.into_iter().filter(|f| !add_named(f, files)).count();
+        if over > 0 {
+            what.push(format!("{} of its files, past the {MAX_FILES} read-ahead takes for one message", group(over)));
+        }
+        let job = Job::Unread(w.to_string(), format!("{} (list them if the job needs them)", what.join("; ")));
+        if !what.is_empty() && !unsaid.jobs.contains(&job) {
+            unsaid.jobs.push(job);
+        }
+    } else if is_table(w) && crate::table::not_text(p).is_none() {
+        let job = Job::Table(w.to_string());
+        if !jobs.contains(&job) {
+            jobs.push(job);
+        }
+    } else if !add_named(w, files) && !unsaid.past.iter().any(|x| x == w) {
+        unsaid.past.push(w.to_string());
+    }
+}
+
+/// The most names one brace group stands for.
+const BRACE_NAMES: usize = 20;
+
+/// The names a path with one brace group stands for, as a shell expands it: `{N-M}` or `{N..M}`
+/// (whole numbers, N no more than M, as wide as the wider of them when one starts with 0) or
+/// `{a,b,c}`; BRACE_NAMES at most. None for no group, more than one, or another form.
+fn braced(w: &str) -> Option<Vec<String>> {
+    let a = w.find('{')?;
+    let b = a + w[a..].find('}')?;
+    if w[..a].contains('}') || w[b + 1..].contains(['{', '}']) {
+        return None;
+    }
+    let (head, body, tail) = (&w[..a], &w[a + 1..b], &w[b + 1..]);
+    let num = |s: &str| if !s.is_empty() && s.len() <= 9 && s.bytes().all(|c| c.is_ascii_digit()) { s.parse::<u64>().ok() } else { None };
+    let range = body.split_once("..").or_else(|| body.split_once('-')).and_then(|(x, y)| Some((x, y, num(x)?, num(y)?)));
+    let items: Vec<String> = match range {
+        Some((x, y, n, m)) => {
+            if n > m || m - n >= BRACE_NAMES as u64 {
+                return None;
+            }
+            let padded = |s: &str| s.len() > 1 && s.starts_with('0');
+            let width = if padded(x) || padded(y) { x.len().max(y.len()) } else { 0 };
+            (n..=m).map(|v| format!("{v:0width$}")).collect()
+        }
+        None => {
+            let items: Vec<&str> = body.split(',').collect();
+            if items.len() < 2 || items.len() > BRACE_NAMES || items.iter().all(|i| i.is_empty()) {
+                return None;
+            }
+            items.into_iter().map(String::from).collect()
+        }
+    };
+    Some(items.into_iter().map(|i| format!("{head}{i}{tail}")).collect())
+}
+
+/// The word words() found at `at` (`w`), with a brace it took off its start or its end put back.
+fn brace_word(text: &str, at: usize, w: &str) -> String {
+    let mut s = w.to_string();
+    let open = w.find('{');
+    if open.is_none() && w.contains('}') && text[..at].ends_with('{') {
+        s.insert(0, '{');
+    }
+    if open.is_some_and(|a| !w[a..].contains('}')) && text[at + w.len()..].starts_with('}') {
+        s.push('}');
+    }
+    s
 }
 
 /// The words between two paths that name the files between them.
@@ -1785,38 +2190,83 @@ fn inside(w: &str, cwd: &Path, root: &Path) -> Option<PathBuf> {
 
 /// A folder's files, as the message names the folder: the ones git holds (no ignored caches),
 /// else the files in it to three levels down, past hidden ones and caches; MAX_FILES at most.
-fn folder_files(dir: &str, cwd: &Path) -> Vec<String> {
-    if let Ok(o) = Command::new("git").args(["ls-files", "-z", "--"]).arg(dir).current_dir(cwd).stdin(Stdio::null()).stderr(Stdio::null()).output()
-        && o.status.success()
+/// And what it leaves out of the folder, each part as its line says it: with git, the files it
+/// holds past MAX_FILES, and (`others`) the ones in it git neither holds nor ignores, past hidden
+/// ones and caches; else what walk did not look at. None for a folder given whole (the review of
+/// 2026-12-09: "Read nogit/" with 331 files gave 300 and no line; a folder with 2 files in git
+/// and 329 beside them gave the 2).
+fn folder_files(dir: &str, cwd: &Path, others: bool) -> (Vec<String>, Vec<String>) {
+    let git = |more: &[&str]| -> Option<Vec<String>> {
+        let o = Command::new("git").arg("ls-files").arg("-z").args(more).arg("--").arg(dir).current_dir(cwd).stdin(Stdio::null()).stderr(Stdio::null()).output().ok()?;
+        o.status.success().then(|| o.stdout.split(|&c| c == 0).filter(|s| !s.is_empty()).map(|s| String::from_utf8_lossy(s).into_owned()).collect())
+    };
+    let mut what = Vec::new();
+    if let Some(mut list) = git(&[])
+        && !list.is_empty()
     {
-        let list: Vec<String> = o.stdout.split(|&c| c == 0).filter(|s| !s.is_empty()).take(MAX_FILES).map(|s| String::from_utf8_lossy(s).into_owned()).collect();
-        if !list.is_empty() {
-            return list;
+        if list.len() > MAX_FILES {
+            what.push(format!("{} more files git holds in it, past the first {MAX_FILES}", group(list.len() - MAX_FILES)));
+            list.truncate(MAX_FILES);
         }
+        if others {
+            let top = cwd.join(dir);
+            let skip = |f: &String| {
+                let p = cwd.join(f);
+                let below = p.strip_prefix(&top).unwrap_or(Path::new(f));
+                below.components().any(|c| matches!(c, std::path::Component::Normal(n) if skipped(&n.to_string_lossy())))
+            };
+            let other: Vec<String> = git(&["--others", "--exclude-standard"]).unwrap_or_default().into_iter().filter(|f| !skip(f)).collect();
+            if !other.is_empty() {
+                what.push(format!("{} files in it git does not track (past hidden ones, caches and the ones git ignores): {}", group(other.len()), listed(&other, 3)));
+            }
+        }
+        return (list, what);
     }
     let mut out = Vec::new();
-    walk(&cwd.join(dir), Path::new(dir), 0, &mut out);
+    let mut not = Unlooked::default();
+    walk(&cwd.join(dir), Path::new(dir), 0, &mut out, &mut not);
     out.sort();
     out.truncate(MAX_FILES);
-    out
+    if not.more {
+        what.push(format!("what it holds past the {MAX_FILES} files taken from it, not looked at"));
+    }
+    if !not.deep.is_empty() {
+        what.push(format!("its folders below three levels, not looked in: {}", listed(&not.deep, 3)));
+    }
+    (out, what)
 }
 
-fn walk(at: &Path, shown: &Path, depth: usize, out: &mut Vec<String>) {
+/// What walk did not look at in a folder: what was left past MAX_FILES (`more`), and its folders
+/// below three levels (`deep`, as the message would name them).
+#[derive(Default)]
+struct Unlooked {
+    more: bool,
+    deep: Vec<String>,
+}
+
+/// A name a folder's files pass over (folder_files): a hidden one, or a cache's.
+fn skipped(name: &str) -> bool {
     const CACHES: [&str; 8] = ["node_modules", "target", "__pycache__", "dist", "build", "venv", ".venv", "vendor"];
+    name.starts_with('.') || CACHES.contains(&name)
+}
+
+fn walk(at: &Path, shown: &Path, depth: usize, out: &mut Vec<String>, not: &mut Unlooked) {
     let Ok(rd) = std::fs::read_dir(at) else { return };
     let mut entries: Vec<_> = rd.filter_map(Result::ok).collect();
     entries.sort_by_key(|e| e.file_name());
     for e in entries {
-        if out.len() >= MAX_FILES {
-            return;
-        }
         let name = e.file_name().to_string_lossy().into_owned();
-        if name.starts_with('.') || CACHES.contains(&name.as_str()) {
+        if skipped(&name) {
             continue;
+        }
+        if out.len() >= MAX_FILES {
+            not.more = true;
+            return;
         }
         let p = shown.join(&name);
         match e.file_type() {
-            Ok(t) if t.is_dir() && depth < 2 => walk(&e.path(), &p, depth + 1, out),
+            Ok(t) if t.is_dir() && depth < 2 => walk(&e.path(), &p, depth + 1, out, not),
+            Ok(t) if t.is_dir() => not.deep.push(p.to_string_lossy().into_owned()),
             Ok(t) if t.is_file() => out.push(p.to_string_lossy().into_owned()),
             _ => {}
         }
@@ -3130,7 +3580,7 @@ mod tests {
         // (far past all three: the first hook's view, cut, as before)
         let huge: String = (1..=2000).map(|i| format!("HUGE_{i:04} = {i}  # far too long to give whole\n")).collect();
         std::fs::write(d.join("calc/huge.py"), &huge).unwrap();
-        let asked = |p: &str| Asked { prompt: p.into(), cwd: d.clone(), mode: "default".into(), jobs: jobs_of(p, &d, &d, "default"), rules: crate::perms::Rules::default() };
+        let asked = |p: &str| Asked { prompt: p.into(), cwd: d.clone(), mode: "default".into(), jobs: jobs_of(p, &d, &d, "default"), rules: std::sync::Arc::new(crate::perms::Rules::default()) };
         let a = asked(&format!("Read {} whole and tell me VALUE_LAST.", at("calc/ledger.py")));
         let (i, label, pieces) = long_file(&a, "fewer").unwrap_or_else(|| panic!("not given whole: {:?}", a.jobs));
         // (its two pieces, of the MORE hooks there are)
@@ -3757,7 +4207,7 @@ mod tests {
         let mid = crate::read::ahead_view(&[OsString::from(at("calc/mid.py"))], MORE * PIECE, "fewer").0.len();
         let card = crate::ondemand::WORKFLOW_AHEAD;
         assert!(mid > first - card_room(card) && mid <= first, "calc/mid.py's view: {mid} characters, not between {} and {first}", first - card_room(card));
-        let asked = |p: &str| Asked { prompt: p.into(), cwd: d.clone(), mode: "default".into(), jobs: jobs_of(p, &d, &d, "default"), rules: crate::perms::Rules::default() };
+        let asked = |p: &str| Asked { prompt: p.into(), cwd: d.clone(), mode: "default".into(), jobs: jobs_of(p, &d, &d, "default"), rules: std::sync::Arc::new(crate::perms::Rules::default()) };
         // (what ahead gave before 1.3: HEAD's line and give's text, within ROOM; nothing for a
         // message that names nothing)
         let today = |a: Option<&Asked>| -> Option<String> {
@@ -3825,6 +4275,227 @@ mod tests {
         assert!(long_file(&mid_flow, "fewer").is_some());
         let got = context(&asks[3], Some(&mid_flow)).unwrap();
         assert!(got.contains("(given whole with this message, in read-ahead's part") && !got.contains(&mid_last), "{got}");
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn a_brace_form_names_each_file_it_stands_for_that_is_there() {
+        let s = |v: &[&str]| Some(v.iter().map(|x| x.to_string()).collect::<Vec<_>>());
+        assert_eq!(braced("/root/paper{1-3}.pdf"), s(&["/root/paper1.pdf", "/root/paper2.pdf", "/root/paper3.pdf"]));
+        assert_eq!(braced("p{1..3}.pdf"), braced("p{1-3}.pdf"));
+        assert_eq!(braced("n{08..10}.py"), s(&["n08.py", "n09.py", "n10.py"]));
+        assert_eq!(braced("{a,b,c}.csv"), s(&["a.csv", "b.csv", "c.csv"]));
+        assert_eq!(braced("src/{a-b,c}.rs"), s(&["src/a-b.rs", "src/c.rs"]));
+        assert_eq!(braced("p{1-20}.md").map(|v| v.len()), Some(BRACE_NAMES));
+        for none in ["p{3-1}.pdf", "p{1-21}.pdf", "p{1}.pdf", "p{}.pdf", "p{1-2}{3-4}.pdf", "p}{.pdf", "p{1-x}.pdf", "p{,}.pdf", "paper1.pdf"] {
+            assert_eq!(braced(none), None, "{none}");
+        }
+        // (words() takes a brace off a word's ends: put back)
+        let text = "see {a,b}.csv and src/{c,d} now";
+        let ws = words(text);
+        let got: Vec<String> = ws.iter().map(|&(at, w)| brace_word(text, at, w)).collect();
+        assert!(got.contains(&"{a,b}.csv".to_string()) && got.contains(&"src/{c,d}".to_string()), "{got:?}");
+        // each name there, as if named plainly, under the same checks: inside the project, the
+        // Read rules; a form that names no file there changes nothing
+        let base = std::env::temp_dir().join(format!("fewer-ahead-braces-{}-{}", std::process::id(), crate::times::now_ms()));
+        let d = base.join("proj");
+        for (f, t) in [("papers/p1.pdf", "%PDF-1.5\n\0one"), ("papers/p2.pdf", "%PDF-1.5\n\0two"), ("papers/p3.pdf", "%PDF-1.5\n\0three"), ("notes/a.md", "# a\n"), ("notes/b.md", "# b\n")] {
+            std::fs::create_dir_all(d.join(f).parent().unwrap()).unwrap();
+            std::fs::write(d.join(f), t).unwrap();
+        }
+        std::fs::write(base.join("outside1.md"), "out\n").unwrap();
+        let on = |p: &str| jobs_of_in(p, &d, &d, "default", true);
+        let off = |p: &str| jobs_of_in(p, &d, &d, "default", false);
+        let papers = Job::Files(vec!["papers/p1.pdf".into(), "papers/p2.pdf".into(), "papers/p3.pdf".into()]);
+        assert_eq!(on("Anonymize `papers/p{1-3}.pdf` please."), std::slice::from_ref(&papers));
+        assert_eq!(on("Anonymize papers/p{1..5}.pdf"), std::slice::from_ref(&papers));
+        assert_eq!(on("Anonymize `papers/p{1-3}.pdf` please."), on("Anonymize papers/p1.pdf, papers/p2.pdf and papers/p3.pdf please."));
+        assert_eq!(off("Anonymize `papers/p{1-3}.pdf` please."), []);
+        assert_eq!(on("Read {notes/a,notes/b}.md"), [Job::Files(vec!["notes/a.md".into(), "notes/b.md".into()])]);
+        for p in ["Read papers/q{1-3}.pdf", "Read ../outside{1,2}.md", "Delete papers/p{1-3}.pdf", "Read papers/p{1-30}.pdf"] {
+            assert_eq!(on(p), off(p), "{p}");
+        }
+        // (a denied one: refused alike, by name or by the brace form)
+        let rules = crate::perms::Rules::of(&["Read(./papers/p2.pdf)"], &[], &d);
+        let give_of = |p: &str| give(p, &on(p), &d, &rules, "default", None);
+        let plain = give_of("Anonymize papers/p1.pdf, papers/p2.pdf and papers/p3.pdf");
+        assert!(plain.contains("papers/p2.pdf: not read: your permission rule") && !plain.contains("two"), "{plain}");
+        assert_eq!(give_of("Anonymize papers/p{1-3}.pdf"), plain);
+        let _ = std::fs::remove_dir_all(base);
+    }
+
+    #[test]
+    fn a_named_file_left_out_is_said_and_the_rest_as_before() {
+        let d = project("left-out");
+        let rules = crate::perms::Rules::of(&["Read(./calc/n01.py)", "Read(./calc/n02.py)"], &[], &d);
+        // (every named file refused and nothing else given: no read-ahead, as before 1.3; with
+        // something given, each refused file said)
+        let p = "Compare calc/n01.py with calc/n02.py";
+        assert_eq!(give(p, &jobs_of(p, &d, &d, "default"), &d, &rules, "default", None), "");
+        let p = "Compare calc/n01.py with calc/n02.py, then git diff HEAD";
+        let got = give(p, &[Job::Files(vec!["calc/n01.py".into(), "calc/n02.py".into()]), Job::Files(vec!["calc/n03.py".into()])], &d, &rules, "default", None);
+        assert!(got.starts_with("$ ") && got.contains("== calc/n01.py: not read: your permission rule Read(./calc/n01.py)") && got.contains("== calc/n02.py: not read:") && got.contains("calc/n03.py"), "{got}");
+        // (no room left: each named file's line, with its command and size; a named command or
+        // test run's where it would have run)
+        let free = crate::perms::Rules::default();
+        let lines = not_reached(&[Job::Files(vec!["calc/n03.py".into()]), Job::Web, Job::Table("data/sales.csv".into()), Job::Changes("HEAD".into())], &d, "fewer", "no room left", &free, "default");
+        assert_eq!(lines, ["$ fewer read calc/n03.py: left out, 22 bytes, no room left (run it if the job needs it)\n", "$ fewer table data/sales.csv: left out, 21 bytes, no room left (run it if the job needs it)\n", "$ fewer changes HEAD: left out, no room left (run it if the job needs it)\n"]);
+        let run = [Job::Run(vec!["ls".into()]), Job::Test(vec!["cargo".into(), "test".into()], d.clone())];
+        let lines = not_reached(&run, &d, "fewer", "no room left", &free, "bypassPermissions");
+        assert!(lines.len() == 2 && lines[0] == "$ fewer run --short -- ls: left out, no room left (run it if the job needs it)\n" && lines[1].ends_with(": left out, no room left (run it if the job needs it)\n") && lines[1].contains("cargo test"), "{lines:?}");
+        assert!(not_reached(&run, &d, "fewer", "no room left", &free, "plan").is_empty());
+        // (past LEFT_ROOM: the rest named by their commands in one last line as far as they fit,
+        // the others counted)
+        let out = "x".repeat(ROOM - HEAD.len() - 1 - 300);
+        let many: Vec<String> = (0..40).map(|k| format!("$ fewer table data/t{k:02}.csv: left out, 2,000 bytes, no room left (run it if the job needs it)\n")).collect();
+        let all = with_left_out(out.clone(), &many, ROOM);
+        let last = all.lines().last().unwrap();
+        assert!(HEAD.len() + 1 + all.len() <= ROOM + LEFT_ROOM + 120 && all.contains("data/t00.csv") && last.starts_with("… left out too (files or commands your message names), no room for their lines: $ fewer table data/t") && last.contains(".csv; $ fewer table data/t") && last.ends_with(" more"), "{}", &all[out.len()..]);
+        assert_eq!(with_left_out(out.clone(), &[], ROOM), out);
+        // a message whose files all fit: the same with small_first on and off, and with braces
+        let rules = crate::perms::Rules::default();
+        for p in NOT_WORKFLOW.iter().map(|m| m.to_string()).chain(["Read calc/ and notes.md".to_string(), "What does calc/pricing.py set TAX to? See tests/test_pricing.py".to_string()]) {
+            let (a, b) = (jobs_of_in(&p, &d, &d, "default", true), jobs_of_in(&p, &d, &d, "default", false));
+            assert_eq!(a, b, "{p}");
+            if a.iter().any(|j| !matches!(j, Job::Files(_))) {
+                continue;
+            }
+            assert_eq!(give_with(&p, &a, &d, &rules, "default", None, ROOM, true, true), give_with(&p, &a, &d, &rules, "default", None, ROOM, true, false), "{p}");
+        }
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn a_named_folder_s_files_left_out_are_said() {
+        // (the review of 2026-12-09: "Read nogit/" with 331 files gave 300 and no line, and none
+        // for nogit/deep/a/b/c/deepfile.md; a folder with 2 files in git and 329 beside them gave
+        // the 2 and no line)
+        let d = project("folder-rest");
+        std::fs::create_dir_all(d.join("nogit/deep/a/b/c")).unwrap();
+        std::fs::write(d.join("nogit/deep/a/b/c/deepfile.md"), "deep\n").unwrap();
+        for k in 0..331 {
+            std::fs::write(d.join(format!("nogit/f{k:03}.md")), "x\n").unwrap();
+        }
+        let p = "Read nogit/ and notes.md.";
+        let jobs = jobs_of(p, &d, &d, "default");
+        let first: Vec<String> = (0..300).map(|k| format!("nogit/f{k:03}.md")).collect();
+        // (as the walk joins it: nogit/deep\a\b on Windows)
+        let deep = Path::new("nogit/").join("deep").join("a").join("b").to_string_lossy().into_owned();
+        assert_eq!(
+            jobs,
+            [
+                Job::Files(first),
+                Job::Unread("nogit/".into(), format!("what it holds past the 300 files taken from it, not looked at; its folders below three levels, not looked in: {deep} (list them if the job needs them)")),
+                Job::Unread("notes.md".into(), "past the 300 files read-ahead takes for one message (read them if the job needs them)".into()),
+            ]
+        );
+        let got = give(p, &jobs, &d, &crate::perms::Rules::default(), "default", None);
+        assert!(got.contains("\nnogit/: left out, what it holds past the 300 files") && got.contains(&format!("not looked in: {deep} (list")) && got.contains("\nnotes.md: left out, past the 300 files"), "{got}");
+        // (a folder given whole: as before, no line)
+        assert_eq!(jobs_of("Read the modules in calc/ and say what each returns.", &d, &d, "default"), [Job::Files(vec!["calc/n01.py".into(), "calc/n02.py".into(), "calc/n03.py".into(), "calc/pricing.py".into()])]);
+        let _ = std::fs::remove_dir_all(d);
+        // with git: the files in it git does not track, past hidden ones and caches
+        let g = project("folder-git");
+        std::fs::create_dir_all(g.join("many/__pycache__")).unwrap();
+        std::fs::create_dir_all(g.join("calc/__pycache__")).unwrap();
+        for f in ["many/t1.py", "many/t2.py", "many/.hidden.py", "many/__pycache__/t1.pyc", "calc/__pycache__/n01.pyc"] {
+            std::fs::write(g.join(f), "x = 1\n").unwrap();
+        }
+        for k in 0..329 {
+            std::fs::write(g.join(format!("many/u{k:03}.py")), "x = 1\n").unwrap();
+        }
+        let git = |args: &[&str]| Command::new("git").args(args).current_dir(&g).stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success());
+        assert!(git(&["init", "-q"]) && git(&["add", "many/t1.py", "many/t2.py", "calc/n01.py", "calc/n02.py", "calc/n03.py", "calc/pricing.py"]));
+        assert_eq!(
+            jobs_of("Read many/ and say what each does.", &g, &g, "default"),
+            [
+                Job::Files(vec!["many/t1.py".into(), "many/t2.py".into()]),
+                Job::Unread("many/".into(), "329 files in it git does not track (past hidden ones, caches and the ones git ignores): many/u000.py, many/u001.py, many/u002.py and 326 more (list them if the job needs them)".into()),
+            ]
+        );
+        // (a folder git holds whole, a cache beside its files: as before; and without the lines,
+        // git is not asked for the rest)
+        assert_eq!(jobs_of("Read the modules in calc/ and say what each returns.", &g, &g, "default"), [Job::Files(vec!["calc/n01.py".into(), "calc/n02.py".into(), "calc/n03.py".into(), "calc/pricing.py".into()])]);
+        assert_eq!(folder_files("many/", &g, false), (vec!["many/t1.py".to_string(), "many/t2.py".to_string()], Vec::new()));
+        // (a folder whose files are all below three levels: its line alone, and it is no place for
+        // the first mark, as before the lines; a folder with files read is one)
+        std::fs::create_dir_all(g.join("fresh/a/b/c")).unwrap();
+        std::fs::write(g.join("fresh/a/b/c/new.py"), "x = 1\n").unwrap();
+        let fresh = jobs_of("Fix the bug in fresh/.", &g, &g, "default");
+        assert!(matches!(fresh.as_slice(), [Job::Unread(..)]), "{fresh:?}");
+        assert!(!places_in(&fresh) && !places_in(&[Job::Web]));
+        assert!(places_in(&jobs_of("Fix the bug in many/.", &g, &g, "default")));
+        let _ = std::fs::remove_dir_all(g);
+    }
+
+    #[test]
+    fn a_test_run_is_kept_for_the_same_files_given_whole_only_and_a_folder_s_picture_is_no_data_job() {
+        // (a second pass that gives other files whole runs the test again: the code at its
+        // failures in a file not given whole is in its output)
+        let mut ran: Ran = Vec::new();
+        let job = Job::Test(vec!["cargo".into(), "test".into()], PathBuf::from("."));
+        let mut runs = 0;
+        for key in ["a.rs", "a.rs", "b.rs"] {
+            ran_once(&mut ran, &job, key, || {
+                runs += 1;
+                Some((String::new(), Some(0)))
+            });
+        }
+        assert_eq!(runs, 2);
+        // (a picture in a folder the message names, not named itself: no machine line)
+        let d = project("folder-picture");
+        std::fs::create_dir_all(d.join("calc/assets")).unwrap();
+        std::fs::write(d.join("calc/assets/logo.png"), b"\x89PNG\r\n\x1a\n\0").unwrap();
+        let rules = crate::perms::Rules::default();
+        let jobs = [Job::Files(vec!["calc/n01.py".into(), "calc/assets/logo.png".into()])];
+        assert!(!data_named(&jobs, &d, &rules, "Read calc/ and say what it does"));
+        assert!(data_named(&jobs, &d, &rules, "Read calc/ and `calc/assets/logo.png`"));
+        assert!(data_named(&jobs, &d, &rules, "Look at calc/assets/logo.png"));
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn the_machine_line_comes_after_what_a_data_message_names_and_never_with_code_alone() {
+        // (machine.rs, on a made-up machine: a PDF, a picture or a table named gets its two
+        // lines at the end; a message naming only code and text files gets what it got)
+        use std::os::unix::fs::PermissionsExt;
+        let d = project("machine");
+        std::fs::write(d.join("data/report.pdf"), "%PDF-1.7\n\0x").unwrap();
+        std::fs::write(d.join("data/pic.png"), b"\x89PNG\r\n\x1a\n\0").unwrap();
+        let m = d.join("machine");
+        std::fs::create_dir_all(m.join("bin")).unwrap();
+        std::fs::write(m.join("bin/ffmpeg"), "").unwrap();
+        std::fs::set_permissions(m.join("bin/ffmpeg"), std::fs::Permissions::from_mode(0o755)).unwrap();
+        let seen = crate::machine::Seen { path: Some(m.join("bin").into_os_string()), home: Some(m.join("home")), vars: Vec::new(), etc: m.join("etc"), cwd: d.clone(), linux: true };
+        let line = crate::machine::lines(&seen, &|_| true);
+        assert!(line.contains("no python3 on the hook's PATH\nprograms on the hook's PATH: ffmpeg; not on it: pdftotext"), "{line}");
+        let asked = |p: &str| Asked { prompt: p.into(), cwd: d.clone(), mode: "default".into(), jobs: jobs_of(p, &d, &d, "default"), rules: std::sync::Arc::new(crate::perms::Rules::default()) };
+        // (no table run here: a unit test's own program is not fewer)
+        let code = ["What does calc/pricing.py set TAX to? See tests/test_pricing.py", "Read calc/ and notes.md"];
+        let data = ["Summarize data/report.pdf", "What is in data/pic.png and notes.md?"];
+        let before: Vec<Option<String>> = code.iter().chain(&data).map(|p| context(p, Some(&asked(p)))).collect();
+        crate::machine::TEST_SEEN.with(|t| *t.borrow_mut() = Some(seen.clone()));
+        for (k, p) in code.iter().chain(&data).enumerate() {
+            assert!(asked(p).jobs.iter().all(|j| matches!(j, Job::Files(_))), "{p}");
+            let got = context(p, Some(&asked(p)));
+            if k < code.len() {
+                assert_eq!(got, before[k], "{p}");
+            } else {
+                let was = before[k].clone().expect("read ahead");
+                assert_eq!(got.expect("read ahead"), format!("{}{line}", with_end(was)), "{p}");
+            }
+        }
+        crate::machine::TEST_SEEN.with(|t| *t.borrow_mut() = None);
+        // (a CSV or TSV tabled is data; a log, or a CSV the Read rules deny, is not)
+        let rules = crate::perms::Rules::default();
+        let table = |f: &str| vec![Job::Table(f.into())];
+        assert!(data_named(&table("data/sales.csv"), &d, &rules, ""));
+        std::fs::write(d.join("data/app.log"), "a=1\n").unwrap();
+        assert!(!data_named(&table("data/app.log"), &d, &rules, ""));
+        assert!(!data_named(&table("data/sales.csv"), &d, &crate::perms::Rules::of(&["Read(./data/sales.csv)"], &[], &d), ""));
+        assert!(!data_named(&[Job::Files(vec!["notes.md".into(), "calc/pricing.py".into()])], &d, &rules, ""));
+        assert!(data_named(&[Job::Files(vec!["notes.md".into(), "data/report.pdf".into()])], &d, &rules, ""));
         let _ = std::fs::remove_dir_all(d);
     }
 }
