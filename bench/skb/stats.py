@@ -166,6 +166,14 @@ def skills_of(recs):
     return kinds[0] if kinds else "off"
 
 
+# Fewer's own listing of skills by name only, not measured with the tasks' skills: `fewer install`
+# lists by name only (skillOverrides) the skills already in Claude Code's folder, and in a trial it
+# runs before Harbor copies the task's skills in (skills-check.sh fails a trial where one is named)
+NAME_ONLY = ("Not measured: Fewer's listing of skills by name only. `fewer install` lists by name only the skills already in Claude Code's folder; "
+             "in these trials it ran before Harbor copied the task's skills in, so both sides got them listed with their descriptions. "
+             "A person who installs Fewer with such skills already there gets them listed by name only: these results do not show that setup.")
+
+
 def skill_lines(kept):
     """A line a side: the calls of the Skill tool and of `fewer skill` (Bash calls that start with
     it) in the clean pairs' trials."""
@@ -223,6 +231,9 @@ def report(recs):
     worse = sum(1 for a, b in scored if b < a)
     lines += ["", "Quality (the task's own score, 0 to 1): with Fewer %d better, %d worse, %d tied (sign test p = %s)." % (better, worse, len(scored) - better - worse, p_text(sign_test(better, worse)))]
     lines += [""] + skill_lines(kept)
+    if skills == "on":
+        # (said beside the result: what the Fewer side's setup leaves out)
+        lines += ["", NAME_ONLY]
     paid = [(value(a, "dollars"), value(b, "dollars")) for _, _, a, b in kept]
     paid = [(a, b) for a, b in paid if a is not None and b is not None]
     tp, tf = sum(a for a, _ in paid), sum(b for _, b in paid)

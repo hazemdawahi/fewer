@@ -243,7 +243,9 @@ def record(jobs, given):
     skills_on = rec.get("skills") == "on"
     # (a trial that ended in one of Harbor's scored ends, with a score, is clean: `ended` names
     # it, and without Claude Code's dollar total only the cost row lacks it; with the tasks'
-    # skills, a trial is clean only with them: given, checked on the Fewer side, and listed)
+    # skills, a trial is clean only with them: given, checked on the Fewer side, and every one of
+    # them listed, on both sides: a side that lacked one of the task's skills is never counted)
+    unlisted = [n for n in given if n not in listed]
     if exc and (not scored_end or score is None):
         why = ended
     elif score is None:
@@ -254,8 +256,8 @@ def record(jobs, given):
         why = "skills on, but the harness was given none"
     elif skills_on and side == "fewer" and not (rec["skills_check"] or "").startswith("ok "):
         why = ("the skills check failed: %s" % rec["skills_check"]) if rec["skills_check"] else "the skills check did not run"
-    elif skills_on and rec["skills_listed"] == 0:
-        why = "the task's skills not listed"
+    elif skills_on and unlisted:
+        why = "the task's skills not listed" if len(unlisted) == len(given) else "the task's skills not all listed (not listed: %s)" % " ".join(unlisted)
     elif rec["dollars"] is None and not exc:
         why = "no dollar total from Claude Code"
     elif side == "fewer" and not fewer:

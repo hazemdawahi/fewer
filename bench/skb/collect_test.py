@@ -153,9 +153,13 @@ class Collect(unittest.TestCase):
         # Claude Code's list as text only: its "- NAME:" lines
         shutil.rmtree(self.base)
         r = self.trial(skills="on", given=task, listed="text", check=ok)
-        self.assertEqual((r["skills_listed"], r["clean"]), (1, True))
-        # with the skills on, a trial is clean only with them: listed (the first list of the main
-        # chat: a later list and a helper's do not count), given, and checked on the Fewer side
+        self.assertEqual((r["skills_listed"], r["clean"], r["why"]), (1, False, "the task's skills not all listed (not listed: academic-pdf-redaction)"))
+        # with the skills on, a trial is clean only with them: every one listed (the first list of
+        # the main chat: a later list and a helper's do not count), given, and checked on the
+        # Fewer side; one of two listed is not clean (the review of rel13-j2: it was)
+        shutil.rmtree(self.base)
+        r = self.trial(skills="on", given=task, listed=["pdf"], check=ok)
+        self.assertEqual((r["skills_listed"], r["clean"], r["why"]), (1, False, "the task's skills not all listed (not listed: academic-pdf-redaction)"))
         shutil.rmtree(self.base)
         r = self.trial(skills="on", given=task, listed=["dataviz"], check=ok)
         self.assertEqual((r["skills_listed"], r["clean"], r["why"]), (0, False, "the task's skills not listed"))
@@ -168,10 +172,14 @@ class Collect(unittest.TestCase):
         shutil.rmtree(self.base)
         r = self.trial(skills="on", given=task, listed=["pdf"], check="FAIL the skill pdf is not in /c/skills", exception="NonZeroAgentExitCodeError", graded=True, reward=0.0)
         self.assertEqual((r["clean"], r["why"]), (False, "the skills check failed: FAIL the skill pdf is not in /c/skills"))
-        # the plain side has no check of its own; its skills listed, it is clean
+        # the plain side has no check of its own (and Harbor's copy hides its errors): every one of
+        # its skills listed, it is clean; one missing from the list, it is not
+        shutil.rmtree(self.base)
+        r = self.trial(skills="on", given=task, listed=["pdf", "academic-pdf-redaction"], side="plain", fewer=False)
+        self.assertEqual((r["skills_listed"], r["skills_check"], r["clean"]), (2, None, True))
         shutil.rmtree(self.base)
         r = self.trial(skills="on", given=task, listed=["pdf"], side="plain", fewer=False)
-        self.assertEqual((r["skills_listed"], r["skills_check"], r["clean"]), (1, None, True))
+        self.assertEqual((r["skills_listed"], r["skills_check"], r["clean"], r["why"]), (1, None, False, "the task's skills not all listed (not listed: academic-pdf-redaction)"))
         # skills off (and a record from before the skills): none given, none listed, clean
         shutil.rmtree(self.base)
         r = self.trial(skills="off")

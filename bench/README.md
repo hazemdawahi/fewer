@@ -399,9 +399,14 @@ are fetched at pinned commits and never kept here.
   Harbor `--skill` for each of the task's skill folders, the same sorted list on both sides; Harbor
   uploads them and its Claude Code agent copies them into Claude Code's folder, where Claude Code
   lists them in the chat's first message and `fewer skill NAME` finds them too. The Fewer side then
-  checks that the folder holds them as the plain side's does (`skills-check.sh`: each SKILL.md byte
-  for byte, nothing added, none hidden or listed by name only by `skillOverrides`), else the trial
-  fails before Claude Code starts. A trial whose chat lists none of its skills is not clean. The
+  checks that the folder holds them as the plain side's does (`skills-check.sh`: every file of each
+  skill byte for byte, its scripts and references too, nothing added, none hidden or listed by name
+  only by `skillOverrides`), else the trial fails before Claude Code starts. A trial whose chat's
+  first skill list lacks any of its skills is not clean, on either side. **Not measured: Fewer's
+  listing of skills by name only.** `fewer install` lists by name only the skills already in Claude
+  Code's folder, but in a trial it runs before Harbor copies the task's skills in, so both sides get
+  them listed with their descriptions; a person who installs Fewer with such skills already there
+  gets them listed by name only, and these results do not show that setup (the report says so). The
   oracle gets none (Harbor's oracle agent refuses skills). `skills=off` (SKB_SKILLS=off by hand)
   leaves them out. **The first look of 2026-12-10 (run 48441177618, ten tasks once a side) ran
   without them, by this runner's fault**: it passed no `--skill`, so every trial's skill list held

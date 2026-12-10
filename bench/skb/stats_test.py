@@ -135,6 +135,10 @@ class Report(unittest.TestCase):
             r.update(skills="on", skill_calls=calls[0], fewer_skill_calls=calls[1])
         text = stats.report(on)
         self.assertTrue(text.startswith("# SkillsBench, the JetBrains-style test: Fewer against plain Claude Code, with the tasks' skills\n"))
+        # said beside the result with the skills (the review of rel13-j2): Fewer's listing by name
+        # only is not measured; without them the report is as before
+        self.assertIn("\n\nNot measured: Fewer's listing of skills by name only. `fewer install` lists by name only the skills already in Claude Code's folder; in these trials it ran before Harbor copied the task's skills in", text)
+        self.assertNotIn("Not measured", stats.report(old))
         # a line a side, over the clean pairs' trials (c is left out)
         self.assertIn("Skills used, plain: the Skill tool 2 times, `fewer skill` 0 times, in 2 of the 2 clean pairs' trials counted (a skill used in 1).\n"
                       "Skills used, Fewer: the Skill tool 1 times, `fewer skill` 4 times, in 2 of the 2 clean pairs' trials counted (a skill used in 2).\n", text)
