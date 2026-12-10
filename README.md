@@ -197,6 +197,7 @@ Each one is a line you add to Fewer's config, `~/.fewer/config`.
 | `ahead = off` | Nothing is read ahead, for your messages or your helpers: no `fewer read` commands and no workflow card either | On |
 | `web_note = off` | A message that asks the web, in a session where no rule lets Claude Code's WebFetch read that site (or WebSearch search) without asking, no longer gets the line that says `fewer web` cannot read it there. Claude may then try `fewer web` first, which is refused after Claude Code asks you about the command, and WebFetch asks again | On |
 | `compact_tools = off` | Claude Code's own tool descriptions go in shorter at every chat's start, a helper's and a workflow agent's too: the same tools, each with its name and inputs as Claude Code wrote them. What asks for your yes, guards your files, account and secrets, destructive commands, git, limits and what a tool returns stay word for word; MCP and plugin tools, and any description Fewer does not know exactly, go as they came. `off` sends them all as Claude Code wrote them from the next request; `on` again starts with the next session (Fewer's plugin) | On |
+| `skills = all` | Every skill keeps its description in Claude's start: Fewer lists none by name only, and your next `fewer on` (or `fewer update`) takes back the ones it listed so. Those you set under `skillOverrides` yourself stay as you set them | Off: skills listed by name only |
 | `helper_model = haiku` | Fewer's helpers and workflow agents run on the model you name (an alias, or a model's id), from your next `fewer on` | Off |
 | `number_forms = off` | `fewer table` no longer adds, after the columns, the one line that names the columns shown as text although most of their values are numbers written with a decimal comma (18,6) or in e-notation (1.2110e+02), whose sums and ranges it does not work out (a comma that may part thousands, as in 1,234, and codes such as 12e4 do not count) | On |
 | `fold_not_text = off` | `fewer read` given two files or more that are not text (pictures, PDFs, archives) in one call, the read-ahead too, shows a line for each of them again, in place of one line with their count, kinds, size and names (the folder they share said once) | On |
@@ -302,11 +303,20 @@ tools your chats of the last 30 days never used (ScheduleWakeup for `/loop`, Rep
 To keep them all: `fewer tools all`.
 
 It also lists skills by name only: yours in Claude Code's folder and Claude Code's own (14 in
-2.1.332, known from your newest chat, or before your first chat from Claude Code's version). Each
-still loads by its name, with the Skill tool and as `/name`, but its description, which tells
-Claude when to reach for it by itself, is not in the listing. To keep one whole, set it to `"on"`
-under `skillOverrides` in Claude Code's settings.json (Fewer leaves a skill you set alone);
-`fewer off` takes them all back.
+2.1.332). Claude Code's own are known from your newest chat; before your first chat only for
+Claude Code 2.1.332, the one version Fewer knows them for (with another version, the `fewer
+update` or `fewer on` after your first chat lists them). Each still loads by its name, with the
+Skill tool and as `/name`, but its description, which tells Claude when to reach for it by
+itself, is not in the listing. Of Claude Code's own, these lose such a line: `claude-api`
+(questions on the Claude API, its models, prices and parameters, answered from its reference
+rather than from memory), `dataviz` (any chart), `update-config` ("from now on when X" made a
+hook), `loop` (a check that repeats), `schedule` (a reminder for later), `run` (launching your
+app, a screenshot), `keybindings-help` and `plugin-authoring`; and `code-review` its line that
+keeps the max level for when you ask for it. If you build on the Claude API or make charts, keep
+those two whole: set one to `"on"` under `skillOverrides` in Claude Code's settings.json (Fewer
+leaves a skill you set alone). To keep every skill whole: `skills = all` in Fewer's config, and
+your next `fewer on` takes back the ones Fewer listed by name only. `fewer off` takes them all
+back.
 
 </details>
 

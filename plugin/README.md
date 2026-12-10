@@ -268,8 +268,9 @@ that folder to your PATH. Then `fewer install` sets Fewer up in Claude Code:
   `changes`, `tool` and `skill`), two env settings (`CLAUDE_CODE_ATTRIBUTION_ANNOUNCEMENT` and
   `CLAUDE_CODE_TOTAL_TOKENS_REMINDER`, and `FEWER_HOME` when you set your own), Fewer's own
   MCP server turned off, as Claude runs Fewer's commands instead, and skills listed by name only
-  (`skillOverrides`: yours and Claude Code's own; each still loads by its name, and one you set
-  yourself is left as you set it);
+  (`skillOverrides`: yours and Claude Code's own, these before your first chat only for Claude
+  Code 2.1.332; each still loads by its name, one you set yourself is left as you set it, and
+  `skills = all` in Fewer's config keeps them all whole);
 - Fewer's agents and slash commands in Claude Code's folder;
 - your Claude Code chats saved on this computer, secrets hidden, for Fewer's token count and
   memory.

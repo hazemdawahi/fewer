@@ -2259,10 +2259,18 @@ fn tenx_step(s: &Setup, o: Opts, t: &mut Talk, me: &Path, plan_shown: Plan) -> i
     let old_start = s.home.as_ref().ok().and_then(|h| config::get(&config::read(h), "savers.start").map(str::to_string)).unwrap_or_default();
     let (retired_start, kept_start) = savers::retired_start(&old_start);
     let features_back = !savers::remove_start(&mut after, &retired_start).is_empty() || !retired_start.is_empty();
+    // (skills = all in the store's config, savers::SKILLS_SWITCH: no skill listed by name only,
+    // and those fewer listed so taken back while still as it set them, their part of the record
+    // leaving it as the retired parts' does)
+    let whole = s.home.as_ref().ok().is_some_and(|h| savers::skills_whole(&config::read(h)));
+    let (skills_record, kept_start) = if whole { savers::recorded_skills(&kept_start) } else { (String::new(), kept_start) };
+    let _ = savers::remove_start(&mut after, &skills_record);
+    let skills_back = !skills_record.is_empty();
+    let retired_start = [retired_start, skills_record].into_iter().filter(|p| !p.is_empty()).collect::<Vec<_>>().join(",");
     // (and Claude Code's own bundled skills where no chat has listed them yet: known by the
     // version of the claude found, read from where it lies, as savers::BUNDLED_SKILLS names them)
     let version = s.claude.as_ref().and_then(|c| c.as_ref().ok()).and_then(|p| crate::defaults::claude_version(p));
-    let skills = savers::start_skills_of(&dir, version.as_deref());
+    let skills = if whole { Vec::new() } else { savers::start_skills_of(&dir, version.as_deref()) };
     // (a time the person set on fewer's read-ahead hook, which fewer off or uninstall kept: the
     // hook gets it back)
     let own_time = s.home.as_ref().ok().and_then(|h| config::get(&config::read(h), "savers.ahead_time").filter(|v| !v.is_empty()).map(str::to_string));
@@ -2366,9 +2374,9 @@ fn tenx_step(s: &Setup, o: Opts, t: &mut Talk, me: &Path, plan_shown: Plan) -> i
     );
     // (on already, from an earlier version: what this version changes, said as such; fewer's own
     // old autoCompactWindow line is not in this list: WINDOW_BACK says it once it is out)
-    let updating = was_on && (updated || reads || features_back || hooks_changed);
+    let updating = was_on && (updated || reads || features_back || skills_back || hooks_changed);
     if updating && !matches!(plan_shown, Plan::Shown | Plan::Quiet) {
-        if add_ons_back || features_back || titles_back || reads {
+        if add_ons_back || features_back || titles_back || reads || skills_back || n_skills > 0 {
             writeln!(t.out, "{}", wrapped("", "", &format!("fewer is on; this version changes it in {} (a copy of the file is kept first) and in its agents' files:", tilde(&file))))?;
         } else if o.dry_run || plan_shown == Plan::Preview {
             // (nothing this list names, fewer's old line alone: a dry run, and install's screen
@@ -2385,11 +2393,19 @@ fn tenx_step(s: &Setup, o: Opts, t: &mut Talk, me: &Path, plan_shown: Plan) -> i
         if reads {
             writeln!(t.out, "{}", wrapped("  - ", "    ", &reads_line))?;
         }
+        // (the skills this update lists by name only, and those taken back by skills = all)
+        if n_skills > 0 {
+            let n = if n_skills == 1 { "1 skill".to_string() } else { format!("{n_skills} skills") };
+            writeln!(t.out, "{}", wrapped("  - ", "    ", &format!("{n} listed by name only (each still works; skills = all in fewer's config keeps them whole).")))?;
+        }
+        if skills_back {
+            writeln!(t.out, "{}", wrapped("  - ", "    ", "The skills fewer listed by name only are whole again (skills = all in fewer's config); those you set yourself stay as you set them."))?;
+        }
         if tools_due {
             writeln!(t.out, "{}", wrapped("  - ", "    ", &tools_part(&left, true)))?;
         }
         // (under a head line only: else the done line says it)
-        if fresh && (add_ons_back || features_back || titles_back || reads || o.dry_run || plan_shown == Plan::Preview) {
+        if fresh && (add_ons_back || features_back || titles_back || reads || skills_back || n_skills > 0 || o.dry_run || plan_shown == Plan::Preview) {
             writeln!(t.out, "{}", wrapped("  - ", "    ", CLAUDE_MD_NEW))?;
             fresh_due = false;
         }
@@ -4173,6 +4189,19 @@ mod tests {
         // 2.1.332 (an update over that install): its 14 bundled skills too, but the one the
         // developer set; added to the record
         lay_out("2.1.332");
+        // (an update from an earlier version, whose hooks this one brings up to date: the skills
+        // it lists by name only are named in the update's list, a dry run's too, nothing written)
+        let before = fs::read(&file).unwrap();
+        let mut older = crate::json::parse(&before).unwrap();
+        if let crate::json::Json::Obj(o) = &mut older {
+            o.retain(|(k, _)| k != "hooks");
+        }
+        fs::write(&file, older.to_string()).unwrap();
+        let older = fs::read(&file).unwrap();
+        let (code, out, err) = talk(install, &s, Opts { dry_run: true, yes: true, ..Opts::default() }, false, "");
+        assert_eq!((code, err.as_str(), fs::read(&file).unwrap() == older), (0, "", true), "{out}");
+        assert!(flat(&out).contains("fewer is on; this version changes it in ") && flat(&out).contains("13 skills listed by name only (each still works; skills = all in fewer's config keeps them whole)."), "{out}");
+        fs::write(&file, &before).unwrap();
         let (code, out, err) = talk(install, &s, yes, false, "y\ny\n");
         assert_eq!((code, err.as_str()), (0, ""), "{out}");
         assert!(flat(&out).contains("13 skills listed by name only (each still works)"), "{out}");
@@ -4187,6 +4216,18 @@ mod tests {
         // fewer off takes back exactly what fewer put there, the developer's own stays
         let (code, _, _) = talk(|s, _, t| tenx_off(s, false, t), &s, Opts::default(), false, "");
         assert_eq!((code, overrides(), record()), (0, Some(r#"{"dataviz":"on"}"#.to_string()), Some(String::new())));
+        // skills = all in the store's config (on again first): the next install, update or fewer
+        // on takes back what fewer listed by name only, said so, the developer's own stays; and
+        // lists none again
+        let (code, out, _) = talk(ON, &s, yes, false, "");
+        assert!(code == 0 && record().is_some_and(|r| r.matches("skill:").count() == 14), "{out}");
+        config::set(&d.join("home"), "skills", "all").unwrap();
+        let (code, out, err) = talk(install, &s, yes, false, "y\ny\n");
+        assert_eq!((code, err.as_str()), (0, ""), "{out}");
+        assert!(flat(&out).contains("The skills fewer listed by name only are whole again (skills = all in fewer's config); those you set yourself stay as you set them."), "{out}");
+        assert_eq!((overrides(), record()), (Some(r#"{"dataviz":"on"}"#.to_string()), Some(String::new())));
+        let (code, out, _) = talk(install, &s, yes, false, "y\ny\n");
+        assert!(code == 0 && !out.contains("whole again") && overrides() == Some(r#"{"dataviz":"on"}"#.to_string()) && record() == Some(String::new()), "{out}");
         let _ = fs::remove_dir_all(&d);
     }
 
