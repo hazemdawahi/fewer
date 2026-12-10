@@ -227,6 +227,9 @@ svg{display:block;width:100vw;height:100vh}
 
   // where Claude Code stands, and how big
   var TX = 285, TY = 298, TS = 0.86;
+  // the name tag's clear space: a falling paper (at most 36 from its middle at any turn) keeps
+  // 16 away from the tag's pill (its right edge at x 221.5, its bottom at y 76.5)
+  var CLR = 221.5 + 16 + 36, CLB = 76.5 + 16 + 36;
   // the papers' resting places around the terminal: x from its middle, y, turn, which reply drops them
   var P = [[-50, 352, -16, 0], [50, 356, 14, 0], [0, 366, 3, 0],
     [-90, 330, -26, 1], [90, 326, 24, 1], [-106, 288, -20, 1], [106, 284, 18, 1], [0, 352, -6, 1],
@@ -433,6 +436,9 @@ svg{display:block;width:100vw;height:100vh}
         py = lerp(-50 - 22 * j, yr, p * p);
         pr = rr + 35 * Math.sin(6 * t + i) * (1 - p);
         psx = 0.7 + 0.3 * Math.cos(8 * t + i * 1.7) * (1 - p) + 0.3 * p;
+        // right of the tag's clear space while it could reach the tag's height; below it, the
+        // bound falls away smoothly (no jump)
+        px = Math.max(px, CLR - 3 * Math.max(0, py - CLB));
       } else if (t < v) {
         var tug = seg(t, 2.95, v);
         px = x + 5 * tug;

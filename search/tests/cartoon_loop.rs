@@ -201,6 +201,180 @@ fn cartoon_loop_name_tag_stands_still() {
     assert_eq!(selectors, ["html,body", "svg", ".word", ".say"], "loop.html: the style reaches only the page, the drawing and the cartoon's own words");
 }
 
+/// LZW's codes from a GIF frame's data (MIN: its minimum code size) as palette indices, into OUT.
+fn lzw(min: u32, data: &[u8], out: &mut Vec<u8>) {
+    let clear = 1usize << min;
+    let (mut prefix, mut suffix, mut first) = (vec![0usize; 4096], vec![0u8; 4096], vec![0u8; 4096]);
+    for c in 0..clear {
+        suffix[c] = c as u8;
+        first[c] = c as u8;
+    }
+    let (mut size, mut next, mut prev) = (min + 1, clear + 2, None::<usize>);
+    let (mut acc, mut bits) = (0u32, 0u32);
+    let mut stack = Vec::new();
+    for &byte in data {
+        acc |= (byte as u32) << bits;
+        bits += 8;
+        while bits >= size {
+            let code = (acc & ((1 << size) - 1)) as usize;
+            acc >>= size;
+            bits -= size;
+            if code == clear {
+                (size, next, prev) = (min + 1, clear + 2, None);
+                continue;
+            }
+            if code == clear + 1 {
+                return;
+            }
+            stack.clear();
+            let mut c = code;
+            if code >= next {
+                let p = prev.expect("GIF: a new code before any other");
+                stack.push(first[p]);
+                c = p;
+            }
+            while c >= clear + 2 {
+                stack.push(suffix[c]);
+                c = prefix[c];
+            }
+            stack.push(c as u8);
+            out.extend(stack.iter().rev());
+            if let Some(p) = prev {
+                if next < 4096 {
+                    (prefix[next], suffix[next], first[next]) = (p, stack[stack.len() - 1], first[p]);
+                    next += 1;
+                    if next == 1 << size && size < 12 {
+                        size += 1;
+                    }
+                }
+            }
+            prev = Some(code);
+        }
+    }
+}
+
+/// A GIF's data sub-blocks from I on, joined; I ends after their terminator.
+fn sub_blocks(b: &[u8], i: &mut usize) -> Vec<u8> {
+    let mut out = Vec::new();
+    loop {
+        let n = b[*i] as usize;
+        *i += 1;
+        if n == 0 {
+            return out;
+        }
+        out.extend_from_slice(&b[*i..*i + n]);
+        *i += n;
+    }
+}
+
+/// Each frame of the GIF B as the whole picture (width, height, RGB bytes), in order: a small
+/// reader of what ffmpeg writes (a global or local palette, LZW, a transparent index for what
+/// did not change, frames that cover a part of the picture, disposal 0 to 3, not interlaced).
+fn gif_frames(b: &[u8], mut each: impl FnMut(usize, usize, &[u8])) -> usize {
+    assert!(b.starts_with(b"GIF8"), "not a GIF");
+    let word = |i: usize| b[i] as usize | (b[i + 1] as usize) << 8;
+    let (w, h) = (word(6), word(8));
+    let mut i = 13;
+    let table = |i: &mut usize, packed: u8| -> Vec<u8> {
+        let n = 3 << ((packed & 7) + 1);
+        *i += n;
+        b[*i - n..*i].to_vec()
+    };
+    let global = if b[10] & 0x80 != 0 { table(&mut i, b[10]) } else { Vec::new() };
+    let mut canvas = vec![0u8; w * h * 3];
+    let (mut frames, mut transparent, mut dispose) = (0, None, 0u8);
+    loop {
+        match b[i] {
+            0x21 => {
+                if b[i + 1] == 0xF9 {
+                    dispose = (b[i + 3] >> 2) & 7;
+                    transparent = if b[i + 3] & 1 != 0 { Some(b[i + 6]) } else { None };
+                }
+                i += 2;
+                sub_blocks(b, &mut i);
+            }
+            0x2C => {
+                let (x, y, fw, fh, packed) = (word(i + 1), word(i + 3), word(i + 5), word(i + 7), b[i + 9]);
+                assert_eq!(packed & 0x40, 0, "GIF: an interlaced frame");
+                i += 10;
+                let pal = if packed & 0x80 != 0 { table(&mut i, packed) } else { global.clone() };
+                let min = b[i] as u32;
+                i += 1;
+                let mut idx = Vec::with_capacity(fw * fh);
+                lzw(min, &sub_blocks(b, &mut i), &mut idx);
+                let before = canvas.clone();
+                for (k, &c) in idx.iter().take(fw * fh).enumerate() {
+                    let (px, py) = (x + k % fw, y + k / fw);
+                    if Some(c) != transparent && px < w && py < h {
+                        let at = (py * w + px) * 3;
+                        canvas[at..at + 3].copy_from_slice(&pal[c as usize * 3..c as usize * 3 + 3]);
+                    }
+                }
+                each(w, h, &canvas);
+                frames += 1;
+                match dispose {
+                    2 => (y..(y + fh).min(h)).for_each(|py| canvas[(py * w + x) * 3..(py * w + (x + fw).min(w)) * 3].fill(0)),
+                    3 => canvas = before,
+                    _ => {}
+                }
+                (transparent, dispose) = (None, 0);
+            }
+            0x3B => return frames,
+            other => panic!("GIF: an unknown block {other:#x} at byte {i}"),
+        }
+    }
+}
+
+/// The GIF holds the name tag as the page draws it, one pixel a unit of the drawing (800 px
+/// wide): in every frame the pill (x 30.5 to 221.5, y 23.5 to 76.5 with its stroke) and a clear
+/// space of 12 px around it are frame 0's pixels (nothing passes under, over or beside it), and
+/// Anthropic's mark (translate(54 35) scale(1.25) of its 24-unit path) is filled with #D97757
+/// itself, not a colour near it and no dither's specks.
+#[test]
+fn cartoon_gif_name_tag_stands_still_in_its_clear_space_and_its_own_colour() {
+    let gif = fs::read(root().join("assets/cartoon.gif")).expect("assets/cartoon.gif");
+    const CLEAR: usize = 12;
+    let (x0, x1, y0, y1) = (30 - CLEAR, 222 + CLEAR, 23 - CLEAR, 77 + CLEAR);
+    let mut first: Option<Vec<[u8; 3]>> = None;
+    let (mut moved, mut exact, mut near) = (Vec::new(), Vec::new(), Vec::new());
+    let n = gif_frames(&gif, |w, h, rgb| {
+        assert_eq!((w, h), (800, 450), "assets/cartoon.gif is 800 x 450");
+        let px = |x: usize, y: usize| &rgb[(y * w + x) * 3..(y * w + x) * 3 + 3];
+        let area: Vec<[u8; 3]> = (y0..y1).flat_map(|y| (x0..x1).map(move |x| (x, y))).map(|(x, y)| px(x, y).try_into().unwrap()).collect();
+        let first = first.get_or_insert_with(|| area.clone());
+        let changed: Vec<(usize, usize)> = (0..area.len()).filter(|&k| area[k] != first[k]).map(|k| (x0 + k % (x1 - x0), y0 + k / (x1 - x0))).collect();
+        moved.push(changed.len());
+        if let Some(&(x, y)) = changed.first() {
+            near.push(format!("frame {}: {} px, the first at x {x} y {y}", moved.len() - 1, changed.len()));
+        }
+        let mark: Vec<&[u8]> = (35..65).flat_map(|y| (54..84).map(move |x| (x, y))).map(|(x, y)| px(x, y)).collect();
+        exact.push(mark.iter().filter(|c| **c == [0xD9, 0x77, 0x57]).count());
+        // the rest of the box: the pill's white or a blend of it and the mark, never darker than the mark
+        let off: Vec<String> = mark.iter().filter(|c| c[0] < 0xD9 - 2 || c[1] < 0x77 - 2 || c[2] < 0x57 - 2).map(|c| format!("#{:02X}{:02X}{:02X}", c[0], c[1], c[2])).collect();
+        if !off.is_empty() {
+            near.push(format!("frame {}: {} px of the mark's box neither #D97757, white nor between them, as {}", moved.len() - 1, off.len(), off[0]));
+        }
+    });
+    assert_eq!(n, 100, "assets/cartoon.gif: 100 frames");
+    if !exact.iter().all(|&e| e >= 100) {
+        near.push(format!("Anthropic's mark is not #D97757 (its exact pixels, frame by frame: {exact:?})"));
+    }
+    assert!(near.is_empty(), "assets/cartoon.gif: the name tag, its clear space or its mark's colour changes:\n{}", near.join("\n"));
+}
+
+/// The story's video is coded as the race's is (bench/race/render.py): one quantizer, one key
+/// frame, no psychovisual noise, so the still name tag is coded once and then copied, the same
+/// in every frame; no constant-quality coding that redraws it a little differently each time.
+#[test]
+fn cartoon_make_gif_codes_the_video_so_the_name_tag_stands_still() {
+    let race = read("bench/race/render.py");
+    let make = read("assets/cartoon/make_gif.py");
+    let settings = "psy=0:aq-mode=0:keyint=infinite:scenecut=0";
+    assert!(race.contains(settings), "bench/race/render.py codes its video with {settings}");
+    assert!(make.contains(settings) && make.contains("\"-qp\", \"18\""), "make_gif.py: the video is not coded with -qp 18 and {settings}");
+    assert!(!make.contains("-crf"), "make_gif.py: the video is coded at a constant quality (-crf)");
+}
+
 #[test]
 fn cartoon_make_gif_help_runs() {
     let root = root();
