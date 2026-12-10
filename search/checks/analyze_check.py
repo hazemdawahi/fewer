@@ -6,8 +6,9 @@ helper, web and look runs in helpers.jsonl; the config's period). Every number o
 given here by hand: the activities add up to the total, a reply with two tool calls is split, the
 helpers' and workflows' agents are help, a shell command that writes a file is fix and a read-only
 one is not, Windows paths are read as such, what the shortened output kept out (once for every
-later reply, of the 30,000 characters Claude Code would have kept, as far as the reply's window had
-room), the switches only where they apply (the reminder to /clear: a chat past 150K tokens a reply
+later reply, of the 30,000 characters Claude Code would have kept, a quarter of the bytes rounded
+down, while the chat without Fewer stays under where Claude Code compacts it: 1.3, saved.rs, whose
+own check is saved_check.py), the switches only where they apply (the reminder to /clear: a chat past 150K tokens a reply
 and no plugin; a smaller start: a skill with a description, while Fewer is on; Fewer off now: what
 it saved before in the summary only, no smaller start asked). Then the summary in plain words
 (fewer than 10 chats: how many so far; then 10), the page (the template with the data and nothing
@@ -196,7 +197,10 @@ a.reply("a7", when(3, 110), (1, 400, 24000, 80), [tool("t7", "Agent", "help", pr
 a.started(when(3, 114), "t7", "h1")
 a.reply("a8", when(3, 120), (1, 100, 24500, 60), [bash("t8", r"C:\Users\me\.local\bin\fewer.exe read C:\proj\src\main.rs", "read"), bash("t9", r'"C:\Program Files\nodejs\npm.cmd" test', "test"), bash("t10", r"dir C:\proj\src 2> NUL", "search")])
 a.reply("a9", when(3, 130), (1, 100, 25000, 40), [tool("t11", "WebFetch", "web", url="https://example.com"), bash("t12", 'fewer web "what changed"', "web"), tool("t13", "Grep", "search", pattern="x"), bash("t14", "grep -rn foo src | head", "search")])
-a.reply("a10", when(3, 140), (1, 1000, 180000, 70), [bash("t15", "git status && git diff", "build")])
+# (past 150K, for the reminder to /clear; under where a chat of a 200K window compacts, 167,000,
+# also with what the shortened output kept out: 1.3, saved.rs)
+a.reply("a10", when(3, 140), (1, 1000, 158000, 70), [bash("t15", "git status && git diff", "build")])
+CHAT_A = a
 a.reply("a11", when(3, 150), (5, 5, 5, 5), [tool("t16", "TodoWrite", "chat", todos=[])], talk=True)
 a.write()
 # (the Agent tool's helper and a workflow's agent: all their replies are help, whatever they ran;
@@ -338,15 +342,20 @@ def expected(chats, days=30):
                         messages, asked = messages + 1, False
                 turn = False
             elif e[0] == "result" and e[1] >= since and e[2] == VIEW:
-                # (Claude Code keeps 30,000 characters of an output; a reply re-reads no more than
-                # its window (200K, 1M past it) has room for)
-                kept = (min(FULL, 30000) - len(e[2])) / 4.0
-                for x in ch.events[k + 1:]:
-                    if x[0] == "reply" and x[1] >= since:
-                        ctx = sum(x[2][:3])
-                        part = min(kept, max(0, (1000000 if ctx > 200000 else 200000) - ctx))
-                        short[IDS.index("test")] += part
-                        ag_short[mine] += part
+                # (Claude Code keeps 30,000 characters of an output; in tokens a quarter of the
+                # bytes, rounded down; 1.3, saved.rs: read again by every later reply of the thread
+                # while the chat without Fewer is under where Claude Code compacts it: the window
+                # less 33,000 (200K: 1M past it), or the chat's own largest reply and one more;
+                # none of these chats reaches it)
+                kept = (min(FULL, 30000) - len(e[2])) // 4
+                later = [x for x in ch.events[k + 1:] if x[0] == "reply"]
+                top = max([sum(x[2][:3]) for x in ch.events if x[0] == "reply"])
+                point = max((1000000 if top > 200000 else 200000) - 33000, top + 1)
+                assert all(sum(x[2][:3]) + kept < point for x in later), "a chat that reaches its point: count it as saved.rs does"
+                for x in later:
+                    if x[1] >= since:
+                        short[IDS.index("test")] += kept
+                        ag_short[mine] += kept
         spans += stretches(times)
     for x in RUNS:
         if x["time"] >= since:
@@ -416,7 +425,7 @@ for k in want:
 SAMPLE = json.load(open(os.path.join(HERE, "map_page", "sample.json")))
 # (then the three reports' block, which the page does not show: section 11 checks it against Python's own count of these
 # replies: chat A's and chat B's on Opus 5.5, the helpers' naming no model)
-ok(list(got) == list(SAMPLE) + ["reports"] and list(SAMPLE) == ["v", "made", "days", "tokens", "chats", "messages", "replies", "fewerSince", "activities", "switches", "estimate", "agents", "observe"], "the data's keys: %r" % list(got))
+ok(list(got) == list(SAMPLE) + ["reports", "counted", "would"] and list(SAMPLE) == ["v", "made", "days", "tokens", "chats", "messages", "replies", "fewerSince", "activities", "switches", "estimate", "agents", "observe"], "the data's keys: %r" % list(got))
 OBSERVE = got.get("observe")
 BASE_REPORTS = got.get("reports")
 BASE_REPLIES = [(r["model"], r["u"], 0) for ch in (a, b) for r in ch.replies if r["t"] >= when(30, z=False)] + [(None, u, 0) for _, reps in helpers for _, u in reps]
@@ -587,7 +596,7 @@ def in_terminal(args, answers, e):
 
 out = in_terminal(["analyze", "--no-open"], ["y", "y"], safe.final(env, "analyze in a terminal"))
 print(out)
-ok("Show you when a long chat should /clear? Fewer's plugin shows it above the prompt, about 31K fewer tokens in 30 days. [y/N] " in out
+ok("Show you when a long chat should /clear? Fewer's plugin shows it above the prompt, about 9,001 fewer tokens in 30 days. [y/N] " in out
    and "Type these two in a Claude Code chat:\n  /plugin marketplace add hazemdawahi/fewer\n  /plugin install fewer@fewer\n" in out, "terminal: the plugin's commands:\n%s" % out)
 ok("Turn on a smaller start? 1 skill listed by name only (each still works), about " in out and "✓ A smaller start is on for new chats: 1 skill listed by name only" in out, "terminal: the smaller start:\n%s" % out)
 settings = json.load(open(CLAUDE + "/settings.json")) if os.path.exists(CLAUDE + "/settings.json") else {}
@@ -761,7 +770,7 @@ code, out, err = run("--days", "7", "--json")
 week = json.loads(out) if code == 0 else {}
 used, saved7 = week.get("tokens", 0), sum(x["saved"] for x in week.get("activities", []))
 r = subprocess.run([SEARCH, "tokens"], cwd=PROJ, env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL)
-m = re.search(r"\n  Fewer saved about (\d+)% of your tokens in the last 7 days: ", r.stdout)
+m = re.search(r"\n  fewer saved you \S+ tokens in the last 7 days: (\d+)% of what your chats would have re-read without it\n", r.stdout)
 ok(m is not None and saved7 > 0, "the token card says what Fewer saved:\n%s%s" % (r.stdout, r.stderr[-300:]))
 CARD_PCT = int(m.group(1)) if m else -1
 ok(CARD_PCT == (saved7 * 100 + (used + saved7) // 2) // max(used + saved7, 1), "the card's percent is of the map's two numbers: %d%%, %d saved, %d used" % (CARD_PCT, saved7, used))
@@ -774,6 +783,17 @@ svg = open(BADGE + "/fewer-badge.svg").read() if os.path.exists(BADGE + "/fewer-
 line = r"\[!\[tokens saved with Fewer: %d%% in the last 7 days, counted \d{4}-\d\d-\d\d\]\(fewer-badge\.svg\)\]\(https://github\.com/hazemdawahi/fewer\)\n" % CARD_PCT
 ok(r.returncode == 0 and re.fullmatch(line, r.stdout) is not None and ">%d%%</text>" % CARD_PCT in svg and "<!-- fewer badge:" in svg and os.listdir(BADGE) == ["fewer-badge.svg"],
    "fewer badge: the card's percent, and its picture beside it:\n%s%s%s" % (r.stdout, r.stderr[-300:], svg[:300]))
+# (1.3) what Fewer saved, counted (saved.rs): the map's data holds the count, the card's --json
+# every number of the card: the same saving, the map's tokens as used, and what it is counted from
+# (here the one shortened output: once for each later reply of its thread in the 7 days)
+counted = week.get("counted", {})
+later7 = [x for x in CHAT_A.events[[k for k, e in enumerate(CHAT_A.events) if e[0] == "result" and e[2] == VIEW][0] + 1:] if x[0] == "reply" and x[1] >= when(7)]
+kept7 = (min(FULL, 30000) - len(VIEW)) // 4
+ok(counted.get("saved") == kept7 * len(later7) == saved7 and (counted.get("fresh"), counted.get("compact"), counted.get("handoff"), counted.get("short")) == (0, 0, 0, 1),
+   "the map's count of what Fewer saved: %r, want %d x %d" % (counted, kept7, len(later7)))
+j = json.loads(subprocess.run([SEARCH, "tokens", "--json"], cwd=PROJ, env=env, capture_output=True, text=True).stdout or "{}")
+s7 = j.get("saved") or {}
+ok((s7.get("saved"), s7.get("used"), s7.get("lost"), s7.get("outputs_short"), s7.get("part")) == (saved7, used, 0, 1, "%d%%" % CARD_PCT), "fewer tokens --json: the card's numbers: %r" % s7)
 WEEK = WORK + "/week.json"
 with open(WEEK, "w") as f:
     json.dump(week, f)
@@ -930,7 +950,7 @@ ok(got.get("models") == want_models, "the model estimate:\n%r\nwant\n%r" % (got.
 code, out, err = run("--json", e=safe.env(FEWER_HOME=M_HOME, FEWER_CLAUDE_DIR=M_CLAUDE, FEWER_OPEN_BIN=WORK + "/bin/opener", HOME=M_WORK + "/home"))
 ok(code == 0 and json.loads(out).get("models") == dict(want_models, claudeDir="usual"), "Claude Code's folder in the home folder: %s" % out[-400:])
 SAMPLE_MODELS = json.load(open(os.path.join(HERE, "map_page", "sample_models.json")))
-ok(list(got) == list(SAMPLE_MODELS) + ["reports"] and list(SAMPLE_MODELS) == list(SAMPLE) + ["models"], "the data's keys, the block after them, then the reports': %r" % list(got))
+ok(list(got) == list(SAMPLE_MODELS) + ["reports", "counted", "would"] and list(SAMPLE_MODELS) == list(SAMPLE) + ["models"], "the data's keys, the block after them, then the reports' and what Fewer saved, counted: %r" % list(got))
 ok(list(got.get("models", {})) == list(SAMPLE_MODELS["models"]), "the block's keys in the sample's order, where each is set last: %r" % list(got.get("models", {})))
 helper_tokens = sum(k["tokens"] for k in got.get("agents", {}).get("kinds", []) if k["id"] != "main")
 ok(sum(x["tokens"] for x in got.get("models", {}).get("ran", [])) + got.get("models", {}).get("unpriced", -1) == helper_tokens, "priced or not, the helpers' tokens: %r" % got.get("agents"))
@@ -1200,7 +1220,7 @@ want_reports = {"cache": want_cache, "toolSearch": want_tools, "cacheTime": want
 code, out, err = run("--json", e=r_env)
 got = json.loads(out) if code == 0 else {}
 ok(got.get("reports") == want_reports, "the three reports:\n%r\nwant\n%r" % (got.get("reports"), want_reports))
-ok(list(got)[-1:] == ["reports"] and list(got.get("reports", {})) == ["cache", "toolSearch", "cacheTime"], "the reports' block last, its parts in order: %r" % list(got))
+ok(list(got)[-3:] == ["reports", "counted", "would"] and [w.get("id") for w in got.get("would", [])] == ["fresh-chat", "busy-compact", "fresh-agents"] and list(got.get("reports", {})) == ["cache", "toolSearch", "cacheTime"], "the reports' block last but what Fewer saved, counted (1.3), and what each way would save, its parts in order: %r" % list(got))
 # (what the made-up chat shows: two replies after a pause, the 1-hour cache cheaper, the 5-minute one in use)
 ok((want_time["replies"], want_time["tokens"], want_time["cheaper"], want_time["now"]) == (2, 185000 + 188600, "1h", "5m"), "the made-up pauses: %r" % want_time)
 ok(want_cache["unpriced"] == 9909 and want_cache["read"] == 15000 + 202000 + 15000 + 205000 + 30000 + 100000 + 9000, "the made-up cache reads: %r" % want_cache)

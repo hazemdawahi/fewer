@@ -20,7 +20,12 @@
 //!   failure points at, when the files above do not show it);
 //! - the tests, when the message asks to run them or says they fail, and names no test file and no
 //!   command (2026-11-28): the project's whole test run, as `fewer test` finds it (under the same
-//!   rules), with the code each failure points at.
+//!   rules), with the code each failure points at;
+//! - a workflow to run or use ("run one workflow", "with the Workflow tool"; not a GitHub one or
+//!   another tool's: workflow_asked, 1.3): after what the message names, or alone, the card of a
+//!   plain fan-out script for Claude Code's Workflow tool (ondemand.rs WORKFLOW_AHEAD), so that
+//!   the script is written in the first reply, with no step to load the guide (`workflow_card =
+//!   off` in fewer's config: no card).
 //!
 //! All within ROOM characters (Claude Code moves a hook's text past 10,000 characters to a file,
 //! which costs a reply to read: 2.1.332, lDe=1e4). Nothing read past the session's Read rules and
@@ -111,6 +116,12 @@ struct Asked {
 /// What a message asks read-ahead for; None when it names nothing fewer reads ahead, or
 /// read-ahead is off.
 fn asked(j: &Json) -> Option<Asked> {
+    asked_in(&own_prompt(j)?, j)
+}
+
+/// The person's own words in a message, trimmed, when read-ahead reads it: None for a very long
+/// one, one Claude Code wrote or sent by itself, a slash command, or with `ahead = off`.
+fn own_prompt(j: &Json) -> Option<String> {
     let whole = j.get("prompt").and_then(Json::str)?;
     // (a very long message is mostly Claude Code's own text; a message Claude Code sends by itself,
     // as its hook input says once it names a source (2.1.332 does not yet): a system notice, a
@@ -129,6 +140,11 @@ fn asked(j: &Json) -> Option<Asked> {
     if crate::config::get(&crate::config::read(&home), "ahead") == Some("off") {
         return None;
     }
+    Some(prompt.to_string())
+}
+
+/// asked, for the message's own words (`prompt`: own_prompt).
+fn asked_in(prompt: &str, j: &Json) -> Option<Asked> {
     let cwd = std::env::current_dir().ok()?;
     let mode = j.get("permission_mode").and_then(Json::str).unwrap_or("default");
     let jobs = jobs_of(prompt, &cwd, &crate::store::project_root(&cwd), mode);
@@ -144,17 +160,147 @@ fn hook_json(context: String) -> String {
     Json::o(vec![("hookSpecificOutput", Json::o(vec![("hookEventName", "UserPromptSubmit".into()), ("additionalContext", context.into())]))]).to_string()
 }
 
-/// UserPromptSubmit: what the message names, read and run, as the hook's JSON; None when it names
-/// nothing fewer reads ahead, or read-ahead is off.
+/// UserPromptSubmit: what the message names, read and run, and for a message that asks for a
+/// workflow the card of its script after it (context), as the hook's JSON; None when it names
+/// nothing fewer reads ahead and asks for no workflow, or read-ahead is off.
 pub fn ahead(j: &Json) -> Option<String> {
-    let a = asked(j)?;
-    let me = crate::savers::me();
-    let moved = long_file(&a, &me);
-    let text = give(&a.prompt, &a.jobs, &a.cwd, &a.rules, &a.mode, moved.as_ref().map(|(i, _, p)| (*i, p.len())));
-    if text.is_empty() {
-        return None;
+    let prompt = own_prompt(j)?;
+    let a = asked_in(&prompt, j);
+    context_with(a.as_ref(), card_on(&prompt)).map(hook_json)
+}
+
+/// The card a message (`prompt`, its own words) gets in this config: card_for's, none with
+/// `workflow_card = off` in Fewer's config.
+fn card_on(prompt: &str) -> &'static str {
+    let off = crate::store::home().ok().is_some_and(|home| crate::config::get(&crate::config::read(&home), "workflow_card") == Some("off"));
+    if off { "" } else { card_for(prompt) }
+}
+
+/// ahead's context for the message's own words (`prompt`) and what they name (`a`; None:
+/// nothing): HEAD's line and what is read and run, within ROOM; for a message that asks for a
+/// workflow (card_for), the card after them, within ROOM too, or the card alone. A message that
+/// asks for none gets what it got before 1.3, byte for byte.
+#[cfg(test)]
+fn context(prompt: &str, a: Option<&Asked>) -> Option<String> {
+    context_with(a, card_for(prompt))
+}
+
+/// context with the card `card` ("": none, as before 1.3).
+fn context_with(a: Option<&Asked>, card: &str) -> Option<String> {
+    let text = match a {
+        Some(a) => {
+            let me = crate::savers::me();
+            let moved = long_file_with(a, &me, card);
+            give_in(&a.prompt, &a.jobs, &a.cwd, &a.rules, &a.mode, moved.as_ref().map(|(i, _, p)| (*i, p.len())), ROOM - card_room(card))
+        }
+        None => String::new(),
+    };
+    match (text.is_empty(), card.is_empty()) {
+        (true, true) => None,
+        (true, false) => Some(card.to_string()),
+        (false, true) => Some(format!("{HEAD}\n{text}")),
+        (false, false) => Some(format!("{HEAD}\n{}{card}", with_end(text))),
     }
-    Some(hook_json(format!("{HEAD}\n{text}")))
+}
+
+/// The card read-ahead gives a message (`prompt`, its own words): WORKFLOW_AHEAD when it asks for
+/// a workflow (workflow_asked), else none ("").
+fn card_for(prompt: &str) -> &'static str {
+    if workflow_asked(prompt) { crate::ondemand::WORKFLOW_AHEAD } else { "" }
+}
+
+/// The room a card takes in the first hook's ROOM: its characters and a line end, or none.
+fn card_room(card: &str) -> usize {
+    if card.is_empty() { 0 } else { card.len() + 1 }
+}
+
+/// Words that make the "workflow" after them one to run or use ("run one workflow", "use a
+/// workflow"). Not "write", "create" or "in": "write a workflow that runs the tests on push" and
+/// "cache pip in a workflow" are GitHub's.
+const WORKFLOW_DO: &[&str] = &["run", "running", "start", "launch", "spawn", "use", "using"];
+/// Words that do so only for the Workflow tool named so, or a workflow of agents named after it
+/// in its clause ("with the Workflow tool", "with a workflow of four agents"; not "walk me
+/// through a workflow for releasing", "help me with a workflow").
+const WORKFLOW_WITH: &[&str] = &["with", "via", "through"];
+/// What names the agents of a workflow (WORKFLOW_WITH).
+const WORKFLOW_AGENTS: &[&str] = &["agent", "agents", "subagent", "subagents", "helper", "helpers"];
+/// Words right before the word of running or using that make the message tell of a workflow,
+/// not ask for one: "where we start a new workflow twice", "how do I start a workflow", "when we
+/// run a workflow on push".
+const WORKFLOW_SUBJECTS: &[&str] = &["i", "we", "they", "he", "she", "it", "who", "which", "that", "i'm", "i'll", "i'd", "we're", "we'll", "we'd", "they're", "they'll", "it's", "it'll"];
+/// Other tools' workflows: a message that names one of these anywhere asks for none of Claude
+/// Code's (but for the Workflow tool named so): "use a workflow in n8n", "run two workflows in
+/// parallel in Airflow", "start a workflow in Temporal".
+const WORKFLOW_ENGINES: &[&str] = &[
+    "temporal", "airflow", "n8n", "circleci", "jenkins", "argo", "prefect", "dagster", "zapier", "jira", "camunda", "cadence", "luigi", "kubeflow", "tekton", "buildkite", "travis", "bitbucket",
+    "azure", "aws", "conductor", "flyte", "nextflow", "snakemake", "mlflow", "kedro", "uipath", "workato", "pipedream", "inngest", "zeebe", "salesforce", "servicenow", "hubspot", "slack",
+    "notion", "asana", "trello", "airtable", "clickup", "drone", "concourse", "spinnaker", "teamcity", "bamboo", "gocd", "codefresh", "rundeck",
+];
+/// The same as phrases: "Step Functions", "Logic Apps", "Power Automate".
+const WORKFLOW_ENGINE_PHRASES: &[&str] = &["step function", "logic app", "power automate"];
+/// Words that may stand between one of WORKFLOW_DO and "workflow": a count, never a name ("run
+/// the CI workflow", "use our deploy workflow": one that is there already).
+const WORKFLOW_COUNT: &[&str] = &["a", "an", "one", "single", "new", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"];
+/// Words that may stand there too before "Workflow tool": Claude Code's own.
+const WORKFLOW_TOOL: &[&str] = &["the", "claude", "code", "code's", "claude's"];
+/// Words after "workflow" that make it a GitHub one ("the workflow file", "gh workflow run").
+const WORKFLOW_GITHUB: &[&str] = &["file", "files", "run", "runs", "job", "jobs", "yaml", "yml", "dispatch", "step", "steps"];
+/// Words that deny the word of running or using after them, anywhere before it in its clause
+/// back to a comma ("do not use a workflow", "no need to run a workflow", "I don't want you to use
+/// a workflow here", "don't split this up or use a workflow").
+const WORKFLOW_NOT: &[&str] = &["not", "don't", "dont", "never", "no", "without", "instead", "nor", "avoid"];
+
+/// Whether a message (its own words) asks for a workflow of Claude Code's Workflow tool (1.3):
+/// "workflow" or "workflows" after one of WORKFLOW_DO in its clause (or WORKFLOW_WITH, for the
+/// Workflow tool or a workflow of agents), with only a count between (WORKFLOW_COUNT; for
+/// "Workflow tool", Claude Code's name too), with no WORKFLOW_SUBJECTS word right before that
+/// word, not denied before it back to a comma (WORKFLOW_NOT); and, but for the Workflow tool
+/// named so, not a GitHub workflow or another tool's: the message names GitHub, GitLab, CI, gh, a
+/// YAML file or one of WORKFLOW_ENGINES nowhere, and no WORKFLOW_GITHUB word comes after it. A
+/// path (".github/workflows/ci.yml") or a name ("workflow-authoring") is no such word.
+fn workflow_asked(prompt: &str) -> bool {
+    let lower = prompt.to_lowercase().replace('\u{2019}', "'");
+    let words_of = |s: &str| -> Vec<String> { s.split(|c: char| !(c.is_alphanumeric() || "'./-_*".contains(c))).map(|w| w.trim_matches(|c: char| "'.-_*".contains(c)).to_string()).filter(|w| !w.is_empty()).collect() };
+    let all = words_of(&lower);
+    let github = ["github", "gitlab", ".yml", ".yaml"].iter().any(|w| lower.contains(w)) || all.iter().any(|w| w == "gh" || w == "ci" || w == "ci/cd");
+    let engine = all.iter().any(|w| WORKFLOW_ENGINES.contains(&w.as_str())) || WORKFLOW_ENGINE_PHRASES.iter().any(|p| lower.contains(p));
+    // (clauses: to a ; ! ? or line end, or a . or : before a blank or the end)
+    let mut clauses = Vec::new();
+    let mut start = 0;
+    for (i, c) in lower.char_indices() {
+        if matches!(c, ';' | '!' | '?' | '\n') || matches!(c, '.' | ':') && lower[i + 1..].chars().next().is_none_or(char::is_whitespace) {
+            clauses.push(&lower[start..i]);
+            start = i + 1;
+        }
+    }
+    clauses.push(&lower[start..]);
+    clauses.iter().any(|clause| {
+        // (the clause's words, each with the number of commas before it in the clause)
+        let pieces: Vec<(usize, String)> = clause.split(',').enumerate().flat_map(|(p, s)| words_of(s).into_iter().map(move |w| (p, w))).collect();
+        let ws: Vec<&str> = pieces.iter().map(|(_, w)| w.as_str()).collect();
+        (0..ws.len()).any(|i| {
+            if ws[i] != "workflow" && ws[i] != "workflows" {
+                return false;
+            }
+            let next = ws.get(i + 1).copied();
+            let tool = matches!(next, Some("tool" | "tool's"));
+            if !tool && (github || engine || next.is_some_and(|w| WORKFLOW_GITHUB.contains(&w))) {
+                return false;
+            }
+            let mut k = i;
+            while k > 0 && i - k < 4 && (WORKFLOW_COUNT.contains(&ws[k - 1]) || tool && WORKFLOW_TOOL.contains(&ws[k - 1]) || ws[k - 1].chars().all(|c| c.is_ascii_digit())) {
+                k -= 1;
+            }
+            if k == 0 {
+                return false;
+            }
+            let verb = ws[k - 1];
+            let does = WORKFLOW_DO.contains(&verb) || WORKFLOW_WITH.contains(&verb) && (tool || ws[i + 1..].iter().any(|w| WORKFLOW_AGENTS.contains(w)));
+            let told = k >= 2 && WORKFLOW_SUBJECTS.contains(&ws[k - 2]);
+            let denied = (0..k - 1).any(|j| pieces[j].0 == pieces[k - 1].0 && WORKFLOW_NOT.contains(&ws[j]));
+            does && !told && !denied
+        })
+    })
 }
 
 /// The line before what a helper's job is given (helper_ahead).
@@ -171,16 +317,19 @@ const HELPER_FILES: u64 = 6_000;
 /// wait for it) and no files past HELPER_FILES bytes in all. None when it names nothing of that,
 /// or read-ahead is off (`ahead = off`). With `pick = on` in Fewer's config (1.3; off without
 /// that line) a helper that only reads gets the files of its job as PICK gives them (pick_ahead).
-/// With `review_jobs = on` (1.3; off without that line) a job's words of change count only where
-/// the job asks for the change (change_asked): a workflow's agent told "do not edit any file" is
-/// one that only reads, for the librarian's parts and for PICK.
+/// For a workflow's agent (1.3), and for every helper with `review_jobs = on`, a job's words of
+/// change count only where the job asks for the change (change_asked): a workflow's agent told
+/// "do not edit any file" is one that only reads, for the librarian's parts and for PICK.
+/// `review_jobs = off` turns that off for workflow agents too (review_of).
 pub fn helper_ahead(prompt: &str, mode: &str, kind: &str) -> Option<String> {
     let home = crate::store::home().ok()?;
     let config = crate::config::read(&home);
     if crate::config::get(&config, "ahead") == Some("off") {
         return None;
     }
-    let on = Switches { pick: crate::config::get(&config, "pick") == Some("on"), review: crate::config::get(&config, "review_jobs") == Some("on") };
+    let on = Switches { pick: crate::config::get(&config, "pick") == Some("on"), review: review_of(crate::config::get(&config, "review_jobs"), kind) };
+    // (`whole_reads = off`: no whole_line, as before 1.3)
+    let at_once = crate::config::get(&config, "whole_reads") != Some("off");
     let cwd = std::env::current_dir().ok()?;
     let named = jobs_of(prompt, &cwd, &crate::store::project_root(&cwd), mode);
     let named = without_noted(named, &cwd);
@@ -189,11 +338,26 @@ pub fn helper_ahead(prompt: &str, mode: &str, kind: &str) -> Option<String> {
         return None;
     }
     let rules = crate::perms::Rules::load_session(&cwd);
-    helper_ahead_with(prompt, mode, kind, named, &cwd, &rules, on)
+    helper_ahead_at(prompt, mode, kind, named, &cwd, &rules, on, at_once)
 }
 
-/// The switches of a helper's read-ahead in Fewer's config, each off without its line: `pick`
-/// (`pick = on`) and `review` (`review_jobs = on`).
+/// Whether a helper of `kind` reads its job with change_asked (`review` of Switches), by the
+/// `review_jobs` line of Fewer's config (`set`): `on`, every helper; `off`, none; without the line
+/// or with another word, a workflow's agents only (1.3: before, none). Bench M2, 2026-12-08, 8
+/// runs a side: in 4 the main chat ended the agents' job with "Do not change any files." or
+/// "Change no files.", so its four agents got nothing read ahead and read every file themselves
+/// (median 202K tokens for the four, as many as Claude Code's own 207K), against 117K with the
+/// parts. A helper of the Agent tool keeps the rule it had (reads_only) unless the line is `on`.
+fn review_of(set: Option<&str>, kind: &str) -> bool {
+    match set {
+        Some("on") => true,
+        Some("off") => false,
+        _ => kind == "workflow-subagent",
+    }
+}
+
+/// The switches of a helper's read-ahead in Fewer's config: `pick` (`pick = on`, off without its
+/// line) and `review` (review_of).
 #[derive(Clone, Copy)]
 struct Switches {
     pick: bool,
@@ -201,15 +365,26 @@ struct Switches {
 }
 
 /// helper_ahead for what the job names (`named`), in `cwd` under `rules`; `pick`: PICK is on;
-/// `review_jobs` off (the tests of what a helper's job gets without it).
+/// `review` off (the tests of what a helper of the Agent tool gets without the `review_jobs`
+/// line, and a workflow's agent with `review_jobs = off`, as every helper got before 1.3).
 #[cfg(test)]
 fn helper_ahead_in(prompt: &str, mode: &str, kind: &str, named: Vec<Job>, cwd: &Path, rules: &crate::perms::Rules, pick: bool) -> Option<String> {
     helper_ahead_with(prompt, mode, kind, named, cwd, rules, Switches { pick, review: false })
 }
 
-/// helper_ahead for what the job names (`named`), in `cwd` under `rules`, with the switches `on`.
+/// helper_ahead for what the job names (`named`), in `cwd` under `rules`, with the switches `on`
+/// and without the `whole_reads` line.
+#[cfg(test)]
 fn helper_ahead_with(prompt: &str, mode: &str, kind: &str, named: Vec<Job>, cwd: &Path, rules: &crate::perms::Rules, on: Switches) -> Option<String> {
-    // (review jobs, only with `review_jobs = on`: a job whose every word of change is denied,
+    helper_ahead_at(prompt, mode, kind, named, cwd, rules, on, true)
+}
+
+/// helper_ahead_with; `at_once` false: without whole_line's commands at the end of a job that
+/// asks for its files whole (`whole_reads = off`: what every helper got before 1.3).
+#[allow(clippy::too_many_arguments)]
+fn helper_ahead_at(prompt: &str, mode: &str, kind: &str, named: Vec<Job>, cwd: &Path, rules: &crate::perms::Rules, on: Switches, at_once: bool) -> Option<String> {
+    // (review jobs, for a workflow's agent unless `review_jobs = off`, for every helper with
+    // `review_jobs = on` (review_of): a job whose every word of change is denied,
     // is about its report or is part of a name asks for no change (change_asked), where without
     // the switch any such word makes it a job that changes files, which gets no parts and no
     // picks. Bench M2, 2026-12-05, runs 47570731680 and 47570734731: in 2 of 4 runs the
@@ -240,9 +415,20 @@ fn helper_ahead_with(prompt: &str, mode: &str, kind: &str, named: Vec<Job>, cwd:
     // job's terms, the librarian, when they all fit)
     if !whole
         && (reads_only(kind, prompt) || reviews && kind == "workflow-subagent")
-        && let Some(parts) = parts_ahead(&named, prompt, cwd, rules)
+        && let Some(parts) = parts_ahead_at(&named, prompt, cwd, rules, at_once)
     {
         return Some(parts);
+    }
+    // (a job that asks for its files whole, past one output (whole_line): none of them read
+    // ahead, the job's other reads and runs as before, and at the end the commands that read
+    // them all whole in one step; a file the Read rules refuse named with its rule, as in give_in)
+    if !whole && at_once {
+        let (notes, files) = readable_files(&named, cwd, rules);
+        if let Some(line) = whole_line(prompt, &files) {
+            let others = helper_jobs(named.into_iter().filter(|j| !matches!(j, Job::Files(_))).collect(), cwd);
+            let text = if others.is_empty() { String::new() } else { with_end(give_in(prompt, &others, cwd, rules, mode, None, ROOM.saturating_sub(notes.len() + line.len()))) };
+            return Some(if text.is_empty() && notes.is_empty() { line } else { format!("{HELPER_HEAD}\n{text}{notes}{line}") });
+        }
     }
     let jobs = if whole { named.into_iter().filter(|j| !matches!(j, Job::Web)).collect() } else { helper_jobs(named, cwd) };
     if jobs.is_empty() {
@@ -375,19 +561,25 @@ fn job_words(prompt: &str) -> Vec<JobWord> {
     words
 }
 
-/// Whether a job's words ask for a change that the job wants made (with `review_jobs = on`, in
-/// place of asks_change): a word of change counts, as there, unless
+/// Whether a job's words ask for a change that the job wants made (for a workflow's agent, and
+/// with `review_jobs = on` for every helper, in place of asks_change: review_of): a word of
+/// change counts, as there, unless
 /// - it is denied: a DENIERS word or a short "not" stands before it with only DENIED_OVER words
 ///   between, in the same clause ("Do not edit any file.", "Make no changes.", "Don't try to fix
 ///   them."), also as the next of a list such a word began ("do not create, edit or delete"), or
-///   "nothing" comes right after it ("change nothing");
+///   what comes right after it denies it (denied_after: "change nothing", "change no files",
+///   "edit none of them");
 /// - it is part of a name: an underscore on either side of it, or a bracket right after it
 ///   ("report every caller of update_ledger()");
 /// - it is a "write" or an "add" of the job's report (REPORT_WORDS: "Write one line per
 ///   finding.", "add the line number of each").
 ///
 /// Whatever it does not know stays a change: "do not forget to fix l03.py", "do not edit the
-/// tests, fix the code", "add a line to README.md". A job with no word of change asks for none
+/// tests, fix the code", "add a line to README.md". And a denied word of change is still one
+/// when what follows it in its sentence limits it to other files (LIMITS: "Do not change any
+/// other file.", "edit nothing except l02.py"), or when the job begins a sentence or a clause
+/// with a word of editing that is no word of change (EDIT_VERBS: "Rewrite parse() in l02.py.
+/// Do not change the tests."): such a job edits. A job with no word of change asks for none
 /// here as there, so the switch only ever lets more jobs count as jobs that only read.
 fn change_asked(prompt: &str) -> bool {
     let words = job_words(prompt);
@@ -419,12 +611,70 @@ fn change_asked(prompt: &str) -> bool {
         }
         i += 1;
     }
+    // (an order to edit: every word of change counts)
+    let edits = (0..words.len()).any(|i| edit_verb(&words, i));
     (0..words.len()).any(|i| {
         let w = &words[i];
         let named = w.before == Some('_') || matches!(w.after, Some('_' | '('));
-        let nothing = words.get(i + 1).is_some_and(|n| n.broke == 0 && n.text == "nothing");
-        change_word(&w.text) && !denied[i] && !named && !nothing && !of_report(&words, i)
+        let unasked = (denied[i] || denied_after(&words, i)) && !limited(&words, i);
+        change_word(&w.text) && (edits || !unasked && !named && !of_report(&words, i))
     })
+}
+
+/// What limits a denied word of change to other files, after it in its sentence: "Do not change
+/// any other file.", "don't edit other files", "change nothing except l02.py" (the job edits
+/// one). Not "but", which mostly begins what the job does instead ("Do not edit, but report").
+const LIMITS: [&str; 4] = ["other", "others", "except", "besides"];
+
+/// Whether the word of change at `i` is limited to other files (LIMITS) by what follows it in
+/// its sentence.
+fn limited(words: &[JobWord], i: usize) -> bool {
+    words[i + 1..].iter().take_while(|w| w.broke < 2).any(|w| LIMITS.contains(&w.text.as_str()))
+}
+
+/// Words of editing that are no words of change (CHANGE_WORDS), as a job's order: the first word
+/// of a sentence or a clause, or after one of IMPERATIVE_AFTER ("Rewrite parse() to use
+/// pathlib.", "Please modify l02.py", "then convert it").
+const EDIT_VERBS: [&str; 20] =
+    ["rewrite", "modify", "convert", "correct", "insert", "move", "rework", "amend", "append", "prepend", "port", "restructure", "reorganize", "reformat", "adjust", "tweak", "simplify", "optimize", "repair", "swap"];
+const IMPERATIVE_AFTER: [&str; 5] = ["please", "then", "and", "also", "now"];
+
+/// Whether the word at `i` is one of EDIT_VERBS as an order, and not part of a name.
+fn edit_verb(words: &[JobWord], i: usize) -> bool {
+    let w = &words[i];
+    let first = i == 0 || w.broke == 2 || w.broke == 0 && IMPERATIVE_AFTER.contains(&words[i - 1].text.as_str());
+    first && EDIT_VERBS.contains(&w.text.as_str()) && w.before != Some('_') && !matches!(w.after, Some('_' | '('))
+}
+
+/// What a change is made to: after "no" it denies the change ("Change no files.", "edit no
+/// file", "change no code").
+const NO_THINGS: [&str; 26] = [
+    "file", "files", "code", "line", "lines", "module", "modules", "function", "functions", "test", "tests", "source", "sources", "text", "change", "changes", "edit", "edits", "folder", "folders",
+    "class", "classes", "script", "scripts", "thing", "things",
+];
+
+/// What may follow such a thing in its clause when "no" denies the change ("change no files in
+/// ledger/", "edit no file but l02.py"); any other word makes it the name of something to fix
+/// ("fix no file found error").
+const NO_THING_NEXT: [&str; 16] = ["in", "at", "of", "on", "under", "inside", "outside", "here", "there", "yet", "and", "or", "nor", "but", "whatsoever", "for"];
+
+/// Whether the word of change at `i` is denied by what comes right after it, in its clause:
+/// "nothing" ("change nothing"); "none" that ends the clause or goes on with "of" ("edit none",
+/// "change none of the files"; "replace None with 0" asks for it); or "no" and one of NO_THINGS,
+/// each after a space, that ends the clause or goes on with one of NO_THING_NEXT ("Change no
+/// files.", "edit no file"; not "fix no such file error", "fix no response from the server",
+/// "change no more than two files", "fix no-op", "fix 'no files found'", "update no_cache").
+fn denied_after(words: &[JobWord], i: usize) -> bool {
+    let next = |k: usize| words.get(k).filter(|w| w.broke == 0);
+    let spaced = |c: Option<char>| c.is_some_and(char::is_whitespace);
+    match next(i + 1) {
+        Some(n) if n.text == "nothing" => true,
+        Some(n) if n.text == "none" => next(i + 2).is_none_or(|o| o.text == "of"),
+        Some(n) if n.text == "no" && spaced(n.before) && spaced(n.after) => {
+            next(i + 2).is_some_and(|o| spaced(o.before) && NO_THINGS.contains(&o.text.as_str())) && next(i + 3).is_none_or(|o| NO_THING_NEXT.contains(&o.text.as_str()))
+        }
+        _ => false,
+    }
 }
 
 /// Whether the word at `i` is the t of a short "not": "don't", "can't" (SHORT_NOTS, an apostrophe).
@@ -460,11 +710,33 @@ fn of_report(words: &[JobWord], i: usize) -> bool {
 /// shows them (`fewer parts FILE "..."`), as long as one file's parts are shown (bench M2,
 /// 2026-12-04: when the parts of all five files did not fit, the agents got none and read every
 /// file themselves, 183K against 88K with them). None when they name no file, the job names no
-/// term, or not even the first file's parts fit.
+/// term, or not even the first file's parts fit. Without whole_line's commands (parts_ahead_at).
+#[cfg(test)]
 fn parts_ahead(jobs: &[Job], prompt: &str, cwd: &Path, rules: &crate::perms::Rules) -> Option<String> {
+    parts_ahead_at(jobs, prompt, cwd, rules, false)
+}
+
+/// parts_ahead; `at_once`: for a job that asks for its files whole, past one output, the
+/// commands that read them all whole in one step at the end (whole_line), their room kept
+/// within HELPER_ROOM.
+fn parts_ahead_at(jobs: &[Job], prompt: &str, cwd: &Path, rules: &crate::perms::Rules, at_once: bool) -> Option<String> {
     // (a file the Read rules deny or ask about is not read, as in give_in: it is named with its
     // rule, and Claude reads it with Claude Code's Read tool, which asks as usual. Before 1.3 the
     // parts were read past the rules)
+    let (notes, files) = readable_files(jobs, cwd, rules);
+    if files.is_empty() || crate::parts::terms_of(prompt).is_empty() {
+        return None;
+    }
+    let whole = if at_once { whole_line(prompt, &files).unwrap_or_default() } else { String::new() };
+    let (view, all) = crate::parts::parts_view(&files, prompt, HELPER_ROOM.saturating_sub(PARTS_HEAD.len() + 1 + notes.len() + whole.len()));
+    let left = view.lines().filter(|l| l.starts_with("== ") && l.contains(": not shown, past this view's room")).count();
+    let view = if whole.is_empty() { view } else { with_end(view) + &whole };
+    (all || left < files.len()).then(|| format!("{PARTS_HEAD}\n{notes}{view}"))
+}
+
+/// The files `jobs` name that the Read rules let read-ahead read, in the job's order, and a line
+/// for each of the others ("== FILE: not read: your permission rule ..."), refused_read's.
+fn readable_files(jobs: &[Job], cwd: &Path, rules: &crate::perms::Rules) -> (String, Vec<OsString>) {
     let mut notes = String::new();
     let mut files: Vec<OsString> = Vec::new();
     for f in jobs.iter().filter_map(|j| if let Job::Files(fs) = j { Some(fs) } else { None }).flatten() {
@@ -473,12 +745,70 @@ fn parts_ahead(jobs: &[Job], prompt: &str, cwd: &Path, rules: &crate::perms::Rul
             None => files.push(OsString::from(f)),
         }
     }
-    if files.is_empty() || crate::parts::terms_of(prompt).is_empty() {
+    (notes, files)
+}
+
+/// The words before the commands that read a helper's files whole in one step (whole_line): what
+/// they are for, not an order to run them (a helper given the parts of its files may need no
+/// more of them).
+pub const WHOLE_HEAD: &str = "fewer, before you started: the files your job names are more than the 28,000 characters one output shows; to read them all whole in one step,";
+
+/// For a helper's job that asks for its files whole (whole_asked) when they are past one output:
+/// WHOLE_HEAD and the commands that read them all whole, one output each, to send together in
+/// one message (read::whole_reads), as the last line of its read-ahead (1.3). Bench M2,
+/// 2026-12-08, 8 runs: a workflow's agent told to read its five files whole read about two with
+/// one `fewer read --max 28000`, then the rest in a step of its own that read its whole chat
+/// again (13-14 steps for the four agents against the 8 of Claude Code's own). None for any
+/// other job, or when the files fit in one output or cannot be read that way. `whole_reads = off`
+/// in fewer's config: never (helper_ahead).
+fn whole_line(prompt: &str, files: &[OsString]) -> Option<String> {
+    if files.is_empty() || !whole_asked(prompt) {
         return None;
     }
-    let (view, all) = crate::parts::parts_view(&files, prompt, HELPER_ROOM.saturating_sub(PARTS_HEAD.len() + 1 + notes.len()));
-    let left = view.lines().filter(|l| l.starts_with("== ") && l.contains(": not shown, past this view's room")).count();
-    (all || left < files.len()).then(|| format!("{PARTS_HEAD}\n{notes}{view}"))
+    crate::read::whole_reads(files, &crate::savers::me()).map(|l| format!("{WHOLE_HEAD} {l}.\n"))
+}
+
+/// What "whole" or "entire" names when it is no file: "a whole number", "the whole test suite",
+/// "this whole job" (whole_asked).
+const NOT_FILES: [&str; 19] = ["number", "numbers", "test", "tests", "suite", "project", "repo", "repository", "codebase", "job", "task", "team", "thing", "process", "chat", "conversation", "run", "workflow", "output"];
+
+/// What may come after "in full" in its clause when it asks for files whole: "read them in full
+/// and report", "in full, not with grep" ("answer in full sentences" does not).
+const IN_FULL_AFTER: [&str; 10] = ["and", "then", "before", "first", "or", "not", "with", "using", "to", "so"];
+
+/// What asks for a job's files one after another, not all at once: "one at a time", "one file
+/// per step" (bench A1, A2, E1).
+const ONE_BY_ONE: [&str; 4] = ["one at a time", "one by one", "per step", "one a step"];
+
+/// What "full" names when it asks for a file whole: "the full file", "their full text".
+const FULL_OF: [&str; 7] = ["file", "files", "text", "texts", "content", "contents", "source"];
+
+/// Whether a job asks for its files whole, all of them at once: "whole" or "entire" ("read them
+/// whole", "the entire module"), "entirely", "in full" (IN_FULL_AFTER), "full" with one of
+/// FULL_OF; not when it asks for them one after another (ONE_BY_ONE). Such a word does not count
+/// when it names something else (NOT_FILES: "the whole test suite"; REPORT_WORDS: "the whole
+/// list", "report in full"), stands in "on the whole" or "as a whole", or comes after a DENIERS
+/// word or a short "not" in its clause ("do not read them whole").
+fn whole_asked(prompt: &str) -> bool {
+    let lower = prompt.to_lowercase();
+    if ONE_BY_ONE.iter().any(|p| lower.contains(p)) {
+        return false;
+    }
+    let words = job_words(prompt);
+    let said = |k: usize, set: &[&str]| words.get(k).is_some_and(|w| w.broke == 0 && set.contains(&w.text.as_str()));
+    (0..words.len()).any(|i| {
+        let asks = match words[i].text.as_str() {
+            "whole" | "entire" => !said(i + 1, &NOT_FILES) && !said(i + 1, &REPORT_WORDS) && !(i >= 2 && words[i].broke == 0 && said(i - 1, &["the", "a"]) && matches!(words[i - 2].text.as_str(), "on" | "as")),
+            "entirely" => true,
+            "full" => {
+                let in_full = i > 0 && words[i].broke == 0 && words[i - 1].text == "in" && !(i >= 2 && words[i - 1].broke == 0 && REPORT_WORDS.contains(&words[i - 2].text.as_str()));
+                (in_full && words.get(i + 1).is_none_or(|n| n.broke > 0 || IN_FULL_AFTER.contains(&n.text.as_str()))) || said(i + 1, &FULL_OF)
+            }
+            _ => false,
+        };
+        // (denied in its clause: "do not read them whole", "don't read them in full")
+        asks && !(0..i).rev().take_while(|&k| words[k + 1].broke == 0).any(|k| DENIERS.contains(&words[k].text.as_str()) || short_not(&words, k))
+    })
 }
 
 /// The largest file PICK is run on (bytes): a file past it is named with the command that shows
@@ -598,7 +928,7 @@ fn helper_jobs(jobs: Vec<Job>, cwd: &Path) -> Vec<Job> {
 pub fn ahead_more(j: &Json, k: usize) -> Option<String> {
     let a = asked(j)?;
     let me = crate::savers::me();
-    let (_, label, pieces) = long_file(&a, &me)?;
+    let (_, label, pieces) = long_file_with(&a, &me, card_on(&a.prompt))?;
     let piece = pieces.get(k.checked_sub(2)?)?;
     let n = pieces.len();
     let which = if n > 1 { format!(", piece {} of {n}", k - 1) } else { String::new() };
@@ -609,8 +939,15 @@ pub fn ahead_more(j: &Json, k: usize) -> Option<String> {
 /// its only job, and the MORE hooks can: its place among the jobs, its label, and its view cut at
 /// line ends into pieces of PIECE at most. Every read-ahead hook finds the same, so none waits for
 /// another.
+#[cfg(test)]
 fn long_file(a: &Asked, me: &str) -> Option<(usize, String, Vec<String>)> {
-    let first = ROOM.saturating_sub(HEAD.len() + 1 + 200);
+    long_file_with(a, me, card_for(&a.prompt))
+}
+
+/// long_file, where the first hook gives the card `card` ("": none; card_on).
+fn long_file_with(a: &Asked, me: &str, card: &str) -> Option<(usize, String, Vec<String>)> {
+    // (a workflow's card takes its room in the first hook: context)
+    let first = ROOM.saturating_sub(HEAD.len() + 1 + 200 + card_room(card));
     a.jobs.iter().enumerate().find_map(|(i, job)| {
         let Job::Files(files) = job else { return None };
         if files.is_empty() || files.len() > MORE_FILES || !files.iter().all(|f| a.cwd.join(f).is_file()) {
@@ -880,6 +1217,8 @@ fn listed_end(text: &str, tag: &str, at: usize, own: bool) -> Option<usize> {
 
 /// What the jobs give, each after the command that gives it, within ROOM (with HEAD). `moved`: the
 /// job the MORE hooks give whole (long_file) and in how many pieces, named here in one line.
+/// (ahead's own: context, which leaves a workflow's card its room)
+#[cfg(test)]
 fn give(prompt: &str, jobs: &[Job], cwd: &Path, rules: &crate::perms::Rules, mode: &str, moved: Option<(usize, usize)>) -> String {
     give_in(prompt, jobs, cwd, rules, mode, moved, ROOM)
 }
@@ -2014,7 +2353,7 @@ mod tests {
 
     /// review_jobs's tests: jobs that hold a word of change and ask for none (it is denied, about
     /// the job's report, or part of a name).
-    const REVIEW_JOBS: [&str; 19] = [
+    const REVIEW_JOBS: [&str; 29] = [
         "Do not edit any file.",
         "Do not change anything; only report.",
         "Don't fix them.",
@@ -2034,10 +2373,22 @@ mod tests {
         "Add the line number of each.",
         "Report every caller of update_ledger() and of apply(rate).",
         "Reads only: add nothing else.",
+        // (1.3, as M2's main chat wrote them on 2026-12-08, and their kin: denied by what
+        // follows the word of change, denied_after)
+        "Change no files.",
+        "Edit no file.",
+        "Do not change any file(s).",
+        "Do not change any files.",
+        "make no changes to them.",
+        "List them without fixing anything.",
+        "Change none of the files.",
+        "Edit none of them; only report.",
+        "Change no files, only report what you find.",
+        "Fix nothing and edit none.",
     ];
 
     /// review_jobs's tests: jobs that ask for a change, whatever else they deny or report.
-    const CHANGE_JOBS: [&str; 21] = [
+    const CHANGE_JOBS: [&str; 31] = [
         "Add a line number check to parse().",
         "Write a summary of the release in NOTES.md.",
         "Add the missing zero checks to ledger/l03.py.",
@@ -2059,6 +2410,18 @@ mod tests {
         "Add a check that the value is not zero.",
         "Do not only report: also update the docs.",
         "Never mind the style, rename the function.",
+        // (1.3: a change asked next to a denial, and what only looks like "no" or "none" after
+        // a word of change)
+        "Do not change l01.py but fix l02.py.",
+        "Change no files but fix the test in l03.py.",
+        "Change nothing in l01.py; fix l02.py.",
+        "Make no changes to the tests, fix the code.",
+        "Change no more than two files.",
+        "Fix no-op handling in l01.py.",
+        "Fix 'no files found' in l01.py.",
+        "Update no_cache in config.py.",
+        "Replace None with 0 in parse().",
+        "Fix no 3 in the list.",
     ];
 
     #[test]
@@ -2178,6 +2541,315 @@ mod tests {
             if !READ_ONLY_KINDS.contains(&kind) {
                 assert_eq!(helper_ahead_with(fix, "default", kind, jobs.clone(), &d, &rules, Switches { pick: true, review: true }), None, "{kind}");
             }
+        }
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_workflow_agent_reads_its_job_as_review_jobs_does_unless_the_line_is_off() {
+        // (1.3: without the `review_jobs` line, or with another word, a workflow's agent reads
+        // its job with change_asked; `off` turns that off; `on` turns it on for every helper. A
+        // helper of the Agent tool keeps the rule it had, reads_only, unless the line is `on`)
+        for set in [None, Some("yes"), Some(""), Some("on")] {
+            assert!(review_of(set, "workflow-subagent"), "{set:?}");
+        }
+        assert!(!review_of(Some("off"), "workflow-subagent"));
+        for kind in ["general-purpose", "fewer-worker", "Explore", "Plan", "statusline-setup", ""] {
+            for set in [None, Some("off"), Some("yes"), Some("")] {
+                assert!(!review_of(set, kind), "{kind}: {set:?}");
+            }
+            assert!(review_of(Some("on"), kind), "{kind}");
+        }
+    }
+
+    #[test]
+    fn a_workflow_agent_told_to_change_no_file_gets_its_parts_by_default() {
+        // (1.3. Bench M2, 2026-12-08: in 4 of 8 runs the main chat ended the agents' job with
+        // "Do not change any files." or "Change no files.", and the four agents got nothing read
+        // ahead. Now, without the line: the parts with the job's terms (PICK's lines with
+        // `pick = on`); with `review_jobs = off`: nothing, as before 1.3. A helper of the Agent
+        // tool gets byte for byte what it got: nothing for a kind that may change files, the
+        // parts for Claude Code's read-only kinds)
+        let d = project("review-default");
+        let names = review_ledger(&d);
+        let jobs = vec![Job::Files(names.clone())];
+        let rules = crate::perms::Rules::default();
+        assert!(!files_fit_whole(&jobs));
+        let facts = |got: &str| (1..=3).all(|k| got.contains(&format!("RATE = 0.{k}7")) && got.contains(&format!("def close_{k}(rows):"))) && got.contains("return archive(rows)");
+        let given = |job: &str, kind: &str, set: Option<&str>, pick: bool| helper_ahead_with(job, "default", kind, jobs.clone(), &d, &rules, Switches { pick, review: review_of(set, kind) });
+        for tail in [" Do not change any files.", " Do not change any file(s).", " Change no files.", " Edit no file.", " Make no changes.", " List them without fixing anything.", " Change none of the files."] {
+            let job = format!("{PICK_JOB}{tail}");
+            assert!(asks_change(&job) && !change_asked(&job), "{tail}");
+            let parts = given(&job, "workflow-subagent", None, false).expect("the parts");
+            assert!(parts.starts_with(PARTS_HEAD) && facts(&parts) && parts.len() < HELPER_ROOM, "{tail}: {parts}");
+            assert_eq!(given(&job, "workflow-subagent", Some("on"), false), Some(parts.clone()), "{tail}");
+            let picks = given(&job, "workflow-subagent", None, true).expect("picks");
+            assert!(picks.starts_with(crate::pick::HEAD) && facts(&picks) && picks.len() < HELPER_ROOM, "{tail}: {picks}");
+            // (`review_jobs = off`: what a workflow's agent got before 1.3, PICK on or off)
+            for pick in [false, true] {
+                assert_eq!(given(&job, "workflow-subagent", Some("off"), pick), None, "pick {pick}{tail}");
+                assert_eq!(helper_ahead_in(&job, "default", "workflow-subagent", jobs.clone(), &d, &rules, pick), None, "pick {pick}{tail}");
+            }
+            // (a helper of the Agent tool, without the line: reads_only's, as before 1.3)
+            for kind in ["general-purpose", "fewer-worker", "Explore", "Plan"] {
+                for pick in [false, true] {
+                    let got = given(&job, kind, None, pick);
+                    assert_eq!(got, helper_ahead_in(&job, "default", kind, jobs.clone(), &d, &rules, pick), "{kind}, pick {pick}{tail}");
+                    assert_eq!(got.is_some(), READ_ONLY_KINDS.contains(&kind), "{kind}, pick {pick}{tail}: {got:?}");
+                }
+            }
+        }
+        // (a job that asks for a change beside a denial: what it got, nothing of its big files,
+        // whatever the line)
+        for tail in [" Do not change l01.py but fix l02.py.", " Change no files but fix the test.", " Change no more than two files.", " Make no changes to the tests, fix the code."] {
+            let job = format!("{PICK_JOB}{tail}");
+            assert!(change_asked(&job), "{tail}");
+            for set in [None, Some("off"), Some("on")] {
+                for pick in [false, true] {
+                    assert_eq!(given(&job, "workflow-subagent", set, pick), None, "{set:?}, pick {pick}{tail}");
+                }
+            }
+        }
+        // (a job that asks to edit, read as one that only reviews ("Edit no file but l02.py."):
+        // the parts are added to its job, and they say how to see a file whole; nothing is
+        // kept from it, and its tools are its own)
+        let misread = format!("{PICK_JOB} Edit no file but l02.py.");
+        assert!(!change_asked(&misread));
+        let parts = given(&misread, "workflow-subagent", None, false).expect("the parts");
+        assert!(parts.starts_with(PARTS_HEAD) && PARTS_HEAD.contains("to see a file whole: fewer read FILE") && facts(&parts), "{parts}");
+        // (a job that names no file: nothing, as before, whatever the line)
+        for set in [None, Some("off"), Some("on")] {
+            let review = review_of(set, "workflow-subagent");
+            assert_eq!(helper_ahead_with("Report every function that divides. Change no files.", "default", "workflow-subagent", Vec::new(), &d, &rules, Switches { pick: false, review }), None, "{set:?}");
+        }
+        // (a job in another language: no English word of change, so it only reads with the line
+        // and without it, as before; the same parts either way)
+        let de = "Lies die Module ganz und nenne (a) die RATE jedes Moduls, (b) welche Funktion archive() aufruft. \u{c4}ndere keine Datei.";
+        assert!(!asks_change(de) && !change_asked(de));
+        let parts = given(de, "workflow-subagent", None, false).expect("the parts");
+        assert!(parts.starts_with(PARTS_HEAD) && facts(&parts), "{parts}");
+        assert_eq!(given(de, "workflow-subagent", Some("off"), false), Some(parts), "{de}");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// Jobs that edit, with a denied word of change beside: the order is a word of editing that
+    /// is no word of change, or the denial spares only other files, or what "no" denies is the
+    /// name of an error to fix (1.3 review: before 1.3 each was a job that changes files).
+    const EDIT_JOBS: [&str; 17] = [
+        "Rewrite parse() in l02.py to use pathlib. Do not change any other file.",
+        "Modify l02.py so that parse() uses pathlib; don't edit other files.",
+        "Convert the totals in l03.py to cents; do not edit other files.",
+        "Correct the RATE in l04.py. Don't edit any other file.",
+        "Insert a zero check before each division in l01.py; don't edit other files.",
+        "Move settle_batch() from l07.py to l08.py; don't edit other files.",
+        "Make parse() use pathlib; don't edit other files.",
+        "Rewrite parse() in l02.py. Do not change the tests.",
+        "Please modify l02.py. Do not edit the tests.",
+        "Read l02.py, then rewrite parse(). Do not change the tests.",
+        "Change nothing except l02.py, where parse() must use pathlib.",
+        "Edit no file other than l02.py.",
+        "Fix no such file error in loader.py.",
+        "Fix no route found bug in api.py",
+        "Fix no response from the server.",
+        "Fix no file found error in loader.py.",
+        "Fix no tests run bug in runner.py.",
+    ];
+
+    #[test]
+    fn a_job_that_edits_beside_a_denial_asks_for_a_change_and_gets_what_it_got_before() {
+        // (1.3 review: these were read as review jobs, so a workflow's agent that must edit got
+        // the parts of its files in place of what it got before)
+        for job in EDIT_JOBS {
+            assert!(asks_change(job) && change_asked(job), "{job}");
+        }
+        // (the review jobs stay review jobs, M2's as its main chat wrote them too)
+        for job in REVIEW_JOBS.iter().chain(&["Change no files in ledger/.", "Change no files here, only report.", "Edit no code.", "Make no changes to any file."]) {
+            assert!(asks_change(job) && !change_asked(job), "{job}");
+        }
+        // (a workflow's agent with such a job: what it got before 1.3, whatever the line)
+        let d = project("edit-jobs");
+        let jobs = vec![Job::Files(review_ledger(&d))];
+        let rules = crate::perms::Rules::default();
+        for job in EDIT_JOBS {
+            let job = format!("{PICK_JOB} {job}");
+            for set in [None, Some("on"), Some("off")] {
+                for pick in [false, true] {
+                    let got = helper_ahead_with(&job, "default", "workflow-subagent", jobs.clone(), &d, &rules, Switches { pick, review: review_of(set, "workflow-subagent") });
+                    assert_eq!(got, helper_ahead_in(&job, "default", "workflow-subagent", jobs.clone(), &d, &rules, pick), "{set:?}, pick {pick}: {job}");
+                    assert_eq!(got, None, "{set:?}, pick {pick}: {job}");
+                }
+            }
+        }
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// whole_line's tests: `n` modules in `d/wl` of `lines` lines in no repeating order (as
+    /// review_ledger's), each with its RATE on line 1 and close_K(), which calls archive().
+    fn whole_ledger(d: &Path, n: u64, lines: usize) -> Vec<String> {
+        std::fs::create_dir_all(d.join("wl")).unwrap();
+        (1..=n)
+            .map(|k| {
+                let mut x = k;
+                let body: String = (0..lines)
+                    .map(|_| {
+                        x = x.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+                        let (a, b) = ((x >> 33) % 9973, (x >> 20) % 97);
+                        match (x >> 50) % 6 {
+                            0 => format!("    net_{a} = base + {b}\n"),
+                            1 => format!("    if seen_{b} > {a}:\n        seen_{b} -= 1\n"),
+                            2 => format!("    label_{a} = \"tier {b}\"\n"),
+                            3 => format!("    total = total * {b} - {a}\n"),
+                            4 => format!("    rows.append((\"{a}\", {b}))\n"),
+                            _ => format!("    while step_{b} < {a}:\n        step_{b} += 2\n"),
+                        }
+                    })
+                    .collect();
+                let name = d.join(format!("wl/m{k:02}.py")).to_string_lossy().into_owned();
+                std::fs::write(&name, format!("RATE = 0.{k}7\n\n\ndef close_{k}(rows):\n    return archive(rows)\n\n\ndef fill_{k}(base, rows, total):\n{body}    return total\n")).unwrap();
+                name
+            })
+            .collect()
+    }
+
+    /// The commands of whole_line's line, `got`'s last: the files each reads, in order. Each is
+    /// `fewer read`, with --max 28000 when it reads several.
+    fn whole_commands(got: &str) -> Vec<Vec<String>> {
+        let me = crate::savers::me();
+        let last = got.lines().last().unwrap_or_default();
+        assert!(got.ends_with(".\n") && last.starts_with(WHOLE_HEAD) && last.contains(" commands, sent together in one message, each its own Bash call"), "{got}");
+        last.split('`')
+            .skip(1)
+            .step_by(2)
+            .map(|c| {
+                let rest = c.strip_prefix(&format!("{me} read ")).unwrap_or_else(|| panic!("{c}"));
+                let several = rest.starts_with("--max 28000 ");
+                let files: Vec<String> = rest.trim_start_matches("--max 28000 ").split(' ').map(str::to_string).collect();
+                assert_eq!(files.len() > 1, several, "{c}");
+                files
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_job_that_asks_for_its_files_whole_gets_the_commands_that_read_them_in_one_step() {
+        // (1.3. Bench M2, 2026-12-08: a workflow's agent told to read its five files whole read
+        // about two with one `fewer read --max 28000`, then the rest in a step of its own that
+        // read its whole chat again. Now its read-ahead ends with the commands that read them all
+        // whole, one output each, sent together: every file once, in the job's order, each
+        // output whole within 28,000 characters. After the parts when it gets them (what it got
+        // before, then the line), alone when it got nothing)
+        let d = project("whole-at-once");
+        let names = whole_ledger(&d, 5, 300);
+        let jobs = vec![Job::Files(names.clone())];
+        let rules = crate::perms::Rules::default();
+        let me = crate::savers::me();
+        assert!(!files_fit_whole(&jobs));
+        let facts = |got: &str| (1..=5).all(|k| got.contains(&format!("RATE = 0.{k}7")) && got.contains(&format!("def close_{k}(rows):")));
+        let review = "Read the modules whole (not with grep) and report (a) the RATE of each, (b) which function calls archive(). Change no files.";
+        let fix = "Read the modules whole, then fix the RATE of each so that the function that calls archive() uses it.";
+        let at = |kind: &str| Switches { pick: false, review: review_of(None, kind) };
+        for (job, kind, parts) in [
+            (PICK_JOB, "workflow-subagent", true),
+            (review, "workflow-subagent", true),
+            (PICK_JOB, "Explore", true),
+            (PICK_JOB, "general-purpose", false),
+            (review, "fewer-worker", false),
+            (fix, "workflow-subagent", false),
+            (fix, "general-purpose", false),
+        ] {
+            let got = helper_ahead_with(job, "default", kind, jobs.clone(), &d, &rules, at(kind)).expect("the commands");
+            let cmds = whole_commands(&got);
+            assert!(cmds.len() >= 2 && cmds.len() <= 5, "{got}");
+            assert_eq!(cmds.concat(), names, "{kind}: {job}");
+            for files in &cmds {
+                let group: Vec<OsString> = files.iter().map(OsString::from).collect();
+                let (view, all) = crate::read::ahead_view(&group, 28_000, &me);
+                let (same, _, stopped) = crate::read::read_files(&group, None, 0, 28_000, &me);
+                assert!(all && !stopped && view == same && view.len() <= 28_000, "{files:?}: {}", view.len());
+            }
+            let line = format!("{}\n", got.lines().last().unwrap());
+            let before = helper_ahead_at(job, "default", kind, jobs.clone(), &d, &rules, at(kind), false);
+            if parts {
+                let before = before.expect("the parts");
+                assert!(before.starts_with(PARTS_HEAD) && facts(&before) && got.len() <= HELPER_ROOM, "{kind}: {got}");
+                assert_eq!(got, format!("{}{line}", with_end(before)), "{kind}: {job}");
+            } else {
+                assert_eq!(before, None, "{kind}: {job}");
+                assert_eq!(got, line, "{kind}: {job}");
+            }
+        }
+        // (a file the Read rules deny: named with its rule, left out of the commands; the others
+        // in their order)
+        let deny = crate::perms::Rules::of(&["Read(./wl/m02.py)"], &[], &d);
+        for (job, kind) in [(PICK_JOB, "workflow-subagent"), (fix, "general-purpose")] {
+            let got = helper_ahead_with(job, "default", kind, jobs.clone(), &d, &deny, at(kind)).expect("the commands");
+            let cmds = whole_commands(&got);
+            let left: Vec<String> = names.iter().filter(|n| !n.ends_with("m02.py")).cloned().collect();
+            assert_eq!(cmds.concat(), left, "{kind}: {got}");
+            assert!(got.contains(&format!("== {}: not read: your permission rule Read(./wl/m02.py)", names[1])), "{kind}: {got}");
+        }
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_job_that_does_not_ask_for_its_files_whole_or_whose_files_fit_gets_what_it_got() {
+        // (whole_line adds its commands only to a job that asks for its files whole when they
+        // are past one output and each command's output shows its files whole: any other job
+        // gets byte for byte what it got, whatever the helper's kind and the switches)
+        let d = project("whole-same");
+        let rules = crate::perms::Rules::default();
+        let big = vec![Job::Files(whole_ledger(&d, 5, 300))];
+        let fit = vec![Job::Files(pick_ledger(&d))];
+        // (each file past one output alone; more files than five commands read)
+        let past = vec![Job::Files(review_ledger(&d))];
+        let many = vec![Job::Files(whole_ledger(&d, 12, 300))];
+        assert!(files_fit_whole(&fit) && !files_fit_whole(&big) && !files_fit_whole(&past) && !files_fit_whole(&many));
+        let not_whole = [
+            "Report (a) the RATE of each module, (b) which function calls archive().",
+            "Report (a) the RATE of each module, (b) which function calls archive(). Change no files.",
+            "Fix the RATE of each module so that the function that calls archive() uses it.",
+            "Read the modules one at a time, whole, and report the RATE of each and which function calls archive().",
+            "Do not read the modules whole: report the RATE of each and which function calls archive().",
+            "Run the whole test suite, then report the RATE of each module and which function calls archive().",
+            "On the whole, report the RATE of each module and which function calls archive().",
+            "Report the RATE of each module and which function calls archive(), in full sentences.",
+            "Report the whole list of functions that call archive(), with each module's RATE.",
+            "Report the RATE of each module and which function calls archive(); pass on your report in full.",
+        ];
+        for job in not_whole {
+            assert!(!whole_asked(job), "{job}");
+        }
+        for job in [
+            PICK_JOB,
+            "Read ledger/l01.py, ledger/l02.py whole (use `fewer read --max 28000 FILE...`, not grep).",
+            "Read the entire module and report its RATE.",
+            "Read each file in full, then report.",
+            "Read them in full.",
+            "Read their full text and report.",
+            "Review l01.py to l05.py entirely.",
+            "Read them whole. Do not change any files.",
+            "Read them whole, not with grep.",
+        ] {
+            assert!(whole_asked(job), "{job}");
+        }
+        for kind in ["general-purpose", "workflow-subagent", "fewer-worker", "Explore", "Plan"] {
+            for (pick, set) in [(false, None), (false, Some("on")), (false, Some("off")), (true, None)] {
+                let on = Switches { pick, review: review_of(set, kind) };
+                let same = |job: &str, jobs: &Vec<Job>| {
+                    let got = helper_ahead_with(job, "default", kind, jobs.clone(), &d, &rules, on);
+                    assert_eq!(got, helper_ahead_at(job, "default", kind, jobs.clone(), &d, &rules, on, false), "{kind}, pick {pick}, {set:?}: {job}");
+                    assert!(!got.as_deref().unwrap_or_default().contains(WHOLE_HEAD), "{kind}: {job}");
+                };
+                // (each kind of job not asking for whole files, on files past one output: no
+                // word of change, a denied one, a change, one at a time; and a job asking for them
+                // whole on files that fit, files each past one output, more than five commands)
+                for (job, jobs) in [(not_whole[0], &big), (not_whole[1], &big), (not_whole[2], &big), (not_whole[3], &big), (not_whole[4], &past), (PICK_JOB, &fit), (PICK_JOB, &past), (PICK_JOB, &many)] {
+                    same(job, jobs);
+                }
+            }
+            // (files that fit whole: the files whole, as before 1.3)
+            let whole = format!("{HELPER_HEAD}\n{}", give_in(PICK_JOB, &fit, &d, &rules, "default", None, HELPER_ROOM));
+            assert_eq!(helper_ahead_with(PICK_JOB, "default", kind, fit.clone(), &d, &rules, Switches { pick: false, review: review_of(None, kind) }).as_deref(), Some(whole.as_str()), "{kind}");
         }
         let _ = std::fs::remove_dir_all(&d);
     }
@@ -2708,5 +3380,240 @@ mod tests {
         // a message whose words no line holds, or only plain ones: nothing
         assert!(pick("Run the tests: do they pass?", &cmd, &lines, view).1.is_empty());
         assert!(pick("Which port did the server use?", &cmd, &lines, view).1.is_empty());
+    }
+
+    /// Messages that ask for a workflow of Claude Code's Workflow tool (bench M2's job is read from
+    /// bench/bench.py: bench_jobs).
+    const WORKFLOW_ASKS: &[&str] = &[
+        "Use a workflow to review src/ in four parts.",
+        "Review ledger/l01.py to ledger/l20.py with the Workflow tool: four agents, five files each.",
+        "run one workflow of three agents to check the docs",
+        "Start a workflow of four agents, each on five files.",
+        "Using a workflow, have four agents read the modules and report each RATE.",
+        "Can you use Claude Code's Workflow tool to split this across agents?",
+        "Launch two workflows at once: one for docs/, one for src/.",
+        "Run 4 workflows, one per folder.",
+        "Don't edit anything. Run a workflow of four agents to list the TODOs.",
+        "Do not change any file; use a workflow of 4 agents to review the code.",
+        "With a workflow of four agents, review calc/.",
+        "Run a workflow with the Workflow tool over the .github/workflows/*.yml files and list each job's name.",
+        "Bitte: use a workflow \u{2014} four agents, five files each.",
+    ];
+
+    /// Messages that only mention a workflow (GitHub's, one there already, a file, a word), deny
+    /// one, or name none.
+    const NOT_WORKFLOW: &[&str] = &[
+        "Why does the GitHub workflow in .github/workflows/ci.yml fail on main?",
+        "Run the CI workflow again and read ledger/l04.py",
+        "Fix the workflow file .github/workflows/release.yml",
+        "gh workflow run release.yml, then read calc/pricing.py",
+        "Use a workflow to deploy on push to GitHub.",
+        "Write a workflow that runs the tests on every push.",
+        "Run the release workflow.",
+        "Use our deploy workflow.",
+        "Do not use a workflow; read ledger/l03.py and say its RATE.",
+        "Never start a workflow for this, just read calc/pricing.py.",
+        "No need to run a workflow: read calc/pricing.py.",
+        "What does the workflow-authoring skill say?",
+        "Describe our review workflow for calc/pricing.py",
+        "Which workflow runs on push in .github/workflows?",
+        "Run the tests in tests/test_workflow.py",
+        "Add a step to the workflow YAML that caches pip.",
+        "Use a workflow file to run the tests.",
+        "How do I cache pip in a workflow?",
+        "What does the Workflow tool do?",
+        "Run four helpers at once on calc/n01.py to calc/n03.py.",
+        "the workflow",
+        "",
+    ];
+
+    /// The job texts of bench/bench.py that stand on one line each (`    "ID": "TEXT",`), as (ID,
+    /// TEXT).
+    fn bench_jobs() -> Vec<(String, String)> {
+        let b = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../bench/bench.py")).expect("bench/bench.py");
+        b.lines()
+            .filter_map(|l| {
+                let (id, text) = l.strip_prefix("    \"")?.split_once("\": ")?;
+                if id.is_empty() || !id.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit()) {
+                    return None;
+                }
+                let j = crate::json::parse(text.strip_suffix(',')?.as_bytes()).ok()?;
+                Some((id.to_string(), j.str()?.to_string()))
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_message_asks_for_a_workflow_only_to_run_or_use_one() {
+        for m in WORKFLOW_ASKS {
+            assert!(workflow_asked(m), "{m}");
+        }
+        for m in NOT_WORKFLOW {
+            assert!(!workflow_asked(m), "{m}");
+        }
+        // bench.py's jobs: M2's asks for one, no other job does
+        let jobs = bench_jobs();
+        assert!(jobs.len() >= 10 && jobs.iter().any(|(id, _)| id == "M2"), "{jobs:?}");
+        for (id, text) in &jobs {
+            assert_eq!(workflow_asked(text), id == "M2", "{id}: {text}");
+        }
+    }
+
+    /// Messages about another tool's workflow, a workflow the message tells of, or one denied
+    /// further back in its clause (1.3 review: each got the card).
+    const OTHER_WORKFLOWS: &[&str] = &[
+        "Fix the bug in orchestrator.py where we start a new workflow twice.",
+        "How do I start a workflow in Temporal from worker.py?",
+        "Use a workflow in n8n to sync the leads in crm.py.",
+        "Use a workflow in CircleCI to run pytest.",
+        "Our deploy breaks when we run a workflow on push; see deploy.sh",
+        "Walk me through a workflow for releasing the app.",
+        "Help me with a workflow for triaging Jira tickets.",
+        "Help me with a workflow for releasing the app.",
+        "Make dags.py run two workflows in parallel in Airflow.",
+        "Use a workflow in AWS Step Functions to resize images.",
+        "I don't want you to use a workflow here, just read calc/pricing.py.",
+        "Please don't split this up or use a workflow; answer directly.",
+    ];
+
+    #[test]
+    fn a_message_about_another_tools_workflow_or_one_denied_further_back_asks_for_none() {
+        for m in OTHER_WORKFLOWS {
+            assert!(!workflow_asked(m), "{m}");
+            assert_eq!(card_for(m), "", "{m}");
+        }
+        // (a denial before a comma denies nothing after it; Claude Code's own Workflow tool named
+        // so is asked for whatever other tool the message names)
+        for m in [
+            "I don't have time for this, use a workflow of four agents to review src/.",
+            "Use the Workflow tool to move our Airflow DAGs' docs into docs/: four agents.",
+            "With a workflow of four agents, review calc/.",
+            "Can you use a workflow of four agents to review src/?",
+        ] {
+            assert!(workflow_asked(m), "{m}");
+        }
+    }
+
+    #[test]
+    fn the_workflow_card_is_short_and_holds_the_scripts_shape() {
+        let card = crate::ondemand::WORKFLOW_AHEAD;
+        assert!(card.len() < 1_200, "{} characters", card.len());
+        for must in [
+            "export const meta = { name, description }",
+            "a pure literal",
+            "agent(prompt, { agentType: 'fewer-worker', label }) for every agent, no schema",
+            "await parallel(",
+            "parallel([...]) for agents at the same time",
+            "return the reports",
+            "the facts it must find, its files named",
+            "Write the script now; this card is all a plain fan-out needs (for more: fewer skill workflow-authoring).",
+            "When the reports are back, answer from them; check a file yourself where a report is missing, unsure or may be wrong.",
+        ] {
+            assert!(card.contains(must), "{must}");
+        }
+        // (1.3 review: it keeps no check from the main chat, whose agents each find their own
+        // facts, so no two reports ever disagree)
+        assert!(!card.contains(" only where") && !card.contains("disagree"), "{card}");
+        // (the script's shape is WORKFLOW_CARD's, written once: fan_out)
+        let shape = &card[card.find("  export const meta").unwrap()..card.find("\n- The script").unwrap()];
+        assert!(crate::ondemand::WORKFLOW_CARD.contains(&format!("combine:\n{shape}\n\nFewer's way")), "{shape}");
+        assert!(shape.ends_with("return reports.filter(Boolean).join('\\n\\n')"), "{shape}");
+    }
+
+    // (files by their whole path, as a_long_file_is_given_whole_by_the_next_hooks names them)
+    #[cfg(unix)]
+    #[test]
+    fn a_message_that_asks_for_no_workflow_gets_todays_context_and_one_that_does_the_card_once() {
+        let d = project("card");
+        let at = |f: &str| d.join(f).to_string_lossy().into_owned();
+        // (twenty modules, together past the first hook's room, as bench M2's ledger)
+        std::fs::create_dir_all(d.join("ledger")).unwrap();
+        for k in 1..=20 {
+            let body: String = (0..30).map(|i| format!("def f{k}_{i}(a, b):\n    return a / b + {i}\n\n\n")).collect();
+            std::fs::write(d.join(format!("ledger/l{k:02}.py")), format!("RATE = {k}\n\n\n{body}")).unwrap();
+        }
+        // (lines unlike each other: a file past the first hook's room, and one that fits it only
+        // without the card)
+        let w = ["ledger", "entry", "batch", "fee", "total", "amount", "balance", "credit", "debit", "period", "account", "invoice", "refund", "quota", "limit", "tier", "bucket", "window", "margin", "ratio", "weight", "score", "offset", "carry", "payout", "reserve", "spread", "yield", "levy"];
+        let lines = |n: usize, last: &str| -> String {
+            (1..=n).map(|i| if i == n { format!("{last} = {i}\n") } else { format!("{}_{}_{} = {}  # {} of the {} {}\n", w[i % 29], w[(i * 7 + 3) % 29], w[(i * 11 + 5) % 29], i * 7, w[(i * 13) % 29], w[(i * 17 + 2) % 29], w[(i * 19 + 1) % 29]) }).collect()
+        };
+        std::fs::write(d.join("calc/ledger.py"), lines(220, "VALUE_LAST")).unwrap();
+        let n = 135;
+        std::fs::write(d.join("calc/mid.py"), lines(n, "MID_LAST")).unwrap();
+        let mid_last = format!("MID_LAST = {n}");
+        let first = ROOM - (HEAD.len() + 1 + 200);
+        let mid = crate::read::ahead_view(&[OsString::from(at("calc/mid.py"))], MORE * PIECE, "fewer").0.len();
+        let card = crate::ondemand::WORKFLOW_AHEAD;
+        assert!(mid > first - card_room(card) && mid <= first, "calc/mid.py's view: {mid} characters, not between {} and {first}", first - card_room(card));
+        let asked = |p: &str| Asked { prompt: p.into(), cwd: d.clone(), mode: "default".into(), jobs: jobs_of(p, &d, &d, "default"), rules: crate::perms::Rules::default() };
+        // (what ahead gave before 1.3: HEAD's line and give's text, within ROOM; nothing for a
+        // message that names nothing)
+        let today = |a: Option<&Asked>| -> Option<String> {
+            let a = a?;
+            let moved = long_file(a, &crate::savers::me());
+            let text = give(&a.prompt, &a.jobs, &a.cwd, &a.rules, &a.mode, moved.as_ref().map(|(i, _, p)| (*i, p.len())));
+            (!text.is_empty()).then(|| format!("{HEAD}\n{text}"))
+        };
+        let mut plain: Vec<String> = NOT_WORKFLOW.iter().map(|m| m.to_string()).collect();
+        plain.extend([
+            format!("What does {} set TAX to?", at("calc/pricing.py")),
+            format!("Read the modules in {}/ and list each function that divides.", at("ledger")),
+            format!("Why does the GitHub workflow fail? It reads {}.", at("calc/pricing.py")),
+            format!("Run the CI workflow again and read {}", at("ledger/l04.py")),
+            format!("Read {} whole and tell me VALUE_LAST.", at("calc/ledger.py")),
+            format!("What is MID_LAST in {}?", at("calc/mid.py")),
+            format!("Describe our review workflow for {}", at("calc/pricing.py")),
+            format!("gh workflow run release.yml, then read {}", at("calc/pricing.py")),
+        ]);
+        let mut given = 0;
+        for p in &plain {
+            let named = asked(p);
+            let a = (!named.jobs.is_empty()).then_some(&named);
+            let got = context(p, a);
+            assert_eq!(got, today(a), "{p}");
+            assert!(!got.as_deref().unwrap_or("").contains(card), "{p}");
+            given += usize::from(got.is_some());
+        }
+        assert!(given >= 8, "{given}");
+        // the border file: in the first hook without a card, given whole by the next hooks with it
+        let mid_plain = asked(&format!("What is MID_LAST in {}?", at("calc/mid.py")));
+        assert!(long_file(&mid_plain, "fewer").is_none() && context(&mid_plain.prompt, Some(&mid_plain)).unwrap().contains(&mid_last));
+        // asking for a workflow: the card once, at the end, within ROOM; alone when the message
+        // names nothing
+        let m2 = bench_jobs().into_iter().find(|(id, _)| id == "M2").expect("M2 in bench.py").1;
+        let asks = [
+            m2.replace("ledger/", &format!("{}/", at("ledger"))),
+            format!("Use a workflow to review the modules in {}/ in four parts.", at("ledger")),
+            format!("Run a workflow to read {} whole and tell me VALUE_LAST.", at("calc/ledger.py")),
+            format!("Run a workflow to say what MID_LAST is in {}.", at("calc/mid.py")),
+            "Run one workflow of four agents, each on five files.".to_string(),
+        ];
+        for p in &asks {
+            assert!(workflow_asked(p), "{p}");
+            let named = asked(p);
+            let a = (!named.jobs.is_empty()).then_some(&named);
+            let got = context(p, a).unwrap_or_else(|| panic!("nothing for {p}"));
+            assert!(got.matches(card).count() == 1 && got.ends_with(card) && got.len() <= ROOM, "{p}: {} characters\n{got}", got.len());
+            match a {
+                None => assert_eq!(got, card),
+                Some(a) => {
+                    assert!(got.starts_with(&format!("{HEAD}\n")), "{got}");
+                    // (what it names, as before but in the room the card leaves)
+                    let moved = long_file(a, &crate::savers::me());
+                    let text = give_in(&a.prompt, &a.jobs, &a.cwd, &a.rules, &a.mode, moved.as_ref().map(|(i, _, p)| (*i, p.len())), ROOM - card_room(card));
+                    assert_eq!(got, format!("{HEAD}\n{text}{card}"));
+                }
+            }
+        }
+        // (M2's: the view of its twenty modules, then the card)
+        let got = context(&asks[0], Some(&asked(&asks[0]))).unwrap();
+        assert!(got.contains("l20.py") && got.find("l20.py") < got.find(card), "{got}");
+        // (the border file with the card: named in the first hook, whole in the next ones)
+        let mid_flow = asked(&asks[3]);
+        assert!(long_file(&mid_flow, "fewer").is_some());
+        let got = context(&asks[3], Some(&mid_flow)).unwrap();
+        assert!(got.contains("(given whole with this message, in read-ahead's part") && !got.contains(&mid_last), "{got}");
+        let _ = std::fs::remove_dir_all(d);
     }
 }

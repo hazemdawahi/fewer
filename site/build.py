@@ -34,7 +34,12 @@ PLANS = []
 DEFAULTS = dict(spend=100, mix=dict(long=25, everyday=25, helpers=25, coding=25))
 # Copied from assets/ into site/assets/ when they are there (by file name: a new logo changes the site with no edit here).
 COPY = ["logo-light.svg", "logo-dark.svg", "logo-mark-light.svg", "logo-mark-dark.svg", "logo-small-light.svg", "logo-small-dark.svg",
-        "headline-light.svg", "headline-dark.svg", "before-after-light.svg", "before-after-dark.svg"]
+        "headline-light.svg", "headline-dark.svg", "before-after-light.svg", "before-after-dark.svg",
+        # the cartoon: the scene at the top, the goldfish and the elephant at the calculator's cards, the GIF in "How it works"
+        "cartoon/hero-light.svg", "cartoon/hero-dark.svg", "cartoon/goldfish.svg", "cartoon/elephant.svg", "cartoon.gif"]
+# The GIF's words, for whoever cannot see it (the page shows the GIF only once assets/cartoon.gif is there).
+GIF_ALT = ("A goldfish forgets and Claude Code, a small terminal, is buried in chat papers; the elephant, Fewer, "
+           "vacuums the papers up with its trunk, then sneezes back the one exact page.")
 
 MARK = re.compile(r"<!--g:([a-z-]+)-->(.*?)<!--/g-->", re.S)
 
@@ -60,9 +65,12 @@ def kind_row(g, kid, label, about, tasks, setup):
     ta, tm = (bench.summed(g.got, tasks, s) for s in ("claude", setup))
     if not (ca and cm and ta and tm):
         return k
-    rounds = g.of_rounds(tasks, ("claude", setup))
+    # (each task's own rounds: a job may come from folders of its own, as M2 after its fixes)
+    rounds = [r for r in g.rounds if any(r.got.get((t, "claude")) and r.got.get((t, setup)) for t in tasks)]
     each = pictures.runs_each(g, tasks, "claude")
-    k.update(measured=True, ratio=cm / ca, usd_alone=usd_say(ca), usd_fewer=usd_say(cm), usd_less=pictures.pct(ca, cm), tokens_less=pictures.pct(ta, tm),
+    # (the ratio to 12 places: since Python 3.12 sum() adds floats another way, and data.json must be
+    # the same bytes whichever Python builds it: the Windows check runs Python 3.12)
+    k.update(measured=True, ratio=round(cm / ca, 12), usd_alone=usd_say(ca), usd_fewer=usd_say(cm), usd_less=pictures.pct(ca, cm), tokens_less=pictures.pct(ta, tm),
              jobs=len(tasks), runs=g.runs(tasks, ("claude", setup)), runs_each=each, rounds=[r.name for r in rounds])
     return k
 
@@ -117,6 +125,7 @@ def parts(data, assets):
         if k + "-light.svg" in assets and k in data["pictures"]:
             pics.append('<picture><source media="(prefers-color-scheme: dark)" srcset="assets/%s-dark.svg"><img src="assets/%s-light.svg" alt="%s" loading="lazy"></picture>' % (k, k, esc(data["pictures"][k])))
     out["pictures"] = "\n".join(pics)
+    out["gif"] = '<p class="gif"><img src="assets/cartoon.gif" alt="%s" width="720" loading="lazy"></p>' % esc(GIF_ALT) if "cartoon.gif" in assets else ""
     out["data"] = '<script type="application/json" id="data">\n%s\n</script>' % json.dumps(data, indent=1, sort_keys=True).replace("</", "<\\/")
     icon = [f for f in ("logo-mark-light.svg", "logo-small-light.svg") if f in assets]
     out["icon"] = '<link rel="icon" href="assets/%s" type="image/svg+xml">' % icon[0] if icon else ""
@@ -147,16 +156,16 @@ def main(argv):
     for p, text in sorted(want.items()):
         old = pictures.slurp(p) if os.path.exists(p) else None
         if old != text:
-            stale.append(os.path.relpath(p, root))
+            stale.append(os.path.relpath(p, root).replace(os.sep, "/"))
             if not check:
-                with open(p, "w") as fh:
+                with open(p, "w", encoding="utf-8", newline="\n") as fh:
                     fh.write(text)
-    os.makedirs(os.path.join(site, "assets"), exist_ok=True)
     for f in assets:
         src, dst = os.path.join(root, "assets", f), os.path.join(site, "assets", f)
         if not os.path.exists(dst) or open(src, "rb").read() != open(dst, "rb").read():
-            stale.append(os.path.relpath(dst, root))
+            stale.append(os.path.relpath(dst, root).replace(os.sep, "/"))
             if not check:
+                os.makedirs(os.path.dirname(dst), exist_ok=True)
                 shutil.copyfile(src, dst)
     for b in bad:
         print("index.html has a mark g:%s that build.py does not know" % b)
