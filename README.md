@@ -510,49 +510,47 @@ On by default, Fewer keeps two things out of every step, because Claude Code re-
 
 **Does Fewer read a web page that Claude Code would ask me about?** No. Fewer reads a site by itself only where your settings already let Claude Code read it without asking. Otherwise Claude Code asks you, as always. [The exact rule](plugin/README.md#web-pages-and-searches-in-short-on-unless-you-turn-it-off).
 
-**What about pure coding?** It saves less there, because coding has little long output to shrink. The SlopCodeBench row in the table above is that case.
+**What about pure coding?** It saves less there, because coding has little long output to shrink. The SlopCodeBench row in the table above is that case, and its numbers are just below.
 
-**How is it different from Caveman or RTK?** Each was measured on the same jobs, in the same runs as Fewer. The picture is just below, under More questions.
-
-<details>
-<summary>More questions, with the numbers</summary>
-
-**Can a run with no person in it make its cache writes cheaper?** Sometimes: in Claude Code's own estimate of dollars, with one of Claude Code's own switches, and only when every request comes within 5 minutes of the one before. Fewer sets no such switch.
+**How is it different from Caveman or RTK?** Each was measured on the same jobs, in the same runs as Fewer. The picture is just below.
 
 <details>
-<summary>The full answer</summary>
+<summary>The numbers, and two more questions</summary>
 
-**Can a run with no person in it make its cache writes cheaper?** In Claude Code's own estimate of
-dollars (`total_cost_usd`), with Claude Code's own switch. Logged in with a plan, Claude Code marks
-its main chat's cache to live 1 hour, and its estimate counts such a write at 2 times the input
-price (1.25 times for 5 minutes). A paid API key, a plan past its limits, Claude Code's helpers and
-a workflow's agents already get 5 minutes, so a run billed by the token already pays the 5-minute
-price; on a plan's flat fee, whether its usage limits count a 1-hour write at 2 times is not
-checked. `CLAUDE_CODE_MESSAGES_PROMPT_CACHE_TTL=5m`, set for that run alone, gives the messages 5
-minutes and keeps the shared start (tools and system) at 1 hour: it would have cut that estimate
-for our short benchmark jobs, whose requests came under 3 minutes apart, by about 11% (counted from
-their records, not run), with the same tokens. It costs more unless every request comes within 5
-minutes of the one before and nobody picks the chat up again: a person thinking, a Bash over 5
-minutes, background work, a workflow, a long helper or ScheduleWakeup each writes the chat's
-messages again, and one such wait two thirds of the way through the chat already loses the whole
-saving. Do not use `CLAUDE_CODE_PROMPT_CACHE_TTL=5m`: it gives the shared start 5 minutes too, so
-runs 5 to 60 minutes apart write it again, and a chat of yours that starts the same way within 5
-minutes can pay for its whole start as a 1-hour write instead of a read. Fewer sets neither.
+**The numbers for pure coding.** On SlopCodeBench, a coding benchmark that is not ours:
 
-</details>
+- Checkpoints 1 to 5, two runs: <!--n:scb-5-tokens-->36% and 65%<!--/n--> fewer tokens, <!--n:scb-5-dollars-->3% more and 28% less<!--/n--> in dollars.
+- All 8 checkpoints, one run: <!--n:scb-8-tokens-->54%<!--/n--> fewer tokens, <!--n:scb-8-dollars-->22%<!--/n--> less in dollars.
+- Against Claude Code alone, <!--n:scb-tests-->Fewer's program passed as many tests or more at all 13 checkpoints (more at 6 of them)<!--/n-->.
+- This row swings from run to run more than most, like the short coding job on Windows. [How it was counted](bench/README.md#scbench-a-coding-benchmark-that-is-not-ours).
 
-**What about pure coding?** On SlopCodeBench, a coding benchmark that is not ours, Fewer
-used <!--n:scb-5-tokens-->36% and 65%<!--/n--> fewer tokens over checkpoints 1 to 5 in each of two runs (<!--n:scb-5-dollars-->3% more and 28% less<!--/n--> in dollars),
-and <!--n:scb-8-tokens-->54%<!--/n--> fewer tokens and <!--n:scb-8-dollars-->22%<!--/n--> less in dollars over all 8 checkpoints in one run.
-Against Claude Code alone, <!--n:scb-tests-->Fewer's program passed as many tests or more at all 13 checkpoints (more at 6 of them)<!--/n-->. It is among the rows that swing most
-from run to run, like the short coding job on Windows ([how it was counted](bench/README.md#scbench-a-coding-benchmark-that-is-not-ours)).
+**What is not measured yet in 1.3?** Three things have no benchmark row yet:
 
-**What else is not measured yet in 1.3?** The same review asked again in a fresh chat (`remember = on`),
-a chat whose background work never ends (the benchmark's job W2, with `busy = compact`), and the other
-switches that are off unless you set them: they have no benchmark row yet, but for `busy = fresh`,
-measured the VS Code way ([its folders](bench/README.md#our-runs)).
+- The same review asked again in a fresh chat (`remember = on`).
+- A chat whose background work never ends (the benchmark's job W2, with `busy = compact`).
+- The other switches that are off unless you set them. The one exception is `busy = fresh`, measured the VS Code way ([its folders](bench/README.md#our-runs)).
 
-**How is it different from Caveman or RTK?** Measured on the same 9 jobs, each tool on its own
+**Can a run with no person in it make its cache writes cheaper?** Sometimes, and only in Claude
+Code's own estimate of dollars (`total_cost_usd`):
+- Logged in with a plan, Claude Code gives its main chat's cache 1 hour, and its estimate counts
+  such a write at 2 times the input price (1.25 times for 5 minutes).
+- A paid API key, a plan past its limits, Claude Code's helpers and a workflow's agents already
+  get 5 minutes, so a run billed by the token already pays the 5-minute price. On a plan's flat
+  fee, whether its usage limits count a 1-hour write at 2 times is not checked.
+- Claude Code's own switch `CLAUDE_CODE_MESSAGES_PROMPT_CACHE_TTL=5m`, set for that run alone,
+  gives the messages 5 minutes and keeps the shared start (tools and system) at 1 hour.
+- It would have cut that estimate for our short benchmark jobs, whose requests came under 3
+  minutes apart, by about 11%, with the same tokens (counted from their records, not run).
+- It costs more unless every request comes within 5 minutes of the one before and nobody picks
+  the chat up again: a person thinking, a Bash over 5 minutes, background work, a workflow, a
+  long helper or ScheduleWakeup each writes the chat's messages again. One such wait two thirds
+  of the way through the chat already loses the whole saving.
+- Do not use `CLAUDE_CODE_PROMPT_CACHE_TTL=5m`: it gives the shared start 5 minutes too, so runs
+  5 to 60 minutes apart write it again, and a chat of yours that starts the same way within 5
+  minutes can pay for its whole start as a 1-hour write instead of a read.
+- Fewer sets neither.
+
+**The picture for Caveman, RTK and the others.** Each tool ran the same 9 jobs, on its own
 defaults, in the same runs as Claude Code alone and Fewer:
 
 <p align="center">
@@ -562,9 +560,9 @@ defaults, in the same runs as Claude Code alone and Fewer:
   </picture>
 </p>
 
-At <!--n:tools-runs-->one run<!--/n--> a task a round, Concise, RTK, Caveman and Headroom swing from round to round: read
-their two dots as a spread. context-mode's web page answer was not counted in either round (no page
-read), and Headroom's long review had a wrong fact in round 1.
+- Each tool had <!--n:tools-runs-->one run<!--/n--> a task a round, so Concise, RTK, Caveman and Headroom swing from round to round. Read their two dots as a spread.
+- context-mode's web page answer was not counted in either round (no page read).
+- Headroom's long review had a wrong fact in round 1.
 
 **Check it:** [round 1](https://github.com/hazemdawahi/fewer/actions/runs/48381878024) · [round 2](https://github.com/hazemdawahi/fewer/actions/runs/48381899790)
 
