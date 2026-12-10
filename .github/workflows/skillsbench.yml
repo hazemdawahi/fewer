@@ -19,6 +19,7 @@ name: skillsbench
 # gh workflow run skillsbench -f step=oracle
 # gh workflow run skillsbench -f step=ten [-f effort=low] [-f model=claude-sonnet-5] [-f login=key] [-f warmup=off] [-f skills=on]
 # gh workflow run skillsbench -f step=ten3 -f arms=defer   (plan.py refuses an arm of a key the plugin under test does not read)
+# gh workflow run skillsbench -f step=ten -f arms='defer defer-nolist'   (the two arms of bench/skb/arms/ in one run: 40 trials)
 on:
   workflow_dispatch:
     inputs:

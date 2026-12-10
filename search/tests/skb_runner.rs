@@ -388,8 +388,9 @@ fn an_arm_is_the_fewer_side_with_its_lines_and_a_bad_one_is_refused_first() {
     let Some(_) = python3() else { return };
     let base = scratch("arms");
     let (bin, made_up, fewer_bin, work, record) = (base.join("bin"), base.join("made-up"), base.join("fewer-bin"), base.join("work"), base.join("harbor.txt"));
-    // (a checkout of the runner whose plugin reads the arms' keys, as the switches' own work will:
-    // plan.py takes an arm only of keys the plugin under test reads, and this one reads neither yet)
+    // (a checkout of the runner with a made-up plugin that reads the two arms' keys and no other:
+    // plan.py takes an arm only of keys the plugin under test reads; this repository's own plugin
+    // reads both too, bench/skb/arms_test.py)
     let checkout = base.join("checkout");
     let here = checkout.join("bench").join("skb");
     for (from, to) in [(repo("bench/skb"), here.clone()), (repo("bench/skb/arms"), here.join("arms"))] {
@@ -402,7 +403,7 @@ fn an_arm_is_the_fewer_side_with_its_lines_and_a_bad_one_is_refused_first() {
         }
     }
     let hooks = checkout.join("plugin").join("hooks").join("fewer.mjs");
-    put(&hooks, b"const a = setting(cfg, 'defer_tools')\nconst b = setting(cfg, 'shared_start')\n", 0o644);
+    put(&hooks, b"const a = setting(cfg, 'defer_tools')\nconst b = setting(cfg, 'defer_list')\n", 0o644);
     put(&checkout.join(".claude-plugin").join("marketplace.json"), b"{}\n", 0o644);
     put(&bin.join("git"), MADE_UP_GIT.as_bytes(), 0o755);
     put(&bin.join("uv"), b"#!/bin/sh\nexit 0\n", 0o755);
@@ -430,54 +431,72 @@ fn an_arm_is_the_fewer_side_with_its_lines_and_a_bad_one_is_refused_first() {
     run("plain", None);
     let (plain, plain_txt) = (harbor(), fs::read_to_string(work.join("out").join("run.txt")).unwrap());
     // plain and Fewer in a run with arms: Harbor as without; run.txt and the record say the arms
-    let o = run("plain", Some(" defer  sure "));
+    let o = run("plain", Some(" defer  defer-nolist "));
     assert!(o.status.success() || !harbor().is_empty(), "{}", text(&o.stderr));
     assert_eq!(harbor(), plain);
     let run_txt = fs::read_to_string(work.join("out").join("run.txt")).unwrap();
-    assert!(run_txt.contains("\narms: defer sure\narm: none\nskills: off\n") && run_txt.replace("arms: defer sure\narm: none\n", "") == plain_txt, "{run_txt}");
+    assert!(run_txt.contains("\narms: defer defer-nolist\narm: none\nskills: off\n") && run_txt.replace("arms: defer defer-nolist\narm: none\n", "") == plain_txt, "{run_txt}");
     let rec = fs::read_to_string(work.join("out").join("record.json")).unwrap();
-    assert!(rec.contains("\"arms\": \"defer sure\"") && rec.contains("\"arm\": \"\"") && rec.contains("\"arm_check\": null"), "{rec}");
-    run("fewer", Some("defer sure"));
+    assert!(rec.contains("\"arms\": \"defer defer-nolist\"") && rec.contains("\"arm\": \"\"") && rec.contains("\"arm_check\": null"), "{rec}");
+    run("fewer", Some("defer defer-nolist"));
     assert_eq!(harbor(), fewer);
     assert!(!work.join("fewer-src").join("arm.conf").exists());
     // the arm's side
-    let o = run("fewer+sure", Some("defer sure"));
+    let o = run("fewer+defer-nolist", Some("defer defer-nolist"));
     let said = harbor();
-    assert_eq!(said, fewer.replace("edit-pdf-fewer-2", "edit-pdf-fewer+sure-2"), "{}", text(&o.stderr));
+    assert_eq!(said, fewer.replace("edit-pdf-fewer-2", "edit-pdf-fewer+defer-nolist-2"), "{}", text(&o.stderr));
     assert!(said.contains(&format!("SKB_FEWER_SRC={w}/fewer-src\n")));
-    assert_eq!(fs::read_to_string(work.join("fewer-src").join("arm.conf")).unwrap(), "defer_tools = on\nshared_start = on\n");
+    assert_eq!(fs::read_to_string(work.join("fewer-src").join("arm.conf")).unwrap(), "defer_tools = on\ndefer_list = off\n");
     assert_eq!(fs::read(work.join("fewer-src").join("arm-check.sh")).unwrap(), fs::read(repo("bench/skb/arm-check.sh")).unwrap());
     assert!(work.join("fewer-src").join("install-fewer.sh").exists() && work.join("fewer-src").join("bin").join("fewer").exists());
     let run_txt = fs::read_to_string(work.join("out").join("run.txt")).unwrap();
-    assert!(run_txt.contains("\nside: fewer+sure\n") && run_txt.contains("\narms: defer sure\narm: sure\narm line: defer_tools = on\narm line: shared_start = on\nskills: off\n"), "{run_txt}");
+    assert!(run_txt.contains("\nside: fewer+defer-nolist\n") && run_txt.contains("\narms: defer defer-nolist\narm: defer-nolist\narm line: defer_tools = on\narm line: defer_list = off\nskills: off\n"), "{run_txt}");
     let rec = fs::read_to_string(work.join("out").join("record.json")).unwrap();
-    assert!(rec.contains("\"arm\": \"sure\"") && rec.contains("\"arm_lines\": [\"defer_tools = on\", \"shared_start = on\"]") && rec.contains("\"clean\": false"), "{rec}");
+    assert!(rec.contains("\"arm\": \"defer-nolist\"") && rec.contains("\"arm_lines\": [\"defer_tools = on\", \"defer_list = off\"]") && rec.contains("\"clean\": false"), "{rec}");
+    // the other arm's side in the same run (its name begins the first one's): its own one line
+    let o = run("fewer+defer", Some("defer defer-nolist"));
+    assert_eq!(harbor(), fewer.replace("edit-pdf-fewer-2", "edit-pdf-fewer+defer-2"), "{}", text(&o.stderr));
+    assert_eq!(fs::read_to_string(work.join("fewer-src").join("arm.conf")).unwrap(), "defer_tools = on\n");
+    let run_txt = fs::read_to_string(work.join("out").join("run.txt")).unwrap();
+    assert!(run_txt.contains("\nside: fewer+defer\n") && run_txt.contains("\narms: defer defer-nolist\narm: defer\narm line: defer_tools = on\nskills: off\n"), "{run_txt}");
     // refused before anything is removed or fetched
     let _ = fs::remove_dir_all(&work);
     put(&work.join("stays"), b"x", 0o644);
     let _ = fs::remove_file(&record);
     for (side, arms, said) in [
-        ("fewer+sure", None, "its arm is not one of SKB_ARMS (none)"),
-        ("fewer+defer", Some("sure"), "its arm is not one of SKB_ARMS (sure)"),
-        ("fewer+", Some("sure"), "side: plain, fewer or oracle"),
-        ("fewer+Sure", Some("sure"), "its arm is not one of SKB_ARMS"),
+        ("fewer+defer-nolist", None, "its arm is not one of SKB_ARMS (none)"),
+        ("fewer+defer", Some("defer-nolist"), "its arm is not one of SKB_ARMS (defer-nolist)"),
+        ("fewer+", Some("defer-nolist"), "side: plain, fewer or oracle"),
+        ("fewer+Defer-nolist", Some("defer-nolist"), "its arm is not one of SKB_ARMS"),
         ("plain", Some("no-such-arm"), "no file bench/skb/arms/no-such-arm.conf"),
-        ("plain", Some("sure Sure"), "arms (SKB_ARMS): names of small letters, digits, - and _"),
-        ("plain", Some("sure;id"), "arms (SKB_ARMS): names of small letters"),
+        // (the arms that named a switch never built are gone: names with no file)
+        ("plain", Some("defer shared"), "no file bench/skb/arms/shared.conf"),
+        ("fewer+sure", Some("sure"), "no file bench/skb/arms/sure.conf"),
+        ("plain", Some("defer-nolist Defer-nolist"), "arms (SKB_ARMS): names of small letters, digits, - and _"),
+        ("plain", Some("defer-nolist;id"), "arms (SKB_ARMS): names of small letters"),
         ("plain", Some("$(id)"), "arms (SKB_ARMS): names of small letters"),
         ("plain", Some("*"), "arms (SKB_ARMS): names of small letters"),
-        ("plain", Some("sure defer sure"), "arms (SKB_ARMS): sure is named twice"),
+        ("plain", Some("defer-nolist defer defer-nolist"), "arms (SKB_ARMS): defer-nolist is named twice"),
     ] {
         let o = run(side, arms);
         assert!(!o.status.success() && text(&o.stderr).contains(said) && names(&work) == ["stays"] && harbor().is_empty(), "{side} {arms:?}: {}", text(&o.stderr));
     }
-    // a plugin that reads defer_tools only: every trial of the run refused before anything, the
-    // arm sure's (it sets shared_start) and plain's alike, since its trials would be Fewer as shipped
-    put(&hooks, b"const a = setting(cfg, 'defer_tools')\n// shared_start, in a note: not read\n", 0o644);
-    for side in ["fewer+sure", "plain", "fewer+defer"] {
-        let o = run(side, Some("defer sure"));
+    // an arm of a key the plugin under test does not read (a made-up arm of a made-up key, in this
+    // made-up checkout): every trial of the run refused before anything, the arm's and plain's
+    // alike, since the arm's trials would be Fewer as shipped
+    put(&here.join("arms").join("made-up.conf"), b"defer_tools = on\nno_such_key = on\n", 0o644);
+    for side in ["fewer+made-up", "plain", "fewer+defer"] {
+        let o = run(side, Some("defer made-up"));
         let err = text(&o.stderr);
-        assert!(!o.status.success() && err.contains("arm sure, line 2: the plugin under test reads no shared_start") && names(&work) == ["stays"] && harbor().is_empty(), "{side}: {err}");
+        assert!(!o.status.success() && err.contains("arm made-up, line 2: the plugin under test reads no no_such_key") && names(&work) == ["stays"] && harbor().is_empty(), "{side}: {err}");
+    }
+    // and a plugin that reads defer_tools only, as a build from before defer_list: the two arms'
+    // run refused the same way (the arm defer-nolist sets defer_list)
+    put(&hooks, b"const a = setting(cfg, 'defer_tools')\n// defer_list, in a note: not read\n", 0o644);
+    for side in ["fewer+defer-nolist", "plain", "fewer+defer"] {
+        let o = run(side, Some("defer defer-nolist"));
+        let err = text(&o.stderr);
+        assert!(!o.status.success() && err.contains("arm defer-nolist, line 2: the plugin under test reads no defer_list") && names(&work) == ["stays"] && harbor().is_empty(), "{side}: {err}");
     }
     let _ = fs::remove_dir_all(&base);
 }

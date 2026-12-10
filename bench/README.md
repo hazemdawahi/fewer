@@ -658,19 +658,27 @@ are fetched at pinned commits and never kept here.
   lines and the record naming the arm.
 - **Arms** (none unless asked): a switch of Fewer's that is off unless set is measured as an arm
   before it may become a default. An arm is a file `bench/skb/arms/NAME.conf` of `key = value`
-  lines (`defer.conf`: `defer_tools = on`; `shared.conf` and `sure.conf` name a switch,
-  `shared_start`, that was not built, and are refused as said below). The input `arms` (names split by spaces) adds, next to plain and Fewer, a side
+  lines, and there are two, both of the switch `defer_tools` (the main README's table of switches
+  says each line in full). `defer.conf` is the one line `defer_tools = on`, the switch as a person
+  sets it: Claude Code's Agent tool goes by name only, and its list of agent types rides with the
+  tool (left out of the chat's first message, it stands at the end of Agent's description).
+  `defer-nolist.conf` is that line and `defer_list = off`: Agent goes by name only and the list
+  stays in the first message. So `defer-nolist` measures the tool going by name alone, `defer`
+  measures it with the list's ride, and both in one run tell the two apart: what the list's ride
+  moves is the difference between the two arms' numbers (the report gives each arm's table against
+  plain and against Fewer, and no table of one arm against the other). The input `arms` (names
+  split by spaces) adds, next to plain and Fewer, a side
   `fewer+NAME` for each task and run: Fewer as shipped with the arm's lines added to its config
   after `fewer install --yes`. That is in time because the plugin reads its keys as each session
   starts (as it reads `compact_tools`). An arm may set only a key the plugin under test reads
   (`setting(cfg, 'KEY')` in `plugin/hooks/fewer.mjs` of the checkout the run builds): any other key
-  is refused, since its trials would be Fewer as shipped counted as the arm. The plugin reads
-  `defer_tools`, so the arm `defer` runs; it reads no `shared_start`, so `shared` and `sure` are
-  refused. A key that `fewer install` itself reads (`sessions`, `claude_md`,
-  `subagents_claude_md`, `helper_model`, `helper_window`, `tools`, `one_message`, `one_copy`,
-  `skills`, `autoclear`) is refused too, since it would need the line before the install
+  is refused, since its trials would be Fewer as shipped counted as the arm. The plugin reads both
+  arms' keys, `defer_tools` and `defer_list`. A key that `fewer install` itself reads (`sessions`,
+  `claude_md`, `subagents_claude_md`, `helper_model`, `helper_window`, `tools`, `one_message`,
+  `one_copy`, `skills`, `autoclear`) is refused too, since it would need the line before the install
   (`defer_tools` is the one key the install names that an arm may set: a first install writes the
-  line beside it, `savers.defer`, whatever the switch says, and every trial is a first install).
+  line beside it, `savers.defer`, whatever the switch says, and every trial is a first install;
+  the install does not name `defer_list`).
   Before Claude Code starts, `arm-check.sh` checks that the config holds each line once and sets
   the arm's keys nowhere else; a failed check fails the trial, which then counts as no trial, never
   as the arm or as Fewer. A bad name, a name with no file or a bad line is refused before anything
@@ -682,8 +690,11 @@ are fetched at pinned commits and never kept here.
   cache-read price, as a share of plain's median dollars. That is arithmetic on the recorded tokens,
   the part that moves neither with how many requests the model makes nor with how warm the cache
   was; what a switch moves from written to read, or within the start, is not in it. The
-  warm-up stays plain and Fewer only. Example (the plan's log says the trials and dollars by side
-  first: 90 trials, about $39.60): `gh workflow run skillsbench -f step=ten3 -f effort=low -f arms=defer`.
+  warm-up stays plain and Fewer only. Examples (the plan's log says the trials and dollars by side
+  first). One arm over the ten three times, 90 trials, about $39.60:
+  `gh workflow run skillsbench -f step=ten3 -f effort=low -f arms=defer`. Both arms over the ten
+  once, 40 trials, about $17.60:
+  `gh workflow run skillsbench -f step=ten -f effort=low -f arms='defer defer-nolist'`.
   With `arms` blank, the plan, every command, record and report are as before arms.
 - **What it costs** (JetBrains' own bills, at today's Sonnet 5 prices): `oracle` nothing, `ten` about
   $9, `ten3` about $26, `pass` about $76 at low effort (about $169 at medium, $208 at high). No trial
