@@ -91,7 +91,7 @@
   }
  ],
  "pictures": {
-  "before-after": "One job, before and after: review 20 files one by one (a long chat). Claude Code alone: 1,116,089 tokens, $1.97, 24.1 s, 39 tool calls; With Fewer: 15,948 tokens, $0.011, 5.0 s, 0 tool calls. Same answer under both.",
+  "before-after": "One job, before and after: review 20 files one by one (a long chat). Claude Code alone: 1,116,089 tokens, $1.97, 24.1 s, 39 tool calls; With Fewer: 15,948 tokens, $0.060, 5.1 s, 0 tool calls. Same answer under both.",
   "headline": "Fewer in numbers: up to 97% fewer tokens on a long review; on the 9 everyday jobs together, each round, 89\u201394% fewer tokens, 83\u201391% less in dollars, 64\u201369% less time; 216 of 216 answers right. Claude Opus 5.5, Claude Code 2.1.332, measured on GitHub's machines: 216 real runs."
  },
  "plans": [],

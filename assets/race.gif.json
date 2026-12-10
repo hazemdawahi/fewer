@@ -1,0 +1,29 @@
+{
+ "gif": {
+  "bytes": 785962,
+  "sha256": "b652cf20e07f61a10c8fed61ea03e05aa2de8c3c3413ff2432c45773cd05f292"
+ },
+ "task": "T9",
+ "runs": [
+  {
+   "setup": "claude",
+   "folder": "main-linux-1",
+   "run": "T9-claude-1",
+   "tokens": 1116089,
+   "dollars": 1.974796,
+   "seconds": 24.1,
+   "tool_calls": 39,
+   "right": true
+  },
+  {
+   "setup": "fewer",
+   "folder": "main-linux-2",
+   "run": "T9-fewer-2",
+   "tokens": 15948,
+   "dollars": 0.0601234,
+   "seconds": 5.1,
+   "tool_calls": 0,
+   "right": true
+  }
+ ]
+}

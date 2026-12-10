@@ -3547,6 +3547,18 @@ def median_of(v, field=TOKENS):
     return statistics.median(xs) if xs else None
 
 
+def median_run(runs):
+    """The one real run that is shown of a row's runs, by one rule for pictures.py's
+    before-and-after picture and race/race.py's replay, so that both show the same run. RUNS: each
+    (tokens, dollars, round, name, ...), round its work folder's name and name its own
+    (T9-fewer-2). Sorted by tokens, then by dollars, then by round, then by name; of an even count
+    the lower middle one (index (n - 1) // 2), so it is always a run that was made (median_of's
+    median of two runs is their mean: no run's own number). What follows the four is never
+    compared. No runs: IndexError."""
+    rs = sorted(runs, key=lambda r: tuple(r[:4]))
+    return rs[(len(rs) - 1) // 2]
+
+
 def summed(got, ts, s, field=TOKENS):
     """Setup s's medians of one number added up over the tasks ts: None when a task's runs have
     no such number."""

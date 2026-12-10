@@ -1,13 +1,17 @@
 #!/usr/bin/env python3
 """The race: a replay of two measured benchmark runs of one job, side by side in one terminal.
 
-    python3 bench/race/race.py [WORK] [--task T9] [--left claude] [--right fewer] [--fast]
+    python3 bench/race/race.py [WORK ...] [--task T9] [--left claude] [--right fewer] [--fast]
 
-WORK is a work folder of bench.py (default bench/results/main-linux-1): its
-results/TASK-SETUP-N.json. Each side is its setup's median run by tokens (the runs sorted by
-tokens, then by run number; of an even count, the lower middle one). In each pane the run's own
-tool calls (its _calls: the tool and its input, cut short) come one after another while three
-counters climb to the run's own numbers:
+WORK is a work folder of bench.py: its results/TASK-SETUP-N.json. One folder is that folder
+alone; of several the runs are pooled, each run told by its folder's name and its own (two
+folders' T9-fewer-2 are two runs). With none: the main page's work folders that are there
+(bench/results/main-*), the folders README.md's before-and-after picture is drawn from. Each side
+is its setup's median run by the rule that picture uses too (bench.median_run: the runs sorted by
+tokens, then by dollars, then by their folder's name, then by their own; of an even count, the
+lower middle one), so the race and the picture show the same two runs (bench/pictures_test.py
+holds them together). In each pane the run's own tool calls (its _calls: the tool and its input,
+cut short) come one after another while three counters climb to the run's own numbers:
 
 - tokens: bench.tokens, the number bench.py's totals add up: the input, cache-read and
   cache-creation tokens of every model in the run's modelUsage, plus its helpers' tokens (output
@@ -31,6 +35,7 @@ the last frame at once. bench/race/race.tape records the replay with VHS.
 """
 
 import argparse
+import glob
 import json
 import math
 import os
@@ -43,9 +48,10 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, os.path.dirname(HERE))
-import bench  # noqa: E402  (tokens, cost, usd, secs and NAMES: the benchmark's own)
+import bench  # noqa: E402  (tokens, cost, median_run, usd, secs and NAMES: the benchmark's own)
 
-DEFAULT = os.path.join(ROOT, "bench", "results", "main-linux-1")
+# (the main page's work folders, by name: what default() takes when no folder is given)
+MAIN = os.path.join(glob.escape(os.path.join(ROOT, "bench", "results")), "main-*")
 SMALL = "a replay of two measured benchmark runs: the totals, the seconds and the tool calls are the runs' own"
 TITLES = {"claude": "Claude Code", "fewer": "Claude Code + Fewer"}
 # (a job's own rule, one line under its name: the job's words hold it, and an answer may say it
@@ -109,14 +115,29 @@ def call(c):
     return str(c.get("tool") or "?"), " ".join(inp.split())
 
 
-class Run:
-    """One measured run (results/TASK-SETUP-N.json) as the race shows it."""
+def default():
+    """The work folders when none is given: the main page's that are there (MAIN), by name. They
+    are the folders README.md's before-and-after picture is drawn from (bench/pictures_test.py
+    holds that), so the race with no folder replays that picture's two runs."""
+    return sorted(d for d in glob.glob(MAIN) if os.path.isdir(os.path.join(d, "results")))
 
-    def __init__(self, path, setup, n):
+
+def folder_name(work):
+    """A work folder's name, as bench/pictures.py names a round: the last part of its path."""
+    return os.path.basename(os.path.abspath(work))
+
+
+class Run:
+    """One measured run (results/TASK-SETUP-N.json) as the race shows it. folder: its work folder's
+    name; file: its own (TASK-SETUP-N), so that two folders' T9-fewer-2 are two runs."""
+
+    def __init__(self, path, setup, n, folder=""):
         with open(path, encoding="utf-8") as f:
             res = json.load(f)
         self.name = "%s-%d" % (setup, n)
         self.n = n
+        self.folder = folder
+        self.file = os.path.basename(path)[:-5]
         self.tokens = bench.tokens(res)
         self.dollars = bench.cost(res)
         self.seconds = res.get("_seconds")
@@ -136,15 +157,16 @@ def runs(work, task, setup):
             t, _, rest = fn[:-5].partition("-")
             s, _, n = rest.rpartition("-")
             if t == task and s == setup and n.isdigit():
-                got.append(Run(os.path.join(rd, fn), s, int(n)))
+                got.append(Run(os.path.join(rd, fn), s, int(n), folder_name(work)))
     return got
 
 
 def median(rs):
-    """The median run by tokens: sorted by tokens, then by run number; of an even count, the lower
-    middle one."""
-    rs = sorted(rs, key=lambda r: (r.tokens, r.n))
-    return rs[(len(rs) - 1) // 2]
+    """The median run of RS by bench.median_run, the one rule of the race and of the
+    before-and-after picture (bench/pictures.py's median_record): sorted by tokens, then by
+    dollars, then by the work folder's name, then by the run's own (TASK-SETUP-N); of an even
+    count, the lower middle one."""
+    return bench.median_run([(r.tokens, r.dollars, r.folder, r.file, r) for r in rs])[4]
 
 
 def times(a, b):
@@ -161,18 +183,33 @@ def less(a, b, what):
 
 
 class Race:
-    """The two sides (each its setup's median run by tokens) and the one clock they play on."""
+    """The two sides (each its setup's median run: median) and the one clock they play on. WORK: one
+    work folder (that folder alone), or a list of them: their runs pooled, every folder held to
+    what one folder is held to (a results folder, runs of both sides)."""
 
     def __init__(self, work, task="T9", left="claude", right="fewer", seconds=20.0):
+        works = [work] if isinstance(work, (str, os.PathLike)) else list(work)
+        if not works:
+            die("no work folder")
+        names = [folder_name(w) for w in works]
+        for n in names:
+            # (the rule tells a run by its folder's name and its own: one folder given twice, or two
+            # folders of one name, would leave two runs that nothing tells apart)
+            if names.count(n) > 1:
+                die("two work folders are named %s: a run is told by its folder's name and its own" % n)
         sides = []
         for s in (left, right):
-            rs = runs(work, task, s)
-            if not rs:
-                die("no runs of %s with %s in %s" % (task, s, work))
+            rs = []
+            for w in works:
+                mine = runs(w, task, s)
+                if not mine:
+                    die("no runs of %s with %s in %s" % (task, s, w))
+                rs += mine
             m = median(rs)
             if m.seconds is None:
-                die("the run %s of %s has no _seconds" % (m.name, task))
+                die("the run %s of %s has no _seconds" % (m.name if len(works) == 1 else "%s/%s" % (m.folder, m.file), task))
             sides.append(m)
+        self.works = works
         self.left, self.right = sides
         self.setups = (left, right)
         self.task = task
@@ -317,7 +354,7 @@ def main(argv=None):
         if hasattr(s, "reconfigure"):
             s.reconfigure(encoding="utf-8", errors=s.errors)
     ap = argparse.ArgumentParser(description="A replay of two measured benchmark runs of one job, side by side.")
-    ap.add_argument("work", nargs="?", default=DEFAULT, help="a work folder of bench.py (default bench/results/main-linux-1)")
+    ap.add_argument("work", nargs="*", help="a work folder of bench.py, or several: their runs pooled (default: the main page's that are there, bench/results/main-*)")
     ap.add_argument("--task", default="T9", help="the task (default T9, the long review)")
     ap.add_argument("--left", default="claude", help="the left side's setup (default claude)")
     ap.add_argument("--right", default="fewer", help="the right side's setup (default fewer)")
@@ -337,7 +374,10 @@ def main(argv=None):
         cols, rows = shutil.get_terminal_size((80, 24))
     if cols < 60 or rows < 18:
         die("the terminal is %dx%d: the race needs at least 60x18" % (cols, rows))
-    race = Race(a.work, a.task, a.left, a.right, a.seconds)
+    works = a.work or default()
+    if not works:
+        die("no work folder given, and no bench/results/main-* here")
+    race = Race(works, a.task, a.left, a.right, a.seconds)
     if a.fast:
         print("\n".join(frame(race, race.end, cols, rows, color=sys.stdout.isatty())))
         return 0

@@ -28,7 +28,7 @@ tasks, the setups, and the drawing function's name). A picture whose rows are no
 as it is ("not in the results: kept"); the numbers in README.md sit between <!--n:NAME-->...<!--/n-->
 (numbers() below: each name). A new folder is taken as it comes: no change here.
 """
-import copy, glob, json, math, os, re, statistics, subprocess, sys
+import copy, glob, json, math, os, re, subprocess, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -795,14 +795,14 @@ def draw_headline(e, groups, pal):
 
 
 def median_record(g, task, setup):
-    """(round name, run name, record, right) of the run with the median tokens, over every round's runs."""
+    """((round name, run name, record, right), how many runs): the row's median run over every round's
+    runs, by bench.median_run (by tokens, then by dollars, then by round, then by run name; of an even
+    count the lower middle one): the race's rule too (race/race.py), so both show the same run."""
     runs = []
     for r in g.rounds:
         for name, res in r.raw.get((task, setup), []):
-            runs.append((bench.tokens(res), r.name, name, res, r.right(task, res)))
-    med = statistics.median(x[0] for x in runs)
-    runs.sort(key=lambda x: (abs(x[0] - med), x[1], x[2]))
-    return runs[0][1:], len(runs)
+            runs.append((bench.tokens(res), bench.cost(res), r.name, name, res, r.right(task, res)))
+    return bench.median_run(runs)[2:], len(runs)
 
 
 def parts(res):
@@ -834,13 +834,15 @@ def draw_before_after(e, groups, pal):
     k = min(6, *[len(x["lines"]) for x in sides])
     cut = lambda s: s if len(s) <= 52 else s[:51] + "…"
     title = "One job, before and after: %s" % bench.NAMES[task][0].lower() + bench.NAMES[task][1:]
-    sub = "One real run of each: the median run by tokens, out of %s." % " and ".join("%d %s" % (x["n"], "alone" if x["s"] == "claude" else "with Fewer") for x in sides)
+    sub = "One real run of each: the median run by tokens, then by dollars, out of %s." % " and ".join("%d %s" % (x["n"], "alone" if x["s"] == "claude" else "with Fewer") for x in sides)
     heads = ("Claude Code alone", "With Fewer")
+    # (a run's seconds as the benchmark writes them, bench.secs: one decimal under 100 s, none from 100 s up, as the
+    # race's counters write them (race/race.py), so the same run reads the same in both)
     rows = [("Input tokens", lambda x: comma(x["parts"][0])), ("Cache writes", lambda x: comma(x["parts"][1])), ("Cache reads", lambda x: comma(x["parts"][2])),
             ("Output tokens", lambda x: comma(x["parts"][3])), ("Tokens (input + cache)", lambda x: comma(x["tok"])),
-            ("Dollars", lambda x: bench.usd(x["usd"])), ("Seconds", lambda x: "-" if x["secs"] is None else "%.1f s" % x["secs"]), ("Tool calls", lambda x: calls_say(x["res"]))]
-    desc = title + ". " + "; ".join("%s: %s tokens, %s, %s" % (h, comma(x["tok"]), bench.usd(x["usd"]), secs_say(x["secs"])) for h, x in zip(heads, sides))
-    alt = "%s. %s. %s" % (title, "; ".join("%s: %s tokens, %s, %s, %s tool calls" % (h, comma(x["tok"]), bench.usd(x["usd"]), secs_say(x["secs"]), calls_say(x["res"]).split(":")[0]) for h, x in zip(heads, sides)),
+            ("Dollars", lambda x: bench.usd(x["usd"])), ("Seconds", lambda x: bench.secs(x["secs"])), ("Tool calls", lambda x: calls_say(x["res"]))]
+    desc = title + ". " + "; ".join("%s: %s tokens, %s, %s" % (h, comma(x["tok"]), bench.usd(x["usd"]), bench.secs(x["secs"])) for h, x in zip(heads, sides))
+    alt = "%s. %s. %s" % (title, "; ".join("%s: %s tokens, %s, %s, %s tool calls" % (h, comma(x["tok"]), bench.usd(x["usd"]), bench.secs(x["secs"]), calls_say(x["res"]).split(":")[0]) for h, x in zip(heads, sides)),
                           "Same answer under both." if same else "Not both answers were right.")
     out = []
     for th, p in zip(("light", "dark"), pal):
@@ -875,10 +877,6 @@ def draw_before_after(e, groups, pal):
         sv.text(20, 584, "%s, Claude Code %s, measured on GitHub's machines. Every number is from the runs' own records." % (bench_name(g.model), g.version), 12, p["mute"])
         out.append(sv.done())
     return out[0], out[1], alt
-
-
-def secs_say(s):
-    return "-" if s is None else "%.1f s" % s
 
 
 DRAW = dict(main=draw_main, tasks=draw_tasks, models=draw_models, tools=draw_tools, fable=draw_fable, headline=draw_headline, before_after=draw_before_after)
