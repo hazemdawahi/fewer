@@ -1,12 +1,16 @@
 #!/usr/bin/env python3
-"""The race's video and its GIF, with the cast: one command from a work folder of bench.py.
+"""The race's video and its GIF, with the cast: one command from work folders of bench.py.
 
-    python3 bench/race/render.py [WORK] [--mp4 race.mp4] [--gif assets/race.gif]
+    python3 bench/race/render.py [WORK ...] [--mp4 race.mp4] [--gif assets/race.gif]
 
-WORK is a work folder of bench.py (default bench/results/main-linux-1). Three steps:
+WORK is a work folder of bench.py: one is that folder alone, of several the runs are pooled, as
+race.py takes them. With none: race.py's own default, the main page's work folders that are there
+(bench/results/main-*), which makes README.md's GIF: the two runs of its before-and-after picture
+(the same rule over the same folders: race.py). Three steps:
 
-1. VHS records bench/race/race.tape: race.py's replay of WORK, as it always was (the tape types
-   race.py and nothing else; RACE_RESULTS=WORK).
+1. VHS records bench/race/race.tape: race.py's replay of the folders, as it always was (the tape
+   types race.py and nothing else; RACE_RESULTS: the folders, each an absolute path checked
+   here, one space between, so the tape's shell hands race.py one argument a folder).
 2. Headless Chrome draws three still parts of assets/cartoon/hero-dark.svg, each on a transparent
    ground: Claude Code (our little terminal whose glass head holds the goldfish, its brain),
    the elephant (Fewer) with the page it brings back, and the name tag (the pill with Anthropic's
@@ -19,10 +23,11 @@ WORK is a work folder of bench.py (default bench/results/main-linux-1). Three st
    It writes the mp4 (H.264) and, from the same composition, the GIF (10 frames a second, 800 px
    wide, one palette).
 
-It refuses: a WORK path with a character a shell would read (the tape types it), a WORK that
-race.py cannot replay (race.py's own message), a missing vhs, ffmpeg, ffprobe or Chrome (CHROME=
-the path of one), and parts that would stand outside the band or on one another. It writes
-nothing before the parts and the recording are made.
+It refuses: a WORK path with a character a shell would read (the tape's shell reads it; every
+folder given is checked, a space too), folders that race.py cannot replay (race.py's own
+message: each must have its results and runs of both sides), a missing vhs, ffmpeg, ffprobe or
+Chrome (CHROME= the path of one), and parts that would stand outside the band or on one another.
+It writes nothing before the parts and the recording are made.
 """
 
 import argparse
@@ -40,7 +45,7 @@ import zlib
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, HERE)
-import race  # noqa: E402  (only to refuse a WORK that race.py cannot replay, before recording)
+import race  # noqa: E402  (its default folders, and to refuse what race.py cannot replay, before recording)
 
 TAPE = os.path.join(HERE, "race.tape")
 HERO = os.path.join(ROOT, "assets", "cartoon", "hero-dark.svg")
@@ -102,6 +107,25 @@ def strip_png(colors, path):
 def die(msg):
     print("render.py: " + msg, file=sys.stderr)
     sys.exit(2)
+
+
+def folders(works):
+    """The work folders WORKS as the tape's shell gets them: each an absolute path, refused when
+    it holds a character a shell would read (anything outside SAFE: a space too). The tape's shell
+    reads RACE_RESULTS unquoted, so its words must be these folders and nothing else: every folder
+    is checked, never the joined text alone."""
+    if not works:
+        die("no work folder given, and no bench/results/main-* here")
+    got = [os.path.abspath(w) for w in works]
+    for w in got:
+        if not SAFE.fullmatch(w):
+            die("the tape types the work folder into a shell: only letters, digits and . _ / + - in its path, not %r" % w)
+    return got
+
+
+def results_env(works):
+    """RACE_RESULTS for the tape: the checked folders (folders) with one space between."""
+    return " ".join(folders(works))
 
 
 def element(svg, eid):
@@ -274,15 +298,13 @@ def run(argv, what, **kw):
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description="The race's video and GIF with the cast, from a work folder of bench.py.")
-    ap.add_argument("work", nargs="?", default=race.DEFAULT, help="a work folder of bench.py (default bench/results/main-linux-1)")
+    ap = argparse.ArgumentParser(description="The race's video and GIF with the cast, from work folders of bench.py.")
+    ap.add_argument("work", nargs="*", help="a work folder of bench.py, or several: their runs pooled (default: the main page's that are there, bench/results/main-*)")
     ap.add_argument("--mp4", default=os.path.join(ROOT, "race.mp4"), help="the video (default race.mp4 at the repository's root)")
     ap.add_argument("--gif", default=os.path.join(ROOT, "assets", "race.gif"), help="the GIF (default assets/race.gif)")
     a = ap.parse_args(argv)
-    work = os.path.abspath(a.work)
-    if not SAFE.fullmatch(work):
-        die("the tape types the work folder into a shell: only letters, digits and . _ / + - in its path, not %r" % work)
-    race.Race(work)  # race.py's own refusals: no results folder, no runs of a side, no _seconds
+    works = folders(a.work or race.default())
+    race.Race(works)  # race.py's own refusals: no results folder, no runs of a side, no _seconds
     vhs, ffmpeg, ffprobe = tool("vhs"), tool("ffmpeg"), tool("ffprobe")
     chrome = tool("google-chrome", "CHROME", CHROME_MAC)
     width, height = tape_size()
@@ -294,7 +316,7 @@ def main(argv=None):
         places = layout(dict((n, (w, h)) for n, (_, w, h) in drawn.items()), width)
         pngs = dict((n, p) for n, (p, _, _) in drawn.items())
         rec = os.path.join(tmp, "race.mp4")
-        run([vhs, TAPE, "-o", rec], "vhs", cwd=ROOT, env=dict(os.environ, RACE_RESULTS=work))
+        run([vhs, TAPE, "-o", rec], "vhs", cwd=ROOT, env=dict(os.environ, RACE_RESULTS=results_env(works)))
         got = run([ffprobe, "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height", "-of", "csv=p=0", rec], "ffprobe").strip()
         if got != "%d,%d" % (width, height):
             die("the recording is %s, not %d,%d as race.tape sets" % (got, width, height))

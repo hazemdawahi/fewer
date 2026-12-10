@@ -1,11 +1,16 @@
 #!/usr/bin/env python3
-"""Tests of bench/race/race.py on a made-up results folder: the median run by tokens, the sums
+"""Tests of bench/race/race.py on a made-up results folder: the median run (bench.median_run, the
+before-and-after picture's rule too: by tokens, then by dollars, then by folder, then by run name),
+one folder alone and several pooled (two folders' runs of one name kept apart), the sums
 (bench.tokens and bench.cost), the ratios rounded down, --fast showing both totals, "same answer"
 only when both runs were checked right, the same frames for the same input, the job's rule under
 its name (T9's, none for a task without one) with the rest of the frames as before, an answer shown
 from its first finding (only for a job in RULES; another job's answer from its start), and a tape
 (bench/race/race.tape) that runs nothing but race.py."""
 
+import contextlib
+import glob
+import io
 import json
 import os
 import re
@@ -34,7 +39,8 @@ def reads(n):
 
 
 # (claude: 3,000, 9,000 and 6,000 tokens, the median its run 3; fewer: 70, 70 and 500, the median
-# its run 2, the tie gone by run number; even: 2 runs, the lower middle one)
+# its run 2, the tie gone by dollars: run 1's $0.01 comes before run 2's $0.05; even: 2 runs, the
+# lower middle one)
 RUNS = {
     "T9-claude-1": dict(modelUsage=dict(m=usage(100, 2000, 900)), total_cost_usd=1.5, _seconds=25.0, _calls=reads(5), _score="right", result="one"),
     "T9-claude-2": dict(modelUsage=dict(m=usage(1000, 7000, 1000)), total_cost_usd=3.0, _seconds=40.0, _calls=reads(9), _score="right", result="two"),
@@ -55,6 +61,21 @@ RUNS = {
 }
 
 
+# (a second work folder with the same run names and other numbers. Alone: claude's median its run 3
+# (2,000 tokens), fewer's its run 2. Pooled with RUNS, claude: 1,000 2,000 3,000 5,000 6,000 9,000,
+# the median RUNS's run 1 (3,000), which is no folder's own median; fewer: 60, 70 at $0.01, 70 at
+# $0.05 twice, 80, 500: the median one of the two T9-fewer-2, which tie in tokens and in dollars:
+# the one whose folder's name comes first)
+OTHER = {
+    "T9-claude-1": dict(modelUsage=dict(m=usage(100, 800, 100)), total_cost_usd=0.9, _seconds=12.0, _calls=reads(2), _score="right", result="o1"),
+    "T9-claude-2": dict(modelUsage=dict(m=usage(1000, 3000, 1000)), total_cost_usd=1.9, _seconds=28.0, _calls=reads(4), _score="right", result="o2"),
+    "T9-claude-3": dict(modelUsage=dict(m=usage(500, 1000, 500)), total_cost_usd=1.2, _seconds=15.0, _calls=reads(3), _score="right", result="o3"),
+    "T9-fewer-1": dict(modelUsage=dict(m=usage(10, 60, 10)), total_cost_usd=0.03, _seconds=5.5, _calls=[], _score="right", result="p1"),
+    "T9-fewer-2": dict(RUNS["T9-fewer-2"], _seconds=4.0, result="p2"),
+    "T9-fewer-3": dict(modelUsage=dict(m=usage(10, 40, 10)), total_cost_usd=0.09, _seconds=7.0, _calls=[], _score="right", result="p3"),
+}
+
+
 def folder(wrong=None):
     """A made-up work folder; WRONG names a run whose _score is 'wrong'."""
     d = tempfile.mkdtemp(prefix="race-test-")
@@ -66,8 +87,20 @@ def folder(wrong=None):
     return d
 
 
+def named(parent, name, runs):
+    """A made-up work folder called NAME under PARENT, holding RUNS."""
+    d = os.path.join(parent, name)
+    os.makedirs(os.path.join(d, "results"))
+    for run, res in runs.items():
+        with open(os.path.join(d, "results", run + ".json"), "w", encoding="utf-8") as f:
+            json.dump(res, f)
+    return d
+
+
 def fast(work, *more):
-    p = subprocess.run([sys.executable, SCRIPT, work, "--fast", "--size", "80x22"] + list(more), capture_output=True, text=True, encoding="utf-8")
+    """race.py's last frame of WORK (one work folder, or a list of them), without its colours."""
+    works = [work] if isinstance(work, str) else list(work)
+    p = subprocess.run([sys.executable, SCRIPT] + works + ["--fast", "--size", "80x22"] + list(more), capture_output=True, text=True, encoding="utf-8")
     return p.returncode, ANSI.sub("", p.stdout), p.stderr
 
 
@@ -79,6 +112,104 @@ class RaceTest(unittest.TestCase):
         r = race.Race(self.work)
         self.assertEqual((r.left.name, r.right.name), ("claude-3", "fewer-2"))
         self.assertEqual(race.median(race.runs(self.work, "T9", "even")).name, "even-2")
+
+    def pair(self, first="one", second="two"):
+        """Two made-up work folders under one new folder: RUNS called FIRST, OTHER called SECOND."""
+        d = tempfile.mkdtemp(prefix="race-test-")
+        self.addCleanup(shutil.rmtree, d, True)
+        return named(d, first, RUNS), named(d, second, OTHER)
+
+    def test_a_tie_in_tokens_goes_by_dollars_not_by_run_number(self):
+        # (the before-and-after picture's rule too, bench.median_run: three runs of the same tokens
+        # at $0.06, $0.01 and $0.05. By run number, as it was before the one rule, the median would
+        # be run 2, the cheapest; by dollars it is run 3, the middle one)
+        d = tempfile.mkdtemp(prefix="race-test-")
+        self.addCleanup(shutil.rmtree, d, True)
+        tie = dict((k, v) for k, v in RUNS.items() if "-fewer-" not in k)
+        for n, usd in ((1, 0.06), (2, 0.01), (3, 0.05)):
+            tie["T9-fewer-%d" % n] = dict(modelUsage=dict(m=usage(10, 50, 10)), total_cost_usd=usd, _seconds=float(n), _calls=[], _score="right", result="f%d" % n)
+        r = race.Race(named(d, "tie", tie))
+        self.assertEqual((r.right.folder, r.right.file, r.right.name, r.right.tokens, r.right.dollars, r.right.seconds), ("tie", "T9-fewer-3", "fewer-3", 70, 0.05, 3.0))
+        # (race.median is bench.median_run over the runs' tokens, dollars, folder and file name)
+        rs = race.runs(os.path.join(d, "tie"), "T9", "fewer")
+        picked = race.bench.median_run([(x.tokens, x.dollars, x.folder, x.file) for x in rs])
+        self.assertEqual(picked, (70, 0.05, "tie", "T9-fewer-3"))
+        self.assertIs(race.median(rs), rs[2])
+
+    def test_one_folder_is_that_folder_alone(self):
+        one, two = self.pair()
+        alone, listed = race.Race(one), race.Race([one])
+        self.assertEqual((alone.left.name, alone.right.name), ("claude-3", "fewer-2"))
+        self.assertEqual((alone.left.folder, alone.left.file, alone.right.folder, alone.right.file), ("one", "T9-claude-3", "one", "T9-fewer-2"))
+        for v in (0.0, 3.7, alone.end):
+            self.assertEqual(race.frame(alone, v, 80, 22), race.frame(listed, v, 80, 22))
+        # (a folder beside it changes nothing: the frame of setUp's folder, which holds the same runs)
+        code, out, err = fast(one)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(out, fast(self.work)[1])
+        self.assertEqual(out, fast([one])[1])
+        other = race.Race(two)
+        self.assertEqual((other.left.file, other.left.tokens, other.right.file, other.right.seconds), ("T9-claude-3", 2000, "T9-fewer-2", 4.0))
+
+    def test_several_folders_are_pooled(self):
+        one, two = self.pair()
+        r = race.Race([one, two])
+        # (claude: the third of the six by tokens is the first folder's run 1, no folder's own median)
+        self.assertEqual((r.left.folder, r.left.file, r.left.tokens, r.left.seconds), ("one", "T9-claude-1", 3000, 25.0))
+        self.assertAlmostEqual(r.left.dollars, 1.5)
+        self.assertEqual(r.works, [one, two])
+        # (the order the folders are given in changes nothing)
+        b = race.Race([two, one])
+        for v in (0.0, 3.7, r.end):
+            self.assertEqual(race.frame(r, v, 80, 22), race.frame(b, v, 80, 22))
+        code, out, err = fast([one, two])
+        self.assertEqual(code, 0, err)
+        for line in race.big("3,000") + race.big("70"):
+            self.assertIn(line, out)
+        # (25 s / 20 s: x1.3; 3,000 / 70 tokens and $1.50 / $0.05)
+        for said in ("$1.50", "$0.050", "25.0 s", "6.0 s", "5 tool calls", "x1.3 speed", "same answer", "42x fewer tokens, 30x fewer dollars"):
+            self.assertIn(said, out)
+        self.assertEqual(out, fast([two, one])[1])
+        self.assertEqual(out.rstrip("\n"), "\n".join(race.frame(r, r.end, 80, 22, color=False)))
+        self.assertNotEqual(out, fast(one)[1])
+        self.assertNotEqual(out, fast(two)[1])
+
+    def test_two_folders_runs_of_one_name_are_two_runs(self):
+        one, two = self.pair()
+        self.assertEqual([(x.folder, x.file) for w in (one, two) for x in race.runs(w, "T9", "fewer")],
+                         [("one", "T9-fewer-1"), ("one", "T9-fewer-2"), ("one", "T9-fewer-3"), ("two", "T9-fewer-1"), ("two", "T9-fewer-2"), ("two", "T9-fewer-3")])
+        # (both folders' T9-fewer-2 have 70 tokens and $0.05: the third and the fourth of the six,
+        # told apart by their folder's name alone: "one" comes before "two")
+        r = race.Race([one, two])
+        self.assertEqual((r.right.folder, r.right.file, r.right.seconds, r.right.answer[:6]), ("one", "T9-fewer-2", 6.0, "I read"))
+        # (the same runs in folders of other names: now OTHER's folder comes first, and its
+        # T9-fewer-2 is the one; claude's median is still RUNS's run 1)
+        z, a = self.pair("z", "a")
+        r = race.Race([z, a])
+        self.assertEqual((r.right.folder, r.right.file, r.right.seconds, r.right.answer), ("a", "T9-fewer-2", 4.0, "p2"))
+        self.assertEqual((r.left.folder, r.left.file), ("z", "T9-claude-1"))
+
+    def test_refuses_folders_it_cannot_tell_apart_or_replay(self):
+        one, two = self.pair()
+        # (one folder given twice, or two folders of one name: their runs could not be told apart)
+        code, out, err = fast([one, one])
+        self.assertEqual((code, out), (2, ""))
+        self.assertIn("race.py: two work folders are named one", err)
+        d = tempfile.mkdtemp(prefix="race-test-")
+        self.addCleanup(shutil.rmtree, d, True)
+        code, out, err = fast([one, named(d, "one", OTHER)])
+        self.assertEqual((code, out), (2, ""))
+        self.assertIn("race.py: two work folders are named one", err)
+        # (every folder is held to what one folder is held to: its results, runs of both sides)
+        code, out, err = fast([one, os.path.join(d, "nothing")])
+        self.assertEqual((code, out), (2, ""))
+        self.assertIn("race.py: no results folder in " + os.path.join(d, "nothing"), err)
+        for fn in os.listdir(os.path.join(two, "results")):
+            if "-fewer-" in fn:
+                os.remove(os.path.join(two, "results", fn))
+        code, out, err = fast([one, two])
+        self.assertEqual((code, out), (2, ""))
+        self.assertIn("race.py: no runs of T9 with fewer in " + two, err)
 
     def test_sums_are_bench_tokens_and_cost(self):
         r = race.Race(self.work)
@@ -228,11 +359,36 @@ class RaceTest(unittest.TestCase):
         for x in typed:
             self.assertRegex(x, r'^Type(@\w+)? "python3 bench/race/race\.py [^;&|`]*"$')
 
-    def test_the_default_folder_draws(self):
-        if not os.path.isdir(race.DEFAULT):
-            self.skipTest("no " + race.DEFAULT)
+    def test_the_default_folders_draw(self):
+        # (with no folder: the main page's work folders that are there, by name, their runs pooled)
+        works = race.default()
+        if not works:
+            self.skipTest("no " + race.MAIN)
+        self.assertEqual(works, sorted(works))
+        for w in works:
+            self.assertTrue(os.path.basename(w).startswith("main-") and os.path.isdir(os.path.join(w, "results")), w)
         p = subprocess.run([sys.executable, SCRIPT, "--fast", "--size", "80x22"], capture_output=True, text=True, encoding="utf-8")
         self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertEqual(ANSI.sub("", p.stdout), fast(works)[1])
+
+    def test_no_folder_given_and_no_main_folder_there(self):
+        saved = race.MAIN
+        d = tempfile.mkdtemp(prefix="race-test-")
+        self.addCleanup(shutil.rmtree, d, True)
+        try:
+            race.MAIN = os.path.join(glob.escape(d), "main-*")
+            self.assertEqual(race.default(), [])
+            err = io.StringIO()
+            with self.assertRaises(SystemExit) as stop, contextlib.redirect_stderr(err):
+                race.main(["--fast", "--size", "80x22"])
+            self.assertEqual(stop.exception.code, 2)
+            self.assertIn("race.py: no work folder given, and no bench/results/main-* here", err.getvalue())
+            # (a folder of that name with no results in it is no work folder; one with results is)
+            os.makedirs(os.path.join(d, "main-b"))
+            named(d, "main-a", RUNS)
+            self.assertEqual(race.default(), [os.path.join(d, "main-a")])
+        finally:
+            race.MAIN = saved
 
 
 def raw(ffmpeg, path, vf, w, h):
@@ -252,11 +408,82 @@ class RenderTest(unittest.TestCase):
         with open(render.HERO) as f:
             self.hero = f.read()
 
-    def render(self, work):
+    def render(self, *works):
         out = [os.path.join(self.d, "x.mp4"), os.path.join(self.d, "x.gif")]
-        p = subprocess.run([sys.executable, RENDER, work, "--mp4", out[0], "--gif", out[1]], capture_output=True, text=True)
+        p = subprocess.run([sys.executable, RENDER] + list(works) + ["--mp4", out[0], "--gif", out[1]], capture_output=True, text=True)
         self.assertFalse([x for x in out if os.path.exists(x)], "it wrote before refusing")
         return p
+
+    def refused(self, works):
+        """What render.folders says when it refuses WORKS."""
+        err = io.StringIO()
+        with self.assertRaises(SystemExit) as stop, contextlib.redirect_stderr(err):
+            render.folders(works)
+        self.assertEqual(stop.exception.code, 2)
+        return err.getvalue()
+
+    def posix(self):
+        # (the tape's shell is bash and render.py hands it no path a shell would read: on Windows
+        # every whole path holds a ':' and a '\', so there no folder gets as far as a second one)
+        if os.name == "nt":
+            self.skipTest("on Windows render.py refuses every path: none is handed to the tape's bash")
+
+    def test_every_folder_given_is_checked(self):
+        self.posix()
+        good = named(self.d, "good", RUNS)
+        # (a second folder is held to what the first is: no character a shell would read, a space too)
+        bad = os.path.join(self.d, "a b; rm -rf x")
+        os.makedirs(os.path.join(bad, "results"))
+        p = self.render(good, bad)
+        self.assertEqual(p.returncode, 2)
+        self.assertIn("render.py: the tape types the work folder into a shell", p.stderr)
+        self.assertIn("rm -rf x", p.stderr)
+        for name in ("a b", "a*", "a?", "$HOME", "`id`", "a;b", "a|b", "a&b", "a>b", "a'b", 'a"b', "a\\b", "a\nb", "~a", "a(b)", "a{b,c}", "a!b", "a#b", "[ab]"):
+            said = self.refused([good, os.path.join(self.d, name)])
+            self.assertIn("render.py: the tape types the work folder into a shell", said, name)
+            self.assertIn(repr(os.path.join(self.d, name)), said)
+        self.assertIn("render.py: no work folder given, and no bench/results/main-* here", self.refused([]))
+        # (and to what race.py holds each folder to: its results, runs of both sides)
+        p = self.render(good, os.path.join(self.d, "nothing"))
+        self.assertEqual(p.returncode, 2)
+        self.assertIn("race.py: no results folder in " + os.path.join(self.d, "nothing"), p.stderr)
+        p = self.render(good, good)
+        self.assertEqual(p.returncode, 2)
+        self.assertIn("race.py: two work folders are named good", p.stderr)
+
+    def test_the_tape_gets_the_checked_folders_one_word_each(self):
+        self.posix()
+        one, two = named(self.d, "one", RUNS), named(self.d, "two", OTHER)
+        self.assertEqual(render.folders([one, two]), [one, two])
+        self.assertEqual(render.results_env([one, two]), one + " " + two)
+        self.assertEqual(render.results_env([one]), one)
+        # (a path as it is typed, made whole: the tape's shell starts at the repository's root)
+        here = os.getcwd()
+        try:
+            os.chdir(self.d)
+            self.assertEqual(render.folders(["one", os.path.join(".", "two", "")]), [os.path.realpath(one), os.path.realpath(two)])
+        finally:
+            os.chdir(here)
+        # (the tape's own line read by the tape's own shell, from the repository's root, with the
+        # last frame at once: each folder reaches race.py as one argument, and nothing else does)
+        bash = shutil.which("bash")
+        if not bash:
+            self.skipTest("no bash, the tape's shell")
+        with open(render.TAPE, encoding="utf-8") as f:
+            typed = re.search(r'^Type(?:@\w+)? "(.*)"$', f.read(), re.M).group(1)
+        self.assertEqual(typed, "python3 bench/race/race.py $RACE_RESULTS")
+
+        def shell(env):
+            p = subprocess.run([bash, "-c", typed + " --fast --size 80x22"], cwd=render.ROOT, env=env, capture_output=True, text=True, encoding="utf-8")
+            self.assertEqual(p.returncode, 0, p.stderr)
+            return ANSI.sub("", p.stdout)
+        self.assertEqual(shell(dict(os.environ, RACE_RESULTS=render.results_env([one, two]))), fast([one, two])[1])
+        self.assertEqual(shell(dict(os.environ, RACE_RESULTS=render.results_env([two]))), fast(two)[1])
+        # (not set: race.py's own default, the main page's folders)
+        if race.default():
+            env = dict(os.environ)
+            env.pop("RACE_RESULTS", None)
+            self.assertEqual(shell(env), fast(race.default())[1])
 
     def test_refuses_a_work_path_a_shell_would_read(self):
         work = os.path.join(self.d, "a b; rm -rf x")
@@ -268,6 +495,11 @@ class RenderTest(unittest.TestCase):
     def test_refuses_what_race_py_cannot_replay(self):
         p = self.render(os.path.join(self.d, "nothing"))
         self.assertEqual(p.returncode, 2)
+        if os.name == "nt":
+            # (on Windows every whole path holds a ':' and a '\', which the tape's bash would read:
+            # render.py's own refusal comes first there, for any folder, and race.py is not asked)
+            self.assertIn("render.py: the tape types the work folder into a shell", p.stderr)
+            return
         self.assertIn("race.py: no results folder in", p.stderr)
         work = folder()
         self.addCleanup(shutil.rmtree, work, True)
@@ -341,7 +573,15 @@ class RenderTest(unittest.TestCase):
     def test_the_tape_and_the_bench_readme_name_the_command(self):
         for path in (os.path.join(HERE, "race.tape"), os.path.join(render.ROOT, "bench", "README.md")):
             with open(path) as f:
-                self.assertIn("python3 bench/race/render.py bench/results/NAME --mp4 race.mp4", f.read(), path)
+                text = f.read()
+            self.assertIn("python3 bench/race/render.py bench/results/NAME --mp4 race.mp4", text, path)
+            # (the command that makes README.md's GIF: no folder, the main page's; and several folders)
+            self.assertIn("python3 bench/race/render.py --mp4 race.mp4", text, path)
+            self.assertIn("python3 bench/race/render.py bench/results/NAME bench/results/OTHER --mp4 race.mp4", text, path)
+            self.assertIn("bench/results/main-*", text, path)
+            # (and the rule, said where the command is)
+            self.assertIn("median_run", text, path)
+            self.assertRegex(" ".join(text.replace("#", " ").split()), r"by tokens, then by dollars, then by (their work )?folder(['’]s name)?, then by (their own|run) name", path)
 
 
 if __name__ == "__main__":
