@@ -125,6 +125,40 @@ class Report(unittest.TestCase):
         self.assertIn("over the 1 clean pairs with a dollar total on both sides", text)
         self.assertIn("- b (run 1): fewer: agent execution timed out (AgentTimeoutError); no dollar total from Claude Code, so out of the cost row and the totals only\n", text)
 
+    def test_with_or_without_the_tasks_skills(self):
+        # the first line says which; a record from before the skills (no `skills`) had none
+        old = [rec("a", "plain", 1.0), rec("a", "fewer", 0.8)]
+        self.assertTrue(stats.report(old).startswith("# SkillsBench, the JetBrains-style test: Fewer against plain Claude Code, without the tasks' skills\n"))
+        self.assertIn("Skills used, plain: not counted in these records.\nSkills used, Fewer: not counted in these records.\n", stats.report(old))
+        on = [rec("a", "plain", 1.0), rec("a", "fewer", 0.8), rec("b", "plain", 2.0), rec("b", "fewer", 2.2), rec("c", "plain", 1.0), rec("c", "fewer", 9.0, clean=False, why="x")]
+        for r, calls in zip(on, [(2, 0), (0, 3), (0, 0), (1, 1), (5, 0), (0, 7)]):
+            r.update(skills="on", skill_calls=calls[0], fewer_skill_calls=calls[1])
+        text = stats.report(on)
+        self.assertTrue(text.startswith("# SkillsBench, the JetBrains-style test: Fewer against plain Claude Code, with the tasks' skills\n"))
+        # said beside the result with the skills (the review of rel13-j2): Fewer's listing by name
+        # only is not measured; without them the report is as before
+        self.assertIn("\n\nNot measured: Fewer's listing of skills by name only. `fewer install` lists by name only the skills already in Claude Code's folder; in these trials it ran before Harbor copied the task's skills in", text)
+        self.assertNotIn("Not measured", stats.report(old))
+        # a line a side, over the clean pairs' trials (c is left out)
+        self.assertIn("Skills used, plain: the Skill tool 2 times, `fewer skill` 0 times, in 2 of the 2 clean pairs' trials counted (a skill used in 1).\n"
+                      "Skills used, Fewer: the Skill tool 1 times, `fewer skill` 4 times, in 2 of the 2 clean pairs' trials counted (a skill used in 2).\n", text)
+        # with and without in one report: refused, plainly
+        with self.assertRaises(ValueError) as e:
+            stats.report(on + [rec("d", "plain", 1.0)])
+        self.assertEqual(str(e.exception), "these records mix trials with the tasks' skills and trials without them (skills off and on): compare one kind at a time")
+        # the oracle's trials have no side: they mix with nothing
+        self.assertTrue(stats.report(on + [dict(rec("f", "oracle", None), skills="off")]).startswith("# SkillsBench, the JetBrains-style test: Fewer against plain Claude Code, with the tasks' skills\n"))
+        base = tempfile.mkdtemp()
+        try:
+            path = os.path.join(base, "r.json")
+            with open(path, "w", encoding="utf-8") as f:
+                f.write("".join(json.dumps(r) + "\n" for r in on + [rec("d", "plain", 1.0)]))
+            with self.assertRaises(SystemExit) as e:
+                stats.main([path])
+            self.assertEqual(str(e.exception.code), "stats.py: these records mix trials with the tasks' skills and trials without them (skills off and on): compare one kind at a time")
+        finally:
+            shutil.rmtree(base)
+
     def test_only_the_runs_records_are_read(self):
         # a folder: its own record.json and its subfolders' (the workflow's download, run.sh's
         # out/), never deeper: jobs/ below them is the container's, and a file left there, a

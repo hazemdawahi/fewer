@@ -367,6 +367,17 @@
   `fewer-handoff100`, `fewer-nosplit`, `fewer-nothreads`, `fewer-deep`, `fewer-remember`,
   `fewer-report`, `fewer-learn`, `fewer-pick`, `fewer-compact`, `fewer-helpers-haiku`,
   `fewer-window`, `fewer-busy`, `fewer-busy-fresh`.
+- A second benchmark that is not ours: the JetBrains-style test (`bench/skb`, the workflow
+  `skillsbench`, run by hand). In July 2026 JetBrains tested three token savers for Claude Code
+  on SkillsBench's 87 public tasks in the Harbor harness; this runs the same test on Fewer:
+  each task once in its own container, Claude Code headless on claude-sonnet-5, plain and with
+  Fewer installed as shipped, compared task by task as they did (medians, a Wilcoxon signed-rank
+  test, a sign test on the scores; "no difference shows" where the test cannot tell). Each
+  task's own skills are given to both sides, and a trial counts only when Claude Code listed
+  every one of them; the Fewer side must hold the same skill files, byte for byte. The steps
+  are `oracle` (free), `ten`, `ten3` and `pass`; what it costs and what cannot be the same as
+  JetBrains' own runs is in bench/README.md.
+  <!-- LEAD: the measured result of the JetBrains-style test, from the runs kept in the notes: the first look without skills, the ten with skills, ten3, the pass -->
 
 ## 1.2.20 (2026-12-04)
 
