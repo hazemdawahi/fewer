@@ -269,10 +269,26 @@ began (begun whole, whole), so none of its requests is written anew. The list of
 the Agent tool, which Claude Code puts into every chat's first message, rides with the tool in such
 a chat: it is left out of the first message and stands at the end of Agent's description, word for
 word, so Claude reads it the moment it loads Agent (a later list, of an agent added since, comes as
-Claude Code wrote it). Only a list of Claude Code's own agent types and Fewer's three moves, and
-only where tool search is surely on (not `ENABLE_TOOL_SEARCH=auto`): with an agent of your own,
-your project's or a plugin's in it, it stays in the first message, whole, and `defer_list = off`
-in Fewer's config keeps it there always. Nothing is removed or rewritten in a request:
+Claude Code wrote it). Only a list of Claude Code's own agent types, in Claude Code's own words,
+and Fewer's four moves, and only where tool search is surely on (not `ENABLE_TOOL_SEARCH=auto`,
+not a model Claude Code sends without it, such as claude-3-7-sonnet): with an agent of your own,
+your project's or a plugin's in it (one that takes the name of a type of Claude Code's, Explore
+say, too), it stays in the first message, whole, and `defer_list = off` in Fewer's config keeps
+it there in every new chat. A resumed chat keeps the list where it began, whatever the line says
+by then (its transcript must show that it began by name and that no message carried the list,
+and the list must name the types it began with: with an agent added since it comes whole; with
+`defer_tools = off` or Fewer off since, the plugin does nothing, and Claude Code writes the
+list into that chat's first message again). A chat resumed as a fork (`--fork-session`) gets the
+list in its first message: Claude Code sends a fork's tools as the chat before had them, and
+nothing tells the plugin where that chat's list was. After `/model` and a compaction the same
+types in the new model's words are left out again, and Agent's description keeps its characters.
+What Fewer cannot know beforehand is an endpoint that refuses deferred tools: Claude Code then
+sends the request again with every tool whole, and the list stands at the end of whole Agent's
+description instead of in the first message, the same words in one place. And an Agent call made
+without loading the tool runs, as Claude Code runs any call of a tool not loaded, with the types
+unread: with Fewer installed the lean prompt names `fewer-worker`; with the plugin alone no rule
+names a type, and a call that names none starts Claude Code's general-purpose agent. Nothing is
+removed or rewritten in a request:
 where Claude Code's tool search is off, every tool goes whole; with Fewer off or where an
 organization's managed settings apply, nothing changes from the next chat on.
 

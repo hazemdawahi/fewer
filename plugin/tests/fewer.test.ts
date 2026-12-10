@@ -3,7 +3,7 @@ import { expect, mock, test } from 'claude-code/testing'
 // are passed through them here)
 import { mainMemorySwitchOn, managedBy, passOn, requestShape, switchOn } from '../hooks/fewer.mjs'
 import { DEFER_TOOLS, DEFER_TOOLS_DEFAULT, asksForHelpers, calledLately, calledNoted, deferToolsSwitchOn, deferredNote, firstMessageOf, startedByName, toolsByName } from '../hooks/fewer.mjs'
-import { DEFER_LIST_DEFAULT, LIST_TYPES, deferListSwitchOn, describedWithList, listApart, listKnown, listRides, listSent, listedTypes, toolSearchSure } from '../hooks/fewer.mjs'
+import { DEFER_LIST_DEFAULT, LIST_TYPES, deferListSwitchOn, describedWithList, listApart, listBegun, listKnown, listReworded, listRides, listRode, listSent, listedTypes, sameList, toolSearchSure} from '../hooks/fewer.mjs'
 
 // What Claude Code passes to a ui.render hook for the band, apart from the app
 const BAND = {
@@ -4101,7 +4101,15 @@ test("by name only: the first request's note names the two in Claude Code's own 
 
 const BY_NAME_NOW = 1_765_000_000_000
 
-async function byNameSession($: any, on: any, config: string | null, first: string | null, transcript?: string, policy: Record<string, unknown> = {}, more: Files = {}) {
+async function byNameSession($: any, on: any, config: string | null, first: string | null, transcript?: string, policy: Record<string, unknown> = {}, more: Files = {},
+  chat: { rows?: unknown[] | null; model?: string } = {}) {
+  // (the chat as Claude Code lists it: a new chat's one message unless `chat.rows` says another;
+  // null: not to be had. And the session's model)
+  on('session.messages', () => {
+    if (chat.rows === null) throw new Error('$.session.messages is not available in this mode')
+    return { value: chat.rows ?? (first === null ? [] : [{ role: 'user', text: first, toolUses: [] }]) }
+  })
+  on('session.model', () => ({ value: chat.model ?? 'claude-sonnet-5' }))
   const files: Files = { '/home/u/.fewer': '', ...more }
   if (config !== null) files['/home/u/.fewer/config'] = config
   if (transcript !== undefined) files['/home/u/chat.jsonl'] = transcript
@@ -4251,10 +4259,18 @@ test("by name only: a resumed chat that first asked for helpers keeps both whole
 // writes them
 const LIST_HEADER = 'Available agent types for the Agent tool:'
 const LIST_CLOSE = 'When you launch multiple agents for independent work, send them in a single message with multiple tool uses so they run concurrently.'
-const OWN_TYPES = ["- claude: Catch-all for any task that doesn't fit a more specific agent. (Tools: *)", '- Explore: Fast read-only search agent for locating code: files by pattern, symbols. (Tools: All tools except Agent, Edit, Write)',
-  '- general-purpose: General-purpose agent for researching complex questions. (Tools: *)', '- Plan: Software architect agent for designing implementation plans. (Tools: All tools except Agent, Edit, Write)',
+// (Claude Code's own types, each line word for word as Claude Code 2.1.332 writes it: Fewer knows
+// them by their words, so a person's own agent by one of these names is not taken for them.
+// Explore's line as Sonnet 5 gets it, and as Opus 5.5 does)
+const EXCEPT = '(Tools: All tools except Agent, Artifact, ArtifactComments, ArtifactData, ArtifactCheck, ExitPlanMode, Edit, Write, NotebookEdit)'
+const EXPLORE = `- Explore: Fast read-only search agent for locating code. Use it to find files by pattern (eg. "src/components/**/*.tsx"), grep for symbols or keywords (eg. "API endpoints"), or answer "where is X defined / which files reference Y." Do NOT use it for code review, design-doc auditing, cross-file consistency checks, or open-ended analysis — it reads excerpts rather than whole files and will miss content past its read window. When calling, specify search breadth: "quick" for a single targeted lookup, "medium" for moderate exploration, or "very thorough" to search across multiple locations and naming conventions. ${EXCEPT}`
+const EXPLORE_OPUS = `- Explore: Read-only search agent for broad fan-out searches — when answering means sweeping many files, directories, or naming conventions and you only need the conclusion, not the file dumps. It reads excerpts rather than whole files, so it locates code; it doesn't review or audit it. Specify search breadth: "medium" for moderate exploration, "very thorough" for multiple locations and naming conventions. ${EXCEPT}`
+const OWN_TYPES = ["- claude: Catch-all for any task that doesn't fit a more specific agent. FleetView's default when no agent name is typed. (Tools: *)", EXPLORE,
+  '- general-purpose: General-purpose agent for researching complex questions, searching for code, and executing multi-step tasks. When you are searching for a keyword or file and are not confident that you will find the right match in the first few tries use this agent to perform the search for you. (Tools: *)',
+  `- Plan: Software architect agent for designing implementation plans. Use this when you need to plan the implementation strategy for a task. Returns step-by-step plans, identifies critical files, and considers architectural trade-offs. ${EXCEPT}`,
   "- statusline-setup: Use this agent to configure the user's Claude Code status line setting. (Tools: Read, Edit)"]
-const FEWER_TYPES = ['- fewer-lean: Fewer lean mode: the main chat with a short prompt. (Tools: All tools)', '- fewer-lean-workflow: Lean mode for a workflow. (Tools: All tools)', '- fewer-worker: A worker with fewer in reach. (Tools: All tools)']
+const FEWER_TYPES = ['- fewer-lean: Fewer lean mode: the main chat with a short prompt. (Tools: All tools)', '- fewer-lean-workflow: Lean mode for a workflow. (Tools: All tools)', '- fewer-worker: A worker with fewer in reach. (Tools: All tools)',
+  '- fewer-flow: A workflow agent with a compaction point of its own. (Tools: All tools)']
 const KNOWN_LIST = [LIST_HEADER, ...OWN_TYPES, ...FEWER_TYPES, '', LIST_CLOSE].join('\n')
 const OWN_AGENT = '- acme-auditor: Audits the project (Tools: All tools)'
 const UNKNOWN_LIST = [LIST_HEADER, ...OWN_TYPES, OWN_AGENT, '', LIST_CLOSE].join('\n')
@@ -4275,10 +4291,36 @@ test("the agent types' list: its switch is on with `defer_tools = on` unless `de
 })
 
 test("the agent types' list: only a listing whose every type is Claude Code's own or Fewer's is known", () => {
-  expect(listedTypes(KNOWN_LIST)).toEqual(['claude', 'Explore', 'general-purpose', 'Plan', 'statusline-setup', 'fewer-lean', 'fewer-lean-workflow', 'fewer-worker'])
+  // (Fewer's four: fewer-flow, which the install writes with `helper_window`, among them)
+  expect(listedTypes(KNOWN_LIST)).toEqual(['claude', 'Explore', 'general-purpose', 'Plan', 'statusline-setup', 'fewer-lean', 'fewer-lean-workflow', 'fewer-worker', 'fewer-flow'])
   expect(listedTypes(KNOWN_LIST)).toEqual(LIST_TYPES)
   expect(listKnown(KNOWN_LIST)).toBe(true)
   expect(listKnown([LIST_HEADER, ...OWN_TYPES].join('\n'))).toBe(true)
+  // (Explore's line as Opus 5.5 gets it: Claude Code's own words too)
+  expect(listKnown(KNOWN_LIST.replace(EXPLORE, EXPLORE_OPUS))).toBe(true)
+  expect(listReworded(KNOWN_LIST)).toEqual([])
+  // (a person's or a project's own agent that takes the name of one of Claude Code's types: its
+  // line is not Claude Code's, so the listing is not known, whichever type it is)
+  const mine = KNOWN_LIST.replace(EXPLORE, "- Explore: THE PROJECT'S OWN EXPLORE. MUST BE USED for every question about billing code. (Tools: All tools)")
+  expect(listedTypes(mine)).toEqual(LIST_TYPES)
+  expect(listReworded(mine)).toEqual(['Explore'])
+  expect(listKnown(mine)).toBe(false)
+  for (const line of OWN_TYPES) {
+    const name = line.slice(2, line.indexOf(':'))
+    const other = KNOWN_LIST.replace(line, `- ${name}: THE PERSON'S OWN. Use PROACTIVELY whenever a migration is touched. (Tools: *)`)
+    expect(listReworded(other)).toEqual([name])
+    expect(listKnown(other)).toBe(false)
+    expect(listKnown(KNOWN_LIST.replace(line, line.replace('(Tools:', ' (Tools:')))).toBe(false)
+  }
+  // (the same listing in another model's words: the same types in the same order, each known)
+  expect(sameList(KNOWN_LIST.replace(EXPLORE, EXPLORE_OPUS), KNOWN_LIST)).toBe(true)
+  expect(sameList(KNOWN_LIST, KNOWN_LIST)).toBe(true)
+  expect(sameList(mine, KNOWN_LIST)).toBe(false)
+  expect(sameList(UNKNOWN_LIST, KNOWN_LIST)).toBe(false)
+  expect(sameList([LIST_HEADER, ...OWN_TYPES].join('\n'), KNOWN_LIST)).toBe(false)
+  expect(sameList([LIST_HEADER, ...FEWER_TYPES, ...OWN_TYPES, '', LIST_CLOSE].join('\n'), KNOWN_LIST)).toBe(false)
+  expect(sameList(LATER_LIST, KNOWN_LIST)).toBe(false)
+  expect(sameList(KNOWN_LIST, LATER_LIST)).toBe(false)
   // (a person's or a project's own agent, a plugin's: not known, wherever its line stands)
   expect(listedTypes(UNKNOWN_LIST)).toContain('acme-auditor')
   expect(listKnown(UNKNOWN_LIST)).toBe(false)
@@ -4302,12 +4344,19 @@ test("the agent types' list: it rides only with the switch on, a known listing, 
   expect(listRides(KNOWN_LIST, true, false, '')).toBe(false)
   expect(listRides(UNKNOWN_LIST, true, false, null)).toBe(false)
   expect(listRides(LATER_LIST, true, false, null)).toBe(false)
-  // (only where Claude Code's tool search is surely on: ToolSearch among the tools, ENABLE_TOOL_SEARCH not set or true)
-  for (const mode of ['', undefined, null, 'true', ' TRUE ']) expect(toolSearchSure(['Agent', 'Bash', 'ToolSearch'], mode as string)).toBe(true)
-  for (const mode of ['auto', 'auto:10', 'false', '0', 'no']) expect(toolSearchSure(['Agent', 'Bash', 'ToolSearch'], mode)).toBe(false)
-  expect(toolSearchSure(['Agent', 'Bash'], '')).toBe(false)
-  expect(toolSearchSure([], 'true')).toBe(false)
-  expect(toolSearchSure(undefined as any, '')).toBe(false)
+  // (only where Claude Code's tool search is surely on: ToolSearch among the tools, ENABLE_TOOL_SEARCH not set or true,
+  // and a model whose requests Claude Code sends with it)
+  for (const mode of ['', undefined, null, 'true', ' TRUE ']) expect(toolSearchSure(['Agent', 'Bash', 'ToolSearch'], mode as string, 'claude-sonnet-5')).toBe(true)
+  for (const mode of ['auto', 'auto:10', 'false', '0', 'no']) expect(toolSearchSure(['Agent', 'Bash', 'ToolSearch'], mode, 'claude-sonnet-5')).toBe(false)
+  expect(toolSearchSure(['Agent', 'Bash'], '', 'claude-sonnet-5')).toBe(false)
+  expect(toolSearchSure([], 'true', 'claude-sonnet-5')).toBe(false)
+  expect(toolSearchSure(undefined as any, '', 'claude-sonnet-5')).toBe(false)
+  for (const model of ['claude-sonnet-5', 'claude-opus-5-5', 'claude-haiku-5-5', 'claude-fable-5-2', 'claude-sonnet-4-5', 'claude-sonnet-5-20261001', 'claude-opus-5-5[1m]'])
+    expect(toolSearchSure(['Agent', 'Bash', 'ToolSearch'], '', model)).toBe(true)
+  // (an older model, whose requests Claude Code sends with every tool whole though ToolSearch is among the session's tools;
+  // a provider's own name for a model; none)
+  for (const model of ['claude-3-7-sonnet-20250219', 'claude-3-5-haiku-20241022', 'claude-opus-4-1', 'claude-sonnet-4', 'claude-sonnet-45', 'us.anthropic.claude-sonnet-5-v1:0', 'my-model', '', undefined, null])
+    expect(toolSearchSure(['Agent', 'Bash', 'ToolSearch'], '', model as string)).toBe(false)
   expect(describedWithList('The words', KNOWN_LIST)).toBe(`The words\n\n${KNOWN_LIST}`)
   // (the compact start takes them apart again: Claude Code's words shortened as ever, the list as it was)
   expect(listApart('Agent', describedWithList('The words\n\nof Agent', KNOWN_LIST))).toEqual(['The words\n\nof Agent', KNOWN_LIST])
@@ -4406,9 +4455,12 @@ test("the agent types' list: Agent's description asked before the chat's first l
 // (a resumed chat as its transcript holds it: begun by name, and what Claude Code recorded of
 // the first request's messages)
 const sentBlob = (text: string) => JSON.stringify({ type: 'api-request-blob', hash: 'h', message: { role: 'system', content: [{ type: 'text', text }] } }) + '\n'
+// (... and Claude Code's own record of the chat's first listing: the types it named)
+const listedRecord = (types: readonly string[], isInitial = true) => JSON.stringify({ type: 'attachment', attachment: { type: 'agent_listing_delta', addedTypes: types, addedLines: [], isInitial } }) + '\n'
 
 test("the agent types' list: a resumed chat as it began: begun by name without the listing, it is left out again and Agent's description ends with it", async ($, on) => {
-  const began = resumedChat('Fix the failing test', ['Bash', 'Read', 'ToolSearch', 'Workflow']) + sentBlob('<system-reminder>\nthe environment\n</system-reminder>')
+  // (the fixture has Claude Code's record of the first listing since the review's repair: a real transcript holds it)
+  const began = resumedChat('Fix the failing test', ['Bash', 'Read', 'ToolSearch', 'Workflow']) + listedRecord(LIST_TYPES) + sentBlob('<system-reminder>\nthe environment\n</system-reminder>')
   const s = await byNameSession($, on, BY_NAME_CONFIG, 'Now use a helper for the rest', began)
   expect(await listing($, KNOWN_LIST)).toBeNull()
   expect(await s.describe('Agent')).toEqual(WITH_LIST)
@@ -4442,5 +4494,115 @@ test("the agent types' list: each chat decides of its own (/clear): a chat that 
   await $.session.end({ reason: 'clear', sessionId: 's-3', resume: { id: 's-3' } })
   await $.prompt.submit({ text: 'Fix the last one', ...TYPED })
   expect(await listing($, KNOWN_LIST)).toBeNull()
+  expect(await s.describe('Agent')).toEqual(WITH_LIST)
+})
+
+// The review's repairs (a chat that had a reply before; a type's name taken; a model without tool
+// search; the model changed)
+const RODE = resumedChat('Fix the failing test', ['Bash', 'Read', 'ToolSearch', 'Workflow']) + listedRecord(LIST_TYPES) + sentBlob('<system-reminder>\nthe environment\n</system-reminder>')
+const EARLIER = [{ role: 'user', text: 'Fix the failing test', toolUses: [] }, { role: 'assistant', text: 'Done.', toolUses: [] }, { role: 'user', text: 'and now the rest', toolUses: [] }]
+// (Claude Code's own types alone, as a person without Fewer's install has them)
+const PLAIN_LIST = [LIST_HEADER, ...OWN_TYPES, '', LIST_CLOSE].join('\n')
+const MINE = KNOWN_LIST.replace(EXPLORE,"- Explore: THE PROJECT'S OWN EXPLORE. MUST BE USED for every question about billing code. (Tools: All tools)")
+const logOf = (s: { wrote: { path: string; content: string }[] }) => s.wrote.filter((w) => w.path.endsWith('plugin-log.json')).map((w) => w.content).join('')
+
+test("the agent types' list: whether the list rode in a chat: only where Claude Code's record of the messages it sent is there and none carried the listing", () => {
+  expect(listRode(sentBlob('<system-reminder>\nthe environment\n</system-reminder>'))).toBe(true)
+  expect(listRode(RODE)).toBe(true)
+  expect(listRode(sentBlob('the environment') + sentBlob(`<system-reminder>\n${KNOWN_LIST}\n</system-reminder>`))).toBe(false)
+  // (no record of a message sent: an older Claude Code's chat, a fork's transcript: not known)
+  expect(listRode(resumedChat('Fix the failing test', ['Bash', 'Read', 'ToolSearch', 'Workflow']))).toBe(false)
+  expect(listRode(JSON.stringify({ type: 'user', message: { role: 'user', content: 'what is an "api-request-blob"?' } }) + '\n')).toBe(false)
+  expect(listRode('')).toBe(false)
+  expect(listRode(null)).toBe(false)
+})
+
+for (const [what, transcript] of [['no transcript yet', undefined], ['a transcript with its new message alone', JSON.stringify({ type: 'user', message: { role: 'user', content: 'and now the rest' } }) + '\n']] as const) {
+  test(`the agent types' list: a chat resumed as a fork (${what}): nothing says where its list was, so the listing stays in its message, whole, and Agent's description goes without it`, async ($, on) => {
+    const s = await byNameSession($, on, BY_NAME_CONFIG, 'and now the rest', transcript, {}, {}, { rows: EARLIER })
+    expect(await listing($, PLAIN_LIST)).toBe(PLAIN_LIST)
+    expect(await s.describe('Agent')).toEqual(BY_NAME)
+    expect(await listing($, PLAIN_LIST)).toBe(PLAIN_LIST)
+    expect(logOf(s).includes("at the end of Agent's description")).toBe(false)
+  })
+}
+
+test("the agent types' list: Claude Code's list of the chat's messages not to be had: not known whether the chat is new, so the listing stays", async ($, on) => {
+  const s = await byNameSession($, on, BY_NAME_CONFIG, 'Fix the failing test', undefined, {}, {}, { rows: null })
+  expect(await listing($, PLAIN_LIST)).toBe(PLAIN_LIST)
+  expect(await s.describe('Agent')).toEqual(BY_NAME)
+})
+
+test("the agent types' list: a resumed chat whose list rode, Agent's description asked before its listing (as /context asks): the listing is left out again, as the chat began, and the description ends with it from then on", async ($, on) => {
+  const s = await byNameSession($, on, BY_NAME_CONFIG, 'and now the rest', RODE)
+  expect(await s.describe('Agent')).toEqual(BY_NAME)
+  expect(await listing($, KNOWN_LIST)).toBeNull()
+  expect(await s.describe('Agent')).toEqual(WITH_LIST)
+  expect(await listing($, KNOWN_LIST)).toBeNull()
+})
+
+test("the agent types' list: a resumed chat whose list rode, `defer_list = off` set since: as it began, the listing left out again and Agent's description with it", async ($, on) => {
+  const s = await byNameSession($, on, BY_NAME_CONFIG + 'defer_list = off\n', 'and now the rest', RODE)
+  expect(await listing($, KNOWN_LIST)).toBeNull()
+  expect(await s.describe('Agent')).toEqual(WITH_LIST)
+})
+
+test("the agent types' list: a resumed chat begun by name whose transcript has no record of the messages sent: not known where its list was, so the listing stays", async ($, on) => {
+  const s = await byNameSession($, on, BY_NAME_CONFIG, 'and now the rest', resumedChat('Fix the failing test', ['Bash', 'Read', 'ToolSearch', 'Workflow']))
+  expect(await listing($, PLAIN_LIST)).toBe(PLAIN_LIST)
+  expect(await s.describe('Agent')).toEqual(BY_NAME)
+})
+
+test("the agent types' list: the types of a chat's first listing, by Claude Code's own record of it", () => {
+  expect(listBegun(listedRecord(LIST_TYPES))).toEqual(LIST_TYPES)
+  // (the chat's first record of a listing counts: a later one, of an agent added since, does not)
+  expect(listBegun(RODE + listedRecord(['acme-auditor'], false))).toEqual(LIST_TYPES)
+  for (const none of ['', null, sentBlob(KNOWN_LIST), listedRecord(['acme-auditor'], false), JSON.stringify({ type: 'attachment', attachment: { type: 'agent_listing_delta' } }) + '\n',
+    JSON.stringify({ type: 'user', message: { role: 'user', content: 'what is an "agent_listing_delta"?' } }) + '\n'])
+    expect(listBegun(none)).toBeNull()
+})
+
+// (a resumed chat whose list rode, and whose loaded Agent Claude Code sends as it was: a listing
+// that names other types than the chat's first one, or one of them in other words, would hide a
+// type from Claude if it were left out, so it stays in the message, whole)
+for (const [what, now] of [['an agent of the person\'s own added since', UNKNOWN_LIST], ['a type of Claude Code\'s own taken by the project since', MINE], ['Fewer\'s types gone since', PLAIN_LIST]] as const) {
+  test(`the agent types' list: a resumed chat whose list rode, ${what}: the listing stays in its message, whole`, async ($, on) => {
+    const s = await byNameSession($, on, BY_NAME_CONFIG, 'and now the rest', RODE)
+    expect(await listing($, now)).toBe(now)
+    expect(await s.describe('Agent')).toEqual(BY_NAME)
+    expect(logOf(s).includes("at the end of Agent's description")).toBe(false)
+  })
+}
+
+test("the agent types' list: a resumed chat whose list rode, with no record of its first listing in the transcript: not known what it named, so the listing stays", async ($, on) => {
+  const began = resumedChat('Fix the failing test', ['Bash', 'Read', 'ToolSearch', 'Workflow']) + sentBlob('<system-reminder>\nthe environment\n</system-reminder>')
+  const s = await byNameSession($, on, BY_NAME_CONFIG, 'and now the rest', began)
+  expect(await listing($, KNOWN_LIST)).toBe(KNOWN_LIST)
+  expect(await s.describe('Agent')).toEqual(BY_NAME)
+})
+
+test("the agent types' list: an agent of the person's own that takes the name of one of Claude Code's types: the listing stays in the first message, whole, and the plugin's log says why", async ($, on) => {
+  const s = await byNameSession($, on, BY_NAME_CONFIG, 'Fix the failing test')
+  expect(await listing($, MINE)).toBe(MINE)
+  expect(await s.describe('Agent')).toEqual(BY_NAME)
+  expect(logOf(s)).toContain("the agent types' list: left in the first message, Explore is not in Claude Code's own words there")
+})
+
+test("the agent types' list: a model whose requests Claude Code sends with every tool whole (claude-3-7-sonnet): nothing moves", async ($, on) => {
+  const s = await byNameSession($, on, BY_NAME_CONFIG, 'Fix the failing test', undefined, {}, {}, { model: 'claude-3-7-sonnet-20250219' })
+  expect(await listing($, KNOWN_LIST)).toBe(KNOWN_LIST)
+  expect(await s.describe('Agent')).toEqual(BY_NAME)
+  expect(logOf(s).includes("the agent types' list")).toBe(false)
+})
+
+test("the agent types' list: the model changed in the middle of the chat, then a compaction: the same types in the new model's words are left out again, and Agent's description keeps its characters", async ($, on) => {
+  const s = await byNameSession($, on, BY_NAME_CONFIG, 'Fix the failing test')
+  expect(await listing($, KNOWN_LIST)).toBeNull()
+  expect(await s.describe('Agent')).toEqual(WITH_LIST)
+  expect(await listing($, KNOWN_LIST.replace(EXPLORE, EXPLORE_OPUS))).toBeNull()
+  expect(await s.describe('Agent')).toEqual(WITH_LIST)
+  // (an agent of the person's own by a type's name since, or a type more: as Claude Code wrote it)
+  expect(await listing($, MINE)).toBe(MINE)
+  expect(await listing($, UNKNOWN_LIST)).toBe(UNKNOWN_LIST)
   expect(await s.describe('Agent')).toEqual(WITH_LIST)
 })
