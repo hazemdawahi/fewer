@@ -265,7 +265,14 @@ agents at once (a slash command such as /cost first is no message; /context firs
 Workflow always goes whole: its own words say to start one only when you ask, and Claude Code runs
 a call of a tool not loaded. Each chat decides as it starts, with the config as it is then: a
 change counts from the next chat or /clear, and while the switch is on a resumed chat keeps how it
-began (begun whole, whole), so none of its requests is written anew. Nothing is removed or rewritten in a request:
+began (begun whole, whole), so none of its requests is written anew. The list of agent types for
+the Agent tool, which Claude Code puts into every chat's first message, rides with the tool in such
+a chat: it is left out of the first message and stands at the end of Agent's description, word for
+word, so Claude reads it the moment it loads Agent (a later list, of an agent added since, comes as
+Claude Code wrote it). Only a list of Claude Code's own agent types and Fewer's three moves, and
+only where tool search is surely on (not `ENABLE_TOOL_SEARCH=auto`): with an agent of your own,
+your project's or a plugin's in it, it stays in the first message, whole, and `defer_list = off`
+in Fewer's config keeps it there always. Nothing is removed or rewritten in a request:
 where Claude Code's tool search is off, every tool goes whole; with Fewer off or where an
 organization's managed settings apply, nothing changes from the next chat on.
 

@@ -508,7 +508,45 @@ export function register(on) {
   on('tool.describe', { tool: DEFER_TOOLS }, async ($, e, next) => {
     const result = await next(e)
     if (e.provider?.plugin !== 'engine' || !result || typeof result !== 'object') return result
-    return (await toolsByNameNow($)).includes(e.tool) ? { ...result, isDeferred: true } : result
+    if (!(await toolsByNameNow($)).includes(e.tool)) return result
+    // (the agent types' list at the end of Agent's description, where this chat's first message
+    // goes without it: listRides; asked before the chat's first listing: none, and the listing stays)
+    const list = e.tool === LIST_TOOL && listFirst?.moved ? listFirst.text : ''
+    if (e.tool === LIST_TOOL) listDescribed = list
+    return list && typeof result.description === 'string' ? { ...result, description: describedWithList(result.description, list), isDeferred: true } : { ...result, isDeferred: true }
+  })
+
+  // ... and the agent types' list rides with it (unless `defer_list = off`): the main chat's first
+  // listing, every type in it one of Claude Code's own or Fewer's (listKnown), is left out of the
+  // first message and stands at the end of Agent's description instead (above), so the model
+  // reads it the moment it loads Agent. Asked again (a resumed chat, after a compaction), the same
+  // text is left out again; any other listing (an agent added since), a helper's, and every
+  // listing of a chat whose Agent goes whole: as Claude Code wrote it
+  on('prompt.attachment', { type: 'agent_listing_delta' }, async ($, e, next) => {
+    const result = await next(e)
+    try {
+      if (e.agentId || (e.origin && e.origin.kind !== 'engine') || typeof result?.text !== 'string') return result
+      if (!(await toolsByNameNow($)).includes(LIST_TOOL)) return result
+      if (listFirst === null) {
+        const types = listedTypes(result.text)
+        if (types === null) return result
+        // (only where Claude Code's tool search is surely on: off, or deciding request by request,
+        // Agent goes whole and every request stays as it was)
+        const tools = (await $.tool.list().catch(() => [])).map((t) => t?.name)
+        const sure = listOn && toolSearchSure(tools, await $.env.get('ENABLE_TOOL_SEARCH').catch(() => ''))
+        // (asked again meanwhile: the first answer stands)
+        if (listFirst === null) {
+          const moved = listRides(result.text, sure, listWas, listDescribed)
+          listFirst = { text: result.text, moved }
+          const other = types.filter((t) => !LIST_TYPES.includes(t))
+          if (moved) await logNote($, `the agent types' list: at the end of Agent's description in this chat, not in its first message (${result.text.length} characters)`)
+          else if (sure && other.length > 0) await logNote($, `the agent types' list: left in the first message, it names ${other.join(', ')} (not a type of Claude Code's own or of Fewer's)`)
+        }
+      }
+      return listFirst.moved && result.text === listFirst.text ? { ...result, text: null } : result
+    } catch {
+      return result
+    }
   })
 
   // ... and named in the main chat's first note of deferred tools (deferredNote); a helper's note as
@@ -1613,8 +1651,12 @@ export function withCompactTools(e, unknown) {
       // (not an object, a name that is no text, no description that is one: as it came)
       if (text[at] !== '{' || tool < 0 || typeof name !== 'string' || !where) return
       const description = JSON.parse(text.slice(where[0], where[1]))
-      if (Array.isArray(unknown) && Object.hasOwn(COMPACT_LINES, name) && !(COMPACT_FRAMES[name] ?? []).includes(lineKey(description))) unknown.push(`${name} (${description.length} characters)`)
-      const compact = compactDescription(name, description)
+      // (Agent's description with the agent types' list at its end, describedWithList: Claude
+      // Code's own words compact as ever, the list after them as it was; any other: `own` is it)
+      const [own, list] = listApart(name, description)
+      if (Array.isArray(unknown) && Object.hasOwn(COMPACT_LINES, name) && !(COMPACT_FRAMES[name] ?? []).includes(lineKey(own))) unknown.push(`${name} (${own.length} characters)`)
+      const short = compactDescription(name, own)
+      const compact = !list ? short : short === own ? description : describedWithList(short, list)
       if (compact !== description) anew.push([where[0], where[1], JSON.stringify(compact)])
     })
     if (read < 0 || anew.length === 0) return e
@@ -1781,13 +1823,123 @@ export function deferredNote(text, names, tools, added, first = true) {
   return { text: `${m[1]}\n${all.join('\n')}`, added: more }
 }
 
+// The agent types' list rides with the Agent tool (1.3; in a chat where Agent goes by name only,
+// by lane TD's own answer for the chat, toolsByNameNow: never a second judgement; off with
+// `defer_list = off`, DEFER_LIST_DEFAULT). In every chat's first message Claude Code lists the
+// agent types for the Agent tool (its attachment agent_listing_delta: 1,600 to 2,200 characters,
+// read again at every request), which there describes a tool the model has not loaded. So the
+// prompt.attachment hook leaves that listing out ({ text: null }: Claude Code sends the message
+// without it), and the tool.describe hook answers Agent's description with the same listing at
+// its end, word for word, a blank line between: the model reads the types the moment it loads
+// Agent (ToolSearch `select:Agent`), the same characters in every request after. Only a listing
+// Fewer knows moves (listKnown): one that names any other type (a person's or a project's own
+// agent, a plugin's) stays in the first message, whole. A helper's chat gets no listing from
+// Claude Code where Agent goes by name (measured, 2.1.332): nothing moves there, and a helper
+// that loads Agent reads the list in its description. The place is the chat's: decided at its
+// first listing (Claude Code asks for it before it asks for Agent's description), asked again on
+// a resume and after a compaction and answered the same; a resumed chat whose first message
+// carried the listing keeps it there (listSent). A later listing (an agent added since: "New
+// agent types are now available ...") goes as Claude Code wrote it.
+export const DEFER_LIST_DEFAULT = 'on'
+const LIST_TOOL = 'Agent'
+const LIST_HEAD = 'Available agent types for the Agent tool:'
+// (Claude Code's own agent types, 2.1.332, and the three Fewer's install writes)
+export const LIST_TYPES = ['claude', 'Explore', 'general-purpose', 'Plan', 'statusline-setup', 'fewer-lean', 'fewer-lean-workflow', 'fewer-worker']
+
+// Whether the list may ride with Agent (with `defer_tools = on`: unless `defer_list` says another
+// word than on)
+export function deferListSwitchOn(cfg) {
+  const word = setting(cfg, 'defer_list').split('#')[0].trim().toLowerCase()
+  return deferToolsSwitchOn(cfg) && (word || DEFER_LIST_DEFAULT) === 'on'
+}
+
+// The agent types a chat's first listing names, as Claude Code's prompt.attachment hook hands it:
+// its header, a line `- TYPE: ...` for each type, then nothing or a blank line and Claude Code's
+// own closing words (no line of a list among them). null for any other text (a later listing of
+// new types, another form)
+export function listedTypes(text) {
+  const lines = typeof text === 'string' ? text.split('\n') : []
+  if (lines[0] !== LIST_HEAD) return null
+  const types = []
+  let at = 1
+  for (; at < lines.length && lines[at].startsWith('- '); at++) {
+    const m = /^- (\S+): /.exec(lines[at])
+    if (!m) return null
+    types.push(m[1])
+  }
+  const rest = lines.slice(at)
+  if (types.length === 0 || (rest.length > 0 && (rest[0] !== '' || rest.some((l) => /^\s*[-*]\s/.test(l))))) return null
+  return types
+}
+
+// Whether a first listing is one Fewer knows: every type it names is one of LIST_TYPES
+export function listKnown(text) {
+  const types = listedTypes(text)
+  return types !== null && types.every((t) => LIST_TYPES.includes(t))
+}
+
+// Whether a request of the chat a transcript holds (as read) carried a first listing in a
+// message, by Claude Code's record of the messages it sent (api-request-blob): a chat begun
+// before the list could ride, or with `defer_list = off`
+export function listSent(transcript) {
+  const text = String(transcript ?? '')
+  for (let at = 0; at < text.length; ) {
+    const end = text.indexOf('\n', at)
+    const line = text.slice(at, end < 0 ? text.length : end)
+    at = end < 0 ? text.length : end + 1
+    if (!line.includes('"api-request-blob"') || !line.includes(LIST_HEAD)) continue
+    try {
+      if (JSON.parse(line)?.type === 'api-request-blob') return true
+    } catch {}
+  }
+  return false
+}
+
+// Whether Claude Code's tool search is surely on for a chat's requests: ToolSearch among the
+// session's tools (`tools`, their names), and ENABLE_TOOL_SEARCH (`mode`) not set or true. With
+// `auto` Claude Code decides request by request and sends every tool whole below its threshold
+// (measured, 2.1.332), with false it has no ToolSearch: there Agent goes whole and nothing moves
+export function toolSearchSure(tools, mode) {
+  const word = String(mode ?? '').trim().toLowerCase()
+  return Array.isArray(tools) && tools.includes('ToolSearch') && (word === '' || word === 'true')
+}
+
+// Whether a chat's first listing (`text`) rides with Agent, in a chat where Agent goes by name:
+// the switch on (and tool search surely on), a listing Fewer knows, not a resumed chat whose
+// first message carried it
+// (`sent`), and Agent's description not answered without it already (`described`: null while
+// not asked in this chat, else the listing it ends with, '' for none)
+export function listRides(text, on, sent, described) {
+  return on && !sent && listKnown(text) && (described === null || described === text)
+}
+
+// Agent's description with the listing at its end
+export function describedWithList(description, list) {
+  return `${description}\n\n${list}`
+}
+
+// A tool's description apart from the listing at its end, [description, list]: Agent's, where a
+// first listing stands after a blank line (describedWithList); any other, [description, '']
+export function listApart(name, description) {
+  if (name !== LIST_TOOL || typeof description !== 'string') return [description, '']
+  const at = description.lastIndexOf(`\n\n${LIST_HEAD}\n`)
+  if (at < 0 || listedTypes(description.slice(at + 2)) === null) return [description, '']
+  return [description.slice(0, at), description.slice(at + 2)]
+}
+
 // The chat's first message as prompt.submit gave it; the tools going by name in the chat (a
 // promise, decided once a chat); whether the chat's first note of deferred tools was seen, and the
-// names Fewer put into it
+// names Fewer put into it; the list's switch and whether the chat's first message carried the
+// listing before (both read with the promise); the chat's first listing and whether it rides
+// with Agent ({ text, moved }); the listing Agent's description was answered with in this chat
 let firstPrompt = null
 let byName = null
 let noteSeen = false
 let noteAdded = []
+let listOn = false
+let listWas = false
+let listFirst = null
+let listDescribed = null
 
 // A new chat (/clear, Fewer's own fresh chat, /resume): decided of its own, with the config as it
 // is then
@@ -1796,6 +1948,10 @@ function chatOver() {
   byName = null
   noteSeen = false
   noteAdded = []
+  listOn = false
+  listWas = false
+  listFirst = null
+  listDescribed = null
 }
 
 function toolsByNameNow($) {
@@ -1811,6 +1967,9 @@ function toolsByNameNow($) {
         const transcript = (await $.session.info().catch(() => null))?.transcriptPath
         const kept = typeof transcript === 'string' && transcript !== '' && (await $.fs.exists(transcript).catch(() => false))
         const text = kept ? await $.fs.read(transcript) : ''
+        // (the agent types' list: its own switch, and a resumed chat's listing where it was)
+        listOn = deferListSwitchOn(cfg)
+        listWas = listSent(text)
         // (a resumed chat: as it began)
         const started = startedByName(text)
         if (started !== null) return started

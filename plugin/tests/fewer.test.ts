@@ -3,6 +3,7 @@ import { expect, mock, test } from 'claude-code/testing'
 // are passed through them here)
 import { mainMemorySwitchOn, managedBy, passOn, requestShape, switchOn } from '../hooks/fewer.mjs'
 import { DEFER_TOOLS, DEFER_TOOLS_DEFAULT, asksForHelpers, calledLately, calledNoted, deferToolsSwitchOn, deferredNote, firstMessageOf, startedByName, toolsByName } from '../hooks/fewer.mjs'
+import { DEFER_LIST_DEFAULT, LIST_TYPES, deferListSwitchOn, describedWithList, listApart, listKnown, listRides, listSent, listedTypes, toolSearchSure } from '../hooks/fewer.mjs'
 
 // What Claude Code passes to a ui.render hook for the band, apart from the app
 const BAND = {
@@ -4242,4 +4243,204 @@ test("by name only: a resumed chat that first asked for helpers keeps both whole
   const s = await byNameSession($, on, BY_NAME_CONFIG, 'and now the rest', resumedChat('Use one helper (a subagent) for this', ['Agent', 'Bash', 'Read', 'ToolSearch', 'Workflow']))
   expect(await s.describe('Agent')).toEqual({ description: "Agent's own words" })
   expect(await s.note(FIRST_NOTE)).toBe(FIRST_NOTE)
+})
+
+// The agent types' list rides with the Agent tool (in a chat where Agent goes by name; off with
+// `defer_list = off`): Claude Code's listing as its prompt.attachment hook hands it (2.1.332: the
+// header, a line a type, a blank line, its closing words), with Fewer's three as its install
+// writes them
+const LIST_HEADER = 'Available agent types for the Agent tool:'
+const LIST_CLOSE = 'When you launch multiple agents for independent work, send them in a single message with multiple tool uses so they run concurrently.'
+const OWN_TYPES = ["- claude: Catch-all for any task that doesn't fit a more specific agent. (Tools: *)", '- Explore: Fast read-only search agent for locating code: files by pattern, symbols. (Tools: All tools except Agent, Edit, Write)',
+  '- general-purpose: General-purpose agent for researching complex questions. (Tools: *)', '- Plan: Software architect agent for designing implementation plans. (Tools: All tools except Agent, Edit, Write)',
+  "- statusline-setup: Use this agent to configure the user's Claude Code status line setting. (Tools: Read, Edit)"]
+const FEWER_TYPES = ['- fewer-lean: Fewer lean mode: the main chat with a short prompt. (Tools: All tools)', '- fewer-lean-workflow: Lean mode for a workflow. (Tools: All tools)', '- fewer-worker: A worker with fewer in reach. (Tools: All tools)']
+const KNOWN_LIST = [LIST_HEADER, ...OWN_TYPES, ...FEWER_TYPES, '', LIST_CLOSE].join('\n')
+const OWN_AGENT = '- acme-auditor: Audits the project (Tools: All tools)'
+const UNKNOWN_LIST = [LIST_HEADER, ...OWN_TYPES, OWN_AGENT, '', LIST_CLOSE].join('\n')
+const LATER_LIST = `New agent types are now available for the Agent tool:\n${OWN_AGENT}`
+const listing = async ($: any, text: string, agentId?: string) => (await $.prompt.attachment({ type: 'agent_listing_delta', text, origin: { kind: 'engine' }, ...(agentId ? { agentId } : {}) }))?.text
+const WITH_LIST = { description: `Agent's own words\n\n${KNOWN_LIST}`, isDeferred: true }
+const BY_NAME = { description: "Agent's own words", isDeferred: true }
+
+test("the agent types' list: its switch is on with `defer_tools = on` unless `defer_list` says another word", () => {
+  expect(DEFER_LIST_DEFAULT).toBe('on')
+  expect(deferListSwitchOn(BY_NAME_CONFIG)).toBe(true)
+  expect(deferListSwitchOn(BY_NAME_CONFIG + 'defer_list = on # the default\n')).toBe(true)
+  expect(deferListSwitchOn(BY_NAME_CONFIG + 'defer_list = off\n')).toBe(false)
+  expect(deferListSwitchOn(BY_NAME_CONFIG + 'defer_list = maybe\n')).toBe(false)
+  expect(deferListSwitchOn(BY_NAME_CONFIG.replace('defer_tools = on', 'defer_tools = off'))).toBe(false)
+  expect(deferListSwitchOn('savers.on = 2026-12-04\ndefer_list = on\n')).toBe(false)
+  expect(deferListSwitchOn(BY_NAME_CONFIG + 'savers.off = 2026-12-05\n')).toBe(false)
+})
+
+test("the agent types' list: only a listing whose every type is Claude Code's own or Fewer's is known", () => {
+  expect(listedTypes(KNOWN_LIST)).toEqual(['claude', 'Explore', 'general-purpose', 'Plan', 'statusline-setup', 'fewer-lean', 'fewer-lean-workflow', 'fewer-worker'])
+  expect(listedTypes(KNOWN_LIST)).toEqual(LIST_TYPES)
+  expect(listKnown(KNOWN_LIST)).toBe(true)
+  expect(listKnown([LIST_HEADER, ...OWN_TYPES].join('\n'))).toBe(true)
+  // (a person's or a project's own agent, a plugin's: not known, wherever its line stands)
+  expect(listedTypes(UNKNOWN_LIST)).toContain('acme-auditor')
+  expect(listKnown(UNKNOWN_LIST)).toBe(false)
+  expect(listKnown([LIST_HEADER, OWN_AGENT, ...OWN_TYPES].join('\n'))).toBe(false)
+  expect(listedTypes([LIST_HEADER, '- acme:reviewer: Reviews (Tools: *)'].join('\n'))).toEqual(['acme:reviewer'])
+  expect(listKnown([LIST_HEADER, ...OWN_TYPES, '- acme:reviewer: Reviews (Tools: *)'].join('\n'))).toBe(false)
+  // (any other text: a later listing, a type's line of another form, a description of several
+  // lines, a line of a list among the closing words, no type at all)
+  for (const other of [LATER_LIST, '', null, undefined, LIST_HEADER, `${LIST_HEADER}\n\n${LIST_CLOSE}`, [LIST_HEADER, '- my agent: Mine (Tools: *)'].join('\n'), [LIST_HEADER, ...OWN_TYPES, 'and more words of a type'].join('\n'),
+    [LIST_HEADER, ...OWN_TYPES, '', '- acme-auditor: Audits'].join('\n'), [LIST_HEADER, ...OWN_TYPES, '', LIST_CLOSE, '  * acme-auditor'].join('\n'), ` ${KNOWN_LIST}`, `<system-reminder>\n${KNOWN_LIST}`]) {
+    expect(listedTypes(other as string)).toBeNull()
+    expect(listKnown(other as string)).toBe(false)
+  }
+})
+
+test("the agent types' list: it rides only with the switch on, a known listing, a chat whose first message did not carry it, and a description not answered without it", () => {
+  expect(listRides(KNOWN_LIST, true, false, null)).toBe(true)
+  expect(listRides(KNOWN_LIST, true, false, KNOWN_LIST)).toBe(true)
+  expect(listRides(KNOWN_LIST, false, false, null)).toBe(false)
+  expect(listRides(KNOWN_LIST, true, true, null)).toBe(false)
+  expect(listRides(KNOWN_LIST, true, false, '')).toBe(false)
+  expect(listRides(UNKNOWN_LIST, true, false, null)).toBe(false)
+  expect(listRides(LATER_LIST, true, false, null)).toBe(false)
+  // (only where Claude Code's tool search is surely on: ToolSearch among the tools, ENABLE_TOOL_SEARCH not set or true)
+  for (const mode of ['', undefined, null, 'true', ' TRUE ']) expect(toolSearchSure(['Agent', 'Bash', 'ToolSearch'], mode as string)).toBe(true)
+  for (const mode of ['auto', 'auto:10', 'false', '0', 'no']) expect(toolSearchSure(['Agent', 'Bash', 'ToolSearch'], mode)).toBe(false)
+  expect(toolSearchSure(['Agent', 'Bash'], '')).toBe(false)
+  expect(toolSearchSure([], 'true')).toBe(false)
+  expect(toolSearchSure(undefined as any, '')).toBe(false)
+  expect(describedWithList('The words', KNOWN_LIST)).toBe(`The words\n\n${KNOWN_LIST}`)
+  // (the compact start takes them apart again: Claude Code's words shortened as ever, the list as it was)
+  expect(listApart('Agent', describedWithList('The words\n\nof Agent', KNOWN_LIST))).toEqual(['The words\n\nof Agent', KNOWN_LIST])
+  expect(listApart('Agent', describedWithList('The words', UNKNOWN_LIST))).toEqual(['The words', UNKNOWN_LIST])
+  for (const [name, whole] of [['Agent', 'The words'], ['Agent', `The words\n\n${LATER_LIST}`], ['Agent', `The words\n${KNOWN_LIST}`], ['Agent', `The words\n\n${LIST_HEADER}\nno type`], ['Bash', describedWithList('The words', KNOWN_LIST)]])
+    expect(listApart(name, whole)).toEqual([whole, ''])
+  // (a request's tools: a description Fewer does not know goes as it came, with the list or without)
+  const body = (description: string) => JSON.stringify({ model: 'm', tools: [{ name: 'Agent', description, input_schema: { type: 'object' } }], messages: [] })
+  for (const description of ['Not the words Fewer knows', describedWithList('Not the words Fewer knows', KNOWN_LIST)]) {
+    const unknown: string[] = []
+    const e = { url: 'https://api.anthropic.com/v1/messages', init: { method: 'POST', body: body(description) } }
+    expect(withCompactTools(e, unknown)).toBe(e)
+    expect(unknown).toEqual(['Agent (25 characters)'])
+  }
+})
+
+test("the agent types' list: whether a chat's first message carried it, by Claude Code's record of the messages it sent", () => {
+  const rows = (...x: unknown[]) => x.map((r) => JSON.stringify(r)).join('\n') + '\n'
+  const blob = (text: string) => ({ type: 'api-request-blob', hash: 'h', message: { role: 'system', content: [{ type: 'text', text }] } })
+  expect(listSent(rows(blob(`<system-reminder>\n${KNOWN_LIST}\n</system-reminder>`)))).toBe(true)
+  // (the engine's own record of the attachment, and the list in Agent's description: not a message sent)
+  expect(listSent(rows({ type: 'attachment', attachment: { type: 'agent_listing_delta', addedLines: OWN_TYPES } }, { type: 'api-request-shape', tools: [{ name: 'Agent', description: KNOWN_LIST }] }, blob('the environment')))).toBe(false)
+  expect(listSent(rows({ type: 'user', message: { role: 'user', content: `what is an "api-request-blob"? ${LIST_HEADER}` } }))).toBe(false)
+  expect(listSent(rows(blob(LATER_LIST)))).toBe(false)
+  expect(listSent('')).toBe(false)
+  expect(listSent(null)).toBe(false)
+})
+
+test("the agent types' list, on: a known listing leaves the first message and stands at the end of Agent's description, word for word; asked again it is left out again; a later listing and a helper's as they came", async ($, on) => {
+  const s = await byNameSession($, on, BY_NAME_CONFIG, 'Fix the failing test')
+  expect(await s.note(FIRST_NOTE)).toBe(`${NOTE_HEAD}\n${['Agent', ...OWN_DEFERRED].join('\n')}`)
+  expect(await listing($, KNOWN_LIST)).toBeNull()
+  expect(await s.describe('Agent')).toEqual(WITH_LIST)
+  // (the same characters each time Claude Code asks; Workflow and every other tool as they came)
+  expect(await s.describe('Agent')).toEqual(WITH_LIST)
+  expect(await s.describe('Workflow')).toEqual({ description: "Workflow's own words" })
+  // (after a compaction Claude Code asks for the listing again: left out again)
+  expect(await listing($, KNOWN_LIST)).toBeNull()
+  // (an agent added since, and the whole listing with it after a compaction: as Claude Code wrote them)
+  expect(await listing($, LATER_LIST)).toBe(LATER_LIST)
+  expect(await listing($, UNKNOWN_LIST)).toBe(UNKNOWN_LIST)
+  expect(await listing($, KNOWN_LIST, 'a1')).toBe(KNOWN_LIST)
+  expect(await s.describe('Agent')).toEqual(WITH_LIST)
+  expect(s.wrote.filter((w) => w.path.endsWith('plugin-log.json')).map((w) => w.content).join('')).toContain(`the agent types' list: at the end of Agent's description in this chat, not in its first message (${KNOWN_LIST.length} characters)`)
+})
+
+test("the agent types' list: a listing with one type that is not Claude Code's own or Fewer's stays in the first message, whole", async ($, on) => {
+  const s = await byNameSession($, on, BY_NAME_CONFIG, 'Fix the failing test')
+  expect(await listing($, UNKNOWN_LIST)).toBe(UNKNOWN_LIST)
+  expect(await s.describe('Agent')).toEqual(BY_NAME)
+  // (asked again, and the known listing after it: the chat's place stays)
+  expect(await listing($, UNKNOWN_LIST)).toBe(UNKNOWN_LIST)
+  expect(await listing($, KNOWN_LIST)).toBe(KNOWN_LIST)
+  expect(await s.describe('Agent')).toEqual(BY_NAME)
+  expect(s.wrote.filter((w) => w.path.endsWith('plugin-log.json')).map((w) => w.content).join('')).toContain("the agent types' list: left in the first message, it names acme-auditor")
+})
+
+for (const word of ['off', 'maybe']) {
+  test(`the agent types' list, defer_list = ${word}: the listing stays in the first message while Agent goes by name`, async ($, on) => {
+    const s = await byNameSession($, on, BY_NAME_CONFIG + `defer_list = ${word}\n`, 'Fix the failing test')
+    expect(await s.note(FIRST_NOTE)).toBe(`${NOTE_HEAD}\n${['Agent', ...OWN_DEFERRED].join('\n')}`)
+    expect(await listing($, KNOWN_LIST)).toBe(KNOWN_LIST)
+    expect(await s.describe('Agent')).toEqual(BY_NAME)
+  })
+}
+
+for (const [what, config, first] of [
+  ['the switch absent', 'savers.on = 2026-12-04\nsavers.defer = Agent, Workflow\n', 'Fix it'],
+  ['defer_tools = off', BY_NAME_CONFIG.replace('defer_tools = on', 'defer_tools = off'), 'Fix it'],
+  ['Fewer off', BY_NAME_CONFIG + 'savers.off = 2026-12-05\n', 'Fix it'],
+  ['Agent called lately (not in the line)', BY_NAME_CONFIG.replace('Agent, Workflow', 'Workflow'), 'Fix it'],
+  ['helpers asked for', BY_NAME_CONFIG, 'Use four helpers (subagents) at the same time'],
+  ['no config', null, 'Fix it'],
+] as const) {
+  test(`the agent types' list, Agent whole (${what}): nothing moves, every answer as Claude Code gave it`, async ($, on) => {
+    const s = await byNameSession($, on, config, first)
+    expect(await listing($, KNOWN_LIST)).toBe(KNOWN_LIST)
+    expect(await s.describe('Agent')).toEqual({ description: "Agent's own words" })
+    expect(await listing($, LATER_LIST)).toBe(LATER_LIST)
+  })
+}
+
+test("the agent types' list: an organization's managed settings (the guard): nothing moves", async ($, on) => {
+  const s = await byNameSession($, on, BY_NAME_CONFIG, 'Fix it', undefined, { permissions: { deny: [] } })
+  expect(await listing($, KNOWN_LIST)).toBe(KNOWN_LIST)
+  expect(await s.describe('Agent')).toEqual({ description: "Agent's own words" })
+})
+
+test("the agent types' list: Agent's description asked before the chat's first listing: by name as before, and the listing stays", async ($, on) => {
+  const s = await byNameSession($, on, BY_NAME_CONFIG, 'Fix the failing test')
+  expect(await s.describe('Agent')).toEqual(BY_NAME)
+  expect(await listing($, KNOWN_LIST)).toBe(KNOWN_LIST)
+  expect(await s.describe('Agent')).toEqual(BY_NAME)
+})
+
+// (a resumed chat as its transcript holds it: begun by name, and what Claude Code recorded of
+// the first request's messages)
+const sentBlob = (text: string) => JSON.stringify({ type: 'api-request-blob', hash: 'h', message: { role: 'system', content: [{ type: 'text', text }] } }) + '\n'
+
+test("the agent types' list: a resumed chat as it began: begun by name without the listing, it is left out again and Agent's description ends with it", async ($, on) => {
+  const began = resumedChat('Fix the failing test', ['Bash', 'Read', 'ToolSearch', 'Workflow']) + sentBlob('<system-reminder>\nthe environment\n</system-reminder>')
+  const s = await byNameSession($, on, BY_NAME_CONFIG, 'Now use a helper for the rest', began)
+  expect(await listing($, KNOWN_LIST)).toBeNull()
+  expect(await s.describe('Agent')).toEqual(WITH_LIST)
+})
+
+test("the agent types' list: a resumed chat whose first message carried the listing (begun with `defer_list = off`, or before the list could ride) keeps it there", async ($, on) => {
+  const began = resumedChat('Fix the failing test', ['Bash', 'Read', 'ToolSearch', 'Workflow']) + sentBlob(`<system-reminder>\n${KNOWN_LIST}\n</system-reminder>`)
+  const s = await byNameSession($, on, BY_NAME_CONFIG, 'and now the rest', began)
+  expect(await listing($, KNOWN_LIST)).toBe(KNOWN_LIST)
+  expect(await s.describe('Agent')).toEqual(BY_NAME)
+})
+
+test("the agent types' list: a chat begun whole, resumed with the switches on: whole, nothing moves", async ($, on) => {
+  const s = await byNameSession($, on, BY_NAME_CONFIG, 'and now the rest', resumedChat('Fix the failing test', ['Agent', 'Bash', 'Read', 'ToolSearch', 'Workflow']))
+  expect(await listing($, KNOWN_LIST)).toBe(KNOWN_LIST)
+  expect(await s.describe('Agent')).toEqual({ description: "Agent's own words" })
+})
+
+test("the agent types' list: each chat decides of its own (/clear): a chat that asks for helpers keeps the listing, the next one moves it again", async ($, on) => {
+  const s = await byNameSession($, on, BY_NAME_CONFIG, 'Fix the failing test')
+  expect(await listing($, KNOWN_LIST)).toBeNull()
+  expect(await s.describe('Agent')).toEqual(WITH_LIST)
+  await $.session.end({ reason: 'clear', sessionId: 's-1', resume: { id: 's-1' } })
+  await $.prompt.submit({ text: 'now use helpers for this', ...TYPED })
+  expect(await listing($, KNOWN_LIST)).toBe(KNOWN_LIST)
+  expect(await s.describe('Agent')).toEqual({ description: "Agent's own words" })
+  await $.session.end({ reason: 'clear', sessionId: 's-2', resume: { id: 's-2' } })
+  await $.prompt.submit({ text: 'Fix the next one', ...TYPED })
+  expect(await listing($, UNKNOWN_LIST)).toBe(UNKNOWN_LIST)
+  expect(await s.describe('Agent')).toEqual(BY_NAME)
+  await $.session.end({ reason: 'clear', sessionId: 's-3', resume: { id: 's-3' } })
+  await $.prompt.submit({ text: 'Fix the last one', ...TYPED })
+  expect(await listing($, KNOWN_LIST)).toBeNull()
+  expect(await s.describe('Agent')).toEqual(WITH_LIST)
 })
