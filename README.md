@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/logo-dark.svg">
-    <img src="assets/logo-light.svg" alt="Fewer: an elephant holding up a goldfish in its bowl." width="340">
+    <img src="assets/logo-light.svg" alt="Fewer: an elephant holding up one page with its trunk, one line on the page lit." width="340">
   </picture>
 </p>
 
@@ -155,7 +155,8 @@ Nothing to do: use Claude Code as usual, in any project. It uses Fewer by itself
 
 | Command | What it does |
 |---|---|
-| `fewer tokens` | How much Fewer saved you, and how many agents you run for the price of one |
+| `fewer tokens` | What Fewer saved you, first (the lines that start with Saved); a small table of before Fewer and with it, each row with its change; what the comparison is counted from; and what would save more |
+| `fewer tokens --why` | The same, then every count and why: where your tokens go, and how many agents you run for the price of one |
 | `fewer analyze` | The Fewer map: where your tokens go, what Fewer saved, what could save more |
 | `fewer off` / `fewer on` | Turn Fewer off or on |
 
@@ -197,6 +198,10 @@ Each one is a line you add to Fewer's config, `~/.fewer/config`.
 | `web_note = off` | A message that asks the web, in a session where no rule lets Claude Code's WebFetch read that site (or WebSearch search) without asking, no longer gets the line that says `fewer web` cannot read it there. Claude may then try `fewer web` first, which is refused after Claude Code asks you about the command, and WebFetch asks again | On |
 | `compact_tools = off` | Claude Code's own tool descriptions go in shorter at every chat's start, a helper's and a workflow agent's too: the same tools, each with its name and inputs as Claude Code wrote them. What asks for your yes, guards your files, account and secrets, destructive commands, git, limits and what a tool returns stay word for word; MCP and plugin tools, and any description Fewer does not know exactly, go as they came. `off` sends them all as Claude Code wrote them from the next request; `on` again starts with the next session (Fewer's plugin) | On |
 | `helper_model = haiku` | Fewer's helpers and workflow agents run on the model you name (an alias, or a model's id), from your next `fewer on` | Off |
+| `number_forms = off` | `fewer table` no longer adds, after the columns, the one line that names the columns shown as text although most of their values are numbers written with a decimal comma (18,6) or in e-notation (1.2110e+02), whose sums and ranges it does not work out (a comma that may part thousands, as in 1,234, and codes such as 12e4 do not count) | On |
+| `fold_not_text = off` | `fewer read` given two files or more that are not text (pictures, PDFs, archives) in one call, the read-ahead too, shows a line for each of them again, in place of one line with their count, kinds, size and names (the folder they share said once) | On |
+| `look_hint = off` | When `fewer look` cannot answer (not logged in, or another failure), its error no longer ends with the line that says to read the file with Claude Code's own Read tool | On |
+| `ahead_fit_whole = off` | When the files your message names do not all fit in what is read ahead for its first reply, a file shown by its first lines and definitions no longer goes in whole where the room left holds it (the smallest first, within the same limit) | On |
 | `handoff_at = off` | A long helper hands its job to a fresh one at 60K tokens, or 40K past its own start where that is more. `off` stops that; a number (30000 or more) sets the point for every helper | On, at that point |
 | `helper_window = 200000` | A workflow's agents get a type of Fewer's own, `fewer-flow`, with Claude Code's own compaction at that many tokens (100000 or more), from your next `fewer on`. Helpers started with the Agent tool keep Fewer's handoff and no compaction point. Not yet measured with a real model, so not a default | Off |
 | `one_message = on` | Off unless set; being measured. The main chat's rules already ask for a change's Edits to one file in one message, with the command that checks them last; this asks the same of changes to several files, unless the job asks otherwise (one fix at a time, when asked, stays), and says why it is safe: Claude Code runs a message's calls in order, each after the one before ends, and if an Edit fails the command after it still runs, on the old file; and that Write makes missing folders. One sentence, about 71 tokens a request, from your next `fewer on`; a helper's and a workflow agent's rules never change | Off |
@@ -325,6 +330,23 @@ It asks before it deletes what Fewer saved.
 **Why are my numbers different from the benchmark's?** The benchmark runs the same 9 tasks on
 clean machines; your chats are your own mix of work. Your numbers are the ones the token card
 (`fewer tokens`) and the Fewer map (`fewer analyze`) count on your computer, from your own chats.
+
+**Can a run with no person in it make its cache writes cheaper?** In Claude Code's own estimate of
+dollars (`total_cost_usd`), with Claude Code's own switch. Logged in with a plan, Claude Code marks
+its main chat's cache to live 1 hour, and its estimate counts such a write at 2 times the input
+price (1.25 times for 5 minutes). A paid API key, a plan past its limits, Claude Code's helpers and
+a workflow's agents already get 5 minutes, so a run billed by the token already pays the 5-minute
+price; on a plan's flat fee, whether its usage limits count a 1-hour write at 2 times is not
+checked. `CLAUDE_CODE_MESSAGES_PROMPT_CACHE_TTL=5m`, set for that run alone, gives the messages 5
+minutes and keeps the shared start (tools and system) at 1 hour: it would have cut that estimate
+for our short benchmark jobs, whose requests came under 3 minutes apart, by about 11% (counted from
+their records, not run), with the same tokens. It costs more unless every request comes within 5
+minutes of the one before and nobody picks the chat up again: a person thinking, a Bash over 5
+minutes, background work, a workflow, a long helper or ScheduleWakeup each writes the chat's
+messages again, and one such wait two thirds of the way through the chat already loses the whole
+saving. Do not use `CLAUDE_CODE_PROMPT_CACHE_TTL=5m`: it gives the shared start 5 minutes too, so
+runs 5 to 60 minutes apart write it again, and a chat of yours that starts the same way within 5
+minutes can pay for its whole start as a 1-hour write instead of a read. Fewer sets neither.
 
 **What about pure coding?** On SlopCodeBench, a coding benchmark that is not ours, Fewer used
 <!--n:scb-5-tokens-->36% and 65%<!--/n--> fewer tokens over checkpoints 1 to 5 in each of two runs (<!--n:scb-5-dollars-->3% more and 28% less<!--/n--> in dollars),
