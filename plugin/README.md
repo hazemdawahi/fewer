@@ -73,9 +73,11 @@ Claude Code gives Claude no tool that shows whether a task still runs. A helper 
 in the fresh chat (its own chat grew long) brings the job it was given, whole, which was in the
 chat before alone, and Fewer reads that helper's chat in the parts each /clear splits it into.
 A helper resumed with SendMessage keeps the job it was first given, and one Claude Code moved to
-the background counts as running once its list names it. The message stays in the chat, until
+the background counts as running once its list names it. A workflow's agents report to their
+workflow, not to the chat, so the fresh chat told of the workflow carries them, its result coming
+there. The message stays in the chat, until
 that work has ended, while a helper runs whose job the plugin did not note (a named helper, a
-fork, a helper's own helper, a workflow's agent) or a monitor whose time limit it was not given,
+fork, a helper's own helper) or a monitor whose time limit it was not given,
 while a helper's handoff is held until the other helpers started with it are done (Fewer's record
 of that helper is found only from the chat it ran in), and while work runs that was started with
 no task named. It also stays while Claude Code's list of
@@ -123,13 +125,40 @@ Code does not shorten an agent's chat unless its type sets a compaction point (b
 reads 60,000 tokens, its oldest tool outputs and the texts its tool calls wrote are left out of
 what Claude reads, the newest 3 kept, in batches so the prompt cache holds. Every tool call stays
 in the chat (what was run or read, and where), so the agent runs or reads again what it needs,
-and Claude Code's own copy of the chat stays whole. The main chat is never changed, and short
-helpers are left as they are. Its savings on long agents are being measured: none of our
+and Claude Code's own copy of the chat stays whole. The main chat is changed only in deep mode
+(below), and short helpers are left as they are. Its savings on long agents are being measured: none of our
 benchmark's agents has grown past 60,000 tokens yet, so none of them has used it so far.
 
 `fewer autoclear off` turns it off with fresh chats, or `agent_memory = off` in Fewer's config
 alone. Nothing is added where an organization's settings or a data rule apply, and if the API
 refuses it once, the plugin sends requests as Claude Code made them for the rest of the session.
+
+Deep mode, `main_memory = on` in Fewer's config (off unless you set it): in one long turn the
+main chat's old tool outputs are left out the same way, once its chat reads 40,000 tokens;
+`main_memory_at = N` sets that point (a whole number from 20000 to 900000; any other value:
+40,000, and one note in the plugin's log; the helpers' 60,000 stays). It works only where Claude Code sends the whole chat: `fewer threads off`, which Fewer
+never does by itself. And it clears only where Claude Code sends the context-management beta:
+where it sends none (you or your company turned Claude Code's experimental betas off,
+CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS=1), the main chat's requests go as Claude Code made them,
+and the plugin's log says once what to type (elsewhere than Anthropic's own API, that nothing can
+be added there). `main_memory_beta = on` in Fewer's config (off
+unless you set it) is that yes: the plugin then sends that one beta itself, with the main chat's
+requests that carry the edit, on Anthropic's own API (api.anthropic.com) alone: Bedrock, Vertex,
+a gateway or a proxy set as ANTHROPIC_BASE_URL get nothing added (behind a forward proxy,
+HTTPS_PROXY, the requests still go to api.anthropic.com, so it is added there). Where Claude Code
+sends the beta itself, the line changes nothing, and a helper's requests never get it;
+`main_memory_beta = off`, or no line, turns it off. If the API refuses the edit once, the main
+chat's requests go as Claude Code made them for the rest of the session, and the helpers' memory
+goes on. `main_memory = off`, or no line, turns deep mode off.
+
+Old thinking, `main_thinking = N` in Fewer's config (new, off unless set): with deep mode on, each
+request that leaves out the main chat's old tool outputs also asks the API to leave out its old
+thinking: the thinking of the steps whose tool outputs are left out, the N newest thinking turns
+kept at least (a whole number from 1; any other value: nothing, and one note in the plugin's
+log), so what is left out moves only when a batch of tool outputs does and the cache holds. Not proven yet: whether the API takes it in the middle of one
+long turn, and whether Claude's later work stays right without its earlier thinking. If the API
+refuses it, the thinking stays for the rest of the session and old tool outputs are still left
+out. No line turns it off.
 
 A workflow's agents can get one more, off unless set: `helper_window = 200000` in Fewer's config
 (100000 or more) gives them an agent type of Fewer's own, `fewer-flow` (Fewer's rules then name it

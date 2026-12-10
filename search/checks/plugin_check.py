@@ -40,6 +40,15 @@ stand-in on PATH, which prints a stand-in install script (or fails as curl does 
   stay until a reply there read 150,000 (one answered at 125,000 stays too); the command's end
   comes into it; then the next message goes to a second fresh chat, told of nothing; the plugin's
   log has the first fresh chat's sizes;
+- the fresh chat while a workflow's agents run (1.3, the default), in such a session: with two
+  monitors asked for as persistent running (Claude Code 2.1.332 gives each a 5-minute time limit
+  all the same), a reply that read 90,000 tokens starts a workflow whose first agent waits; the
+  next message goes to a fresh chat holding nothing of the chat before, told of the workflow by its
+  task id and of each monitor with its time limit; there the first agent
+  ends and two agents start at once after the last reply's end, and once a reply read 90,000 the
+  next message goes to a second fresh chat, told of the same; the workflow's end comes into it, its
+  result holding each agent's report, each agent's own chat (inWorkflowRun in its .meta.json)
+  holding its job and its report; the plugin's log has both fresh chats' sizes;
 - the small chat while work runs (1.3), in such a session with `busy = compact`: a reply that read
   160,000 tokens started a command in the background, and right after it the plugin's /compact
   compacts the chat (Claude Code's own summary, the made-up API's); the command goes on, its
@@ -93,6 +102,26 @@ stand-in on PATH, which prints a stand-in install script (or fails as curl does 
   step is compacted near that point, never reads 100,000 tokens in a request, and finishes its job
   right; without the line no fewer-flow, the rules name fewer-worker, and the Agent tool's helper
   is never compacted;
+- deep mode's clearing (1.3), with `claude -p`: `main_memory = on`, `main_memory_beta = on` and
+  `main_memory_at = 30000` in Fewer's config, message threads off and
+  CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS=1 (Claude Code then sends no context-management beta, as
+  in SlopCodeBench's harness, and `main_memory_beta = on` is the yes to the plugin adding it); the main chat reads
+  10 files of about 6,500 tokens one a step. Claude Code goes to Anthropic's own host,
+  api.anthropic.com, on a port where nothing listens there, through a made-up proxy on 127.0.0.1
+  that answers for that host with a certificate made here (trusted through NODE_EXTRA_CA_CERTS)
+  and hands each request to the made-up API, which only records it: should the proxy go unused,
+  the connection fails and nothing is sent. Each request past 30,000 tokens with 20,000 of old
+  tool uses carries the beta and the clearing edit, none carries the beta without the edit, the
+  job finishes right, and the plugin's log has one line each time, numbers only; with
+  `main_memory` not on, or against the made-up API's own address (as a gateway), nothing is added;
+  with no `main_thinking` line, no old-thinking edit; with `main_memory = on` but no
+  `main_memory_beta = on`, no request carries the beta or the edit, and the plugin's log says once
+  what to type;
+- deep mode's old thinking (1.3), the same run with `main_thinking = 1` too: each request that
+  carries the clearing edit carries the old-thinking edit first (clear_thinking_20251015, keep 1
+  thinking turn), none without it, the job finishes right, the plugin's line says the thinking
+  turns kept and, once, that the API took the edit; with `main_thinking = two`, the clearing edit
+  alone and one plain note in the plugin's log;
 - whole files in one step (1.3), with `claude -p`: a workflow's agent (agentType 'fewer-worker')
   whose job asks for its five files whole, together past one output, gets in its first request
   the parts of them and after them the `fewer read` commands that read them all whole, sent
@@ -100,7 +129,7 @@ stand-in on PATH, which prints a stand-in install script (or fails as curl does 
   within 28,000 characters; with `ahead = off` neither.
 It prints the Claude Code version it ran.
 """
-import calendar, fcntl, http.server, importlib.util, json, os, queue, re, shlex, shutil, ssl, subprocess, sys, threading, time
+import calendar, fcntl, http.server, importlib.util, json, os, queue, re, shlex, shutil, socketserver, ssl, subprocess, sys, threading, time
 
 if len(sys.argv) != 4:
     raise SystemExit(__doc__)
@@ -258,6 +287,40 @@ def window_reply(req, agent, size):
     return dict(type="text", text="ok"), "end_turn", dict(input_tokens=1, output_tokens=1)
 
 
+# (deep mode's clearing, 1.3: the made-up model of the main chat that says DEEP_MARK. It reads the
+# DEEP_FILES files one a step, each holding its key, then reports the keys its chat holds. What
+# each request was: DEEP_SEEN, with whether its anthropic-beta header named the context-management
+# beta and the clearing edits it carried; the made-up API applies none of them)
+DEEP_MARK = "PLUGIN-CHECK-DEEP"
+DEEP_FILES = 10
+DEEP_SEEN = []
+DEEP_BETA = "context-management-2025-06-27"
+
+
+def deep_key(n):
+    return "DKEY-%02d=d%02dx" % (n, n)
+
+
+def deep_reply(req, headers, size):
+    """The made-up model's reply to a request of DEEP_MARK's chat: (block, stop, usage)."""
+    t = json.dumps(req.get("messages"))
+    edits = (req.get("context_management") or dict()).get("edits") or []
+    clear = [x for x in edits if isinstance(x, dict) and x.get("type") == "clear_tool_uses_20250919"]
+    betas = [b.strip() for b in (headers.get("anthropic-beta") or "").split(",")]
+    # (deep mode's old thinking: the thinking edits, every edit's kind in order, the thinking asked for)
+    think = [x for x in edits if isinstance(x, dict) and x.get("type") == "clear_thinking_20251015"]
+    DEEP_SEEN.append(dict(agent=headers.get("x-claude-code-agent-id"), tokens=size // 4, beta=DEEP_BETA in betas, clear=clear, thread=bool(req.get("thread")),
+                          think=think, kinds=[x.get("type") if isinstance(x, dict) else "?" for x in edits], thinking=(req.get("thinking") or dict()).get("type")))
+    usage = dict(input_tokens=1, cache_creation_input_tokens=1000, cache_read_input_tokens=max(0, size // 4 - 1001), output_tokens=1)
+    if "Read" in [x.get("name") for x in req.get("tools") or []]:
+        for n in range(1, DEEP_FILES + 1):
+            if deep_key(n) not in t:
+                DEEP_SEEN[-1]["read"] = n
+                return dict(type="tool_use", id="toolu_01DeepCheckReadCall%06d" % len(DEEP_SEEN), name="Read", input=dict(file_path=os.path.join(proj, "deep%02d.txt" % n))), "tool_use", usage
+        return dict(type="text", text="DEEP-REPORT " + " ".join(deep_key(n) for n in range(1, DEEP_FILES + 1))), "end_turn", usage
+    return dict(type="text", text="ok"), "end_turn", usage
+
+
 # (whole files in one step, 1.3: the made-up model of the chats that say WHOLE_MARK. The main chat
 # starts one workflow agent (agentType 'fewer-worker') with WHOLE_JOB, which asks for the
 # WHOLE_FILES files whole and changes none; the agent answers at once. What each request of the
@@ -286,6 +349,14 @@ def whole_reply(req, agent):
 
 # (the made-up commands the API has asked for, each once: ("wait" or "hold", the gate's name))
 BG_SENT = set()
+# (the fresh chat while a workflow's agents run: each agent's job, the gate it waits for in it; the
+# workflow's script: its first agent, then two at once, its result their reports)
+WF_JOB = "WFBUSY-AGENT-JOB"
+WF_SCRIPT = ("export const meta = { name: 'wfbusy', description: 'three agents wait for their gates' }\n"
+             "const one = await agent(%s, { label: 'one' })\n"
+             "const both = await Promise.all([agent(%s, { label: 'two' }), agent(%s, { label: 'three' })])\n"
+             "return [one, ...both].map((r) => typeof r === 'string' ? r : JSON.stringify(r)).join(' | ')\n"
+             % tuple(json.dumps("%s WAIT-FOR=gate-wf-%d: wait for the gate, then report" % (WF_JOB, n)) for n in (1, 2, 3)))
 # (the small chat while work runs: its chat's mark, and the mark of the summary the made-up API
 # gives Claude Code's compaction there)
 BUSY_MARK = "PLUGIN-CHECK-BUSY"
@@ -356,6 +427,15 @@ class Api(http.server.BaseHTTPRequestHandler):
                 return self.answer(200, "text/event-stream", sse(model, block, stop, usage).replace(b'"id": "msg_plugin"', ('"id": "%s"' % mid).encode()))
             msg = dict(id=mid, type="message", role="assistant", model=model, content=[block], stop_reason=stop, stop_sequence=None, usage=usage)
             return self.answer(200, "application/json", json.dumps(msg).encode())
+        # (deep mode's clearing: its chat answered by deep_reply alone, each reply with an id of
+        # its own)
+        if DEEP_MARK in body and req.get("messages"):
+            block, stop, usage = deep_reply(req, self.headers, len(body))
+            mid = "msg_01DeepCheck%06d" % len(DEEP_SEEN)
+            if req.get("stream"):
+                return self.answer(200, "text/event-stream", sse(model, block, stop, usage).replace(b'"id": "msg_plugin"', ('"id": "%s"' % mid).encode()))
+            msg = dict(id=mid, type="message", role="assistant", model=model, content=[block], stop_reason=stop, stop_sequence=None, usage=usage)
+            return self.answer(200, "application/json", json.dumps(msg).encode())
         # (whole files in one step: its chats answered by whole_reply alone, each reply with an id
         # of its own)
         if WHOLE_MARK in body and req.get("messages"):
@@ -398,6 +478,16 @@ class Api(http.server.BaseHTTPRequestHandler):
             else:
                 # (FRESH- and TWICE-: a handoff, as a helper whose chat grew long ends its job)
                 block = dict(type="text", text=TWICE_HANDOFF if "TWICE-HELPER-JOB" in said[0] else FRESH_HANDOFF)
+        elif WF_JOB in said[0]:
+            # (the fresh chat while a workflow's agents run: each agent's own chat runs a command that
+            # ends once the file its job names (WAIT-FOR=) is there, then reports to its workflow)
+            gate = re.search(r"WAIT-FOR=(gate-wf-\d)", said[0]).group(1)
+            if "tool_result" not in last:
+                wait = "while [ ! -f '%s' ]; do sleep 0.2; done; echo the-gate-is-there" % os.path.join(WORK, gate)
+                block = dict(type="tool_use", id="toolu_01WfBusyAgentWait%07d" % len(REQS), name="Bash", input=dict(command=wait, description="wait for the gate"))
+                stop = "tool_use"
+            else:
+                block = dict(type="text", text="WFBUSY-AGENT-REPORT %s done" % gate)
         elif "FRESH-AGENT" in last and ("agent", "fresh") not in BG_SENT and {"Agent", "Task"} & set(t.get("name") for t in req.get("tools") or []):
             # (FRESH-AGENT in the newest message, which may hold the last tool's result too: the
             # reply starts a helper in the background, once)
@@ -464,6 +554,31 @@ class Api(http.server.BaseHTTPRequestHandler):
             elif ("load", "long") not in BG_SENT:
                 BG_SENT.add(("load", "long"))
                 block = dict(type="tool_use", id="toolu_01LongCheckLoadsMonitor%07d" % len(REQS), name="ToolSearch", input=dict(query="select:Monitor", max_results=1))
+                stop = "tool_use"
+        # (WFBUSY-MONITORS in the chat: the reply loads the Monitor tool, then starts two persistent
+        # monitors (no time limit), one after the other, each once, whose commands exit once the
+        # file WORK/gate-wf-m is there)
+        if any("WFBUSY-MONITORS" in t for t in said) and req.get("tools") and ("monitor", "wf-2") not in BG_SENT:
+            if "Monitor" in [t.get("name") for t in req.get("tools") or []]:
+                n = 2 if ("monitor", "wf-1") in BG_SENT else 1
+                BG_SENT.add(("monitor", "wf-%d" % n))
+                watch = "while [ ! -f '%s' ]; do sleep 0.2; done" % os.path.join(WORK, "gate-wf-m")
+                block = dict(type="tool_use", id="toolu_01WfBusyMonitorCall%d%06d" % (n, len(REQS)), name="Monitor", input=dict(description="watch the deploy log %d" % n, command=watch, persistent=True))
+                stop = "tool_use"
+            elif ("load", "wf-monitor") not in BG_SENT:
+                BG_SENT.add(("load", "wf-monitor"))
+                block = dict(type="tool_use", id="toolu_01WfBusyLoadsMonitor%07d" % len(REQS), name="ToolSearch", input=dict(query="select:Monitor", max_results=1))
+                stop = "tool_use"
+        # (WFBUSY-RUN in the chat: the reply loads the Workflow tool where it is not loaded, then
+        # runs WF_SCRIPT, once: one agent, then two at once, each waiting for its gate)
+        if any("WFBUSY-RUN" in t for t in said) and req.get("tools") and "workflow" not in BG_SENT:
+            if "Workflow" in [t.get("name") for t in req.get("tools") or []]:
+                BG_SENT.add("workflow")
+                block = dict(type="tool_use", id="toolu_01WfBusyWorkflowCall%07d" % len(REQS), name="Workflow", input=dict(script=WF_SCRIPT))
+                stop = "tool_use"
+            elif ("load", "workflow") not in BG_SENT:
+                BG_SENT.add(("load", "workflow"))
+                block = dict(type="tool_use", id="toolu_01WfBusyLoadsWorkflow%07d" % len(REQS), name="ToolSearch", input=dict(query="select:Workflow", max_results=1))
                 stop = "tool_use"
         # (the small chat while work runs: in its chat, Claude Code's own compaction asks for a
         # summary, given with its mark; a notification of a task is answered with the task's id; a
@@ -1198,6 +1313,117 @@ text, bad = problems(debug)
 bad = [l for l in bad if "skipped: re-entry (the plugin's own code raised it" not in l]
 ok(code == 0 and not bad, "two fresh chats while the same work runs: the session ended well, no error of the plugin in its debug log: %d %r %r" % (code, bad[:5], err[-300:]))
 
+# ---------------------------------------------------------------------------- the fresh chat while a workflow's agents run
+# (1.3, the default: no `busy` line) A workflow's agents report to their workflow, never to the main
+# chat, and Claude Code 2.1.332 raises each as a helper in the foreground (agent.spawn: background
+# false, with its workflow's run and its index), lists the workflow alone among the work in flight at
+# a reply's end and raises no report for them: so they hold no message, and the workflow's task
+# carries them. Two monitors asked for as persistent (no time limit) run meanwhile, and hold none
+# either: Claude Code 2.1.332 gives each a time limit all the same (its answer: "expires in 5m"; a
+# monitor is bounded unless its flag tengu_breezy_crescent is off), and the fresh chat is told of
+# each with it. The workflow's first agent waits through the first fresh
+# chat; there it ends and two agents start at once, after the last reply's end, and wait through the
+# second. The workflow's end comes into the second fresh chat, its result holding each agent's
+# report; each agent's own chat, split by each /clear, holds its job and its report
+wf_store = os.path.join(WORK, "wf-store")
+write_line(wf_store, SAVED)
+with open(os.path.join(wf_store, "config"), "w") as f:
+    f.write("savers.on = 2026-12-04\n")
+WF_OLD = "PLUGIN-CHECK-WFBUSY-OLD"
+
+
+def wf_agent(gate):
+    """Whether the workflow's agent that waits for `gate` has asked the API."""
+    return any(user_texts(r) and WF_JOB in user_texts(r)[0] and ("WAIT-FOR=%s" % gate) in user_texts(r)[0] for r in REQS)
+
+
+def wf_told(req_text):
+    """The plugin's lines in a fresh chat's first request: the workflow's task id they name, and
+    how many monitors they tell with a time limit and as persistent."""
+    m = re.search(r"Fewer: this fresh chat goes on from a longer one[^\"]*", req_text)
+    w = re.search(r"\\n- workflow (\w+): wfbusy: three agents wait for their gates", m.group(0)) if m else None
+    return (w.group(1) if w else None, m.group(0).count("at the latest, its time limit") if m else 0, m.group(0).count("persistent: no time limit") if m else 0)
+
+
+def wf_wait(c, cond, seconds=90):
+    end = time.time() + seconds
+    while not cond() and time.time() < end:
+        c.wait(lambda j: j.get("type") == "result", 1)
+    return cond()
+
+
+debug = os.path.join(WORK, "debug-wfbusy.txt")
+# (Fewer's program found, as an installed Fewer is: it gives a workflow's agent its job)
+c = Chat(PLUG, cenv(FEWER_HOME=wf_store, FEWER_BIN_DIR=os.path.dirname(SEARCH)), debug)
+c.until("session.start", 1)
+first = len(REQS)
+started = [c.prompt("%s WFBUSY-MONITORS SIZE=50000: start the two monitors" % WF_OLD, "turn.complete"),
+           c.prompt("%s WFBUSY-RUN SIZE=90000: run the workflow" % WF_OLD, "turn.complete")]
+wf_wait(c, lambda: wf_agent("gate-wf-1"))
+calm(c)
+one = sent(c, "PLUGIN-CHECK-WFBUSY WFBUSY-MOVE-ONE SIZE=20000: now tell me about the parser module please", "WFBUSY-MOVE-ONE")
+named = wf_told(one)
+wf_before = [json.dumps(r.get("messages")) for r in REQS[first:] if WF_OLD in json.dumps(r.get("messages"))][-1:]
+bounded = len(re.findall(r"Monitor started \(task \w+, expires in 5m", wf_before[0])) if wf_before else 0
+ok(started == ["success"] * 2 and ("monitor", "wf-2") in BG_SENT and "workflow" in BG_SENT and wf_agent("gate-wf-1") and one and WF_OLD not in one and told(one) == ["monitor", "monitor", "workflow"] and named[0] and named[1:] == (2, 0) and bounded == 2 and not notices(first),
+   "the fresh chat while a workflow's agents run: from 90K a reply, while a workflow's agent and two monitors asked for as persistent run (Claude Code's answer to each: expires in 5m), the next message goes to a fresh chat that holds nothing of the chat before and is told of the workflow by its task id and of each monitor with that time limit: %r %r %r %d %r" % (started, told(one), named, bounded, sorted(notices(first))))
+grow = sent(c, "PLUGIN-CHECK-WFBUSY WFBUSY-GROW SIZE=90000: say what the parser module does", "WFBUSY-GROW")
+# the first agent ends; two start at once, after the last reply's end
+with open(os.path.join(WORK, "gate-wf-1"), "w"):
+    pass
+both = wf_wait(c, lambda: wf_agent("gate-wf-2") and wf_agent("gate-wf-3"))
+calm(c)
+two = sent(c, "PLUGIN-CHECK-WFBUSY WFBUSY-MOVE-TWO SIZE=20000: now look at the lexer module please", "WFBUSY-MOVE-TWO")
+ok("WFBUSY-MOVE-ONE" in grow and both and two and "WFBUSY-MOVE-ONE" not in two and WF_OLD not in two and told(two) == ["monitor", "monitor", "workflow"] and wf_told(two) == named and not notices(first),
+   "the fresh chat while a workflow's agents run: two of its agents started at once after the last reply's end, and once a reply in the fresh chat read 90K the next message goes to a second fresh chat, told of the same workflow and monitors: %r %r %r %r" % ("WFBUSY-MOVE-ONE" in grow, both, wf_told(two), sorted(notices(first))))
+# the two agents end: the workflow's end comes into the second fresh chat, with each agent's report
+mark = len(REQS)
+for gate in ("gate-wf-2", "gate-wf-3"):
+    with open(os.path.join(WORK, gate), "w"):
+        pass
+wf_wait(c, lambda: notices(mark))
+calm(c)
+ended = [json.dumps(r.get("messages")) for r in REQS[mark:] if "<task-notification>" in json.dumps(user_texts(r)[-1:])]
+reports = ["WFBUSY-AGENT-REPORT gate-wf-%d done" % n for n in (1, 2, 3)]
+ok(named[0] and sorted(notices(mark)) == [named[0]] and ended and "WFBUSY-MOVE-TWO" in ended[0] and "WFBUSY-MOVE-ONE" not in ended[0] and all(r in ended[0] for r in reports),
+   "the fresh chat while a workflow's agents run: the workflow's end came into the second fresh chat, its result holding each agent's report: %r %r" % (sorted(notices(mark)), [("WFBUSY-MOVE-TWO" in t, "WFBUSY-MOVE-ONE" in t, [r in t for r in reports]) for t in ended]))
+# (each agent's own chat as Claude Code keeps it, with the workflow's run, in the parts each /clear
+# split it into: its job, its report, and its .meta.json's inWorkflowRun)
+wf_parts = dict()
+for root, dirs, files in os.walk(os.path.join(claude_dir, "projects")):
+    if os.path.basename(os.path.dirname(root)) == "workflows":
+        for n in files:
+            if n.startswith("agent-") and n.endswith(".jsonl"):
+                wf_parts.setdefault(n, []).append(os.path.join(root, n))
+kept = []
+for n, ps in wf_parts.items():
+    whole = "".join(open(p).read() for p in ps)
+    g = re.search(r"WAIT-FOR=(gate-wf-\d)", whole)
+    if g and WF_JOB in whole:
+        metas = [json.load(open(p[:-len(".jsonl")] + ".meta.json")) for p in ps if os.path.exists(p[:-len(".jsonl")] + ".meta.json")]
+        kept.append((g.group(1), len(ps), ("WFBUSY-AGENT-REPORT %s done" % g.group(1)) in whole, any(m.get("inWorkflowRun") is True for m in metas)))
+ok(sorted(kept) == [("gate-wf-%d" % n, 2, True, True) for n in (1, 2, 3)], "the fresh chat while a workflow's agents run: each agent's own chat, in the two parts a /clear split it into, holds its job and its report, its .meta.json inWorkflowRun: %r" % sorted(kept))
+with open(os.path.join(WORK, "gate-wf-m"), "w"):
+    pass
+calm(c, 5)
+try:
+    log = [n.get("what") for n in json.load(open(os.path.join(wf_store, "plugin-log.json"))) if n.get("what", "").startswith("busy ")]
+except (OSError, ValueError):
+    log = []
+ok(log == ["busy fresh: 90000 tokens a reply before, 20000 after"] * 2, "the fresh chat while a workflow's agents run: the plugin's log has each fresh chat's sizes before and after: %r" % log)
+with open(os.path.join(WORK, "wfbusy-requests.jsonl"), "w") as f:
+    for i, req in enumerate(REQS[first:]):
+        f.write(json.dumps(dict(request=first + i, agent=bool(user_texts(req)) and WF_JOB in user_texts(req)[0], messages=req.get("messages"))) + "\n")
+try:
+    code, err = c.close()
+except subprocess.TimeoutExpired:
+    c.p.kill()
+    c.timer.cancel()
+    code, err = -9, "the session did not end within 60 seconds of its input closing"
+text, bad = problems(debug)
+bad = [l for l in bad if "skipped: re-entry (the plugin's own code raised it" not in l]
+ok(code == 0 and not bad, "the fresh chat while a workflow's agents run: the session ended well, no error of the plugin in its debug log: %d %r %r" % (code, bad[:5], err[-300:]))
+
 # (1.3, kept: where a background helper's own chat file is after a /clear, Claude Code 2.1.332)
 # With `busy = fresh` and `busy_at = 80000` (which carry a helper into a fresh chat), a helper
 # runs across the plugin's /clear: its chat is SPLIT. Its lines from before stay in
@@ -1885,6 +2111,149 @@ ok(on_code == 0 and "autoCompactWindow" not in front and code == 0 and not any(s
 lean_now = open(os.path.join(wclaude, "agents", "fewer-lean.md")).read()
 ok(not os.path.exists(os.path.join(wclaude, "agents", "fewer-flow.md")) and "agentType: 'fewer-worker' for every" in lean_now and "fewer-flow" not in lean_now,
    "an agent's compaction point, Fewer's default: no fewer-flow, the rules naming fewer-worker")
+
+# ---------------------------------------------------------------------------- deep mode's clearing
+# (1.3) `main_memory = on`, `main_memory_beta = on` and `main_memory_at = 30000` in Fewer's config,
+# message threads off (CLAUDE_CODE_TETHER_LIVE=0), CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS=1 as
+# SlopCodeBench's harness sets it: Claude Code sends no context-management beta, and the plugin
+# adds it, with the edit, on Anthropic's own host alone (without `main_memory_beta = on`: nothing). So Claude Code goes to api.anthropic.com, on DEEP_PORT, where nothing
+# listens there, through a made-up proxy here (HTTPS_PROXY) that answers for that host with a
+# certificate made here (trusted through NODE_EXTRA_CA_CERTS) and hands each request to the
+# made-up API (Api), which only records it: should the proxy go unused, the connection fails and
+# nothing is sent. The main chat reads DEEP_FILES files of about 6,500 tokens, one a step
+DEEP_PORT = 9
+for n in range(1, DEEP_FILES + 1):
+    with open(os.path.join(proj, "deep%02d.txt" % n), "w") as f:
+        f.write(deep_key(n) + "\n" + "".join("deep file %02d line %03d: %s\n" % (n, j, "words " * 16) for j in range(200)) + deep_key(n) + "\n")
+deep_dir, dstore, dclaude = os.path.join(WORK, "deep"), os.path.join(WORK, "deep-store"), os.path.join(WORK, "deep-claude")
+for d in (deep_dir, dstore, dclaude):
+    os.makedirs(d)
+deep_cert, deep_cert_key = os.path.join(deep_dir, "cert.pem"), os.path.join(deep_dir, "key.pem")
+made = openssl and subprocess.run([openssl, "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", deep_cert_key, "-out", deep_cert, "-days", "2", "-subj", "/CN=api.anthropic.com", "-addext", "subjectAltName=DNS:api.anthropic.com"],
+                                  capture_output=True, text=True, timeout=120)
+ok(made and made.returncode == 0, "deep mode's clearing: a certificate for the made-up proxy's api.anthropic.com (openssl, on the system's PATH): %r" % (made and made.stderr[-300:]))
+DEEP_TLS = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+if made and made.returncode == 0:
+    DEEP_TLS.load_cert_chain(deep_cert, deep_cert_key)
+DEEP_CONNECTS = []
+
+
+class Tunnel(socketserver.BaseRequestHandler):
+    """The made-up proxy: a CONNECT to api.anthropic.com answered here, in TLS with the certificate
+    made above, by the made-up API; any other host refused."""
+
+    def handle(self):
+        head = b""
+        while b"\r\n\r\n" not in head and len(head) < 65536:
+            got = self.request.recv(4096)
+            if not got:
+                return
+            head += got
+        first = head.split(b"\r\n", 1)[0].decode("latin-1").split()
+        DEEP_CONNECTS.append(first[1] if len(first) > 1 else "?")
+        if len(first) < 2 or first[0].upper() != "CONNECT" or first[1].rsplit(":", 1)[0] != "api.anthropic.com":
+            self.request.sendall(b"HTTP/1.1 403 Forbidden\r\ncontent-length: 0\r\n\r\n")
+            return
+        self.request.sendall(b"HTTP/1.1 200 Connection established\r\n\r\n")
+        try:
+            conn = DEEP_TLS.wrap_socket(self.request, server_side=True)
+        except (ssl.SSLError, OSError):
+            return
+        try:
+            Api(conn, self.client_address, srv)
+        except (ssl.SSLError, OSError):
+            pass
+        finally:
+            conn.close()
+
+
+proxy = socketserver.ThreadingTCPServer(("127.0.0.1", 0), Tunnel)
+proxy.daemon_threads = True
+threading.Thread(target=proxy.serve_forever, daemon=True).start()
+DEEP_ASK = DEEP_MARK + " read the deep files one at a time, in order, and report the KEY line of each"
+THROUGH = dict(HTTPS_PROXY="http://127.0.0.1:%d" % proxy.server_address[1], https_proxy="http://127.0.0.1:%d" % proxy.server_address[1], NO_PROXY="", no_proxy="",
+               NODE_EXTRA_CA_CERTS=deep_cert, ANTHROPIC_BASE_URL="https://api.anthropic.com:%d" % DEEP_PORT)
+
+
+def deep_run(lines, **env):
+    """Fewer on with `lines` in its config, then one `claude -p` of DEEP_MARK's chat with the
+    plugin: (exit, its output, the main chat's requests, the plugin's lines on the main chat's
+    edit, the hosts the proxy was asked for)."""
+    with open(os.path.join(dstore, "config"), "w") as f:
+        f.write("savers.on = 2026-12-09T00:00:00\ndna = off\nsessions = off\nhandoff_at = off\n" + lines)
+    log = os.path.join(dstore, "plugin-log.json")
+    if os.path.exists(log):
+        os.remove(log)
+    n, c = len(DEEP_SEEN), len(DEEP_CONNECTS)
+    code, out, err, _ = run_claude(["-p", DEEP_ASK, "--output-format", "json", "--allowedTools", "Read"] + PLUG,
+                                   env=cenv(CLAUDE_CONFIG_DIR=dclaude, FEWER_HOME=dstore, CLAUDE_CODE_TETHER_LIVE="0", CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS="1", **env), timeout=300)
+    notes = [str(x.get("what", "")) for x in json.load(open(log))] if os.path.exists(log) else []
+    DEEP_NOTES[:] = notes
+    return code, out + err[-300:], [s for s in DEEP_SEEN[n:] if not s["agent"]], [x for x in notes if "the main chat: the edit added" in x], sorted(set(DEEP_CONNECTS[c:]))
+
+
+# (every line of the plugin's log of the last deep_run)
+DEEP_NOTES = []
+
+
+code, out, main, lines, hosts = deep_run("main_memory = on\nmain_memory_beta = on\nmain_memory_at = 30000\n", **THROUGH)
+reads = [s["read"] for s in main if "read" in s]
+carrying = [s for s in main if s["clear"]]
+print("deep mode's clearing: %d requests of the main chat, of %s tokens; the edit on %d; the proxy asked for %s" % (len(main), [s["tokens"] for s in main], len(carrying), hosts))
+ok(code == 0 and reads == list(range(1, DEEP_FILES + 1)) and "DEEP-REPORT " + deep_key(1) in out and hosts == ["api.anthropic.com:%d" % DEEP_PORT],
+   "deep mode's clearing, through the made-up proxy for api.anthropic.com: the main chat reads each file once, in order, and reports (exit %d, reads %s, hosts %s): %r" % (code, reads, hosts, out[-300:]))
+ok(len(carrying) >= 2 and all(s["beta"] and s["tokens"] >= 30000 for s in carrying) and not any(s["thread"] for s in main),
+   "deep mode's clearing: with CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS=1, each request that carries the edit carries the beta, past main_memory_at (30,000): %s" % [(s["tokens"], s["beta"]) for s in carrying])
+ok(not any(s["beta"] for s in main if not s["clear"]) and main and not main[0]["clear"],
+   "deep mode's clearing: no request carries the beta without the edit, nor the first one the edit (Claude Code sent no beta): %s" % [(s["tokens"], s["beta"], bool(s["clear"])) for s in main])
+edit = carrying[0]["clear"][0] if carrying else dict()
+ok(edit.get("trigger", dict()).get("type") == "tool_uses" and edit.get("keep", dict()).get("type") == "tool_uses" and edit.get("keep", dict()).get("value", 0) >= 3 and edit.get("clear_tool_inputs") is True,
+   "deep mode's clearing: the edit clears the old tool uses, their inputs too, the newest kept: %r" % edit)
+ok(len(lines) == len(carrying) and all(re.fullmatch(r"elephant memory: the main chat: the edit added \(~\d+ tokens, point 30000, keep \d+ of \d+, beta added: yes\)", x) for x in lines),
+   "deep mode's clearing: the plugin's log has one line each time the edit was added, numbers only: %r" % lines)
+ok(not any(s["think"] for s in main) and all(s["kinds"] == ["clear_tool_uses_20250919"] for s in carrying) and not any("old-thinking" in x or "main_thinking" in x for x in DEEP_NOTES),
+   "deep mode's clearing, no main_thinking line: no old-thinking edit, the clearing edit alone: %s" % [s["kinds"] for s in main])
+for how, cfg, env in (("main_memory not on", "main_memory_beta = on\nmain_memory_at = 30000\n", THROUGH), ("the made-up API's own address (a gateway)", "main_memory = on\nmain_memory_beta = on\nmain_memory_at = 30000\n", dict())):
+    code, out, main, lines, hosts = deep_run(cfg, **env)
+    reads = [s["read"] for s in main if "read" in s]
+    ok(code == 0 and reads == list(range(1, DEEP_FILES + 1)) and main and not any(s["beta"] or s["clear"] for s in main) and not lines,
+       "deep mode's clearing, %s: nothing added, every request as Claude Code made it (exit %d, reads %s, the largest %d tokens, %d with the beta or the edit, %d lines)" % (how, code, reads, max([s["tokens"] for s in main] or [0]), sum(1 for s in main if s["beta"] or s["clear"]), len(lines)))
+# (`main_memory = on` without `main_memory_beta = on`, on api.anthropic.com: Claude Code sent no
+# context-management beta, so no request carries the beta or the edit, and the plugin's log says
+# once, plainly, what to type)
+BETA_NOTE = ("elephant memory: the main chat: nothing added: Claude Code sends no context-management beta here (experimental betas off, or a model without it); "
+             "main_memory_beta = on in Fewer's config has the plugin add it on Anthropic's own API")
+code, out, main, lines, hosts = deep_run("main_memory = on\nmain_memory_at = 30000\n", **THROUGH)
+reads = [s["read"] for s in main if "read" in s]
+said = [x for x in DEEP_NOTES if "main_memory_beta" in x or "beta added" in x]
+ok(code == 0 and reads == list(range(1, DEEP_FILES + 1)) and hosts == ["api.anthropic.com:%d" % DEEP_PORT] and max([s["tokens"] for s in main] or [0]) >= 30000
+   and not any(s["beta"] or s["clear"] for s in main) and not lines and said == [BETA_NOTE],
+   "deep mode's clearing, main_memory = on alone (no main_memory_beta = on): no beta and no edit, every request as Claude Code made it, and the one note (exit %d, reads %s, the largest %d tokens, %d with the beta or the edit, notes %r)"
+   % (code, reads, max([s["tokens"] for s in main] or [0]), sum(1 for s in main if s["beta"] or s["clear"]), said))
+# (1.3, deep mode's old thinking: `main_thinking = 1` too. Each request that carries the clearing
+# edit carries the old-thinking edit first, keep 1 thinking turn, and the plugin's line says so;
+# the made-up API takes it, and the log says that once. Claude Code's requests ask for thinking)
+THINK_LINE = r"elephant memory: the main chat: the edit added \(~\d+ tokens, point 30000, keep \d+ of \d+, beta added: yes, thinking turns kept: 1\)"
+code, out, main, lines, hosts = deep_run("main_memory = on\nmain_memory_beta = on\nmain_memory_at = 30000\nmain_thinking = 1\n", **THROUGH)
+reads = [s["read"] for s in main if "read" in s]
+carrying = [s for s in main if s["clear"]]
+print("deep mode's old thinking: %d requests of the main chat, thinking asked: %s; the edits of each: %s" % (len(main), sorted(set(str(s["thinking"]) for s in main)), [s["kinds"] for s in main]))
+ok(code == 0 and reads == list(range(1, DEEP_FILES + 1)) and "DEEP-REPORT " + deep_key(1) in out and hosts == ["api.anthropic.com:%d" % DEEP_PORT],
+   "deep mode's old thinking, through the made-up proxy for api.anthropic.com: the main chat reads each file once, in order, and reports (exit %d, reads %s, hosts %s): %r" % (code, reads, hosts, out[-300:]))
+ok(len(carrying) >= 2 and all(s["beta"] and s["tokens"] >= 30000 and s["kinds"] == ["clear_thinking_20251015", "clear_tool_uses_20250919"] for s in carrying)
+   and all(s["think"] == [dict(type="clear_thinking_20251015", keep=dict(type="thinking_turns", value=1))] for s in carrying) and not any(s["think"] or s["beta"] for s in main if not s["clear"]),
+   "deep mode's old thinking: each request that carries the clearing edit carries the old-thinking edit first, keep 1, with the beta; none without it: %s" % [(s["tokens"], s["beta"], s["kinds"], s["think"]) for s in main])
+ok(len(lines) == len(carrying) and all(re.fullmatch(THINK_LINE, x) for x in lines) and [x for x in DEEP_NOTES if "old-thinking" in x] == ["elephant memory: the main chat: the API took the old-thinking edit (status 200)"],
+   "deep mode's old thinking: the plugin's log has one line each time, with the thinking turns kept, and once that the API took it: %r" % ([x for x in DEEP_NOTES if "the main chat" in x or "old-thinking" in x],))
+# (a value that is not a whole number from 1: the clearing edit alone, and one plain note)
+code, out, main, lines, hosts = deep_run("main_memory = on\nmain_memory_beta = on\nmain_memory_at = 30000\nmain_thinking = two\n", **THROUGH)
+reads = [s["read"] for s in main if "read" in s]
+carrying = [s for s in main if s["clear"]]
+said = [x for x in DEEP_NOTES if "main_thinking" in x or "old-thinking" in x]
+ok(code == 0 and reads == list(range(1, DEEP_FILES + 1)) and len(carrying) >= 2 and all(s["kinds"] == ["clear_tool_uses_20250919"] for s in carrying) and not any(s["think"] for s in main)
+   and said == ["elephant memory: main_thinking in Fewer's config is not a whole number from 1, so the main chat's old thinking is not cleared"],
+   "deep mode's old thinking, main_thinking = two: the clearing edit alone, and one plain note (exit %d, reads %s, edits %s, notes %r)" % (code, reads, [s["kinds"] for s in main], said))
+proxy.shutdown()
 
 # ---------------------------------------------------------------------------- whole files in one step
 # (1.3) A workflow's agent (agentType 'fewer-worker') whose job asks for its five files whole,
