@@ -264,6 +264,26 @@ in another shape can be left out. Claude Code's Skill tool stays, and loads any 
 `safe_skills = off` cuts a skill as before (past 6,000 bytes: its start and the sections that
 share the most words with the job).
 
+## The first request's cache mark
+
+With its experimental betas off (`CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS=1`, as SlopCodeBench's
+harness and some gateways and providers' setups set it), Claude Code marks only the message for
+the prompt cache: its own attachments and what Fewer read ahead come after the mark, paid in full
+in the chat's first request and written to the cache by the second. When Fewer's read-ahead found
+that the message surely asks for a change in the project, so that a second request follows, the
+plugin adds one more mark, a copy of Claude Code's own, at the end of the first request, and the
+second reads that part from the cache. The second request is marked on that block again only
+when the first reply put more than 16 blocks after it, past where the API looks back. With the
+betas on (`claude -p` as it comes, the VS Code extension) Claude Code's mark is at the end
+already, and nothing changes. A question, an order whose answer is a reply ("show me the diff
+only", "or tell me there is none"), a helper's or a workflow agent's request and every other
+request go as they came. A run cut short after its first reply (`--max-turns 1`) cannot be seen
+from the request and pays more with the mark: turn it off there. `first_mark = off` in Fewer's
+config turns it off, and like the smaller start it does nothing with Fewer off or where an
+organization's managed settings apply. A request refused with the mark goes once more as Claude
+Code wrote it, and none is marked again that session; the smaller start is not turned off for
+it.
+
 ## What `/fewer-install` runs
 
 It shows the command first, asks yes or no, and runs it only after your yes. On Mac and Linux:

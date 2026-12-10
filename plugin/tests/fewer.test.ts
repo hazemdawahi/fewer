@@ -3780,3 +3780,207 @@ test("the start: only a description's own text is written anew, so nothing a cha
   expect(JSON.parse(own).messages[0].content).toBe('a "tools": [ } text \\')
   expect(sent(own)).toBe(own.replace(`"description" : ${escaped}`, `"description" : ${now}`))
 })
+
+// The first mark: a chat's first request with one more cache mark where a second surely follows
+import { FIRST_MARK_DIR, FIRST_MARK_REACH, FIRST_MARK_TAIL, firstMark, firstMarkState, firstMarkSwitchOn, passStart, withFirstMark } from '../hooks/fewer.mjs'
+
+const FM_SESSION = '1d6fe98b-6ce6-4c94-8f1a-6bad5e9fb443'
+const FM_HOUR = { type: 'ephemeral', ttl: '1h' }
+const FM_PROMPT = 'Implement a program that 100% solves the specification. That is all you need to do.'
+// (a chat's first request as Claude Code 2.1.332 writes it with its experimental betas off
+// (CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS=1), as SlopCodeBench's harness sets them (W8_FACTS: a
+// real Claude Code against a made-up API; that variable alone decides it, not stdin or `-p`):
+// the system's two marks, the person's message marked, then its own attachments and Fewer's
+// read-ahead as a message of its own, a text)
+function fmFirst(tail = 'x'.repeat(FIRST_MARK_TAIL * 4 + 400), mark: any = FM_HOUR): any {
+  return {
+    model: 'claude-opus-5-5',
+    messages: [
+      { role: 'user', content: [{ type: 'text', text: FM_PROMPT, cache_control: mark }] },
+      { role: 'system', content: `SessionStart hook additional context: this folder\n${tail}` },
+    ],
+    system: [{ type: 'text', text: 'x-anthropic-billing-header: cc_version=2.1.332' }, { type: 'text', text: 'You are Claude Code.', cache_control: mark }, { type: 'text', text: 'Rules.', cache_control: mark }],
+    tools: [{ name: 'Bash', description: 'Runs a command.', input_schema: { type: 'object', properties: { command: { type: 'string' } } } }],
+    metadata: { user_id: JSON.stringify({ device_id: 'd1', account_uuid: '', session_id: FM_SESSION }) },
+    max_tokens: 64000,
+    stream: true,
+  }
+}
+const fmReq = (body: any, headers: Record<string, string> = {}) => ({ url: 'https://api.anthropic.com/v1/messages', init: { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: typeof body === 'string' ? body : JSON.stringify(body) } })
+const fmMarks = (body: string) => (body.match(/"cache_control"/g) ?? []).length
+// (the chat's second request after a first reply of n tool calls, as Claude Code writes it: the
+// person's message a text again, its last result marked)
+function fmSecond(first: any, n: number): any {
+  const calls = Array.from({ length: n }, (_, i) => ({ type: 'tool_use', id: `toolu_0${i}`, name: 'Bash', input: { command: `echo ${i}` } }))
+  const results = Array.from({ length: n }, (_, i) => ({ type: 'tool_result', tool_use_id: `toolu_0${i}`, content: `${i}`, ...(i === n - 1 ? { cache_control: FM_HOUR } : {}) }))
+  return { ...first, messages: [{ role: 'user', content: FM_PROMPT }, first.messages[1], { role: 'assistant', content: calls }, { role: 'user', content: results }] }
+}
+
+test("the first mark: a chat's first request started SlopCodeBench's way gets exactly one more mark, a copy of Claude Code's own, on its last block; every other character as it came", async () => {
+  const body = fmFirst()
+  const e = fmReq(body)
+  const plan = withFirstMark(e as any, new Map())
+  const want = JSON.stringify({ ...body, messages: [body.messages[0], { role: 'system', content: [{ type: 'text', text: body.messages[1].content, cache_control: FM_HOUR }] }] })
+  expect(plan.e.init.body).toBe(want)
+  expect(fmMarks(e.init.body)).toBe(3)
+  expect(fmMarks(plan.e.init.body)).toBe(4)
+  expect({ ...plan.e, init: { ...plan.e.init, body: '' } }).toEqual({ ...e, init: { ...e.init, body: '' } })
+  expect(plan.session).toBe(FM_SESSION)
+  expect(plan.first.k).toBe(1)
+  // (the last message a list of blocks: the mark after the last block's own keys; a mark of the
+  // 5 minutes copied as it is)
+  const five = { type: 'ephemeral' }
+  const listed = fmFirst(undefined, five)
+  listed.messages[1].content = [{ type: 'text', text: 'a' }, { type: 'text', text: 'x'.repeat(FIRST_MARK_TAIL * 4) }]
+  expect(withFirstMark(fmReq(listed) as any, new Map()).e.init.body).toBe(JSON.stringify({ ...listed, messages: [listed.messages[0], { role: 'system', content: [{ type: 'text', text: 'a' }, { type: 'text', text: 'x'.repeat(FIRST_MARK_TAIL * 4), cache_control: five }] }] }))
+  // (a body with spacing of its own and a number JavaScript cannot hold: only the mark is written in)
+  const spaced = JSON.stringify(body, null, 1).replace('"max_tokens": 64000', '"max_tokens": 12345678901234567890')
+  const text = JSON.stringify(body.messages[1].content)
+  expect(withFirstMark(fmReq(spaced) as any, new Map()).e.init.body).toBe(spaced.replace(text, `[{"type":"text","text":${text},"cache_control":${JSON.stringify(FM_HOUR)}}]`))
+})
+
+test('the first mark: a SkillsBench-shaped first request, four marks already, a short tail, a second or later request, a helper\'s and a workflow agent\'s request, a shorter time to live before a longer: each as it came', async () => {
+  const none = (body: any, headers: Record<string, string> = {}, marked = new Map()) => expect(withFirstMark(fmReq(body, headers) as any, marked)).toBe(undefined)
+  // (the betas on, as SkillsBench and `claude -p` leave them: Claude Code's mark on the last block already)
+  const skb = fmFirst()
+  skb.messages = [{ role: 'user', content: FM_PROMPT }, { role: 'system', content: [{ type: 'text', text: 'x'.repeat(9000), cache_control: FM_HOUR }] }]
+  none(skb)
+  // (four marks: no room for one more)
+  const four = fmFirst()
+  four.tools[0].cache_control = FM_HOUR
+  none(four)
+  // (less than FIRST_MARK_TAIL tokens after Claude Code's mark)
+  none(fmFirst('x'.repeat(FIRST_MARK_TAIL * 4 - 200)))
+  // (a helper's, a workflow agent's: their requests name the agent)
+  none(fmFirst(), { 'x-claude-code-agent-id': 'a1b2' })
+  none(fmFirst(), { 'X-Claude-Code-Agent-Id': 'wf-agent-1' })
+  // (a second request whose first was not marked, and a third: as they came)
+  none(fmSecond(fmFirst(), 12))
+  const marked = new Map([[FM_SESSION, withFirstMark(fmReq(fmFirst()) as any, new Map()).first]])
+  const third = fmSecond(fmFirst(), 1)
+  third.messages.push({ role: 'assistant', content: [{ type: 'text', text: 'ok' }] }, { role: 'user', content: [{ type: 'text', text: 'go on', cache_control: FM_HOUR }] })
+  none(third, {}, marked)
+  // (a shorter time to live before the longer one: the order the API asks is Claude Code's to keep)
+  const mixed = fmFirst()
+  mixed.system[1].cache_control = { type: 'ephemeral' }
+  none(mixed)
+  // (no session named, not the messages API, not a POST, not JSON, no tools)
+  const anon = fmFirst()
+  anon.metadata = {}
+  none(anon)
+  expect(withFirstMark({ ...fmReq(fmFirst()), url: 'https://api.anthropic.com/v1/messages/count_tokens' } as any, new Map())).toBe(undefined)
+  expect(withFirstMark({ ...fmReq(fmFirst()), init: { ...fmReq(fmFirst()).init, method: 'GET' } } as any, new Map())).toBe(undefined)
+  none('not json')
+  const bare = fmFirst()
+  bare.tools = []
+  none(bare)
+})
+
+test(`the first mark: the second request marks the same block again only when its first reply put more than FIRST_MARK_REACH (${FIRST_MARK_REACH}) blocks before Claude Code's last mark`, async () => {
+  const first = fmFirst()
+  const marked = new Map([[FM_SESSION, withFirstMark(fmReq(first) as any, new Map()).first]])
+  // (8 calls and 8 results: 16 blocks, within the API's look back: as it came)
+  expect(withFirstMark(fmReq(fmSecond(first, 1)) as any, marked)).toBe(undefined)
+  expect(withFirstMark(fmReq(fmSecond(first, 8)) as any, marked)).toBe(undefined)
+  // (9 and 9: the same block marked again, a copy of Claude Code's last mark)
+  const far = fmSecond(first, 9)
+  const plan = withFirstMark(fmReq(far) as any, marked)
+  expect(plan.e.init.body).toBe(JSON.stringify({ ...far, messages: [far.messages[0], { role: 'system', content: [{ type: 'text', text: far.messages[1].content, cache_control: FM_HOUR }] }, ...far.messages.slice(2)] }))
+  expect(plan.first).toBe(undefined)
+  // (another chat's: as it came)
+  const other = fmSecond(first, 9)
+  other.messages[1] = { role: 'system', content: 'another chat' }
+  expect(withFirstMark(fmReq(other) as any, marked)).toBe(undefined)
+})
+
+test("the first mark: only with Fewer on, the switch on, no guard, Claude Code's own request, not refused this session, and the read-ahead's note for the session (a question job has none)", async () => {
+  const home = '/h/.fewer'
+  const config = `${home}/config`
+  const note = `${home}/${FIRST_MARK_DIR}/${FM_SESSION}`
+  const files: Record<string, string> = { [config]: 'savers.on = 2026-11-30T21:00:00\n', [note]: '' }
+  const $ = {
+    env: { get: async (k: string) => (k === 'FEWER_HOME' ? home : '') },
+    fs: { exists: async (p: string) => p in files, read: async (p: string) => files[p], write: async () => undefined },
+    settings: { read: async () => ({}) },
+    session: { info: async () => ({ platform: 'linux' }) },
+    clock: { now: async () => 0 },
+  }
+  const engine = { origin: { plugin: 'engine' } }
+  const e = fmReq(fmFirst())
+  const run = async (state = firstMarkState(), next: any = engine) => (await firstMark($, e, next, state)).init.body
+  const want = withFirstMark(e as any, new Map()).e.init.body
+  expect(await run()).toBe(want)
+  // (the state keeps where the mark went, for the second request)
+  const state = firstMarkState()
+  await run(state)
+  expect([...state.marked.keys()]).toEqual([FM_SESSION])
+  // (a question job: read-ahead left no note for the session)
+  delete files[note]
+  expect(await run()).toBe(e.init.body)
+  files[note] = ''
+  // (the switch off; Fewer off; never set up; the switch on)
+  for (const [cfg, marks] of [
+    ['savers.on = 2026-11-30T21:00:00\nfirst_mark = off\n', false],
+    ['savers.on = 2026-11-30T21:00:00\nfirst_mark = OFF # mine\n', false],
+    ['savers.on = 2026-11-30T21:00:00\nsavers.off = 2026-12-01\n', false],
+    ['first_mark = on\n', false],
+    ['savers.on = 2026-11-30T21:00:00\nfirst_mark = on\n', true],
+  ] as const) {
+    files[config] = cfg
+    expect(firstMarkSwitchOn(cfg)).toBe(marks)
+    expect(await run()).toBe(marks ? want : e.init.body)
+  }
+  delete files[config]
+  expect(await run()).toBe(e.init.body)
+  files[config] = 'savers.on = 2026-11-30T21:00:00\n'
+  // (an organization's managed settings: guarded)
+  const managed = ['/etc/claude-code/managed-mcp.json', '/Library/Application Support/ClaudeCode/managed-mcp.json', 'C:\\Program Files\\ClaudeCode\\managed-mcp.json']
+  for (const m of managed) files[m] = '{}'
+  expect(await run()).toBe(e.init.body)
+  for (const m of managed) delete files[m]
+  // (another mod's request; refused once this session)
+  expect(await run(firstMarkState(), { origin: { plugin: 'other' } })).toBe(e.init.body)
+  const refused = firstMarkState()
+  refused.refused = true
+  expect(await run(refused)).toBe(e.init.body)
+  expect(await run()).toBe(want)
+})
+
+test('the first mark: refused for its body (400, 413, 422), the request goes once more as Claude Code wrote it, and none is marked again this session whatever that one gets; the compact start not blamed for it; any other status once, as it came', async () => {
+  const e = fmReq(fmFirst())
+  // (with the start as Claude Code wrote it, and with the start compact)
+  const small = { ...e, init: { ...e.init, body: e.init.body.replace('Runs a command.', 'Runs.') } }
+  for (const compact of [e, small]) {
+    const sent = withFirstMark(compact as any, new Map()).e
+    const run = async (status: (body: string) => number) => {
+      const bodies: string[] = []
+      const notes: string[] = []
+      const refused = { mark: 0, start: 0 }
+      const r = await passStart(e, compact, sent, async (x: any) => {
+        bodies.push(x.init.body === e.init.body ? 'own' : x.init.body === compact.init.body ? 'compact' : 'marked')
+        return { value: { status: status(x.init.body), text: 'cache_control: too many' } }
+      }, { refuseMark: () => refused.mark++, refuseCompact: () => refused.start++, notes })
+      return { status: r.value.status, bodies, refused, said: notes.join('|') }
+    }
+    for (const s of [400, 413, 422]) {
+      // (the mark refused, the request as Claude Code wrote it taken: no mark again, the start
+      // stays on, two sends)
+      expect(await run((b) => (b === e.init.body ? 200 : s))).toEqual({ status: 200, bodies: ['marked', 'own'], refused: { mark: 1, start: 0 }, said: `the first mark: the API refused a request sent with it (${s}), none added again this session: cache_control: too many` })
+      // (refused the same way as Claude Code wrote it: no mark again either, so no later request
+      // is sent twice for it; still two sends)
+      expect(await run(() => s)).toEqual({ status: s, bodies: ['marked', 'own'], refused: { mark: 1, start: 0 }, said: `the first mark: the API refused a request sent with it (${s}), none added again this session, and refused the same way as Claude Code wrote it: cache_control: too many` })
+    }
+    expect(await run((b) => (b === e.init.body ? 200 : 429))).toEqual({ status: 429, bodies: ['marked'], refused: { mark: 0, start: 0 }, said: '' })
+  }
+  // (no mark: passCompact as before the mark, the start refused for its own sake)
+  const bodies: string[] = []
+  const refused = { mark: 0, start: 0 }
+  const r = await passStart(e, small, small, async (x: any) => {
+    bodies.push(x.init.body === e.init.body ? 'own' : 'compact')
+    return { value: { status: x.init.body === e.init.body ? 200 : 400, text: 'tools: bad' } }
+  }, { refuseMark: () => refused.mark++, refuseCompact: () => refused.start++, notes: [] })
+  expect([r.value.status, bodies, refused]).toEqual([200, ['compact', 'own'], { mark: 0, start: 1 }])
+  bodies.length = 0
+  expect((await passStart(e, e, e, async (x: any) => (bodies.push('own'), { value: { status: 400 } }), { refuseMark: () => refused.mark++, refuseCompact: () => refused.start++, notes: [] })).value.status).toBe(400)
+  expect([bodies, refused]).toEqual([['own'], { mark: 0, start: 1 }])
+})

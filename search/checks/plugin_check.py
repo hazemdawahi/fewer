@@ -92,6 +92,13 @@ stand-in on PATH, which prints a stand-in install script (or fails as curl does 
   otherwise), Agent's and Bash's descriptions go whole, as without the plugin, the log names
   Agent's once (Bash's the plugin never shortens), and the others go as compact as with
   background tasks on;
+- the first request's cache mark (1.3.x), with SlopCodeBench's flags and variables (`--print --
+  MESSAGE`): Fewer's read-ahead hook notes a message that surely asks for a change (not a
+  question, not with `first_mark = off`); with the note, the chat's first request carries one mark
+  more than Claude Code's three, a copy of its own on the last block, and is otherwise what Claude
+  Code wrote with `first_mark = off`; the second request goes as it came after a first reply of
+  one call and marks the same block again after one of twelve; the question, `first_mark = off`
+  and a chat without the plugin carry Claude Code's three marks alone; the marks' places printed;
 - the marketplace from its folder, in the made-up HOME: `plugin marketplace add`, `plugin install
   fewer@fewer`, a session loads fewer@fewer, `plugin uninstall` keeps Fewer's store;
 - the line from Fewer (SEARCH): `fewer tokens` writes line.json, the card's words in under 60
@@ -330,6 +337,32 @@ def deep_reply(req, headers, size):
 # starts one workflow agent (agentType 'fewer-worker') with WHOLE_JOB, which asks for the
 # WHOLE_FILES files whole and changes none; the agent answers at once. What each request of the
 # agent held: WHOLE_SEEN, the text of its user messages)
+# (the first request's cache mark: a chat whose prompt says FIRST_MARK is answered by first_reply
+# alone, its first request with CALLS=n tool calls (Bash), the next with "ok"; each body as read
+# kept in FIRST_SENT)
+FIRST_MARK = "PLUGIN-CHECK-FIRST-MARK"
+FIRST_SENT = []
+
+
+def first_reply(req):
+    calls = int((re.search(r"CALLS=(\d+)", json.dumps(req.get("messages"))) or re.match("()", "")).group(1) or 0)
+    if calls and '"tool_result"' not in json.dumps(req.get("messages")):
+        return [dict(type="tool_use", id="toolu_01FirstMarkCall%02d" % i, name="Bash", input=dict(command="echo %d" % i, description="echo")) for i in range(calls)], "tool_use"
+    return [dict(type="text", text="ok")], "end_turn"
+
+
+def sse_blocks(model, mid, blocks, stop):
+    """A reply of several blocks as a stream."""
+    ev = [("message_start", dict(type="message_start", message=dict(id=mid, type="message", role="assistant", model=model, content=[], stop_reason=None, stop_sequence=None, usage=dict(input_tokens=1, output_tokens=1))))]
+    for i, b in enumerate(blocks):
+        tool = b["type"] == "tool_use"
+        ev.append(("content_block_start", dict(type="content_block_start", index=i, content_block=dict(b, input=dict()) if tool else dict(type="text", text=""))))
+        ev.append(("content_block_delta", dict(type="content_block_delta", index=i, delta=dict(type="input_json_delta", partial_json=json.dumps(b["input"])) if tool else dict(type="text_delta", text=b["text"]))))
+        ev.append(("content_block_stop", dict(type="content_block_stop", index=i)))
+    ev += [("message_delta", dict(type="message_delta", delta=dict(stop_reason=stop, stop_sequence=None), usage=dict(output_tokens=1))), ("message_stop", dict(type="message_stop"))]
+    return "".join("event: %s\ndata: %s\n\n" % (n, json.dumps(d)) for n, d in ev).encode()
+
+
 WHOLE_MARK = "PLUGIN-CHECK-WHOLE"
 WHOLE_FILES = ["wl/m%02d.py" % k for k in range(1, 6)]
 WHOLE_JOB = WHOLE_MARK + "-JOB Read " + ", ".join(WHOLE_FILES) + " whole (not with grep) and report the RATE of each. Change no files."
@@ -440,6 +473,16 @@ class Api(http.server.BaseHTTPRequestHandler):
             if req.get("stream"):
                 return self.answer(200, "text/event-stream", sse(model, block, stop, usage).replace(b'"id": "msg_plugin"', ('"id": "%s"' % mid).encode()))
             msg = dict(id=mid, type="message", role="assistant", model=model, content=[block], stop_reason=stop, stop_sequence=None, usage=usage)
+            return self.answer(200, "application/json", json.dumps(msg).encode())
+        # (the first request's cache mark: its chats answered by first_reply alone, each reply with
+        # an id of its own)
+        if FIRST_MARK in body and req.get("messages") and req.get("tools"):
+            FIRST_SENT.append((self.headers.get("x-claude-code-agent-id"), body))
+            blocks, stop = first_reply(req)
+            mid = "msg_01FirstMark%06d" % len(FIRST_SENT)
+            if req.get("stream"):
+                return self.answer(200, "text/event-stream", sse_blocks(model, mid, blocks, stop))
+            msg = dict(id=mid, type="message", role="assistant", model=model, content=blocks, stop_reason=stop, stop_sequence=None, usage=dict(input_tokens=1, output_tokens=1))
             return self.answer(200, "application/json", json.dumps(msg).encode())
         # (whole files in one step: its chats answered by whole_reply alone, each reply with an id
         # of its own)
@@ -1987,6 +2030,96 @@ print("plugin_check: compact tool descriptions: the main chat's first request %d
 sizes = [compact_first(run, who)[2] for who in ("main", "helper") for run in ("sonnet-plain", "sonnet")]
 print("plugin_check: compact tool descriptions, Claude Sonnet 5: the main chat's first request %d characters, compact %d: %d fewer; a helper's %d, compact %d: %d fewer"
       % (sizes[0], sizes[1], sizes[0] - sizes[1], sizes[2], sizes[3], sizes[2] - sizes[3]))
+
+# ---------------------------------------------------------------------------- the first request's cache mark
+# (1.3.x) A chat started as SlopCodeBench starts one (`claude ... --print -- MESSAGE`, its flags
+# and variables): Claude Code marks the person's message and sends its own attachments after it
+# in a message of their own. Fewer's read-ahead hook (SEARCH, `fewer hook ahead`, run here for
+# the session's id, as Claude Code runs it before the first request) notes a message that surely
+# asks for a change; the plugin then marks the first request's last block too, a copy of Claude
+# Code's own mark. Five chats: a sure message whose first reply holds one tool call (request 1
+# marked, request 2 as Claude Code wrote it), one whose first reply holds twelve (request 2 marks
+# the same block again: past what the API looks back for), a question (no note: as it came),
+# the sure message with `first_mark = off` (as it came), and without the plugin. The made-up API
+# cannot price it: the marks' places are printed.
+FIRST_FILE = "first.py"
+with open(os.path.join(proj, FIRST_FILE), "w") as f:
+    f.write("def first(a, b):\n    return a - b\n")
+FIRST_FLAGS = ["--output-format", "stream-json", "--verbose", "--max-turns", "5", "--permission-mode", "bypassPermissions"]
+FIRST_ENV = dict(CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS="1", DISABLE_NON_ESSENTIAL_MODEL_CALLS="1")
+
+
+def first_run(name, ask, plug, config):
+    """One chat, with a store of its own that holds `config` and the read-ahead's note when the
+    hook makes one: its main chat's bodies, as read, whether the hook noted it, the plugin's notes."""
+    import uuid
+    store = os.path.join(WORK, "first-store-" + name)
+    write_line(store, "Fewer: on since Nov 29")
+    with open(os.path.join(store, "config"), "w") as f:
+        f.write(config)
+    sid = str(uuid.uuid4())
+    hook = subprocess.run([SEARCH, "hook", "ahead"], cwd=proj, env=safe.env(FEWER_HOME=store, CLAUDE_CONFIG_DIR=claude_dir), input=json.dumps(dict(session_id=sid, transcript_path=os.path.join(WORK, sid + ".jsonl"), cwd=proj, permission_mode="bypassPermissions", hook_event_name="UserPromptSubmit", prompt=ask)), capture_output=True, text=True, timeout=120)
+    noted = os.path.exists(os.path.join(store, "first-mark", sid))
+    n = len(FIRST_SENT)
+    debug = os.path.join(WORK, "debug-first-%s.txt" % name)
+    code, out, err, _ = run_claude([*plug, *FIRST_FLAGS, "--session-id", sid, "--debug-file", debug, "--print", "--", ask], env=cenv(FEWER_HOME=store, **FIRST_ENV))
+    try:
+        notes = [str(x.get("what", "")) for x in json.load(open(os.path.join(store, "plugin-log.json")))]
+    except (OSError, ValueError):
+        notes = []
+    return dict(code=code, hook=hook.returncode, noted=noted, sent=[b for who, b in FIRST_SENT[n:] if who is None], notes=[x for x in notes if "the first mark" in x], bad=problems(debug)[1])
+
+
+def first_marks(body):
+    """Where a request's cache marks are (system[i], tools[i], messages[m][b]; a message's text,
+    messages[m]) and each one's mark."""
+    req = json.loads(body)
+    out = [("system[%d]" % i, b["cache_control"]) for i, b in enumerate(req.get("system") or []) if isinstance(b, dict) and b.get("cache_control")]
+    out += [("tools[%d]" % i, t["cache_control"]) for i, t in enumerate(req.get("tools") or []) if t.get("cache_control")]
+    for m, msg in enumerate(req.get("messages") or []):
+        for b, block in enumerate(msg["content"] if isinstance(msg.get("content"), list) else []):
+            if isinstance(block, dict) and block.get("cache_control"):
+                out.append(("messages[%d][%d]" % (m, b), block["cache_control"]))
+    return out
+
+
+def first_plain(body):
+    """A request as Claude Code would have written it: the first mark taken out (a text block
+    with nothing else, a text again), the session's ids left out."""
+    req = json.loads(body)
+    req.pop("metadata", None)
+    msgs = req.get("messages") or []
+    if msgs and not any(m.get("role") == "assistant" for m in msgs) and isinstance(msgs[-1].get("content"), list) and msgs[-1]["content"]:
+        last = msgs[-1]["content"][-1]
+        if last.get("cache_control") and len(first_marks(body)) == 4:
+            last.pop("cache_control")
+            if len(msgs[-1]["content"]) == 1 and set(last) == set(["type", "text"]):
+                msgs[-1]["content"] = last["text"]
+    return json.dumps(req, sort_keys=True)
+
+
+SURE = "Fix the bug in %s. %s CALLS=%%d" % (FIRST_FILE, FIRST_MARK)
+FIRST_ON = COMPACT_ON
+first = dict((name, first_run(name, ask, plug, config)) for name, ask, plug, config in (
+    ("sure", SURE % 1, PLUG, FIRST_ON), ("sure-long", SURE % 12, PLUG, FIRST_ON), ("question", "What does %s return? %s CALLS=1" % (FIRST_FILE, FIRST_MARK), PLUG, FIRST_ON),
+    ("off", SURE % 1, PLUG, FIRST_ON + "first_mark = off\n"), ("plain", SURE % 1, [], FIRST_ON)))
+for name, r in first.items():
+    print("plugin_check: the first mark, %s: %s" % (name, "; ".join("request %d: %s" % (i + 1, " ".join("%s%s" % (w, "" if m.get("ttl") is None else "/" + m["ttl"]) for w, m in first_marks(b))) for i, b in enumerate(r["sent"][:2]))))
+s, l, q, o, p = (first[k] for k in ("sure", "sure-long", "question", "off", "plain"))
+ok(all(r["code"] == 0 and r["hook"] == 0 and len(r["sent"]) == 2 and not r["bad"] for r in first.values()), "the first mark: five chats of two requests each, the hook ran: %r" % [(k, r["code"], r["hook"], len(r["sent"]), r["bad"][:2]) for k, r in first.items()])
+ok(s["noted"] and l["noted"] and not q["noted"] and not o["noted"], "the first mark: the read-ahead notes the sure message, not the question, not with first_mark = off: %r" % [(k, r["noted"]) for k, r in first.items()])
+if all(len(r["sent"]) == 2 for r in first.values()):
+    one = first_marks(s["sent"][0])
+    ok(len(one) == 4 and one[-1][1] == one[-2][1] and one[-1][0] == "messages[%d][%d]" % (len(json.loads(s["sent"][0])["messages"]) - 1, len(json.loads(s["sent"][0])["messages"][-1]["content"]) - 1),
+       "the first mark: the sure chat's first request has one mark more, a copy of Claude Code's own, on its last block: %r" % one)
+    ok(first_plain(s["sent"][0]) == first_plain(o["sent"][0]) and first_plain(s["sent"][1]) == first_plain(o["sent"][1]),
+       "the first mark: its mark taken out, the sure chat's requests are the ones Claude Code wrote with first_mark = off, and its second request as it came: %r" % [len(first_marks(x)) for x in s["sent"]])
+    ok([len(first_marks(x)) for x in o["sent"]] == [3, 3] and [len(first_marks(x)) for x in q["sent"]] == [3, 3] and [len(first_marks(x)) for x in p["sent"]] == [3, 3],
+       "the first mark: first_mark = off, the question and the chat without the plugin carry Claude Code's three marks alone: %r" % [[len(first_marks(x)) for x in r["sent"]] for r in (o, q, p)])
+    two = first_marks(l["sent"][1])
+    ok(len(first_marks(l["sent"][0])) == 4 and len(two) == 4 and ("messages[1][0]" in [w for w, _ in two]),
+       "the first mark: a first reply of twelve calls, the second request marks the same block again: %r" % two)
+    ok(len(s["notes"]) == 1 and len(l["notes"]) == 2 and not q["notes"] and not o["notes"], "the first mark: the plugin notes each mark it adds: %r" % [(k, r["notes"]) for k, r in first.items()])
 
 # ---------------------------------------------------------------------------- the marketplace, from its folder
 mstore = os.path.join(WORK, "market-store")

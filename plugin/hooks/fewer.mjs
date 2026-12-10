@@ -669,8 +669,13 @@ export function register(on) {
     // and file parts. Runs 47570731680/47570734731, 12-05: M1 $0.26-0.27 with or without it)
     // (the start: its tool descriptions compact first, so what elephant memory sends, and sends
     // again after a refusal of its own, is the compact one; refused still, Claude Code's own)
+    // (and the chat's first request with the first mark where a second surely follows: refused
+    // for its body, once more as Claude Code wrote it, and none marked again this session, the
+    // start not blamed for it: passStart)
     const notes = []
-    const r = await passCompact(e, await compactStart($, e, next), (x) => sendOn($, x, next), { refuse: () => (compactRefused = true), notes })
+    const compact = await compactStart($, e, next)
+    const sent = await firstMark($, compact, next)
+    const r = await passStart(e, compact, sent, (x) => sendOn($, x, next), { refuseCompact: () => (compactRefused = true), refuseMark: () => (firstMarkNow.refused = true), notes })
     for (const what of notes) await logNote($, what)
     return r
   })
@@ -1708,8 +1713,28 @@ export async function passCompact(e, sent, send, at) {
   const again = await send(e)
   if (again?.value?.status !== status) {
     at.refuse()
-    at.notes?.push(`the start: the API refused the compact tool descriptions (${status}), none sent compact again this session: ${String(r?.value?.text ?? '').slice(0, 300)}`)
+    at.notes?.push(`${at.what ?? 'the start: the API refused the compact tool descriptions'} (${status}), ${at.after ?? 'none sent compact again this session'}: ${String(r?.value?.text ?? '').slice(0, 300)}`)
   }
+  return again
+}
+
+// One request of the http.fetch hook through the start and the first mark: `compact` (the request
+// with its start compact, or `e` itself) and `sent` (`compact` with the first mark, or `compact`
+// itself) on through `send`. Without the mark: passCompact, as before the mark. With it and
+// refused for its body (BODY_REFUSED): once more as Claude Code wrote it, and no mark again this
+// session whatever that one gets (`at.refuseMark()`), so no later request is sent twice for it.
+// The compact start is not blamed for it: should the start be the cause, the next request sent
+// compact is refused and passCompact finds it. So a request is sent twice at most, as with the
+// start alone, and the mark's own retry comes once a session
+export async function passStart(e, compact, sent, send, at) {
+  if (sent === compact) return passCompact(e, compact, send, { refuse: at.refuseCompact, notes: at.notes })
+  const r = await send(sent)
+  const status = r?.value?.status
+  if (!BODY_REFUSED.includes(status)) return r
+  at.refuseMark()
+  const again = await send(e)
+  const same = again?.value?.status === status ? ', and refused the same way as Claude Code wrote it' : ''
+  at.notes?.push(`the first mark: the API refused a request sent with it (${status}), none added again this session${same}: ${String(r?.value?.text ?? '').slice(0, 300)}`)
   return again
 }
 
@@ -1719,6 +1744,189 @@ export async function passCompact(e, sent, send, at) {
 // start stays on: 401 and 403 (the key or a rule), 404 (the address), 408 (time), 409 (a
 // conflict), 429 (a rate limit) and every 5xx (the server)
 export const BODY_REFUSED = [400, 413, 422]
+
+// The first mark: the chat's first request with one more cache mark, a copy of Claude Code's own
+// last one (its type and time to live), on its last block (on with Fewer's plugin unless
+// `first_mark = off` in Fewer's config; only with Fewer on, never where the guard applies, and no
+// more in a session once the API refused a request sent with it: passStart). Claude Code
+// 2.1.332 with its experimental betas off (CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS=1, as
+// SlopCodeBench's harness, some gateways and providers' setups set it; W8_FACTS: that variable
+// alone decides it, not stdin or the command line) marks the message's own block and sends what
+// follows it in the chat's first request, its own attachment text and Fewer's read-ahead (a
+// message of its own after the person's), as plain input: the second request then writes it into
+// the cache. A mark on the last block writes it in the first request and the second reads it: $8
+// a million tokens and $0.20 for $4 and $8 (Opus 5.5, an hour's cache). With the betas on
+// (`claude -p` as Fewer's own benchmark starts it, SkillsBench, the VS Code extension) its mark is
+// on that last block already, and nothing changes.
+// A chat that ends after its first request would pay more (its tail written and never read), so
+// the mark goes only where a second request is sure: on the chat's first request when Fewer's
+// read-ahead noted its session's message as one that surely asks for a change in the project
+// (FIRST_MARK_DIR in Fewer's store: hook.rs note_first_mark, ahead.rs first_mark_sure), and
+// Claude Code's own mark leaves FIRST_MARK_TAIL tokens or more after it, the request has room for
+// one more mark (MARKS: system, tools and messages counted) and no longer time to live follows a
+// shorter one. The second request marks the same block again only when its first reply put more
+// than FIRST_MARK_REACH blocks between it and Claude Code's last mark, past which the API looks
+// for what the first request wrote (about 20 blocks). Every other request, a helper's and a
+// workflow agent's, goes as it came; a request refused for its body (BODY_REFUSED) goes once more
+// as Claude Code wrote it (passStart). Not seen from the request: a run cut short after its first
+// reply (`--max-turns 1`), which pays more with the mark (`first_mark = off` for such runs)
+export const FIRST_MARK_DIR = 'first-mark'
+export const FIRST_MARK_TAIL = 1000
+export const FIRST_MARK_REACH = 16
+// What the first mark keeps while the plugin runs: whether the API refused a request sent with
+// it, the guard as the first look found it, and the chats whose first request went marked, by
+// session (where the mark went and what the chat held up to there)
+export function firstMarkState() {
+  return { refused: false, guard: null, marked: new Map() }
+}
+const firstMarkNow = firstMarkState()
+const FIRST_MARKED_MOST = 64
+
+// Whether the first mark is on by Fewer's config (with Fewer on: unless `first_mark = off`; a #
+// note after the word left out)
+export function firstMarkSwitchOn(cfg) {
+  const word = setting(cfg, 'first_mark').split('#')[0].trim().toLowerCase()
+  return stateOf(cfg) === 'on' && word !== 'off'
+}
+
+// The session a request names (its metadata's user_id, which Claude Code writes as JSON); '' for
+// none
+function sessionOf(body) {
+  try {
+    const id = JSON.parse(body?.metadata?.user_id ?? '')?.session_id
+    return typeof id === 'string' && /^[A-Za-z0-9-]{1,100}$/.test(id) ? id : ''
+  } catch {
+    return ''
+  }
+}
+
+// What a chat holds up to its message k, its cache marks left out and a text written as a text
+// block (as the API reads it either way)
+function chatKey(msgs, k) {
+  const blocks = (c) => (typeof c === 'string' ? [{ type: 'text', text: c }] : Array.isArray(c) ? c.map((b) => (b && typeof b === 'object' ? (({ cache_control, ...rest }) => rest)(b) : b)) : c)
+  return JSON.stringify(msgs.slice(0, k + 1).map((m) => [m?.role, blocks(m?.content)]))
+}
+
+// The time to live of a mark, longer first ('1h', else the 5 minutes)
+function ttlRank(mark) {
+  return mark?.ttl === '1h' ? 2 : 1
+}
+
+// A request with the first mark; undefined to send it as it came (the module's rules above, but
+// the switch, the guard and the read-ahead's note: firstMark). `marked`: the chats whose first
+// request went marked. What it gives: the request, its session, and for a chat's first request
+// what to keep of it (`first`)
+export function withFirstMark(e, marked) {
+  const init = e?.init ?? {}
+  if (typeof init.body !== 'string' || String(init.method ?? 'POST').toUpperCase() !== 'POST' || !messagesUrl(e.url)) return
+  if (Object.keys(init.headers ?? {}).some((h) => h.toLowerCase() === 'x-claude-code-agent-id')) return
+  const text = init.body
+  let body
+  try {
+    body = JSON.parse(text)
+  } catch {
+    return
+  }
+  const msgs = body?.messages
+  if (!body || typeof body !== 'object' || !Array.isArray(msgs) || msgs.length === 0 || !Array.isArray(body.tools) || body.tools.length === 0) return
+  const session = sessionOf(body)
+  if (!session || marksIn(body) >= MARKS) return
+  // (each block of the messages in order, a text that is a message's whole content one)
+  const parts = []
+  msgs.forEach((m, mi) => {
+    if (typeof m?.content === 'string') parts.push({ mi, block: m.content })
+    else if (Array.isArray(m?.content)) for (const b of m.content) parts.push({ mi, block: b })
+  })
+  const marks = parts.map((p, i) => (p.block && typeof p.block === 'object' && p.block.cache_control ? i : -1)).filter((i) => i >= 0)
+  const last = marks[marks.length - 1]
+  const mark = parts[last]?.block?.cache_control
+  if (last === undefined || !mark || typeof mark !== 'object' || Array.isArray(mark)) return
+  const replies = msgs.filter((m) => m?.role === 'assistant').length
+  let k
+  if (replies === 0) {
+    k = msgs.length - 1
+  } else if (replies === 1 && marked.has(session)) {
+    const was = marked.get(session)
+    k = was.k
+    if (msgs[k + 1]?.role !== 'assistant' || chatKey(msgs, k) !== was.key) return
+  } else return
+  let at = -1
+  parts.forEach((p, i) => {
+    if (p.mi === k) at = i
+  })
+  const spot = parts[at]?.block
+  // (a block that takes no mark: a thinking block, an empty text, one marked already)
+  const takes = typeof spot === 'string' ? spot.length > 0 : spot && typeof spot === 'object' && !['thinking', 'redacted_thinking'].includes(spot.type) && !(spot.type === 'text' && !spot.text) && !spot.cache_control
+  if (at < 0 || !takes) return
+  // (what follows Claude Code's mark, in characters: about 4 a token)
+  let tail = 0
+  if (replies === 0) {
+    if (at <= last) return
+    tail = parts.slice(last + 1).reduce((n, p) => n + (typeof p.block === 'string' ? p.block.length : typeof p.block?.text === 'string' ? p.block.text.length : JSON.stringify(p.block ?? '').length), 0)
+    if (tail < FIRST_MARK_TAIL * 4) return
+  } else if (last - at <= FIRST_MARK_REACH) return
+  // (no longer time to live after a shorter one: the marks in the order the API reads them)
+  const order = [...(body.tools ?? []), ...(Array.isArray(body.system) ? body.system : [])].filter((b) => b?.cache_control).map((b) => b.cache_control)
+  for (const i of marks) if (i < at) order.push(parts[i].block.cache_control)
+  order.push(mark)
+  for (const i of marks) if (i > at) order.push(parts[i].block.cache_control)
+  if (body.cache_control || order.some((m, i) => i > 0 && ttlRank(m) > ttlRank(order[i - 1]))) return
+  // (the body's own text with the mark written in its place: not a character of the rest changes)
+  try {
+    const root = pastSpace(text, 0)
+    let list = -1
+    if (members(text, root, (key, from) => key === 'messages' && (list = from)) < 0 || text[list] !== '[') return
+    let message = -1
+    if (members(text, list, (n, from) => n === k && (message = from)) < 0 || text[message] !== '{') return
+    let content = null
+    if (members(text, message, (key, from, to) => key === 'content' && (content = [from, to])) < 0 || !content) return
+    const markText = JSON.stringify(mark)
+    let out
+    if (text[content[0]] === '"') {
+      out = text.slice(0, content[0]) + `[{"type":"text","text":${text.slice(content[0], content[1])},"cache_control":${markText}}]` + text.slice(content[1])
+    } else {
+      let block = null
+      if (members(text, content[0], (n, from, to) => (block = [from, to])) < 0 || !block || text[block[0]] !== '{' || text[block[1] - 1] !== '}') return
+      out = text.slice(0, block[1] - 1) + `,"cache_control":${markText}` + text.slice(block[1] - 1)
+    }
+    // (read back: the same request with one mark more, on that block)
+    const back = JSON.parse(out)
+    const got = back.messages?.[k]?.content
+    const lastBlock = Array.isArray(got) ? got[got.length - 1] : undefined
+    if (marksIn(back) !== marksIn(body) + 1 || JSON.stringify(lastBlock?.cache_control) !== markText) return
+    return { e: { ...e, init: { ...init, body: out } }, session, first: replies === 0 ? { k, key: chatKey(msgs, k) } : undefined, tokens: Math.round(tail / 4), reach: last - at }
+  } catch {
+    return
+  }
+}
+
+// A request from the http.fetch hook (`sent`: as the start sends it on), with the first mark
+// where it goes (withFirstMark: the switch, the guard, the read-ahead's note for a chat's first
+// request, which only Claude Code's own requests get); else `sent` itself
+export async function firstMark($, sent, next, state = firstMarkNow) {
+  if (next.origin?.plugin !== 'engine' || state.refused) return sent
+  try {
+    const plan = withFirstMark(sent, state.marked)
+    if (!plan) return sent
+    const dir = await store($)
+    const file = dir ? join(dir, 'config') : ''
+    if (!file || !(await $.fs.exists(file)) || !firstMarkSwitchOn(await $.fs.read(file))) return sent
+    if (!system) system = (await $.session.info().catch(() => ({})))?.platform ?? ''
+    state.guard ??= guarded($, system)
+    if (await state.guard) return sent
+    if (plan.first) {
+      if (!(await $.fs.exists(join(dir, FIRST_MARK_DIR, plan.session)))) return sent
+      if (state.marked.size >= FIRST_MARKED_MOST) state.marked.delete(state.marked.keys().next().value)
+      state.marked.set(plan.session, plan.first)
+      await logNote($, `the first mark: the chat's first request marked on its last block (~${plan.tokens} tokens after Claude Code's own mark)`)
+    } else {
+      await logNote($, `the first mark: the chat's second request marked on the same block again (${plan.reach} blocks before Claude Code's last mark)`)
+    }
+    return plan.e
+  } catch {
+    return sent
+  }
+}
 
 // A request on from the http.fetch hook: elephant memory's part (noted: Claude Code's requests
 // seen, an agent's 1st, 10th, 20th and 40th request with its size, why one passed by as it came)

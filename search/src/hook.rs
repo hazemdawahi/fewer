@@ -451,6 +451,7 @@ fn ahead(b: &[u8]) -> Option<String> {
     // minute old when reg.exe gave none, as Claude Code asks again: for the commands of a session
     // in Claude Code's sandbox, which take the note as it is)
     crate::perms::note_windows_policy(false);
+    note_first_mark(&j);
     let out = crate::ahead::ahead(&j);
     let hint = crate::store::home().ok().and_then(|home| {
         let id = j.get("session_id").and_then(Json::str)?;
@@ -467,6 +468,37 @@ fn ahead(b: &[u8]) -> Option<String> {
         }
     }
 }
+
+/// The plugin's first mark (plugin/hooks/fewer.mjs, firstMark): a message of the main chat that
+/// surely asks for a change in the project (ahead::first_mark_of), so that a second request
+/// follows the chat's first, is noted for its session (FIRST_MARK_DIR/<session id>, an empty
+/// file); any other message takes the note away, so it always says the session's last message.
+/// Not with `first_mark = off` in Fewer's config (the note taken away), nor for an agent's own
+/// prompt; notes a day old go.
+fn note_first_mark(j: &Json) {
+    let Some(id) = j.get("session_id").and_then(Json::str).filter(|i| !i.is_empty() && i.len() <= 100 && i.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')) else { return };
+    let Ok(home) = crate::store::home() else { return };
+    let dir = home.join(FIRST_MARK_DIR);
+    let off = crate::config::get(&crate::config::read(&home), "first_mark") == Some("off");
+    if off || agents_own(j) || !crate::ahead::first_mark_of(j) {
+        let _ = std::fs::remove_file(dir.join(id));
+        return;
+    }
+    if std::fs::create_dir_all(&dir).is_ok() && std::fs::write(dir.join(id), "").is_ok() {
+        let old = std::time::SystemTime::now().checked_sub(std::time::Duration::from_secs(86_400));
+        if let (Ok(rd), Some(old)) = (std::fs::read_dir(&dir), old) {
+            for e in rd.filter_map(Result::ok) {
+                if e.metadata().and_then(|m| m.modified()).is_ok_and(|t| t < old) {
+                    let _ = std::fs::remove_file(e.path());
+                }
+            }
+        }
+    }
+}
+
+/// The folder of the first mark's notes in Fewer's store (note_first_mark; the plugin's
+/// FIRST_MARK_DIR).
+pub const FIRST_MARK_DIR: &str = "first-mark";
 
 /// UserPromptSubmit, read-ahead's part k (2 and on): the whole of a long file the message names
 /// (ahead.rs MORE), in the message's folder.
