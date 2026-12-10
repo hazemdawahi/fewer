@@ -764,6 +764,57 @@ pub fn hide_columns(p: &Path, text: &str) -> Option<(String, u64)> {
     Some((out, count))
 }
 
+/// The first bytes of a file not_text looks at.
+const HEAD_BYTES: usize = 8_192;
+
+/// What a file is when its first bytes say it is not text fewer table reads (a zip, as .xlsx,
+/// .docx and .pptx files are; a PDF; a picture; an older Office file; gzip; UTF-16; any other
+/// with a NUL byte in its first HEAD_BYTES), that it holds no table fewer table can read, and how
+/// to read it; None for text. SkillsBench (2026-12-09): `fewer table data.xlsx` gave "1441 rows,
+/// 2 columns" of the zip's bytes.
+pub(crate) fn not_text(p: &Path) -> Option<String> {
+    use std::io::Read;
+    let mut b = Vec::with_capacity(HEAD_BYTES);
+    std::fs::File::open(p).ok()?.take(HEAD_BYTES as u64).read_to_end(&mut b).ok()?;
+    let ext = p.extension().and_then(|e| e.to_str()).unwrap_or("").to_lowercase();
+    let read_tool = "read it with Claude Code's own Read tool";
+    let picture = if b.starts_with(b"\x89PNG\r\n\x1a\n") {
+        Some("PNG")
+    } else if b.starts_with(&[0xff, 0xd8, 0xff]) {
+        Some("JPEG")
+    } else if b.starts_with(b"GIF87a") || b.starts_with(b"GIF89a") {
+        Some("GIF")
+    } else if b.len() >= 12 && b.starts_with(b"RIFF") && &b[8..12] == b"WEBP" {
+        Some("WebP")
+    } else {
+        None
+    };
+    let (what, how): (String, &str) = if b.starts_with(b"PK\x03\x04") || b.starts_with(b"PK\x05\x06") {
+        match ext.as_str() {
+            "xlsx" | "xlsm" => ("a zip archive by its first bytes, as an Excel workbook (.xlsx) is".into(), "read its sheets with python3 (openpyxl, or pandas.read_excel)"),
+            "docx" => ("a zip archive by its first bytes, as a Word document (.docx) is".into(), "read it with python3 (python-docx)"),
+            "pptx" => ("a zip archive by its first bytes, as a PowerPoint deck (.pptx) is".into(), "read it with python3 (python-pptx)"),
+            _ => ("a zip archive by its first bytes".into(), "list what it holds with python3's zipfile or unzip -l"),
+        }
+    } else if b.starts_with(b"%PDF-") {
+        ("a PDF by its first bytes".into(), read_tool)
+    } else if let Some(kind) = picture {
+        (format!("a picture ({kind}) by its first bytes"), read_tool)
+    } else if b.starts_with(&[0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]) {
+        let how = if ext == "xls" { "read its sheets with python3 (xlrd, or pandas.read_excel)" } else { "read it with python3" };
+        ("an OLE2 file by its first bytes, as an older Office file (.xls, .doc, .ppt) is".into(), how)
+    } else if b.starts_with(&[0x1f, 0x8b]) {
+        ("a gzip file by its first bytes".into(), "unpack it first (gunzip -k FILE), then fewer table what it holds")
+    } else if (b.starts_with(&[0xff, 0xfe]) && !b.starts_with(&[0xff, 0xfe, 0, 0]) || b.starts_with(&[0xfe, 0xff])) && b.contains(&0) {
+        ("UTF-16 text by its first bytes (a byte-order mark and NUL bytes)".into(), "fewer table reads UTF-8: convert it first (iconv -f UTF-16 -t UTF-8 FILE)")
+    } else if b.contains(&0) {
+        (format!("not text: a NUL byte in its first {} bytes", grouped(&b.len().to_string())), "read it with python3")
+    } else {
+        return None;
+    };
+    Some(format!("{what}: it holds no table fewer table can read; {how}"))
+}
+
 /// The summary of one table file.
 fn summarize(p: &Path, numbers: &mut HashMap<String, usize>) -> Result<String, String> {
     summarize_with(p, numbers, !crate::config::off("number_forms"))
@@ -778,6 +829,9 @@ fn summarize_with(p: &Path, numbers: &mut HashMap<String, usize>, forms: bool) -
     }
     if meta.len() > MAX_BYTES {
         return Err(format!("{} bytes: larger than fewer reads as a table", meta.len()));
+    }
+    if let Some(what) = not_text(p) {
+        return Err(what);
     }
     let bytes = std::fs::read(p).map_err(|e| e.to_string())?;
     let extras = crate::secrets::store_extras();

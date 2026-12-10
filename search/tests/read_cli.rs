@@ -185,3 +185,173 @@ fn files_past_one_output_listed_to_send_together_and_a_denied_one_refused() {
     assert!(!o[at..].contains("l03") && o[at..].contains("ledger/l01.py"), "{}", &o[at..]);
     let _ = fs::remove_dir_all(&base);
 }
+
+/// The read-ahead's text (the hook's additionalContext, unescaped) for `prompt` in `proj`, with
+/// fewer's store `store` and a made-up home in `base`.
+fn ahead_text(base: &std::path::Path, proj: &std::path::Path, store: &std::path::Path, prompt: &str) -> String {
+    let esc = |s: &str| s.replace('\\', "\\\\").replace('"', "\\\"");
+    let input = format!(
+        r#"{{"session_id":"s","transcript_path":"/dev/null","cwd":"{}","hook_event_name":"UserPromptSubmit","permission_mode":"default","prompt":"{}"}}"#,
+        esc(&proj.display().to_string()),
+        esc(prompt)
+    );
+    let mut c = Command::new(BIN)
+        .env_clear()
+        .envs(windows_keep())
+        .env("FEWER_DEV", "1")
+        .env("HOME", base.join("home"))
+        .env("FEWER_CLAUDE_DIR", base.join("home/.claude"))
+        .env("FEWER_HOME", store)
+        .env("PATH", sys_path())
+        .current_dir(proj)
+        .args(["hook", "ahead"])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    use std::io::Write;
+    c.stdin.take().unwrap().write_all(input.as_bytes()).unwrap();
+    let raw = String::from_utf8(c.wait_with_output().unwrap().stdout).unwrap();
+    let Some(at) = raw.find(r#""additionalContext":""#) else { return String::new() };
+    let mut out = String::new();
+    let mut chars = raw[at + 21..].chars();
+    while let Some(ch) = chars.next() {
+        match ch {
+            '"' => break,
+            '\\' => match chars.next() {
+                Some('n') => out.push('\n'),
+                Some('t') => out.push('\t'),
+                Some('u') => {
+                    let hex: String = chars.by_ref().take(4).collect();
+                    out.push(char::from_u32(u32::from_str_radix(&hex, 16).unwrap()).unwrap_or('?'));
+                }
+                Some(o) => out.push(o),
+                None => break,
+            },
+            _ => out.push(ch),
+        }
+    }
+    out
+}
+
+/// A made-up data project: big.csv (a table of 63 long-named columns, past the read-ahead's room),
+/// desc.csv (its 62 columns described, 5 KB), big.txt (60 KB of lines), notes.md, t1.csv to
+/// t6.csv (tables of 2 KB to 3 KB each), secret.csv and hidden/ (denied by the project's Read
+/// rules), data.csv (a zip by its first bytes) and paper1.pdf to paper3.pdf.
+fn data_project(base: &std::path::Path) -> PathBuf {
+    let proj = base.join("proj");
+    fs::create_dir_all(base.join("home/.claude")).unwrap();
+    fs::create_dir_all(proj.join(".claude")).unwrap();
+    fs::create_dir_all(proj.join("hidden")).unwrap();
+    fs::write(proj.join(".claude/settings.json"), r#"{"permissions":{"deny":["Read(./secret.csv)","Read(./hidden/**)"]}}"#).unwrap();
+    let cols: Vec<String> = (1..=62).map(|i| format!("Serum_Measure_{i:02}_in_milligrams_per_decilitre_measured_after_twelve_hours_of_fasting_at_rest")).collect();
+    let mut big = format!("patient_id,{}\n", cols.join(","));
+    for r in 0..400 {
+        let row: Vec<String> = (1..=62).map(|i| format!("{}.{}", (r * 7 + i * 13) % 97, (r + i) % 10)).collect();
+        big.push_str(&format!("{r},{}\n", row.join(",")));
+    }
+    fs::write(proj.join("big.csv"), big).unwrap();
+    // (names in letters: rows that differ only in their numbers would fold in `fewer read`)
+    let w = |i: usize| format!("{}{}", (b'a' + (i / 26) as u8) as char, (b'a' + (i % 26) as u8) as char);
+    let desc: String = std::iter::once("Key,Name,Description\n".to_string()).chain((0..cols.len()).map(|i| format!("M{:02},Measure {},What the lab reports as {} of the panel\n", i + 1, w(i), w(i)))).collect();
+    assert!(desc.len() < 8_192);
+    fs::write(proj.join("desc.csv"), desc).unwrap();
+    let text: String = (0..1_500).map(|i| format!("line {i}: the {} reading of station {}\n", ["first", "second", "third"][i % 3], i * 7 % 101)).collect();
+    fs::write(proj.join("big.txt"), text).unwrap();
+    fs::write(proj.join("notes.md"), "# notes\nunits differ by lab\n").unwrap();
+    for k in 1..=6 {
+        let head: Vec<String> = (1..=24).map(|i| format!("value_{k}_{i:02}_named_long")).collect();
+        let rows: String = (0..20).map(|r| format!("{}\n", (1..=24).map(|i| ((r * i + k) % 89).to_string()).collect::<Vec<_>>().join(","))).collect();
+        fs::write(proj.join(format!("t{k}.csv")), format!("{}\n{rows}", head.join(","))).unwrap();
+    }
+    fs::write(proj.join("secret.csv"), "a,b\n1,2\n").unwrap();
+    fs::write(proj.join("hidden/a.md"), "# a\n").unwrap();
+    fs::write(proj.join("hidden/b.md"), "# b\n").unwrap();
+    fs::write(proj.join("data.csv"), b"PK\x03\x04\x14\x00\x00\x00\x08\x00rest of a zip").unwrap();
+    for k in 1..=3 {
+        fs::write(proj.join(format!("paper{k}.pdf")), format!("%PDF-1.5\n%\u{e2}\n\0 paper {k}")).unwrap();
+    }
+    proj
+}
+
+#[test]
+fn a_small_named_table_comes_whole_before_a_big_ones_table_unless_the_switch_is_off() {
+    // (SkillsBench lab-unit-harmonization, 2026-12-09: the table of a 1.2 MB CSV took the room and
+    // the 5.9 KB file of its column names was left out with no line)
+    let base = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("read-{}-small-first", std::process::id()));
+    let _ = fs::remove_dir_all(&base);
+    let store = base.join("store");
+    fs::create_dir_all(&store).unwrap();
+    let proj = data_project(&base);
+    let p = "Harmonize the units in `big.csv`; its columns are described in `desc.csv`.";
+    let on = ahead_text(&base, &proj, &store, p);
+    let last = "M62,Measure cj,What the lab reports as cj of the panel";
+    assert!(on.contains(&format!("$ {BIN} read desc.csv\n")) && on.contains(last) && on.contains(&format!("$ {BIN} table big.csv: left out, ")), "{on}");
+    fs::write(store.join("config"), "ahead_small_first = off\n").unwrap();
+    let off = ahead_text(&base, &proj, &store, p);
+    assert!(off.contains(&format!("$ {BIN} table desc.csv\n")) && !off.contains(last), "{off}");
+    let _ = fs::remove_dir_all(&base);
+}
+
+#[test]
+fn every_named_file_is_given_or_said_left_out() {
+    // HEAD: "nothing left out unless a line says so": each file a message names is in the
+    // read-ahead's text, given or on a line that says why not; within the 10,000 characters
+    // Claude Code gives a hook's text
+    let base = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("read-{}-left-out", std::process::id()));
+    let _ = fs::remove_dir_all(&base);
+    let store = base.join("store");
+    fs::create_dir_all(&store).unwrap();
+    let proj = data_project(&base);
+    let cases: [(&str, &[&str]); 8] = [
+        ("Harmonize big.csv; see desc.csv and notes.md.", &["big.csv", "desc.csv", "notes.md"]),
+        ("Read big.txt, then load t1.csv and t2.csv.", &["big.txt", "t1.csv", "t2.csv"]),
+        ("Compare t1.csv, t2.csv, t3.csv, t4.csv, t5.csv and t6.csv.", &["t1.csv", "t2.csv", "t3.csv", "t4.csv", "t5.csv", "t6.csv"]),
+        ("Load big.csv then t1.csv t2.csv t3.csv t4.csv t5.csv t6.csv", &["big.csv", "t1.csv", "t2.csv", "t3.csv", "t4.csv", "t5.csv", "t6.csv"]),
+        ("Check secret.csv against notes.md.", &["secret.csv", "notes.md"]),
+        ("Read hidden/a.md and hidden/b.md.", &["hidden/a.md", "hidden/b.md"]),
+        ("Load data.csv and big.txt.", &["data.csv", "big.txt"]),
+        ("Anonymize `paper{1-3}.pdf` into redacted/.", &["paper1.pdf", "paper2.pdf", "paper3.pdf"]),
+    ];
+    for config in ["", "ahead_small_first = off\n"] {
+        fs::write(store.join("config"), config).unwrap();
+        for (p, named) in &cases {
+            let got = ahead_text(&base, &proj, &store, p);
+            assert!(got.starts_with("fewer, before your first reply") && got.len() <= 10_000, "{p}: {} characters", got.len());
+            for f in *named {
+                assert!(got.contains(f), "{config}{p}: {f} not in\n{got}");
+            }
+        }
+    }
+    // (a table whose first bytes are not text: never tabled, said as a file that is not text)
+    let got = ahead_text(&base, &proj, &store, "Load data.csv please");
+    assert!(got.contains("== data.csv: not text (") && !got.contains("table data.csv"), "{got}");
+    let _ = fs::remove_dir_all(&base);
+}
+
+#[test]
+fn a_table_that_is_not_text_is_refused_in_one_line() {
+    let base = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("read-{}-table-not-text", std::process::id()));
+    let _ = fs::remove_dir_all(&base);
+    fs::create_dir_all(base.join("home")).unwrap();
+    let files: [(&str, &[u8], &str); 6] = [
+        ("data.xlsx", b"PK\x03\x04\x14\x00\x06\x00rest", "a zip archive by its first bytes, as an Excel workbook (.xlsx) is: it holds no table fewer table can read; read its sheets with python3 (openpyxl, or pandas.read_excel)"),
+        ("deck.pptx", b"PK\x03\x04\x14\x00\x06\x00rest", "a zip archive by its first bytes, as a PowerPoint deck (.pptx) is: it holds no table fewer table can read; read it with python3 (python-pptx)"),
+        ("paper.pdf", b"%PDF-1.7\n%\xe2\xe3\n1 0 obj", "a PDF by its first bytes: it holds no table fewer table can read; read it with Claude Code's own Read tool"),
+        ("pic.png", b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR", "a picture (PNG) by its first bytes: it holds no table fewer table can read; read it with Claude Code's own Read tool"),
+        ("rows.csv", b"a,b\n1,\x002\n", "not text: a NUL byte in its first 9 bytes: it holds no table fewer table can read; read it with python3"),
+        ("ok.csv", b"a,b\n1,2\n", ""),
+    ];
+    for (name, bytes, line) in files {
+        fs::write(base.join(name), bytes).unwrap();
+        let o = Command::new(BIN).env_clear().envs(windows_keep()).env("FEWER_DEV", "1").env("HOME", base.join("home")).env("FEWER_HOME", base.join("store")).env("PATH", sys_path()).current_dir(&base).args(["table", name]).output().unwrap();
+        let out = String::from_utf8(o.stdout).unwrap();
+        if line.is_empty() {
+            assert!(o.status.success() && out.starts_with("== ok.csv: 1 row, 2 columns"), "{out}");
+        } else {
+            // (the code of fewer table's other refusals)
+            assert_eq!((o.status.code(), out), (Some(1), format!("== {name}: {line}\n")));
+        }
+    }
+    let _ = fs::remove_dir_all(&base);
+}
