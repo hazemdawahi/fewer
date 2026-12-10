@@ -4,6 +4,8 @@
     python3 bench/pictures.py            rewrite every number and picture that differs
     python3 bench/pictures.py --check    change nothing; exit 1 naming each number or picture that differs
     python3 bench/pictures.py --results DIR   (the folder holding the work folders; default bench/results)
+    python3 bench/pictures.py --results DIR --root DIR --key   (rounds made with an API key, in a folder of
+                                         their own: refused without --key, the main page's being the plan's)
 
 Reads every work folder under bench/results (a folder = one round: its setup.json and results/; where it
 has no facts.json, each run's own _score, which bench.py wrote when it scored the run, says whether it
@@ -209,6 +211,28 @@ def of_rounds(rounds):
 
 def key_say(rounds):
     return KEY_SAY if any(r.login == "key" for r in rounds) else ""
+
+
+def keys_unasked(named, key=False):
+    """What to say when NAMED, the (name, login) of rounds, has an API key's and --key (KEY) did not ask for
+    them; None otherwise. The main page's pictures and numbers are the plan's token's (bench.py's report,
+    benchmark.yml and bench/README.md say so), so a key's rounds are drawn only for one who asks."""
+    mine = [n for n, l in named if l == "key"]
+    if key or not mine:
+        return None
+    return ("made with an API key (%s): the main page's numbers are the plan's token's (a key's cache writes are priced at the five-minute price, the plan's at the one-hour price), "
+            "so a key's rounds are drawn only when asked: keep them in a folder of their own (--results) and say --key" % ", ".join(mine))
+
+
+def site_differ(rounds, key=False):
+    """site/build.py's rule, which pictures.py asks too before it writes anything (so README.md and the
+    pictures are never new beside an old site): the website's numbers are summed over every round of
+    Opus 5.5 in the results, so those are of one login, and an API key's only when --key (KEY) asks.
+    What to say, or None."""
+    g = Group(OPUS, rounds, [])
+    named = of_rounds(g.rounds)
+    said = logins_differ(named) or keys_unasked(named, key)
+    return "the rounds of %s were %s" % (short_name(g.model), said) if said else None
 
 
 def scan(results):
@@ -1002,7 +1026,7 @@ def and_words(xs):
     return xs[0] if len(xs) == 1 else ", ".join(xs[:-1]) + " and " + xs[-1]
 
 
-def scb_numbers(results, msgs):
+def scb_numbers(results, msgs, key=False):
     """README's n:scb-* numbers from bench/scb/count.py's summaries beside the results folder (results-scb/*.json,
     one a SlopCodeBench run; tokens from the chat's records), never pooled with bench.py's folders: scb-5-tokens:
     fewer tokens over checkpoints 1 to 5, each run (the runs of fewer checkpoints first), and scb-5-dollars, each
@@ -1014,8 +1038,10 @@ def scb_numbers(results, msgs):
     if not runs:
         msgs.append("scb: not in the results (no summary in %s)" % os.path.basename(folder))
         return out
-    # (a summary names its run's login, by name; one from before count.py named it: the plan's token)
-    differ = logins_differ([("run %s" % s["run"], s.get("login") or "token") for s in runs])
+    # (a summary names its run's login, by name; one from before count.py named it: the plan's token.
+    # An API key's summaries are counted only when --key asked: KEY)
+    named = [("run %s" % s["run"], s.get("login") or "token") for s in runs]
+    differ = logins_differ(named) or keys_unasked(named, key)
     if differ:
         msgs.append("%sscb: the runs' summaries were %s" % (REFUSED, differ))
         return out
@@ -1080,10 +1106,23 @@ def readme_new(text, nums, alts):
 
 # ---------------------------------------------------------------- the whole
 
-def build(results, root):
-    """(files, messages): files = path -> new text of every picture drawn and of README.md; messages = what was said of each picture."""
+def build(results, root, key=False):
+    """(files, messages): files = path -> new text of every picture drawn and of README.md; messages = what was said of each picture.
+    KEY: --key was given, so an API key's rounds are drawn."""
     rounds, notes = scan(results)
     msgs = list(notes)
+    # (the whole page's refusals, asked before anything is written, since main() rewrites nothing once one
+    # thing is refused: an API key's rounds that --key did not ask for, the main page's numbers being the
+    # plan's token's; and, where this root has a site, the site's own rule, so that README.md and the
+    # pictures are never new beside a site that then refuses)
+    unasked = keys_unasked(of_rounds(rounds), key)
+    if unasked:
+        msgs.append("%sthe results hold rounds %s" % (REFUSED, unasked))
+    if os.path.exists(os.path.join(root, "site", "build.py")):
+        # (a key's rounds unasked are refused just above: here, whether the site's rounds are of both logins)
+        differ = site_differ(rounds, True)
+        if differ:
+            msgs.append("%ssite: not built again: %s" % (REFUSED, differ))
     files, alts, used = dict(), dict(), dict()
     whole = dict()
     for e in PICTURES:
@@ -1123,7 +1162,7 @@ def build(results, root):
             "; each job from its own folders: " + each_from(groups[0], tasks, e["setups"]) if e.get("each") else "", key_say(mine)))
     ctl = control_numbers(rounds, msgs)
     ctl.update(vscode_numbers(rounds, msgs))
-    ctl.update(scb_numbers(results, msgs))
+    ctl.update(scb_numbers(results, msgs, key))
     rp = os.path.join(root, "README.md")
     if os.path.exists(rp):
         text = slurp(rp)
@@ -1135,14 +1174,16 @@ def build(results, root):
 
 def main(argv):
     check = "--check" in argv
+    key = "--key" in argv
     results = os.path.join(HERE, "results")
     if "--results" in argv:
         results = argv[argv.index("--results") + 1]
     root = ROOT
     if "--root" in argv:
         root = argv[argv.index("--root") + 1]
-    files, msgs = build(results, root)
-    # (a picture or a number whose rounds were made with two logins is refused: then nothing at all is
+    files, msgs = build(results, root, key)
+    # (a picture or a number whose rounds were made with two logins is refused, and so are an API key's
+    # rounds that --key did not ask for and a site that would refuse: then nothing at all is
     # rewritten or called green, so no page is half of one state and half of another)
     refused = [m for m in msgs if m.startswith(REFUSED)]
     differs = []
@@ -1156,11 +1197,11 @@ def main(argv):
     for m in msgs:
         print(m)
     if refused:
-        print("%d refused (an API key's rounds and the plan's are never in one picture or number): nothing is %s" % (len(refused), "checked" if check else "rewritten"))
+        print("%d refused (an API key's rounds are never in one picture or number with the plan's, and are drawn only with --key): nothing is %s" % (len(refused), "checked" if check else "rewritten"))
         return 1
-    rel =lambda p: os.path.relpath(p, root).replace(os.sep, "/")
+    rel = lambda p: os.path.relpath(p, root).replace(os.sep, "/")
     site = os.path.join(root, "site", "build.py")
-    site_args = [sys.executable, site, "--results", results, "--root", root]
+    site_args = [sys.executable, site, "--results", results, "--root", root] + (["--key"] if key else [])
     if check:
         for p in differs:
             print("differs from the results: %s" % rel(p))

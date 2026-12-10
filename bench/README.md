@@ -63,14 +63,18 @@ own that logs in and is billed outside the run's count, which under the plan's t
 Claude Code's own switch `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1` hid the key from all three on the
 Mac; that is not shown on GitHub's machines, and `bench.py` does not pass the switch on. By hand,
 `bench.py` still takes a key (`ANTHROPIC_API_KEY`), with that same reach, but not for the five
-other tools. A run has one login, never
+other tools; so does `scb/run.sh` (`SCB_LOGIN=key`), where the key is also in the environment of
+its `git clone`, `docker build` and `uv sync`. A run has one login, never
 both, and a `key` run whose secret is not set stops in its first step. The login reaches only the
 step that starts Claude Code and the step that cuts it out of the results. Before the upload, every
 file is read and the login is cut out: as it is, in base64, and any piece of 16 characters or
 more. A file that cannot be read, a compressed one, one named with the login and a link that
-points outside the results are not uploaded. The cut does not find a piece under 16 characters,
-another writing of the login (UTF-16, hex, percent signs, base32, base64 twice) or a compressed
-part inside a file: it guards against an accident, not against a program that holds the login.
+points outside the results are not uploaded: the step warns on the run's page how many, not
+which (a name is the model's own text, and the log is public), and no number comes from such a
+file, since `bench.py` and `scb/count.py` read only JSON, JSONL and text. The cut does not find a
+piece under 16 characters, another writing of the login (UTF-16, hex, percent signs, base32,
+base64 twice) or a compressed part inside a file: it guards against an accident, not against a
+program that holds the login.
 
 What a key costs against the plan: the dollars are not the same, and the tokens are not shown to
 be (no key's round is in [results](results), and under a key a command can start a Claude Code of
@@ -85,8 +89,12 @@ carries into its table and summary. A key's runs and the plan's are never put to
 does not add one to the other's folder or report, `scb/count.py` does not count two sides of
 different logins, and [pictures.py](pictures.py) and `site/build.py` refuse, changing nothing,
 when the rounds of one picture or number were made with both (keep one login's rounds in
-`bench/results`, and the other's in a folder of their own, `--results`). The report and
-`pictures.py` say so when the rounds are a key's.
+`bench/results`, and the other's in a folder of their own, `--results`). `pictures.py` asks the
+site's rule, which is over every round of Opus 5.5, before it writes anything, so README.md and
+the pictures are never new beside an old site. The main page's numbers are the plan's token's:
+both refuse an API key's rounds as well, unless `--key` asks for them (for a folder of their own,
+with `--results` and `--root`; `--check` is never green on a key's rounds without it). The report
+and `pictures.py` say so when the rounds are a key's.
 
 Before the first paid run with a new login, the free check: `python3 bench/login_wiring.py` runs
 the benchmark workflow's own two steps (the run and the cut) with a made-up login, Claude Code
@@ -659,6 +667,7 @@ those folders by one command, which rewrites whatever differs:
 ```sh
 python3 bench/pictures.py          # rewrite the README's marked numbers and every picture
 python3 bench/pictures.py --check  # change nothing; exit 1 naming what differs
+python3 bench/pictures.py --results DIR --root DIR --key  # rounds made with an API key: refused without --key
 ```
 
 It groups the runs by what each folder's setup.json says (model, Claude Code version), never by a
