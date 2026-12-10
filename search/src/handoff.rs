@@ -8,6 +8,9 @@
 //! And the hint: once a chat re-reads NUDGE's first size in tokens a reply, the person is told,
 //! in a line Claude Code shows them, that /clear carries over; again only when it doubled, three
 //! times a chat at most (`nudge`).
+//! The person's standing rules (`rules_of`, the switch `carry_rules`): the rule-like sentences they
+//! wrote anywhere in the chat, not only in its tail, and those a card they started with carried,
+//! go in the card too, so a "never rename the public functions" from the first messages holds.
 //! A helper's own chat is read the same way (`helper_tail`, 1.3) for the record the fresh helper
 //! gets that goes on from its handoff note (`helper_record`; hook.rs earlier_helper tells whose).
 
@@ -44,7 +47,24 @@ pub struct Tail {
     pub context: u64,
     /// the files read, the newest last (a helper's own chat only: helper_tail)
     pub reads: Vec<String>,
+    /// the person's standing rules, the oldest first (`rules_of`; empty unless it was asked)
+    pub rules: Vec<String>,
 }
+
+/// The words that make a sentence of the person's a standing rule (whole words, any letter case;
+/// a sentence that starts with "rule:" is one too).
+const RULE_WORDS: [&str; 11] = ["never", "always", "do not", "don't", "dont", "must", "make sure", "from now on", "remember to", "remember that", "at all times"];
+/// The rules a card carries at most (the newest), each one's length at most (characters), and the
+/// longest message of theirs read for them (characters: a longer one is pasted text).
+const RULES: usize = 6;
+const RULE_CHARS: usize = 240;
+const RULE_MESSAGE_CHARS: usize = 2_000;
+/// The most of a transcript's start read for the rules (its end, TAIL_BYTES, is read too), and the
+/// longest line parsed (bytes: a longer user line holds a picture or pasted text).
+const RULE_HEAD_BYTES: u64 = 64 << 20;
+const RULE_LINE_BYTES: usize = 8 << 20;
+/// The card's line before the rules.
+const RULES_HEAD: &str = "  Rules they gave earlier, in their words (they hold unless they said otherwise):";
 
 /// A helper's record (helper_record) at most, in characters: the fresh helper that gets it
 /// re-reads it at every step.
@@ -149,6 +169,11 @@ pub(crate) fn end_of_file(path: &Path, max: u64) -> Option<Vec<u8>> {
 /// The person's own words in a message they sent (Claude Code's notices and reminders taken
 /// out), a picture or a document named as such; one line, cut.
 fn words(o: &Json) -> Option<String> {
+    full_words(o, false).map(|t| cut(&t, SAID_CHARS, false))
+}
+
+/// words, whole and uncut; with `lines` each of their lines stays a line.
+fn full_words(o: &Json, lines: bool) -> Option<String> {
     let mut parts: Vec<String> = Vec::new();
     match o.get("message").and_then(|m| m.get("content")) {
         Some(Json::Str(t)) => parts.push(crate::ahead::own_words(t)),
@@ -164,8 +189,145 @@ fn words(o: &Json) -> Option<String> {
         }
         _ => return None,
     }
+    if lines {
+        let text = parts.iter().map(|p| p.trim()).filter(|p| !p.is_empty()).collect::<Vec<_>>().join("\n");
+        return (!text.is_empty()).then_some(text);
+    }
     let text = parts.iter().map(|p| p.split_whitespace().collect::<Vec<_>>().join(" ")).filter(|p| !p.is_empty()).collect::<Vec<_>>().join(" ");
-    (!text.is_empty()).then(|| cut(&text, SAID_CHARS, false))
+    (!text.is_empty()).then_some(text)
+}
+
+/// The sentences of a text: each ends at a line end, or at . ! ? followed by a space or the end.
+fn sentences(text: &str) -> Vec<&str> {
+    let (mut out, mut from) = (Vec::new(), 0);
+    let mut it = text.char_indices().peekable();
+    while let Some((i, c)) = it.next() {
+        if c == '\n' || (matches!(c, '.' | '!' | '?') && it.peek().is_none_or(|(_, n)| n.is_whitespace())) {
+            out.push(&text[from..i + c.len_utf8()]);
+            from = i + c.len_utf8();
+        }
+    }
+    out.push(&text[from..]);
+    out.into_iter().map(str::trim).filter(|s| !s.is_empty()).collect()
+}
+
+/// The words of a sentence, lowercased, each with a space before and after.
+fn spaced(s: &str) -> String {
+    let mut out = String::from(" ");
+    for w in s.to_lowercase().replace('’', "'").split(|c: char| !(c.is_alphanumeric() || c == '\'')) {
+        let w = w.trim_matches('\'');
+        if !w.is_empty() {
+            out.push_str(w);
+            out.push(' ');
+        }
+    }
+    out
+}
+
+/// The rule-like sentences of a message of the person's, in their words (squeezed to one line, cut).
+fn rules_in(text: &str) -> Vec<String> {
+    sentences(text)
+        .into_iter()
+        // (a list's mark is not part of the rule: "- never a" is "never a")
+        .map(|s| s.trim_start_matches(|c: char| matches!(c, '-' | '*' | '•' | '>') || c.is_whitespace()))
+        .filter(|s| {
+            // (a question is no standing rule, nor is one word alone: a bare "don't")
+            if s.ends_with('?') || s.split_whitespace().count() < 2 {
+                return false;
+            }
+            let words = spaced(s);
+            s.to_lowercase().starts_with("rule:") || RULE_WORDS.iter().any(|w| words.contains(&format!(" {w} ")))
+        })
+        .map(|s| cut(&s.split_whitespace().collect::<Vec<_>>().join(" "), RULE_CHARS, false))
+        .collect()
+}
+
+/// A rule as repeats and the last messages are compared: lowercased, spaces squeezed, no cut mark.
+fn rule_key(r: &str) -> String {
+    r.trim_end_matches('…').split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase()
+}
+
+/// The rules a card a chat started with carried (its RULES_HEAD section), oldest first.
+fn card_rules(o: &Json) -> Vec<String> {
+    let Some(a) = o.get("attachment").filter(|a| a.get("type").and_then(Json::str) == Some("hook_additional_context")) else { return Vec::new() };
+    let texts: Vec<&str> = match a.get("content") {
+        Some(Json::Arr(v)) => v.iter().filter_map(Json::str).collect(),
+        Some(Json::Str(s)) => vec![s.as_str()],
+        _ => return Vec::new(),
+    };
+    let mut out = Vec::new();
+    for t in texts.into_iter().filter(|t| t.starts_with("Carried over from ")) {
+        let mut lines = t.lines().skip_while(|l| *l != RULES_HEAD).skip(1);
+        while let Some(r) = lines.next().and_then(|l| l.strip_prefix("    - ")) {
+            out.push(r.trim().to_string());
+        }
+    }
+    out
+}
+
+/// The person's standing rules in the chat whose transcript is `path`, the newest RULES, oldest
+/// first, beyond the `said` messages the card shows: the rule-like sentences of every message
+/// they sent (the first RULE_HEAD_BYTES of the file and its last TAIL_BYTES), after the rules a
+/// card the chat started with carried (older than the chat's own).
+pub fn rules_of(path: &Path, said: &[String]) -> Vec<String> {
+    let (mut cards, mut own) = (Vec::new(), Vec::new());
+    let Ok(mut f) = std::fs::File::open(path) else { return Vec::new() };
+    let Ok(len) = f.metadata().map(|m| m.len()) else { return Vec::new() };
+    let ranges = if len <= RULE_HEAD_BYTES { vec![(0, len)] } else { vec![(0, RULE_HEAD_BYTES), (len.saturating_sub(TAIL_BYTES).max(RULE_HEAD_BYTES), len)] };
+    let mut line = Vec::new();
+    for (from, to) in ranges {
+        // (from the start of a line: the one a range starts inside is the range before's)
+        let begin = from.saturating_sub(1);
+        if f.seek(SeekFrom::Start(begin)).is_err() {
+            break;
+        }
+        let mut r = std::io::BufReader::with_capacity(1 << 20, (&mut f).take(to - begin));
+        if from > 0 && std::io::BufRead::read_until(&mut r, b'\n', &mut line).is_err() {
+            break;
+        }
+        loop {
+            line.clear();
+            // (a line the range cuts is not read)
+            if std::io::BufRead::read_until(&mut r, b'\n', &mut line).unwrap_or(0) == 0 || (to < len && !line.ends_with(b"\n")) {
+                break;
+            }
+            let Ok(s) = std::str::from_utf8(&line) else { continue };
+            if s.contains("\"hook_additional_context\"") {
+                if s.contains("Carried over from ")
+                    && let Ok(o) = json::parse(line.trim_ascii())
+                    && o.get("isSidechain").and_then(Json::bool) != Some(true)
+                {
+                    cards.extend(card_rules(&o));
+                }
+                continue;
+            }
+            if line.len() > RULE_LINE_BYTES || !s.contains("\"type\":\"user\"") || s.contains("\"type\":\"tool_result\"") {
+                continue;
+            }
+            let Ok(o) = json::parse(line.trim_ascii()) else { continue };
+            if crate::tokens::sent(&o)
+                && let Some(text) = full_words(&o, true)
+                && text.chars().count() <= RULE_MESSAGE_CHARS
+            {
+                own.extend(rules_in(&text));
+            }
+        }
+    }
+    // (a repeat keeps its newest place; one in the last messages the card shows is not printed twice)
+    let said: Vec<String> = said.iter().map(|m| rule_key(m)).collect();
+    // (newest to oldest, the first RULES that stay: one pass, however many sentences)
+    let (mut out, mut seen): (Vec<String>, std::collections::HashSet<String>) = (Vec::new(), Default::default());
+    for r in cards.into_iter().chain(own).rev() {
+        if out.len() == RULES {
+            break;
+        }
+        let k = rule_key(&r);
+        if seen.insert(k.clone()) && !said.iter().any(|m| m.contains(&k)) {
+            out.push(r);
+        }
+    }
+    out.reverse();
+    out
 }
 
 /// `s` in at most `n` characters: its start (or with `end`, its end), "…" where it was cut.
@@ -184,6 +346,16 @@ fn cut(s: &str, n: usize, end: bool) -> String {
 /// What the end of a chat's transcript says (its main thread only).
 pub fn tail_of(path: &Path) -> Option<Tail> {
     tail_in(&end_of_file(path, TAIL_BYTES)?)
+}
+
+/// tail_of for the card of a person's chat, with their standing rules (rules_of) in it, unless
+/// `carry_rules = off` is in the config of the store in `home` (on unless set).
+pub fn tail_for_card(path: &Path, home: &Path) -> Option<Tail> {
+    let mut t = tail_of(path)?;
+    if crate::config::get(&crate::config::read(home), "carry_rules") != Some("off") {
+        t.rules = rules_of(path, &t.said);
+    }
+    Some(t)
 }
 
 /// tail_of for a transcript's text.
@@ -333,6 +505,13 @@ pub fn card(t: &Tail, what: &str, cwd: &Path) -> Option<String> {
             out.push_str(&format!("    - {s}\n"));
         }
     }
+    if !t.rules.is_empty() {
+        out.push_str(RULES_HEAD);
+        out.push('\n');
+        for r in &t.rules {
+            out.push_str(&format!("    - {r}\n"));
+        }
+    }
     if !t.reply.is_empty() {
         out.push_str(&format!("  Claude's last reply ended: {}\n", cut(&t.reply.split_whitespace().collect::<Vec<_>>().join(" "), REPLY_CHARS, true)));
     }
@@ -439,6 +618,187 @@ mod tests {
         let c = card(&t, "x", Path::new("/")).unwrap();
         let reply_line = c.lines().find(|l| l.starts_with("  Claude's last reply ended: …")).unwrap();
         assert_eq!(reply_line.chars().count(), "  Claude's last reply ended: …".chars().count() + REPLY_CHARS, "{c}");
+    }
+
+    fn chat_file(name: &str, lines: &[String]) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("fewer-rules-{}-{}-{name}", std::process::id(), crate::times::now_ms()));
+        std::fs::create_dir_all(&d).unwrap();
+        std::fs::write(d.join("c.jsonl"), lines.join("\n") + "\n").unwrap();
+        d.join("c.jsonl")
+    }
+
+    /// A start card as Claude Code keeps it in a transcript: an attachment line.
+    fn card_line(text: &str) -> String {
+        let a = Json::o(vec![("type", "hook_additional_context".into()), ("content", Json::Arr(vec![text.into()])), ("hookEvent", "SessionStart".into())]);
+        Json::o(vec![("type", "attachment".into()), ("isSidechain", Json::Bool(false)), ("attachment", a)]).to_string()
+    }
+
+    fn carried(path: &Path) -> Tail {
+        tail_for_card(path, Path::new("/no/such/home")).unwrap()
+    }
+
+    #[test]
+    fn a_rule_from_an_early_message_reaches_the_card() {
+        let lines = [
+            said("1", "Never rename the public functions. Now look at utils.py"),
+            reply("m1", "Looking.", "", 10),
+            said("2", "clean up the imports"),
+            said("3", "now the tests"),
+            said("4", "and the docs"),
+            reply("m2", "Done.", "", 20),
+        ];
+        let p = chat_file("early", &lines);
+        let t = carried(&p);
+        assert_eq!(t.said, ["clean up the imports", "now the tests", "and the docs"]);
+        assert_eq!(t.rules, ["Never rename the public functions."]);
+        let c = card(&t, "your chat before /clear", Path::new("/w/p")).unwrap();
+        let (msgs, rules, last) = (c.find("  Their last messages").unwrap(), c.find(RULES_HEAD).unwrap(), c.find("  Claude's last reply").unwrap());
+        assert!(msgs < rules && rules < last && c.contains(&format!("{RULES_HEAD}\n    - Never rename the public functions.\n")), "{c}");
+        // (a pasted message, a tool's result and a reminder are not the person's rules)
+        let lines = [
+            said("1", &format!("never do this {}", "x".repeat(2_100))),
+            r#"{"type":"user","message":{"content":[{"tool_use_id":"t1","type":"tool_result","content":"you must always stop"}]}}"#.to_string(),
+            said("2", "<system-reminder>Always answer in French.</system-reminder>\nfix it"),
+            reply("m", "ok", "", 5),
+        ];
+        assert!(carried(&chat_file("pasted", &lines)).rules.is_empty());
+    }
+
+    #[test]
+    fn rule_words_count_only_as_whole_words() {
+        for no in ["pass the mustard", "the neverland tests", "alwaysOn is a flag", "the dontcare branch", "Do nothing", "remember tomorrow", "Rules: none"] {
+            assert!(rules_in(no).is_empty(), "{no}");
+        }
+        for yes in ["NEVER touch it", "we ALWAYS run it", "Do not edit a.rs", "don’t delete tests", "dont delete tests", "you must stop", "make sure it builds", "From now on, answer short", "remember to commit", "remember that b.rs is generated", "at all times, keep it", "Rule: tabs only"] {
+            assert_eq!(rules_in(yes).len(), 1, "{yes}");
+        }
+        // (a sentence at a time, in their words; one name's dot is no end)
+        assert_eq!(rules_in("Fix utils.py. Never rename foo.bar!\nthanks"), ["Never rename foo.bar!"]);
+        assert_eq!(rules_in(&format!("always {}", "a".repeat(300)))[0].chars().count(), RULE_CHARS + 1);
+    }
+
+    #[test]
+    fn the_six_newest_rules_oldest_first_without_repeats() {
+        let mut lines: Vec<String> = (1..=8).map(|i| said(&i.to_string(), &format!("Rule: number {i} holds."))).collect();
+        lines.insert(3, said("x", "RULE:  number 2   holds."));
+        lines.extend([said("9", "a"), said("10", "b"), said("11", "c"), said("12", "d")]);
+        let t = carried(&chat_file("six", &lines));
+        // (rule 2 said again: it keeps its newest place; the six newest of the rest)
+        assert_eq!(t.rules, ["RULE: number 2 holds.", "Rule: number 4 holds.", "Rule: number 5 holds.", "Rule: number 6 holds.", "Rule: number 7 holds.", "Rule: number 8 holds."]);
+        let c = card(&t, "x", Path::new("/")).unwrap();
+        assert!(c.find("number 2").unwrap() < c.find("number 8").unwrap() && !c.contains("number 1 ") && !c.contains("number 3 "), "{c}");
+    }
+
+    #[test]
+    fn a_rule_in_the_last_messages_is_not_printed_twice() {
+        let lines = [said("1", "Always run the tests first."), said("2", "Never touch a.rs."), said("3", "ok go"), said("4", "Never touch a.rs, and do it now"), reply("m", "ok", "", 5)];
+        let t = carried(&chat_file("twice", &lines));
+        assert_eq!(t.said.len(), 3);
+        // ("Never touch a.rs." is in the second of the last three, in its words; "Always run the tests first." is not shown)
+        assert_eq!(t.rules, ["Always run the tests first."]);
+    }
+
+    #[test]
+    fn a_chat_that_started_with_a_card_passes_its_rules_on() {
+        let first = Tail { said: vec!["fix it".into()], rules: vec!["Never rename the public functions.".into(), "Always run the tests.".into()], ..Tail::default() };
+        let text = card(&first, "your chat before /clear", Path::new("/w/p")).unwrap() + "\nfewer's start card (this project's memory)";
+        let lines = [card_line(&text), said("1", "from now on, answer short"), said("2", "go"), said("3", "next"), said("4", "more"), reply("m", "ok", "", 5)];
+        let t = carried(&chat_file("passed", &lines));
+        assert_eq!(t.rules, ["Never rename the public functions.", "Always run the tests.", "from now on, answer short"]);
+        // (a card with no rules passes none)
+        let plain = card(&Tail { said: vec!["fix it".into()], ..Tail::default() }, "x", Path::new("/")).unwrap();
+        assert!(carried(&chat_file("plain", &[card_line(&plain), said("1", "go"), reply("m", "ok", "", 5)])).rules.is_empty());
+    }
+
+    #[test]
+    fn the_switch_off_and_no_rule_give_todays_card() {
+        let lines = [said("1", "Never rename the public functions."), said("2", "go"), said("3", "on"), said("4", "next"), reply("m", "ok", "", 5)];
+        let p = chat_file("switch", &lines);
+        let home = p.parent().unwrap().join("home");
+        std::fs::create_dir_all(&home).unwrap();
+        let on = card(&tail_for_card(&p, &home).unwrap(), "x", Path::new("/")).unwrap();
+        assert!(on.contains(RULES_HEAD));
+        std::fs::write(home.join("config"), "carry_rules = off\n").unwrap();
+        let off = card(&tail_for_card(&p, &home).unwrap(), "x", Path::new("/")).unwrap();
+        assert!(!off.contains("Rules they gave"));
+        assert_eq!(off, card(&tail_of(&p).unwrap(), "x", Path::new("/")).unwrap());
+        // (no rule: today's card, byte for byte)
+        let p = chat_file("none", &[said("1", "fix it"), said("2", "go"), reply("m", "ok", "", 5)]);
+        assert_eq!(card(&carried(&p), "x", Path::new("/")), card(&tail_of(&p).unwrap(), "x", Path::new("/")));
+        assert_eq!(card(&carried(&p), "x", Path::new("/")).unwrap(), "Carried over from x: where the person was. fewer keeps that chat whole, word for word: its history and search tools find anything else in it.\n  Their last messages, oldest first:\n    - fix it\n    - go\n  Claude's last reply ended: ok\n");
+    }
+
+    #[test]
+    fn many_rule_sentences_cost_one_pass() {
+        let d = std::env::temp_dir().join(format!("fewer-rules-many-{}-{}", std::process::id(), crate::times::now_ms()));
+        std::fs::create_dir_all(&d).unwrap();
+        let p = d.join("c.jsonl");
+        let body: String = (0..20_000).map(|i| said(&i.to_string(), &format!("Never touch file{i}.rs. Always run test{i}.")) + "\n").collect();
+        std::fs::write(&p, body).unwrap();
+        let t = std::time::Instant::now();
+        let r = rules_of(&p, &[]);
+        assert!(t.elapsed().as_secs() < 3, "{:?}", t.elapsed());
+        assert_eq!(r.len(), RULES);
+        assert_eq!(r[RULES - 1], "Always run test19999.");
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn a_rule_typed_with_a_big_image_is_kept() {
+        let d = std::env::temp_dir().join(format!("fewer-rules-img-{}-{}", std::process::id(), crate::times::now_ms()));
+        std::fs::create_dir_all(&d).unwrap();
+        let p = d.join("c.jsonl");
+        let line = format!(r#"{{"type":"user","timestamp":"1","message":{{"content":[{{"type":"text","text":"Never touch a.rs."}},{{"type":"image","source":{{"type":"base64","data":"{}"}}}}]}}}}"#, "A".repeat(300_000));
+        assert!(line.len() > 300_000);
+        std::fs::write(&p, line + "\n").unwrap();
+        assert_eq!(rules_of(&p, &[]), ["Never touch a.rs."]);
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn a_question_is_no_rule() {
+        assert!(rules_in("Can you make sure the build is green?").is_empty());
+        assert_eq!(rules_in("Can you help? Never rename it."), ["Never rename it."]);
+    }
+
+    #[test]
+    fn a_list_mark_is_no_part_of_a_rule_and_one_word_alone_is_none() {
+        assert_eq!(rules_in("- never push to main\n* always run the tests\n> do not edit a.rs"), ["never push to main", "always run the tests", "do not edit a.rs"]);
+        assert!(rules_in("don't").is_empty() && rules_in("Never!").is_empty());
+        assert_eq!(rules_in("Never push."), ["Never push."]);
+    }
+
+    #[test]
+    fn a_helper_has_no_rules() {
+        let p = chat_file("helper", &[said("1", "Never touch a.rs."), reply("m", "ok", "", 5)]);
+        assert!(helper_tail(&p).unwrap().rules.is_empty() && tail_of(&p).unwrap().rules.is_empty());
+        assert!(!helper_record("a1", &[p.clone()], &helper_tail(&p).unwrap(), Path::new("/")).contains("Never"));
+    }
+
+    #[test]
+    fn a_big_transcript_is_read_at_its_start_and_its_end() {
+        // (past RULE_HEAD_BYTES: the start and the last TAIL_BYTES are read, not the middle)
+        let filler = reply("m", &"x".repeat(1 << 20), "", 5) + "\n";
+        let d = std::env::temp_dir().join(format!("fewer-rules-big-{}-{}", std::process::id(), crate::times::now_ms()));
+        std::fs::create_dir_all(&d).unwrap();
+        let p = d.join("c.jsonl");
+        let mut f = std::fs::File::create(&p).unwrap();
+        use std::io::Write;
+        f.write_all((said("1", "Never edit a.rs.") + "\n").as_bytes()).unwrap();
+        for i in 0..80 {
+            if i == 30 {
+                f.write_all((said("2", "Always run b.rs.") + "\n").as_bytes()).unwrap();
+            }
+            if i == 66 {
+                f.write_all((said("3", "Do not read c.rs.") + "\n").as_bytes()).unwrap();
+            }
+            f.write_all(filler.as_bytes()).unwrap();
+        }
+        f.write_all((said("4", "Make sure d.rs builds.") + "\n").as_bytes()).unwrap();
+        drop(f);
+        assert!(std::fs::metadata(&p).unwrap().len() > RULE_HEAD_BYTES + TAIL_BYTES);
+        assert_eq!(rules_of(&p, &[]), ["Never edit a.rs.", "Always run b.rs.", "Make sure d.rs builds."]);
+        let _ = std::fs::remove_dir_all(d);
     }
 
     #[test]

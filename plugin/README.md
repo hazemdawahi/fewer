@@ -53,6 +53,7 @@ The plugin does the `/clear` for you. Once a chat re-reads 80,000 tokens a reply
 - Claude Code shows the message held back for a moment ("Fewer: this chat re-reads 90K tokens a reply, so your message goes to a fresh chat").
 - The chat is cleared and Fewer carries over where you were.
 - Your message is sent again, word for word, into the new chat.
+- The rules you gave earlier in the chat ("never rename the public functions") are carried over too, in your words, up to 6 (`carry_rules = off` in Fewer's config leaves them out).
 - Fewer keeps the chat before word for word. Its history and search tools find anything in it.
 - If the message cannot be sent again, it goes back into the prompt box.
 

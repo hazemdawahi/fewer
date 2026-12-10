@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- A fresh chat after a /clear or a compaction starts knowing the rules you gave earlier: up to 6 sentences of yours with "never", "always", "do not", "must", "make sure" and the like, from the start and the end of the chat (the first 64 MB and the last 8 MB of a very long one), in your own words under "Rules they gave earlier". `carry_rules = off` in Fewer's config turns it off.
+
 ## 1.3.0 (2026-12-10)
 
 - Update with `fewer update`, then start Claude Code again. Much of 1.3 is in Fewer's plugin, and

@@ -219,6 +219,10 @@ Each one is a line you add to Fewer's config, `~/.fewer/config`. Most people nee
 - Without the line Claude gets its short view, as for any long output: its problems, warnings, summary lines and end. Every line is one call away, under a first line that names the tail.
 - An output always comes whole after a `head` or any other filter, such as `grep` or `sed`; with a search such as `zgrep` or `xargs grep` anywhere in the pipeline; or for a pipeline with no build, test, lint or install run in it (a log, a file's or a query's rows, a diff).
 
+**`carry_rules = off`** (on unless you set it): Carries over to a fresh chat only where you were, as before, not the rules you gave.
+- Without the line the card a /clear or a compaction starts the next chat with holds, besides your last messages, up to 6 sentences of yours that give a rule: with "never", "always", "do not", "must", "make sure", "from now on" and the like, from the start and the end of the chat (the first 64 MB and the last 8 MB of a very long one).
+- They stand in your own words, the oldest first, under "Rules they gave earlier".
+- A rule already in your last messages is not shown twice, and a chat that started with a card passes that card's rules on.
 
 **`first_mark = off`** (on unless you set it; needs Fewer's plugin): Sends every request as Claude Code wrote it, without Fewer's extra cache mark.
 - With the experimental betas off (`CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS=1`, as some harnesses, gateways and providers set it), Claude Code's cache mark sits on the message.

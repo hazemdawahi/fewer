@@ -611,7 +611,7 @@ fn start(b: &[u8]) -> Option<String> {
             }
             _ => return None,
         };
-        crate::handoff::card(&crate::handoff::tail_of(&path)?, what, &std::env::current_dir().ok()?)
+        crate::handoff::card(&crate::handoff::tail_for_card(&path, &home)?, what, &std::env::current_dir().ok()?)
     });
     let card = match crate::tools::call(&ctx, "history", &Json::Obj(Vec::new()), &std::sync::atomic::AtomicBool::new(false)) {
         Ok((card, false)) => Some(card),
