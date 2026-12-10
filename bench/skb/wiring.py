@@ -71,10 +71,16 @@ def task_skills():
     return sorted(n for n in os.listdir(d) if os.path.isfile(os.path.join(d, n, "SKILL.md"))) if os.path.isdir(d) else []
 
 
+def results(msgs, call):
+    """The tool_result blocks that answer the tool call CALL, in any of the messages (Claude Code
+    may send a message of its own after the one that carries them)."""
+    return [b for m in msgs if isinstance(m, dict) and isinstance(m.get("content"), list)
+            for b in m["content"] if isinstance(b, dict) and b.get("type") == "tool_result" and b.get("tool_use_id") == call]
+
+
 def answers(msgs, call):
-    """Whether the last message answers the tool call CALL (its tool_result)."""
-    content = msgs[-1].get("content") if msgs and isinstance(msgs[-1], dict) else None
-    return isinstance(content, list) and any(isinstance(b, dict) and b.get("type") == "tool_result" and b.get("tool_use_id") == call for b in content)
+    """Whether the messages answer the tool call CALL (its tool_result)."""
+    return bool(results(msgs, call))
 
 
 def reply_to(req):
@@ -196,10 +202,9 @@ def about_skills(t, most=4):
 
 
 def result_of(msgs, call):
-    """The text of the tool_result that answers CALL in the last message, or None."""
-    if not answers(msgs, call):
-        return None
-    return "\n".join(text(b) for b in msgs[-1]["content"] if isinstance(b, dict) and b.get("tool_use_id") == call)
+    """The text of the tool_result that answers CALL, or None."""
+    found = results(msgs, call)
+    return "\n".join(text(b) for b in found) if found else None
 
 
 def main():
