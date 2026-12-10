@@ -3508,6 +3508,95 @@ test("the start: a description Fewer knows whole goes compact, what asks for the
   expect(compactDescription('Bash', undefined as any)).toBe(undefined)
 })
 
+// Claude Code 2.1.332's texts for Claude Sonnet 5 (and Sonnet 4.5, Haiku 4.5): the system's
+// messages named <system-reminder>, as it sent them in SkillsBench's containers (the made-up API
+// of the runner's wiring check, run 48452632351) and here
+import { unknownStartNote } from '../hooks/fewer.mjs'
+const SONNET_SKILL = [
+  'Invoke a skill.',
+  '',
+  "A skill is a packaged set of instructions the user or project has set up for a particular kind of task (deploy steps, a review checklist, a repo-specific workflow). Available skills appear in a system-reminder listing with one-line descriptions. When the task at hand is one a listed skill covers, call this tool first — the skill's instructions load into the turn for you to follow in place of your default approach; some skills instead run in a subagent and return the finished result. A skill that runs in the background returns only the agent's name — its result arrives later as a task notification, so don't wait on it or invoke it again in the meantime. Users may also ask for one by name (`/<name>`, or \"slash command\"); that's a request to invoke it.",
+  '',
+  "- `skill`: exact name from the listing, no leading slash. Plugin skills use `plugin:skill`. Directory-scoped skills are listed with a path prefix (`apps/web:deploy`); when both scoped and unscoped variants of a name exist, pick the one whose directory contains the files you're working on (most specific wins; unscoped otherwise).",
+  '- `args`: optional arguments to pass through.',
+  '',
+  "Only names from the listing (or that the user typed explicitly) are valid. Built-in CLI commands (`/help`, `/clear`, …) aren't skills. If a `<command-name>` block is already present this turn, the skill is loaded — follow it directly rather than calling again.",
+  '',
+]
+const SONNET_TOOLSEARCH = [
+  'Fetches full schema definitions for deferred tools so they can be called.',
+  '',
+  "Deferred tools appear by name in <system-reminder> messages. Until fetched, only the name is known — there is no parameter schema, so the tool cannot be invoked. This tool takes a query, matches it against the deferred tool list, and returns the matched tools' complete JSONSchema definitions inside a <functions> block. Once a tool's schema appears in that result, it is callable exactly like any tool defined at the top of the prompt.",
+  '',
+  'Result format: each matched tool appears as one <function>{"description": "...", "name": "...", "parameters": {...}}</function> line inside the <functions> block — the same encoding as the tool list at the top of this prompt.',
+  '',
+  'Query forms:',
+  '- "select:Read,Edit,Grep" — fetch these exact tools by name',
+  '- "notebook jupyter" — keyword search, up to max_results best matches',
+  '- "+slack send" — require "slack" in the name, rank by remaining terms',
+]
+// (Workflow's: Opus 5.5's with its two lines on ultracode worded for <system-reminder>)
+const SONNET_WORKFLOW_TEXT = WORKFLOW_TEXT.replace("you'll see a message from the system confirming it", "you'll see a system-reminder confirming it").replace('(a message from the system confirms it)', '(a system-reminder confirms it)')
+
+test("the start: Claude Code's texts for Claude Sonnet 5 (<system-reminder>) go compact too, each line in its own words; one changed anywhere goes whole, and the plugin says once a session which it did not know", async () => {
+  const skill = SONNET_SKILL.join('\n')
+  const search = SONNET_TOOLSEARCH.join('\n')
+  expect([skill.length, search.length, SONNET_WORKFLOW_TEXT.length]).toEqual([1417, 953, 3480])
+  const shortSkill = compactDescription('Skill', skill)
+  expect(shortSkill).toBe([...SONNET_SKILL.slice(0, 2), "A skill is a packaged set of instructions the user or project has set up for a particular kind of task. Available skills appear in a system-reminder listing. When the task at hand is one a listed skill covers, call this tool first — its instructions load into the turn for you to follow in place of your default approach; some skills instead run in a subagent and return the finished result. A skill that runs in the background returns only the agent's name — its result arrives later as a task notification, so don't wait on it or invoke it again in the meantime. Users may also ask for one by name (`/<name>`, or \"slash command\"); that's a request to invoke it.", ...SONNET_SKILL.slice(3)].join('\n').trim())
+  expect(skill.length - shortSkill.length).toBe(97)
+  const shortSearch = compactDescription('ToolSearch', search)
+  expect(shortSearch).toBe([...SONNET_TOOLSEARCH.slice(0, 2), "Deferred tools appear by name in <system-reminder> messages; until fetched, one has no parameter schema and cannot be invoked. This tool matches a query against the deferred tool list and returns the matched tools' complete JSONSchema definitions inside a <functions> block. Once a tool's schema appears in that result, it is callable exactly like any tool defined at the top of the prompt.", ...SONNET_TOOLSEARCH.slice(3)].join('\n'))
+  expect(search.length - shortSearch.length).toBe(46)
+  // (Workflow: the same lines go as in Opus 5.5's, its ultracode lines in Sonnet 5's words)
+  const flow = compactDescription('Workflow', SONNET_WORKFLOW_TEXT)
+  expect(flow).toBe(compactDescription('Workflow', WORKFLOW_TEXT).replace("you'll see a message from the system confirming it", "you'll see a system-reminder confirming it").replace('(a message from the system confirms it)', '(a system-reminder confirms it)'))
+  expect(SONNET_WORKFLOW_TEXT.length - flow.length).toBe(1006)
+  for (const kept of ['Only names from the listing (or that the user typed explicitly) are valid.', "don't wait on it or invoke it again in the meantime", 'Result format: each matched tool appears as one <function>', 'cannot be invoked']) expect(shortSkill + shortSearch).toContain(kept)
+  // (Sonnet 5's Skill text with Opus 5.5's words is Opus 5.5's own, known: its compact text)
+  expect(compactDescription('Skill', skill.replace('a system-reminder listing', 'a listing from the system'))).toBe(shortSkill.replace('a system-reminder listing', 'a listing from the system'))
+  // (a line worded anew, Opus 5.5's line inside Sonnet 5's text, a line of one more or one less,
+  // another size guideline: whole, never half cut)
+  for (const [name, other] of [
+    ['Skill', skill.replace('a system-reminder listing', 'a reminder listing')],
+    ['Skill', skill.replace('\n- `args`', '\n- `args`: twice.\n- `args`')],
+    ['ToolSearch', search.replace('<system-reminder> messages', '<system-note> messages')],
+    ['ToolSearch', SONNET_TOOLSEARCH.slice(0, -1).join('\n')],
+    ['Workflow', SONNET_WORKFLOW_TEXT.replace('medium — keep workflows under 10 agents', 'large — keep workflows under 25 agents')],
+    ['Workflow', WORKFLOW_TEXT.replace("you'll see a message from the system confirming it", "you'll see a system-reminder confirming it")],
+  ]) expect(compactDescription(name, other)).toBe(other)
+  // (a request: the known texts compact, one not known whole, and that one named)
+  const tools = [
+    { name: 'Skill', description: skill, input_schema: { type: 'object' } },
+    { name: 'ToolSearch', description: search.replace('<system-reminder> messages', '<system-note> messages'), input_schema: { type: 'object' } },
+    { name: 'Workflow', description: SONNET_WORKFLOW_TEXT, input_schema: { type: 'object' } },
+    { name: 'mcp__files__Skill', description: 'a server of its own', input_schema: { type: 'object' } },
+    { name: 'Bash', description: BASH_TEXT, input_schema: { type: 'object' } },
+  ]
+  const body = JSON.stringify({ model: 'claude-sonnet-5', messages: [{ role: 'user', content: 'go' }], tools })
+  const unknown: string[] = []
+  const sent = withCompactTools({ url: API, init: { method: 'POST', body } } as any, unknown)
+  expect(JSON.parse(sent.init.body).tools.map((t: any) => t.description)).toEqual([shortSkill, tools[1].description, flow, 'a server of its own', BASH_TEXT])
+  expect(unknown).toEqual(['ToolSearch (949 characters)'])
+  // (without the array: the same request)
+  expect(withCompactTools({ url: API, init: { method: 'POST', body } } as any).init.body).toBe(sent.init.body)
+  // (nothing known: the request itself, and each not known named)
+  const none: string[] = []
+  const odd = { url: API, init: { method: 'POST', body: JSON.stringify({ messages: [], tools: [tools[1], { name: 'Agent', description: 'Launch an agent.\n\n- general-purpose: a type of my own' }] }) } }
+  expect(withCompactTools(odd as any, none)).toBe(odd)
+  expect(none).toEqual(['ToolSearch (949 characters)', 'Agent (53 characters)'])
+  // (the note: each tool once a session; none when all were known)
+  const noted = new Set<string>()
+  expect(unknownStartNote(none, noted)).toBe('the start: not shortened, sent whole as Claude Code wrote it (not one this version of Fewer knows): the description of ToolSearch (949 characters), the description of Agent (53 characters)')
+  expect(unknownStartNote(none, noted)).toBe('')
+  expect(unknownStartNote(['Agent (60 characters)', 'Skill (10 characters)'], noted)).toBe('the start: not shortened, sent whole as Claude Code wrote it (not one this version of Fewer knows): the description of Skill (10 characters)')
+  expect(unknownStartNote([], new Set())).toBe('')
+  // (Opus 5.5's texts: nothing named)
+  const known: string[] = []
+  withCompactTools({ url: API, init: { method: 'POST', body: JSON.stringify({ messages: [], tools: [{ name: 'Workflow', description: WORKFLOW_TEXT }, { name: 'Bash', description: BASH_TEXT }] }) } } as any, known)
+  expect(known).toEqual([])
+})
+
 test("the start: a request's tools keep their names, schemas and order, the same in every request of a chat; anything else goes as it came", async () => {
   const schema = { type: 'object', properties: { command: { type: 'string', description: BASH_CD } }, required: ['command'] }
   const tools = [
