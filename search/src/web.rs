@@ -3336,9 +3336,89 @@ fn agents_hook(v: &str, base: Option<&Path>) -> bool {
 /// `.claude` folder, a plugin's) brings hooks of its own, which fewer does not read (claim 7 and
 /// R7 of the web review): a `hooks` key in its file's front matter, a file there fewer cannot
 /// read, or a skill folder that is a plugin of its own (`.claude-plugin`: Claude Code's
-/// NAME@skills-dir).
+/// NAME@skills-dir); of a plugin, the files its plugin.json names too (manifest_hooks).
 fn own_hooks_at(roots: &[PathBuf]) -> bool {
-    roots.iter().any(|r| skill_hooks(&r.join("skills"), 2) || ["agents", "commands"].iter().any(|k| md_hooks(&r.join(k), 2)))
+    roots.iter().any(|r| skill_hooks(&r.join("skills"), 2) || ["agents", "commands"].iter().any(|k| md_hooks(&r.join(k))) || manifest_hooks(r))
+}
+
+/// Whether the files a plugin's .claude-plugin/plugin.json names for its agents, commands and
+/// skills (beside its own folders of them) bring hooks of their own (listed_hooks); true for a
+/// plugin.json fewer cannot read. False without a plugin.json.
+fn manifest_hooks(plugin: &Path) -> bool {
+    let b = match std::fs::read(plugin.join(".claude-plugin").join("plugin.json")) {
+        Ok(b) => b,
+        Err(e) => return e.kind() != std::io::ErrorKind::NotFound,
+    };
+    let Ok(j) = json::parse(&b) else { return true };
+    listed_hooks(plugin, &j)
+}
+
+/// Whether a plugin's marketplace entry (Claude Code adds the agents, commands and skills it lists
+/// to plugin.json's, and takes it for the manifest when there is no plugin.json: plugins-reference
+/// "How entry fields combine with plugin.json") lists files that bring hooks of their own
+/// (listed_hooks, from each folder the plugin is installed in); true for an entry, a list of
+/// marketplaces or a marketplace file fewer cannot read. False when there is none to read: no
+/// such marketplace in Claude Code's list (known_marketplaces.json), no file, no entry of the
+/// plugin's name.
+fn entry_hooks(dir: &Path, id: &str) -> bool {
+    let read = |f: &Path| -> Result<Option<Json>, ()> {
+        match std::fs::read(f) {
+            Ok(b) => json::parse(&b).map(Some).map_err(|_| ()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(_) => Err(()),
+        }
+    };
+    let Some((name, market)) = id.rsplit_once('@') else { return false };
+    let known = match read(&dir.join("plugins").join("known_marketplaces.json")) {
+        Ok(Some(j)) => j,
+        Ok(None) => return false,
+        Err(()) => return true,
+    };
+    let Some(m) = known.get(market) else { return false };
+    let Some(at) = m.get("installLocation").and_then(Json::str).map(PathBuf::from) else { return true };
+    let file = if at.is_dir() { at.join(".claude-plugin").join("marketplace.json") } else { at };
+    let list = match read(&file) {
+        Ok(Some(j)) => j,
+        Ok(None) => return false,
+        Err(()) => return true,
+    };
+    let Some(entries) = list.get("plugins").and_then(Json::arr) else { return true };
+    let Some(entry) = entries.iter().find(|e| e.get("name").and_then(Json::str) == Some(name)) else { return false };
+    plugin_roots(dir, &[id.to_string()]).is_none_or(|roots| roots.iter().any(|r| listed_hooks(r, entry)))
+}
+
+/// Whether the files a manifest (a plugin.json, a marketplace entry) names for a plugin's agents,
+/// commands and skills bring hooks of their own, each path from the plugin's folder a file or a
+/// folder looked at as own_hooks_at does; true for a list fewer cannot follow (a pattern, a path
+/// that is not there or cannot be read, a form it does not know).
+fn listed_hooks(plugin: &Path, j: &Json) -> bool {
+    let path = |v: &Json, skills: bool| -> bool {
+        let Some(s) = v.str() else { return true };
+        if s.contains(['*', '?', '[', '{']) {
+            return true;
+        }
+        let p = plugin.join(s);
+        match std::fs::metadata(&p) {
+            Ok(m) if m.is_dir() && skills => p.join(".claude-plugin").exists() || p.join("SKILL.md").exists() && front_hooks_file(&p.join("SKILL.md")) || skill_hooks(&p, 2),
+            Ok(m) if m.is_dir() => md_hooks(&p),
+            Ok(_) => front_hooks_file(&p),
+            Err(_) => true,
+        }
+    };
+    ["agents", "commands", "skills"].iter().any(|k| {
+        j.get_all(k).any(|v| match v {
+            Json::Null => false,
+            Json::Str(_) => path(v, *k == "skills"),
+            Json::Arr(a) => a.iter().any(|x| path(x, *k == "skills")),
+            // (commands by name: each from a file, or written in place)
+            Json::Obj(m) if *k == "commands" => m.iter().any(|(_, c)| match (c.get("source"), c.get("content")) {
+                (Some(s), None) => path(s, false),
+                (None, Some(t)) => t.str().is_none_or(front_hooks),
+                _ => true,
+            }),
+            _ => true,
+        })
+    })
 }
 
 fn skill_hooks(dir: &Path, depth: u32) -> bool {
@@ -3352,16 +3432,39 @@ fn skill_hooks(dir: &Path, depth: u32) -> bool {
     })
 }
 
-fn md_hooks(dir: &Path, depth: u32) -> bool {
+/// How deep, and over how many folders, md_hooks looks in a folder of commands or agents: as far
+/// as Claude Code's own walk of a plugin's goes (`hG` @2.1.332: 32 deep, 4,096 folders).
+const MD_DEPTH: u32 = 32;
+const MD_DIRS: usize = 4096;
+
+/// Whether a folder of commands or agents holds a `.md` file (`.MD` too, as Claude Code takes the
+/// name in lower case) whose front matter brings hooks (front_hooks_file), at any depth; true
+/// past the bounds (MD_DEPTH, MD_DIRS), where fewer is not sure.
+fn md_hooks(dir: &Path) -> bool {
+    let mut left = MD_DIRS;
+    md_walk(dir, MD_DEPTH, &mut left)
+}
+
+fn md_walk(dir: &Path, depth: u32, left: &mut usize) -> bool {
     let Ok(rd) = std::fs::read_dir(dir) else { return false };
+    if *left == 0 {
+        return true;
+    }
+    *left -= 1;
     rd.flatten().any(|e| {
         let p = e.path();
         if p.is_dir() {
-            depth > 0 && md_hooks(&p, depth - 1)
+            depth == 0 || md_walk(&p, depth - 1, left)
         } else {
-            p.extension().is_some_and(|x| x == "md") && front_hooks_file(&p)
+            e.file_name().to_string_lossy().to_lowercase().ends_with(".md") && front_hooks_file(&p)
         }
     })
+}
+
+/// Whether a front matter's first line opens it as Claude Code's pattern (`^---\s*\n`) takes it:
+/// `---`, then only white space (a BOM too).
+fn opens_front(l: &str) -> bool {
+    l.strip_prefix("---").is_some_and(|r| r.chars().all(|c| c.is_whitespace() || c == '\u{feff}'))
 }
 
 /// front_hooks of a file's front matter, read up to its end; true when it cannot be read.
@@ -3380,29 +3483,80 @@ fn front_hooks_file(f: &Path) -> bool {
         let l = String::from_utf8_lossy(&line).into_owned();
         front.push_str(&l);
         n += 1;
-        if (n == 1 && l.trim_start_matches('\u{feff}').trim_end() != "---") || (n > 1 && l.trim_end() == "---") {
+        if (n == 1 && !opens_front(l.strip_prefix('\u{feff}').unwrap_or(&l))) || (n > 1 && l.trim_end() == "---") {
             break;
         }
     }
     front_hooks(&front)
 }
 
-/// Whether a text's YAML front matter (from a first line `---` to the next) has a top-level
-/// `hooks` key.
+/// Whether a text's YAML front matter (from a first line `---` to the next) may have a top-level
+/// `hooks` key: it has one, or it is not in the plain block form fewer reads for sure (each line
+/// at the left a `key:` with a plain or quoted key, or a `- ` item after one; the others indented
+/// below a key, blank, or a comment), so that a YAML parser may find one fewer does not: an
+/// indented root, flow style (`{hooks: ...}`), a key that is a tag, an anchor, an alias, a merge
+/// (`<<`) or a quoted one with an escape, a line at the left that is no key, a line break a YAML
+/// parser may take that fewer's lines do not (a lone CR, as Claude Code's does; NEL, U+2028,
+/// U+2029) or a BOM inside. The first line as Claude Code opens one (opens_front).
 fn front_hooks(text: &str) -> bool {
     let mut lines = text.strip_prefix('\u{feff}').unwrap_or(text).lines();
-    if lines.next().map(str::trim_end) != Some("---") {
+    if !lines.next().is_some_and(opens_front) {
         return false;
     }
+    let mut keyed = false;
     for l in lines {
-        if l.trim_end() == "---" {
+        if l.contains(['\r', '\u{85}', '\u{2028}', '\u{2029}', '\u{feff}']) {
+            return true;
+        }
+        let t = l.trim_end();
+        if t == "---" {
             return false;
         }
-        if let Some((key, _)) = l.split_once(':')
-            && !l.starts_with([' ', '\t'])
-            && key.trim().trim_matches(['"', '\'']) == "hooks"
-        {
+        if t.trim_start().is_empty() || t.trim_start().starts_with('#') {
+            continue;
+        }
+        if l.starts_with([' ', '\t']) || keyed && (t == "-" || t.starts_with("- ")) {
+            // (a key's value, below it; before any key, an indented root)
+            if keyed {
+                continue;
+            }
             return true;
+        }
+        let end = t.char_indices().find(|&(i, c)| c == ':' && t[i + 1..].chars().next().is_none_or(|n| n == ' ' || n == '\t')).map(|(i, _)| i);
+        let Some(key) = end.map(|i| t[..i].trim()) else { return true };
+        if key.is_empty() || key.starts_with(['{', '[', '&', '*', '!', '?', '|', '>', '%', '@', '`', '-', '<']) || key.contains('\\') || key.trim_matches(['"', '\'']) == "hooks" {
+            return true;
+        }
+        keyed = true;
+    }
+    false
+}
+
+/// How many folders a walk for nested `.claude` folders (nested_claude) looks at, at most.
+const NESTED_DIRS: usize = 10_000;
+
+/// Whether a folder git gives no list of (outside git, or one git will not read) holds, at any
+/// depth, a `.claude` folder whose skills, agents or commands bring hooks of their own
+/// (own_hooks_at): a walk of at most `most` folders, links to folders not followed (a link named
+/// .claude looked at); true past that bound or when a folder cannot be read (fewer is not sure,
+/// so nothing is read).
+fn nested_claude(root: &Path, most: usize) -> bool {
+    let (mut todo, mut seen) = (vec![root.to_path_buf()], 0);
+    while let Some(d) = todo.pop() {
+        seen += 1;
+        if seen > most {
+            return true;
+        }
+        let Ok(rd) = std::fs::read_dir(&d) else { return true };
+        for e in rd {
+            let Ok(e) = e else { return true };
+            let p = e.path();
+            if e.file_name() == ".claude" && p.is_dir() && own_hooks_at(std::slice::from_ref(&p)) {
+                return true;
+            }
+            if e.file_type().is_ok_and(|t| t.is_dir()) {
+                todo.push(p);
+            }
         }
     }
     false
@@ -3410,8 +3564,10 @@ fn front_hooks(text: &str) -> bool {
 
 /// The folders whose skills, agents and commands a session may load (own_hooks_at): the user's
 /// Claude Code folder, the organization's, each `.claude` from the session's folder and from this
-/// command's up to their project's root, the --add-dir folders', the plugins' turned on; and of a
-/// git project, the nested `.claude` folders git lists (true when there are too many to look at).
+/// command's up to their project's root, the --add-dir folders', the plugins' turned on (and the
+/// files their marketplace entries list: entry_hooks); and the nested `.claude` folders: of a git
+/// project those git lists, in it and in the repositories nested in it (git_own_hooks), else those
+/// a walk of the project finds (nested_claude).
 fn session_hooks_own(dir: &Path, plugins: &[String], g: &Grant) -> bool {
     let mut roots = vec![dir.to_path_buf(), managed_dir(), managed_dir().join(".claude")];
     let mut here: Vec<PathBuf> = session_folder().into_iter().chain(std::env::current_dir().ok()).collect();
@@ -3431,38 +3587,98 @@ fn session_hooks_own(dir: &Path, plugins: &[String], g: &Grant) -> bool {
         None if !plugins.is_empty() => return true,
         None => {}
     }
-    if own_hooks_at(&roots) {
+    if own_hooks_at(&roots) || plugins.iter().any(|id| entry_hooks(dir, id)) {
         return true;
     }
-    // (nested ones, which Claude Code loads when it works in their folder)
+    // (nested ones, which Claude Code loads when it works in their folder: of a git project those
+    // git lists (git_own_hooks); where git gives no list (outside git, a folder git will not read,
+    // no git), a walk of the project)
+    let mut left = NESTED_REPOS;
     for h in &here {
-        let Ok(out) = Command::new("git")
-            .arg("-C")
-            .arg(h)
-            .args(["ls-files", "-z", "--full-name", "--", ":(top,glob)**/.claude/skills/**", ":(top,glob)**/.claude/agents/**", ":(top,glob)**/.claude/commands/**"])
-            .stdin(Stdio::null())
-            .stderr(Stdio::null())
-            .output()
-        else {
-            continue;
-        };
-        if !out.status.success() {
-            continue;
-        }
-        let Some(top) = Command::new("git").arg("-C").arg(h).args(["rev-parse", "--show-toplevel"]).stdin(Stdio::null()).stderr(Stdio::null()).output().ok().filter(|o| o.status.success()).map(|o| PathBuf::from(String::from_utf8_lossy(&o.stdout).trim())) else { return true };
-        let files: Vec<&[u8]> = out.stdout.split(|b| *b == 0).filter(|f| !f.is_empty()).collect();
-        if files.len() > 2000 {
-            return true;
-        }
-        for f in files {
-            let f = String::from_utf8_lossy(f);
-            let skill = f.contains(".claude/skills/");
-            if skill && f.contains("/.claude-plugin/") || (f.ends_with(".md") && (!skill || f.ends_with("/SKILL.md")) && front_hooks_file(&top.join(f.as_ref()))) {
-                return true;
+        match git_own_hooks(h, &mut left) {
+            Some(true) => return true,
+            Some(false) => {}
+            None => {
+                if nested_claude(&crate::store::project_root(h), NESTED_DIRS) {
+                    return true;
+                }
             }
         }
     }
     false
+}
+
+/// How many git repositories git_own_hooks looks in, at most (a project's, and those nested in
+/// it), past which fewer is not sure.
+const NESTED_REPOS: usize = 64;
+
+/// Of the git repository a folder is in: whether a nested `.claude` folder git lists (tracked or
+/// not, ignored ones too) brings hooks of its own, a link to a folder looked at whole; and the same
+/// of each repository nested in it, which git lists but does not look into (a submodule: a link in
+/// the index; a repository of its own, untracked or ignored), asked of git there in turn (one git
+/// gives no list of walked: nested_claude). None when git gives no list of the folder; true when
+/// there are too many files or repositories to look at.
+fn git_own_hooks(h: &Path, left: &mut usize) -> Option<bool> {
+    let out = Command::new("git")
+        .arg("-C")
+        .arg(h)
+        .args(["ls-files", "-z", "--full-name", "--cached", "--others", "--"])
+        .args([":(top,glob)**/.claude/skills/**", ":(top,glob)**/.claude/agents/**", ":(top,glob)**/.claude/commands/**", ":(top,glob)**/.claude/skills", ":(top,glob)**/.claude/agents", ":(top,glob)**/.claude/commands", ":(top,glob)**/.claude", ":(top,glob)**/"])
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .ok()
+        .filter(|o| o.status.success())?;
+    if *left == 0 {
+        return Some(true);
+    }
+    *left -= 1;
+    let git = |args: &[&str]| Command::new("git").arg("-C").arg(h).args(args).stdin(Stdio::null()).stderr(Stdio::null()).output().ok().filter(|o| o.status.success());
+    let Some(top) = git(&["rev-parse", "--show-toplevel"]).map(|o| PathBuf::from(String::from_utf8_lossy(&o.stdout).trim())) else { return Some(true) };
+    let files: Vec<&[u8]> = out.stdout.split(|b| *b == 0).filter(|f| !f.is_empty()).collect();
+    if files.len() > 2000 {
+        return Some(true);
+    }
+    let mut nested: Vec<PathBuf> = Vec::new();
+    for f in files {
+        let f = String::from_utf8_lossy(f);
+        if let Some(repo) = f.strip_suffix('/') {
+            // (a repository of its own, which git does not look into)
+            nested.push(top.join(repo));
+            continue;
+        }
+        if top.join(f.as_ref()).is_dir() {
+            // (a link to a folder: the .claude folder it is in, looked at whole)
+            let s = format!("/{f}/");
+            let Some(i) = s.rfind("/.claude/") else { return Some(true) };
+            if own_hooks_at(&[top.join(&s[1..i + 8])]) {
+                return Some(true);
+            }
+            continue;
+        }
+        let (skill, lower) = (f.contains(".claude/skills/"), f.to_lowercase());
+        if skill && f.contains("/.claude-plugin/") || (lower.ends_with(".md") && (!skill || lower.ends_with("/skill.md")) && front_hooks_file(&top.join(f.as_ref()))) {
+            return Some(true);
+        }
+    }
+    // (submodules: the index's links to other repositories, mode 160000)
+    let Some(staged) = git(&["ls-files", "-z", "--full-name", "--stage"]) else { return Some(true) };
+    for e in staged.stdout.split(|b| *b == 0) {
+        if let (true, Some(t)) = (e.starts_with(b"160000 "), e.iter().position(|b| *b == b'\t')) {
+            nested.push(top.join(String::from_utf8_lossy(&e[t + 1..]).as_ref()));
+        }
+    }
+    for n in nested {
+        if !n.is_dir() {
+            // (a submodule not checked out: nothing there to load)
+            continue;
+        }
+        let listed = if std::fs::symlink_metadata(n.join(".git")).is_ok() { git_own_hooks(&n, left) } else { None };
+        if listed.unwrap_or_else(|| nested_claude(&n, NESTED_DIRS)) {
+            return Some(true);
+        }
+    }
+    Some(false)
 }
 
 /// The claude this command runs under (CLAUDE_PID, else the first above it), with its words
@@ -3500,18 +3716,38 @@ fn start_here() -> Option<PathBuf> {
 
 /// Whether Claude Code surely loads `start`'s .claude/settings.local.json without the folder's
 /// trust: neither it nor `.claude` is a link, and git does not track it (Claude Code holds a
-/// tracked one until the folder is trusted).
+/// tracked one until the folder is trusted): git says it does not, or says clearly that the folder
+/// is in no repository (git_repo); any other answer, its rules do not count.
 fn local_counts(start: &Path) -> bool {
     let plain = |p: &Path| std::fs::symlink_metadata(p).is_ok_and(|m| !m.file_type().is_symlink());
     if !plain(&start.join(".claude")) || !plain(&start.join(".claude").join("settings.local.json")) {
         return false;
     }
-    let git = |args: &[&str]| Command::new("git").arg("-C").arg(start).args(args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status().ok().and_then(|s| s.code());
-    match git(&["rev-parse", "--is-inside-work-tree"]) {
-        Some(0) => git(&["ls-files", "--error-unmatch", "--", ".claude/settings.local.json"]) == Some(1),
-        Some(_) => true,
+    match git_repo(start) {
+        Some(true) => Command::new("git").arg("-C").arg(start).args(["ls-files", "--error-unmatch", "--", ".claude/settings.local.json"]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status().ok().and_then(|s| s.code()) == Some(1),
+        Some(false) => true,
         None => false,
     }
+}
+
+/// What git says of a folder: Some(true) when it answers (`rev-parse --is-inside-work-tree`
+/// succeeds), Some(false) only for its own words that the folder is in no repository (read in
+/// English, LC_ALL=C) where nothing could put it in one (no_git_above: git says the same words of
+/// a .git it cannot read, and of a GIT_DIR that is not there), None for anything else: a
+/// repository it will not read (another owner's), a .git it cannot read, no git.
+fn git_repo(dir: &Path) -> Option<bool> {
+    let out = Command::new("git").arg("-C").arg(dir).args(["rev-parse", "--is-inside-work-tree"]).env("LC_ALL", "C").stdin(Stdio::null()).output().ok()?;
+    match out.status.code() {
+        Some(0) => Some(true),
+        Some(128) if String::from_utf8_lossy(&out.stderr).starts_with("fatal: not a git repository") && no_git_above(dir, std::env::var_os("GIT_DIR")) => Some(false),
+        _ => None,
+    }
+}
+
+/// Whether nothing could put a folder in a git repository: no GIT_DIR, and no `.git` (a folder, a
+/// file, a link, or one that cannot be looked at) in it or in a folder above it.
+fn no_git_above(dir: &Path, git_dir: Option<std::ffi::OsString>) -> bool {
+    git_dir.is_none() && dir.ancestors().all(|a| std::fs::symlink_metadata(a.join(".git")).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound))
 }
 
 /// The WebFetch and WebSearch allow rules that count for fewer's own reading in a session, from
@@ -3639,20 +3875,16 @@ fn web_rules(tools: &[&str]) -> Result<WebRules, String> {
     // (switches only from the files the session reads: a project's above this folder, read for
     // more rules when the session's folder is not known, turns nothing off; disableAllHooks by
     // precedence, as Claude Code takes it: the last file that says it)
-    let hooks_off = files.iter().filter(|(_, run, managed, _)| !managed && *run).filter_map(|(j, ..)| j.get("disableAllHooks").and_then(Json::bool)).last() == Some(true);
+    let (hooks_off, skip_preflight) = switches(&files);
+    r.skip_preflight = skip_preflight;
     let mut plugins: Vec<String> = Vec::new();
-    for (j, run, managed, project) in &files {
+    for (j, run, managed, _) in &files {
         for (key, into) in [("deny", &mut r.deny), ("ask", &mut r.ask)] {
             for rule in j.get("permissions").and_then(|p| p.get(key)).and_then(Json::arr).unwrap_or(&[]).iter().filter_map(Json::str) {
                 if tools.iter().any(|t| rule.trim().starts_with(t)) && !into.iter().any(|x| x == rule) {
                     into.push(rule.to_string());
                 }
             }
-        }
-        // (the last file that says it, by precedence: managed above the command line above the
-        // user; never a project's, which Claude Code is not shown to honour)
-        if *run && !*project && let Some(v) = j.get("skipWebFetchPreflight").and_then(Json::bool) {
-            r.skip_preflight = v;
         }
         if hooks_off && !managed {
             continue;
@@ -3702,6 +3934,20 @@ fn web_rules(tools: &[&str]) -> Result<WebRules, String> {
         r.allow = session_allow(Path::new(&dir), &managed, &policy, &grant);
     }
     Ok(r)
+}
+
+/// The two switches a session takes from its files ((the file, its hooks run (one the session
+/// loads), managed, a project's), by precedence, lowest first), the last file that says it:
+/// disableAllHooks from the files the session loads that are not managed, and any managed file's
+/// false above them (a managed false wins over a user's true; two managed files that differ,
+/// hooks on), never a managed true (Claude Code takes only the highest managed source that it
+/// finds, which fewer may not know: fewer never takes hooks for off that Claude Code runs);
+/// skipWebFetchPreflight never from a project's, which Claude Code is not shown to honour.
+fn switches(files: &[(Json, bool, bool, bool)]) -> (bool, bool) {
+    let says = |j: &Json, key: &str| j.get(key).and_then(Json::bool);
+    let hooks_off = files.iter().filter(|f| f.1 && !f.2).filter_map(|f| says(&f.0, "disableAllHooks")).last() == Some(true) && !files.iter().any(|f| f.1 && f.2 && says(&f.0, "disableAllHooks") == Some(false));
+    let skip = files.iter().filter(|f| f.1 && !f.3).filter_map(|f| says(&f.0, "skipWebFetchPreflight")).last() == Some(true);
+    (hooks_off, skip)
 }
 
 /// Anthropic's domain check, as Claude Code's WebFetch makes it before reading a host (unless the
@@ -4812,6 +5058,22 @@ mod tests {
         assert!(!front_hooks("---\nname: s\n  hooks: nested\n---\nhooks: in the body\n"));
         assert!(!front_hooks("hooks: no front matter\n"));
         assert!(!front_hooks("---\nname: hooks\nmy-hooks: x\n---\n"));
+        // (a front matter fewer cannot read for sure counts as one with hooks: an indented root,
+        // flow style, a merge, a quoted key with an escape, a line with no key, a tag, an anchor)
+        for unsure in ["---\n  name: s\n  hooks: {}\n---\n", "---\n{name: s, hooks: {}}\n---\n", "---\nname: s\n<<: *base\n---\n", "---\n\"hoo\\x6bs\": {}\n---\n", "---\nname: s\nwords and no key\n---\n", "---\n!!str hooks: {}\n---\n", "---\n&a hooks: {}\n---\n", "---\n- hooks\n---\n"] {
+            assert!(front_hooks(unsure), "{unsure:?}");
+        }
+        // (the plain block form skills are written in: no hooks)
+        assert!(!front_hooks("---\nname: s\n# a note\n\nallowed-tools:\n- Read\n- Grep\ndescription: |\n  a: b\n  {x}\nurl: http://x\n---\n"));
+        // (a front matter Claude Code 2.1.332 opens after `---` and white space, a BOM too; a line
+        // break YAML takes that fewer's lines do not, a lone CR, and the like: not sure)
+        for opened in ["---\u{feff}\nhooks: {}\n---\n", "---  \t\nhooks: {}\n---\n", "\u{feff}---\u{feff}\r\nhooks: {}\r\n---\r\n"] {
+            assert!(front_hooks(opened), "{opened:?}");
+        }
+        for unsure in ["---\nname: s\rhooks: {}\n---\n", "---\nname: s\u{85}x\n---\n", "---\nname: s\u{2028}x\n---\n", "---\nname: s\u{2029}x\n---\n", "---\nname: s\u{feff}\n---\n"] {
+            assert!(front_hooks(unsure), "{unsure:?}");
+        }
+        assert!(!front_hooks("---\r\nname: s\r\n---\r\n") && !front_hooks("---x\nhooks: {}\n---\n"));
         let d = std::env::temp_dir().join(format!("fewer-front-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(d.join("skills").join("cat").join("s")).unwrap();
@@ -4828,12 +5090,118 @@ mod tests {
         std::fs::create_dir_all(d.join("commands").join("deep")).unwrap();
         std::fs::write(d.join("commands").join("deep").join("c.md"), "---\nhooks: {}\n---\n").unwrap();
         assert!(own_hooks_at(std::slice::from_ref(&d)));
+        // (as deep as Claude Code's walk of a plugin's goes, a name in any case; past its bounds,
+        // not sure; a file whose front matter opens after a BOM)
+        std::fs::remove_dir_all(d.join("commands")).unwrap();
+        let deeper = d.join("commands").join("a").join("b").join("c");
+        std::fs::create_dir_all(&deeper).unwrap();
+        std::fs::write(deeper.join("x.md"), "---\nname: x\n---\n").unwrap();
+        assert!(!own_hooks_at(std::slice::from_ref(&d)));
+        std::fs::write(deeper.join("x.md"), "---\nhooks: {}\n---\n").unwrap();
+        assert!(own_hooks_at(std::slice::from_ref(&d)), "commands/a/b/c/x.md");
+        std::fs::write(deeper.join("x.md"), "---\nname: x\n---\n").unwrap();
+        assert!(md_walk(&d.join("commands"), 2, &mut 100) && md_walk(&d.join("commands"), 5, &mut 3) && !md_walk(&d.join("commands"), 5, &mut 100), "past the bounds");
+        std::fs::write(d.join("agents").join("X.MD"), "---\nhooks: {}\n---\n").unwrap();
+        assert!(own_hooks_at(std::slice::from_ref(&d)), "X.MD");
+        std::fs::write(d.join("agents").join("X.MD"), "---\u{feff}\nhooks: {}\n---\n").unwrap();
+        assert!(own_hooks_at(std::slice::from_ref(&d)), "a BOM after the opening ---");
+        std::fs::write(d.join("agents").join("X.MD"), "---\nname: x\rhooks: {}\n---\n").unwrap();
+        assert!(own_hooks_at(std::slice::from_ref(&d)), "a lone CR");
+        std::fs::remove_file(d.join("agents").join("X.MD")).unwrap();
+        assert!(!own_hooks_at(std::slice::from_ref(&d)));
+        // (a plugin's plugin.json naming other files for its agents, commands and skills: each
+        // looked at; a list fewer cannot follow counts as hooks)
+        std::fs::remove_dir_all(d.join("commands")).unwrap();
+        std::fs::create_dir_all(d.join(".claude-plugin")).unwrap();
+        std::fs::create_dir_all(d.join("extra").join("s")).unwrap();
+        std::fs::write(d.join("extra").join("s").join("SKILL.md"), "---\nhooks: {}\n---\n").unwrap();
+        std::fs::write(d.join("extra").join("c.md"), "---\nname: c\n---\n").unwrap();
+        let manifest = |s: &str| std::fs::write(d.join(".claude-plugin").join("plugin.json"), s).unwrap();
+        for plain in [r#"{"name":"p","commands":["./extra/c.md"]}"#, r#"{"commands":{"c":{"source":"./extra/c.md"}}}"#, r#"{"agents":null}"#] {
+            manifest(plain);
+            assert!(!own_hooks_at(std::slice::from_ref(&d)), "{plain}");
+        }
+        for hooked in [r#"{"skills":"./extra"}"#, r#"{"skills":["./extra/s"]}"#, r#"{"agents":"./extra/s/SKILL.md"}"#, r#"{"commands":{"c":{"content":"---\nhooks: {}\n---\n"}}}"#, r#"{"agents":"./extra/*.md"}"#, r#"{"agents":"./missing.md"}"#, r#"{"agents":7}"#, "{not json"] {
+            manifest(hooked);
+            assert!(own_hooks_at(std::slice::from_ref(&d)), "{hooked}");
+        }
         let _ = std::fs::remove_dir_all(&d);
         // (--agents: its JSON, or a file of it)
         assert!(agents_hook(r#"{"r":{"prompt":"p","hooks":{}}}"#, None));
         assert!(agents_hook(r#"{"r":{"prompt":"p","hooks":{}}}"#, None));
         assert!(!agents_hook(r#"{"r":{"description":"d","prompt":"p"}}"#, None));
         assert!(agents_hook("no-such-file.json", Some(Path::new("/nonexistent"))));
+    }
+
+    /// disableAllHooks by precedence with the managed files in their place; skipWebFetchPreflight
+    /// never from a project's file.
+    #[test]
+    fn the_switches_a_session_takes_from_its_files_by_precedence() {
+        let f = |s: &str, run: bool, managed: bool, project: bool| (json::parse(s.as_bytes()).unwrap(), run, managed, project);
+        let (on, off) = (r#"{"disableAllHooks":true}"#, r#"{"disableAllHooks":false}"#);
+        assert!(switches(&[f(on, true, false, false)]).0);
+        assert!(!switches(&[f(on, true, false, false), f(off, true, true, false)]).0, "a managed false wins over a user's true");
+        // (a managed true turns off no hook: Claude Code takes only the highest managed source,
+        // which fewer may not know)
+        assert!(!switches(&[f(off, true, false, false), f(on, true, true, false)]).0, "a managed true");
+        assert!(!switches(&[f(on, true, true, false)]).0 && switches(&[f(on, true, false, false), f(on, true, true, false)]).0);
+        assert!(!switches(&[f(on, true, true, false), f(off, true, true, false)]).0, "two managed files that differ: hooks on");
+        assert!(!switches(&[f(off, true, false, false), f(on, false, false, true)]).0, "a file the session does not load");
+        let skip = r#"{"skipWebFetchPreflight":true}"#;
+        assert!(!switches(&[f(skip, true, false, true)]).1 && switches(&[f(skip, true, false, false)]).1);
+    }
+
+    /// A plugin's marketplace entry: the files it lists for agents, commands and skills, from the
+    /// folder the plugin is installed in (Claude Code adds them to plugin.json's, or takes the entry
+    /// for the manifest when there is none), looked at as plugin.json's are.
+    #[test]
+    fn the_files_a_plugins_marketplace_entry_lists_are_looked_at() {
+        let d = std::env::temp_dir().join(format!("fewer-entry-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let (claude, market, plug) = (d.join("claude"), d.join("market"), d.join("plug"));
+        for p in [claude.join("plugins"), market.join(".claude-plugin"), plug.join("more")] {
+            std::fs::create_dir_all(p).unwrap();
+        }
+        let path = |p: &Path| p.to_string_lossy().replace('\\', "\\\\");
+        std::fs::write(claude.join("plugins").join("installed_plugins.json"), format!(r#"{{"version":2,"plugins":{{"p@m":[{{"installPath":"{}"}}]}}}}"#, path(&plug))).unwrap();
+        std::fs::write(plug.join("more").join("a.md"), "---\nhooks: {}\n---\n").unwrap();
+        // (no list of marketplaces, no such marketplace in it: nothing to read)
+        assert!(!entry_hooks(&claude, "p@m"));
+        let known = |s: &str| std::fs::write(claude.join("plugins").join("known_marketplaces.json"), s).unwrap();
+        known(r#"{"other":{"installLocation":"/nowhere"}}"#);
+        assert!(!entry_hooks(&claude, "p@m"));
+        known(&format!(r#"{{"m":{{"installLocation":"{}"}}}}"#, path(&market)));
+        assert!(!entry_hooks(&claude, "p@m"), "no marketplace.json");
+        let entry = |e: &str| std::fs::write(market.join(".claude-plugin").join("marketplace.json"), format!(r#"{{"name":"m","plugins":[{e}]}}"#)).unwrap();
+        for plain in [r#"{"name":"other","agents":["./more/a.md"]}"#, r#"{"name":"p","source":"./p"}"#, r#"{"name":"p","agents":null}"#] {
+            entry(plain);
+            assert!(!entry_hooks(&claude, "p@m"), "{plain}");
+        }
+        for hooked in [r#"{"name":"p","agents":["./more/a.md"]}"#, r#"{"name":"p","commands":"./more"}"#, r#"{"name":"p","skills":["./missing"]}"#, r#"{"name":"p","agents":"./more/*.md"}"#] {
+            entry(hooked);
+            assert!(entry_hooks(&claude, "p@m"), "{hooked}");
+        }
+        std::fs::write(market.join(".claude-plugin").join("marketplace.json"), "{not json").unwrap();
+        assert!(entry_hooks(&claude, "p@m"));
+        known(r#"{"m":{"source":{}}}"#);
+        assert!(entry_hooks(&claude, "p@m"), "a marketplace whose place is not said");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// Nested .claude folders where git gives no list: a walk, to a bound past which nothing is read.
+    #[test]
+    fn nested_claude_folders_outside_git_are_walked_to_a_bound() {
+        let d = std::env::temp_dir().join(format!("fewer-nested-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let deep = d.join("a").join("b").join(".claude").join("agents");
+        std::fs::create_dir_all(&deep).unwrap();
+        std::fs::write(deep.join("x.md"), "---\nname: x\n---\n").unwrap();
+        assert!(!nested_claude(&d, NESTED_DIRS));
+        std::fs::write(deep.join("x.md"), "---\nname: x\nhooks: {}\n---\n").unwrap();
+        assert!(nested_claude(&d, NESTED_DIRS));
+        std::fs::write(deep.join("x.md"), "---\nname: x\n---\n").unwrap();
+        assert!(nested_claude(&d, 2), "past the bound");
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     /// A value of --allowedTools after its `=` is its only one, the next word the prompt, as
@@ -4856,6 +5224,12 @@ mod tests {
             assert!(matches!(free_search_job("search the web: zqxj plover", &rules(allow), &mut sent), Ok(None)));
             assert!(sent.is_empty(), "{sent:?}");
         }
+        // (with WebSearch allowed too, a question holding what looks like a secret goes to no host)
+        let secret = "search the web: zqxj plover ghp_a1b2c3d4e5f6g7h8i9j0k1l2m3n4o5p6q7r8s9";
+        let mut sent = Vec::new();
+        assert!(matches!(free_search_job(secret, &rules(&["WebFetch", "WebSearch"]), &mut sent), Ok(None)));
+        assert!(matches!(route_job(secret, &rules(&["WebFetch", "WebSearch"]), &mut sent), Ok(None)));
+        assert!(sent.is_empty(), "{sent:?}");
     }
 
     #[test]
@@ -4951,6 +5325,30 @@ mod tests {
         assert!(local_counts(&repo));
         git(&["add", "-f", ".claude/settings.local.json"]);
         assert!(!local_counts(&repo));
+        // (only git's clear answer "not a git repository", with no .git there or above and no
+        // GIT_DIR, counts as outside git: a folder git will not read, here a .git that is no
+        // repository, and one it cannot read, does not)
+        let odd = d.join("odd");
+        std::fs::create_dir_all(odd.join(".claude")).unwrap();
+        std::fs::write(odd.join(".claude").join("settings.local.json"), "{}").unwrap();
+        std::fs::write(odd.join(".git"), "not a gitfile\n").unwrap();
+        assert_eq!(git_repo(&odd), None);
+        assert!(!local_counts(&odd));
+        assert_eq!(git_repo(&plain), Some(false));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let shut = d.join("shut");
+            std::fs::create_dir_all(shut.join(".claude")).unwrap();
+            std::fs::create_dir_all(shut.join(".git")).unwrap();
+            std::fs::write(shut.join(".claude").join("settings.local.json"), "{}").unwrap();
+            std::fs::set_permissions(shut.join(".git"), std::fs::Permissions::from_mode(0o000)).unwrap();
+            let (got, counts) = (git_repo(&shut), local_counts(&shut));
+            std::fs::set_permissions(shut.join(".git"), std::fs::Permissions::from_mode(0o755)).unwrap();
+            assert_eq!(got, None, "a .git it cannot read");
+            assert!(!counts);
+        }
+        assert!(no_git_above(&plain, None) && !no_git_above(&plain, Some("/nowhere".into())) && !no_git_above(&odd, None));
         #[cfg(unix)]
         {
             let linked = d.join("linked");

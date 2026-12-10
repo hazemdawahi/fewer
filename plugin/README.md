@@ -193,11 +193,21 @@ command line, in the managed settings, in your own settings.json, or in the star
 .claude/settings.local.json (never a project's committed settings.json); otherwise Claude uses
 Claude Code's own WebFetch, which asks you as always. Answering its "Yes, and don't ask again"
 for a site saves such a rule in the project's local settings (it counts in a session started at
-the project's root). `fewer web` typed by hand in your own shell reads as before. A
+the project's root). `fewer web` typed by hand in your own shell reads as before, except that your
+organization's policy (its MDM profile and server-managed settings: their deny and ask rules,
+hooks and switches) holds there too, and a managed `disableAllHooks: false` keeps your own hooks
+on for it (a managed true turns none off: only the highest managed source counts for Claude
+Code). A
 Bash rule that allows `fewer web` lets a helper agent run it too, past that agent's own tool
 limits, as Bash allows curl. Your organization's policy holds there too (its MDM profile and
 server-managed settings), and when a skill, an agent or a command brings hooks in its own file (or
-a skill folder is a plugin of its own), Fewer leaves the read to Claude Code's WebFetch. In the VS Code extension, and in any session a program runs,
+a skill folder is a plugin of its own), Fewer leaves the read to Claude Code's WebFetch; so too
+when it cannot be sure there are none: a front matter in another form than YAML's plain block
+one (or with a line break YAML takes that Fewer does not, such as a lone CR), a list in a
+plugin's plugin.json or its marketplace entry it cannot follow, a folder of commands or agents
+deeper than Claude Code looks (32 folders deep, 4,096 folders), more than 64 git repositories
+in a project (it looks in submodules and nested repositories too), or a project outside git of
+more than 10,000 folders, where it looks for nested .claude folders. In the VS Code extension, and in any session a program runs,
 `fewer web` reads nothing (it cannot see that program's permission answers), so Claude uses
 Claude Code's own WebFetch and WebSearch there, and reads a long answer of theirs again with
 every later reply. There the plugin does what `fewer web` does, after the call: Claude Code
@@ -223,7 +233,10 @@ tool returns stay word for word; MCP and plugin tools, and any description that 
 one the plugin knows (another Claude Code version, your own setup), go as they came, whole. It
 is on with the plugin; `compact_tools = off` in Fewer's config turns it off. It does nothing with
 Fewer off or where an organization's managed settings apply, and stops for the rest of a session
-once the API refused a request sent so. Turned off during a session (`fewer off` or
+once the API, or a gateway set with `ANTHROPIC_BASE_URL`, refused a request sent so for its body
+(400, 413 or 422) but not as Claude Code wrote it: that request is sent once more as Claude Code
+wrote it. Any other answer (a key, a rate limit, a server error) comes back as it came, never
+sent twice, and the start stays on. Turned off during a session (`fewer off` or
 `compact_tools = off`), the next request goes as Claude Code wrote it; turned on again, it starts
 with the next session.
 
