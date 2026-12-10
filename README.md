@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/cartoon.gif" alt="A cartoon: chat papers pile up on Claude Code, a small terminal, while a goldfish circles its bowl, lost; the elephant, Fewer, vacuums the papers up, and when the terminal asks for one page, hands back exactly that page." width="720">
+  <img src="assets/cartoon.gif" alt="A cartoon: chat papers pile up on Claude Code, a small terminal whose glass head holds a goldfish for a brain; the goldfish goes dizzy and asks: wait, what were we doing? The elephant, Fewer, vacuums the papers up, and when the terminal asks for one page, sneezes back exactly that page; the goldfish is happy. Fewer tokens. Nothing forgotten." width="720">
 </p>
 
 ## Install

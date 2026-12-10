@@ -4,18 +4,22 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Fewer: the vacuum and the sneeze</title>
-<!-- The cartoon's 8 s loop, drawn from assets/cartoon (the elephant, the goldfish, the terminal).
+<!-- The cartoon's 8 s loop. Its cast is drawn from assets/cartoon/hero-light.svg: each part keeps its id
+     there and here (search/tests/cartoon_loop.rs holds every one to the picture, the picture is the one
+     source); the script only moves, hides or reshapes them. Claude Code is the little terminal whose glass
+     head holds a goldfish for a brain; the name tag stands still from the first frame to the last.
      loop.html?t=SECONDS draws that moment and runs no timer (make_gif.py takes one screenshot per
      frame); without ?t it plays and loops. Nothing here comes from outside this file. -->
 <style>
 html,body{margin:0;height:100%;background:#EEF2FF;overflow:hidden}
 svg{display:block;width:100vw;height:100vh}
 .word{font-family:"Arial Rounded MT Bold","Arial Rounded MT","Nunito","Trebuchet MS",system-ui,sans-serif;font-weight:700;paint-order:stroke;stroke:#1E1B4B;stroke-linejoin:round;text-anchor:middle}
+.say{font-family:"Arial Rounded MT Bold","Arial Rounded MT","Nunito","Trebuchet MS",system-ui,sans-serif;font-weight:700;text-anchor:middle}
 </style>
 </head>
 <body>
 <svg id="scene" viewBox="0 0 800 450" preserveAspectRatio="xMidYMid meet" role="img" aria-labelledby="loop-t">
-<title id="loop-t">A chat's papers bury Claude Code while the goldfish forgets; the elephant (Fewer) vacuums them up, then sneezes back the one page asked for. Fewer tokens. Nothing forgotten.</title>
+<title id="loop-t">A chat's papers bury Claude Code, a little terminal whose glass head holds a goldfish for a brain; the goldfish goes dizzy and forgets what they were doing. The elephant (Fewer) vacuums the papers up, then sneezes back the one page asked for, and the goldfish is happy. Fewer tokens. Nothing forgotten.</title>
 <defs>
   <g id="sheet">
     <rect x="-35" y="-44" width="70" height="88" rx="8" fill="#FFFFFF" stroke="#1E1B4B" stroke-width="6"/>
@@ -37,60 +41,71 @@ svg{display:block;width:100vw;height:100vh}
     <rect x="-42" y="-8" width="84" height="17" rx="8.5" fill="#2DD4BF" stroke="#1E1B4B" stroke-width="3.5"/>
   </g>
   <path id="spark" d="M0 -14Q2 -2 14 0Q2 2 0 14Q-2 2 -14 0Q-2 -2 0 -14Z" stroke="#1E1B4B" stroke-width="3" stroke-linejoin="round"/>
+  <clipPath id="skull"><path d="M-100 -60V-84A34 34 0 0 1 -86.6 -133A34 34 0 0 1 -50 -169A34 34 0 0 1 0 -182A34 34 0 0 1 50 -169A34 34 0 0 1 86.6 -133A34 34 0 0 1 100 -84V-60Z"/></clipPath>
 </defs>
 
 <rect width="800" height="450" fill="#EEF2FF"/>
 <rect y="372" width="800" height="78" fill="#E0E7FF"/>
 <g fill="#C7D2FE" opacity="0.7">
-  <ellipse cx="98" cy="374" rx="52" ry="7"/>
-  <ellipse cx="300" cy="374" rx="96" ry="8"/>
+  <ellipse id="tm-sh" cy="374" rx="104" ry="8"/>
   <ellipse id="el-sh" rx="80" ry="8"/>
 </g>
 
-<!-- the goldfish in its bowl: a chat's memory without Fewer -->
-<g transform="translate(98 318) scale(0.92)" stroke="#1E1B4B" stroke-linecap="round" stroke-linejoin="round" stroke-width="3.4">
-  <path d="M-36.5 -47.5A60 60 0 1 0 36.5 -47.5Z" fill="#FFFFFF"/>
-  <rect x="-44" y="-60" width="88" height="20" rx="10" fill="#FFFFFF"/>
-  <path d="M-48.3 -22.5Q-36.3 -30 -24 -22.5T0 -22.5T24 -22.5T48.3 -22.5A53.3 53.3 0 1 1 -48.3 -22.5Z" fill="#2DD4BF" stroke="none"/>
-  <g id="gf-fish"><g transform="translate(-2 6)" stroke-width="2.4">
-    <path d="M12.5 11.3C22.5 -1.3 31.3 -8.8 38.8 -7.5C35 3.8 35 18.8 38.8 30C31.3 31.3 22.5 23.8 12.5 11.3Z" fill="#FB923C"/>
-    <path d="M-15 -2C-10 -16 5 -17 11 -3Z" fill="#EA580C"/>
-    <ellipse cx="-5" cy="11.3" rx="25" ry="17.5" fill="#FB923C"/>
-    <path d="M-1 12C5 7 13 9 16 16C10 19 3 18 -1 12Z" fill="#EA580C"/>
-    <circle cx="-15" cy="5" r="8.5" fill="#FFFFFF"/><circle cx="-16.5" cy="2.5" r="4.6" fill="#1E1B4B" stroke="none"/><circle cx="-14.8" cy="0.8" r="1.6" fill="#FFFFFF" stroke="none"/>
-    <circle cx="-28" cy="15" r="2.6" fill="#EA580C" stroke-width="1.8"/>
-  </g></g>
-  <path d="M33.8 33.8A40 40 0 0 0 42 2.5" fill="none" stroke="#FFFFFF" stroke-width="5" opacity="0.8"/>
-  <g fill="#FFFFFF" stroke-width="1.8">
-    <circle id="gf-b0" r="3.4"/><circle id="gf-b1" r="3.4"/><circle id="gf-b2" r="3.4"/>
+<!-- Claude Code: the little terminal whose glass head holds a goldfish for a brain (hero-light.svg's parts) -->
+<g id="terminal" stroke="#1E1B4B" stroke-linecap="round" stroke-linejoin="round">
+  <g id="arm-left">
+    <path d="M-94 10C-128 10 -148 -14 -152 -46" fill="none" stroke-width="21"/>
+    <path d="M-94 10C-128 10 -148 -14 -152 -46" fill="none" stroke="#C7D2FE" stroke-width="9"/>
+    <circle cx="-153" cy="-53" r="11" fill="#C7D2FE" stroke-width="6"/>
   </g>
-</g>
-<text id="gf-q" class="word" font-size="40" fill="#FB923C" stroke-width="6" dy="14">?</text>
-
-<!-- Claude Code, drawn as a small terminal window -->
-<g id="tm" stroke="#1E1B4B" stroke-linecap="round" stroke-linejoin="round">
-  <g id="tm-arm-l">
-    <path d="M-94 20C-120 24 -128 42 -124 60" fill="none" stroke-width="28"/>
-    <path d="M-94 20C-120 24 -128 42 -124 60" fill="none" stroke="#C7D2FE" stroke-width="15"/>
-    <circle cx="-124" cy="68" r="14" fill="#C7D2FE" stroke-width="6.5"/>
+  <g id="arm-right">
+    <path d="M94 10C128 10 148 -14 152 -46" fill="none" stroke-width="21"/>
+    <path d="M94 10C128 10 148 -14 152 -46" fill="none" stroke="#C7D2FE" stroke-width="9"/>
+    <circle cx="153" cy="-53" r="11" fill="#C7D2FE" stroke-width="6"/>
   </g>
-  <g id="tm-arm-r">
-    <path d="M94 10C120 6 132 -14 132 -36" fill="none" stroke-width="28"/>
-    <path d="M94 10C120 6 132 -14 132 -36" fill="none" stroke="#C7D2FE" stroke-width="15"/>
-    <circle cx="133" cy="-44" r="14" fill="#C7D2FE" stroke-width="6.5"/>
+  <rect id="window" x="-100" y="-78" width="200" height="156" rx="20" fill="#C7D2FE" stroke-width="7"/>
+  <!-- the head: a glass dome with a brain's bumps and folds, full of water; the goldfish is the brain -->
+  <g id="goldfish">
+    <path id="bowl" d="M-100 -60V-84A34 34 0 0 1 -86.6 -133A34 34 0 0 1 -50 -169A34 34 0 0 1 0 -182A34 34 0 0 1 50 -169A34 34 0 0 1 86.6 -133A34 34 0 0 1 100 -84V-60Z" fill="#FFFFFF" stroke="none"/>
+    <path id="water" clip-path="url(#skull)" d="M-112 -166q8 -6 16 0t16 0t16 0t16 0t16 0t16 0t16 0t16 0t16 0t16 0t16 0t16 0t16 0t16 0V-50H-112Z" fill="#2DD4BF" stroke="none"/>
+    <g id="folds" clip-path="url(#skull)" fill="none" stroke-width="6" opacity="0.75">
+      <path d="M-86.6 -133q10 0 14 8M-50 -169q11 4 11 20M0 -182q-7 11 0 22M50 -169q-11 4 -11 20M86.6 -133q-10 0 -14 8"/>
+      <path d="M92 -106q-9 -9 -19 -3M-74 -150q4 8 14 8"/>
+    </g>
+    <g id="bubbles" fill="#FFFFFF" stroke-width="2.6">
+      <circle id="bubble-1" cx="52" cy="-112" r="4"/>
+      <circle id="bubble-2" cx="60" cy="-127" r="5.5"/>
+      <circle id="bubble-3" cx="52" cy="-142" r="3.5"/>
+    </g>
+    <g id="fish" transform="translate(2 -121) scale(-1.1 1.1)" stroke-width="3.6">
+      <path id="tail" d="M12.5 11.3C22.5 -1.3 31.3 -8.8 38.8 -7.5C35 3.8 35 18.8 38.8 30C31.3 31.3 22.5 23.8 12.5 11.3Z" fill="#FB923C"/>
+      <path id="fin-top" d="M-15 -2C-10 -16 5 -17 11 -3Z" fill="#EA580C"/>
+      <ellipse cx="-5" cy="11.3" rx="25" ry="17.5" fill="#FB923C"/>
+      <path id="fin-side" d="M-1 12C5 7 13 9 16 16C10 19 3 18 -1 12Z" fill="#EA580C"/>
+      <g id="fish-eye"><circle cx="-15" cy="5" r="8.5" fill="#FFFFFF"/><circle cx="-17" cy="1.6" r="4.6" fill="#1E1B4B" stroke="none"/><circle cx="-15.3" cy="0" r="1.6" fill="#FFFFFF" stroke="none"/></g>
+      <circle id="fish-mouth" cx="-28" cy="15" r="3.2" fill="#EA580C" stroke-width="2.4"/>
+    </g>
+    <!-- the goldfish's other looks, over its eye and moved with it: dizzy (a spiral), happy (a smile) -->
+    <g id="fish-looks" stroke-width="3.6">
+      <g id="fish-dizzy"><circle cx="-15" cy="5" r="10" fill="#FFFFFF"/><path id="fish-spiral" d="M-15 5a1.6 1.6 0 0 1 3.2 0a3.2 3.2 0 0 1 -6.4 0a4.8 4.8 0 0 1 9.6 0a6.4 6.4 0 0 1 -12.8 0" fill="none" stroke-width="2.2"/></g>
+      <path id="fish-joy" d="M-23 7Q-15 -4 -7 7" fill="none" stroke-width="3.4"/>
+    </g>
+    <path id="glint" d="M-88.6 -119.7Q-98.7 -110 -94.9 -96.5" fill="none" stroke="#FFFFFF" stroke-width="6" opacity="0.85"/>
+    <path id="glass-edge" d="M-100 -60V-84A34 34 0 0 1 -86.6 -133A34 34 0 0 1 -50 -169A34 34 0 0 1 0 -182A34 34 0 0 1 50 -169A34 34 0 0 1 86.6 -133A34 34 0 0 1 100 -84V-60" fill="none" stroke-width="7"/>
   </g>
-  <rect x="-100" y="-78" width="200" height="156" rx="20" fill="#C7D2FE" stroke-width="7"/>
-  <path d="M-100 -44V-58A20 20 0 0 1 -80 -78H80A20 20 0 0 1 100 -58V-44Z" fill="#A5B4FC" stroke-width="7"/>
-  <g stroke-width="3">
-    <circle cx="-76" cy="-61" r="6" fill="#FB923C"/><circle cx="-56" cy="-61" r="6" fill="#FFFFFF"/><circle cx="-36" cy="-61" r="6" fill="#2DD4BF"/>
+  <rect id="title-bar" x="-108" y="-86" width="216" height="40" rx="14" fill="#A5B4FC" stroke-width="7"/>
+  <g id="dots" stroke-width="3">
+    <circle cx="-82" cy="-66" r="6" fill="#FB923C"/>
+    <circle cx="-62" cy="-66" r="6" fill="#FFFFFF"/>
+    <circle cx="-42" cy="-66" r="6" fill="#2DD4BF"/>
   </g>
-  <rect x="-86" y="-32" width="172" height="98" rx="12" fill="#1E1B4B" stroke="none"/>
-  <g stroke="#2DD4BF">
-    <path d="M-74 -24l8 6-8 6" fill="none" stroke="#818CF8" stroke-width="4"/>
-    <path id="tm-brows" d="M-46 -20L-27 -27M27 -27L46 -20" fill="none" stroke-width="5"/>
-    <g id="tm-eye-l"><rect x="-42" y="-14" width="16" height="26" rx="5" fill="#2DD4BF" stroke="none"/><rect x="-37" y="-10" width="4" height="7" rx="2" fill="#FFFFFF" stroke="none"/></g>
-    <g id="tm-eye-r"><rect x="26" y="-14" width="16" height="26" rx="5" fill="#2DD4BF" stroke="none"/><rect x="31" y="-10" width="4" height="7" rx="2" fill="#FFFFFF" stroke="none"/></g>
-    <path id="tm-mouth" d="M-18 28Q0 42 18 28" fill="none" stroke-width="5"/>
+  <rect id="screen" x="-86" y="-32" width="172" height="98" rx="12" fill="#1E1B4B" stroke="none"/>
+  <g id="face" stroke="#2DD4BF">
+    <path id="prompt" d="M-74 -24l8 6-8 6" fill="none" stroke="#818CF8" stroke-width="4"/>
+    <path id="term-brows" d="M-46 -20L-27 -27M27 -27L46 -20" fill="none" stroke-width="5"/>
+    <g id="term-eye-left"><rect x="-42" y="-14" width="16" height="26" rx="5" fill="#2DD4BF" stroke="none"/><rect x="-35" y="-10" width="4" height="7" rx="2" fill="#FFFFFF" stroke="none"/></g>
+    <g id="term-eye-right"><rect x="26" y="-14" width="16" height="26" rx="5" fill="#2DD4BF" stroke="none"/><rect x="33" y="-10" width="4" height="7" rx="2" fill="#FFFFFF" stroke="none"/></g>
+    <path id="term-mouth" d="M-18 30q9 -7 18 0t18 0" fill="none" stroke-width="5"/>
   </g>
 </g>
 
@@ -103,28 +118,30 @@ svg{display:block;width:100vw;height:100vh}
   <path/><path/><path/>
 </g>
 
-<!-- the elephant: Fewer -->
-<g id="el" stroke="#1E1B4B" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round">
-  <rect x="-46" y="70" width="19" height="34" rx="8" fill="#A5B4FC"/>
-  <rect x="27" y="70" width="19" height="34" rx="8" fill="#A5B4FC"/>
-  <rect x="-27" y="66" width="21" height="42" rx="9" fill="#C7D2FE"/>
-  <rect x="6" y="66" width="21" height="42" rx="9" fill="#C7D2FE"/>
-  <path d="M-38 16C-54 40 -54 84 -34 88H34C54 84 54 40 38 16Z" fill="#C7D2FE"/>
-  <g fill="#FFFFFF" stroke-width="1.8">
+<!-- the elephant: Fewer (hero-light.svg's parts; its trunk is drawn here, it moves) -->
+<g id="elephant" stroke="#1E1B4B" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round">
+  <g id="legs">
+    <rect x="-46" y="70" width="19" height="34" rx="8" fill="#A5B4FC"/>
+    <rect x="27" y="70" width="19" height="34" rx="8" fill="#A5B4FC"/>
+    <rect x="-27" y="66" width="21" height="42" rx="9" fill="#C7D2FE"/>
+    <rect x="6" y="66" width="21" height="42" rx="9" fill="#C7D2FE"/>
+  </g>
+  <path id="body" d="M-38 16C-54 40 -54 84 -34 88H34C54 84 54 40 38 16Z" fill="#C7D2FE"/>
+  <g id="toes" fill="#FFFFFF" stroke-width="1.8">
     <circle cx="-22" cy="104" r="2.6"/><circle cx="-16.5" cy="104.5" r="2.6"/><circle cx="-11" cy="104" r="2.6"/>
     <circle cx="11" cy="104" r="2.6"/><circle cx="16.5" cy="104.5" r="2.6"/><circle cx="22" cy="104" r="2.6"/>
   </g>
-  <g id="el-ear-l">
+  <g id="ear-left">
     <path d="M-23 -20C-37 -40 -65 -32 -65 -4C-65 20 -45 31 -25 18Z" fill="#818CF8"/>
     <path d="M-29 -13C-39 -25 -54 -20 -54 -3C-54 12 -42 18 -31 12Z" fill="#A5B4FC" stroke="none"/>
   </g>
-  <g id="el-ear-r">
+  <g id="ear-right">
     <path d="M23 -20C37 -40 65 -32 65 -4C65 20 45 31 25 18Z" fill="#818CF8"/>
     <path d="M29 -13C39 -25 54 -20 54 -3C54 12 42 18 31 12Z" fill="#A5B4FC" stroke="none"/>
   </g>
-  <ellipse rx="34" ry="29.5" fill="#C7D2FE"/>
-  <g fill="none">
-    <path d="M-9 22C-11 31 -17 36 -26 36M9 22C11 31 17 36 26 36" stroke-width="13.8"/>
+  <ellipse id="head" rx="34" ry="29.5" fill="#C7D2FE"/>
+  <g id="tusks" fill="none">
+    <path d="M-9 22C-11 31 -17 36 -26 36M9 22C11 31 17 36 26 36" stroke-width="13.4"/>
     <path d="M-9 22C-11 31 -17 36 -26 36M9 22C11 31 17 36 26 36" stroke="#FFFFFF" stroke-width="7"/>
   </g>
   <path id="tr-o" fill="none" stroke-width="24.8"/>
@@ -134,17 +151,31 @@ svg{display:block;width:100vw;height:100vh}
   <ellipse cy="5" rx="17" ry="12" fill="#C7D2FE" stroke="none"/>
   <path id="tr-w" fill="none" stroke-width="2.2"/>
   <ellipse id="tr-tip" rx="3" ry="7" fill="#1E1B4B" stroke="none"/>
-  <g fill="#FB923C" stroke="none" opacity="0.45">
+  <g id="cheeks" fill="#FB923C" stroke="none" opacity="0.45">
     <ellipse cx="-25" cy="9" rx="5.5" ry="3.2"/><ellipse cx="25" cy="9" rx="5.5" ry="3.2"/>
   </g>
-  <path d="M14 15Q19 21 24 16" fill="none" stroke-width="2.4"/>
-  <path d="M-24 -14Q-18 -18.5 -12 -15.5M12 -15.5Q18 -18.5 24 -14" fill="none" stroke-width="2.4"/>
-  <g id="el-eye-l" stroke="none">
-    <circle cx="-17.5" cy="-3" r="6.8" fill="#2DD4BF"/><circle cx="-17" cy="-2" r="4.1" fill="#1E1B4B"/><circle cx="-15.4" cy="-4.5" r="1.7" fill="#FFFFFF"/>
+  <path id="mouth" d="M14 15Q19 21 24 16" fill="none" stroke-width="2.4"/>
+  <path id="brows" d="M-24 -14Q-18 -18.5 -12 -15.5M12 -15.5Q18 -18.5 24 -14" fill="none" stroke-width="2.4"/>
+  <g id="eye-left" stroke="none">
+    <circle cx="-17.5" cy="-3" r="6.8" fill="#2DD4BF"/><circle cx="-19.8" cy="-1.7" r="4.1" fill="#1E1B4B"/><circle cx="-21.4" cy="-4.2" r="1.7" fill="#FFFFFF"/>
   </g>
-  <g id="el-eye-r" stroke="none">
-    <circle cx="17.5" cy="-3" r="6.8" fill="#2DD4BF"/><circle cx="18" cy="-2" r="4.1" fill="#1E1B4B"/><circle cx="19.6" cy="-4.5" r="1.7" fill="#FFFFFF"/>
+  <g id="eye-right" stroke="none">
+    <circle cx="17.5" cy="-3" r="6.8" fill="#2DD4BF"/><circle cx="15.2" cy="-1.7" r="4.1" fill="#1E1B4B"/><circle cx="13.6" cy="-4.2" r="1.7" fill="#FFFFFF"/>
   </g>
+</g>
+
+<!-- the goldfish has lost the thread -->
+<g id="question" transform="translate(274 52) rotate(-10)">
+  <path d="M-12 -12C-12 -30 14 -30 14 -13C14 -2 1 0 1 11" fill="none" stroke="#1E1B4B" stroke-width="15" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M-12 -12C-12 -30 14 -30 14 -13C14 -2 1 0 1 11" fill="none" stroke="#FB923C" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="1" cy="27" r="6.5" fill="#FB923C" stroke="#1E1B4B" stroke-width="4"/>
+</g>
+<g id="huh" stroke="#1E1B4B" stroke-width="3.5" stroke-linejoin="round">
+  <circle cx="-84" cy="50" r="5" fill="#FFFFFF"/>
+  <circle cx="-68" cy="36" r="8" fill="#FFFFFF"/>
+  <rect x="-92" y="-33" width="184" height="66" rx="24" fill="#FFFFFF"/>
+  <text class="say" font-size="19" fill="#1E1B4B" stroke="none" y="-5">wait, what were</text>
+  <text class="say" font-size="19" fill="#1E1B4B" stroke="none" y="19">we doing?</text>
 </g>
 
 <!-- the terminal asks for one page -->
@@ -165,9 +196,16 @@ svg{display:block;width:100vw;height:100vh}
   <path id="burst" fill="#FFFFFF" stroke="#1E1B4B" stroke-width="4" stroke-linejoin="round"/>
   <text class="word" font-size="46" fill="#FB923C" stroke-width="8" dy="16">ACHOO</text>
 </g>
-<g id="tag">
-  <rect x="-290" y="-29" width="580" height="58" rx="29" fill="#FFFFFF" stroke="#1E1B4B" stroke-width="4"/>
-  <text class="word" font-size="31" fill="#1E1B4B" stroke="none" dy="11">Fewer tokens. Nothing forgotten.</text>
+<g id="motto">
+  <rect x="-256" y="-27" width="512" height="54" rx="27" fill="#FFFFFF" stroke="#1E1B4B" stroke-width="4"/>
+  <text class="word" font-size="28" fill="#1E1B4B" stroke="none" dy="10">Fewer tokens. Nothing forgotten.</text>
+</g>
+
+<!-- the name tag: Anthropic's own mark as they made it, beside the words; it stands apart from the character -->
+<g id="name-tag">
+  <rect x="32" y="25" width="188" height="50" rx="25" fill="#FFFFFF" stroke="#1E1B4B" stroke-width="3"/>
+  <g id="anthropic-mark" transform="translate(54 35) scale(1.25)"><path d="M4.709 15.955l4.72-2.647.08-.23-.08-.128H9.2l-.79-.048-2.698-.073-2.339-.097-2.266-.122-.571-.121L0 11.784l.055-.352.48-.321.686.06 1.52.103 2.278.158 1.652.097 2.449.255h.389l.055-.157-.134-.098-.103-.097-2.358-1.596-2.552-1.688-1.336-.972-.724-.491-.364-.462-.158-1.008.656-.722.881.06.225.061.893.686 1.908 1.476 2.491 1.833.365.304.145-.103.019-.073-.164-.274-1.355-2.446-1.446-2.49-.644-1.032-.17-.619a2.97 2.97 0 01-.104-.729L6.283.134 6.696 0l.996.134.42.364.62 1.414 1.002 2.229 1.555 3.03.456.898.243.832.091.255h.158V9.01l.128-1.706.237-2.095.23-2.695.08-.76.376-.91.747-.492.584.28.48.685-.067.444-.286 1.851-.559 2.903-.364 1.942h.212l.243-.242.985-1.306 1.652-2.064.73-.82.85-.904.547-.431h1.033l.76 1.129-.34 1.166-1.064 1.347-.881 1.142-1.264 1.7-.79 1.36.073.11.188-.02 2.856-.606 1.543-.28 1.841-.315.833.388.091.395-.328.807-1.969.486-2.309.462-3.439.813-.042.03.049.061 1.549.146.662.036h1.622l3.02.225.79.522.474.638-.079.485-1.215.62-1.64-.389-3.829-.91-1.312-.329h-.182v.11l1.093 1.068 2.006 1.81 2.509 2.33.127.578-.322.455-.34-.049-2.205-1.657-.851-.747-1.926-1.62h-.128v.17l.444.649 2.345 3.521.122 1.08-.17.353-.608.213-.668-.122-1.374-1.925-1.415-2.167-1.143-1.943-.14.08-.674 7.254-.316.37-.729.28-.607-.461-.322-.747.322-1.476.389-1.924.315-1.53.286-1.9.17-.632-.012-.042-.14.018-1.434 1.967-2.18 2.945-1.726 1.845-.414.164-.717-.37.067-.662.401-.589 2.388-3.036 1.44-1.882.93-1.086-.006-.158h-.055L4.132 18.56l-1.13.146-.487-.456.061-.746.231-.243 1.908-1.312-.006.006z" fill="#D97757"/></g>
+  <text x="96" y="57" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="20" font-weight="700" fill="#1E1B4B">Claude Code</text>
 </g>
 </svg>
 <script>
@@ -187,10 +225,12 @@ svg{display:block;width:100vw;height:100vh}
   var show = function (el, on) { el.setAttribute('visibility', on ? 'visible' : 'hidden'); };
   var pt = function (m, x, y) { return m.transformPoint(new DOMPoint(x, y)); };
 
-  // the papers' resting places around the terminal: x, y, turn, which reply drops them
-  var P = [[252, 352, -16, 0], [350, 356, 14, 0], [300, 366, 3, 0],
-    [214, 328, -26, 1], [386, 324, 24, 1], [262, 250, -20, 1], [340, 246, 18, 1], [300, 350, -6, 1],
-    [230, 296, -10, 2], [372, 292, 12, 2], [300, 238, -4, 2], [262, 342, 9, 2], [338, 340, -12, 2], [204, 362, 20, 2]];
+  // where Claude Code stands, and how big
+  var TX = 285, TY = 298, TS = 0.86;
+  // the papers' resting places around the terminal: x from its middle, y, turn, which reply drops them
+  var P = [[-50, 352, -16, 0], [50, 356, 14, 0], [0, 366, 3, 0],
+    [-90, 330, -26, 1], [90, 326, 24, 1], [-106, 288, -20, 1], [106, 284, 18, 1], [0, 352, -6, 1],
+    [-70, 306, -10, 2], [72, 302, 12, 2], [-124, 360, 16, 2], [-36, 342, 9, 2], [36, 340, -12, 2], [126, 356, -18, 2]];
   var WAVES = [0.6, 1.35, 2.1];
   var nth = []; var count = [0, 0, 0];
   P.forEach(function (p) { nth.push(count[p[3]]++); });
@@ -258,80 +298,100 @@ svg{display:block;width:100vw;height:100vh}
 
   function tmState(t) {
     var sink = 0, im = 0;
-    if (t < 4.5) WAVES.forEach(function (w0) { sink += 8 * eout(seg(t, w0, w0 + 0.18)); im += imp(t, w0); });
-    else sink = 24 * (1 - back(seg(t, 4.5, 4.85)));
+    if (t < 4.5) WAVES.forEach(function (w0) { sink += 6 * eout(seg(t, w0, w0 + 0.18)); im += imp(t, w0); });
+    else sink = 18 * (1 - back(seg(t, 4.5, 4.85)));
     var sx = 1, sy = 1 + 0.015 * Math.sin(Math.PI * t);
-    sy -= 0.12 * im; sx += 0.07 * im;
-    var br = Math.sin(Math.PI * seg(t, 4.5, 4.95)); sy += 0.1 * br; sx -= 0.05 * br;
-    var ci = imp(t, 6.55); sy -= 0.08 * ci; sx += 0.05 * ci;
-    var m = new DOMMatrix().translate(300, 292 + sink).scale(0.8).translate(0, 78).scale(sx, sy).translate(0, -78);
+    sy -= 0.1 * im; sx += 0.06 * im;
+    var br = Math.sin(Math.PI * seg(t, 4.5, 4.95)); sy += 0.08 * br; sx -= 0.04 * br;
+    var ci = imp(t, 6.55); sy -= 0.07 * ci; sx += 0.04 * ci;
+    var m = new DOMMatrix().translate(TX, TY + sink).scale(TS).translate(0, 78).scale(sx, sy).translate(0, -78);
     return { m: m, sink: sink };
   }
-  var hand = function (t) { var h = pt(tmState(t).m, 133, -44); return { x: h.x + 6, y: h.y - 30 }; };
+  var hand = function (t) { var h = pt(tmState(t).m, 153, -53); return { x: h.x + 4, y: h.y - 30 }; };
+
+  // the goldfish in the glass head, in the terminal's own units: slow laps when calm, quick loops when dizzy
+  var DIZZY = function (t) { return seg(t, 0.7, 1.0) * (1 - seg(t, 4.5, 4.9)); };
+  function fishAt(t) {
+    var a = Math.PI * t / 2, b = Math.PI * 2 * t * 1.25, dz = DIZZY(t);
+    var x = lerp(40 * Math.sin(a), 30 * Math.sin(b), dz), y = lerp(-121 + 4 * Math.sin(2 * a), -121 + 7 * Math.cos(b), dz);
+    return { x: x, y: y - 10 * Math.sin(Math.PI * seg(t, 6.6, 7.2)) };
+  }
 
   function draw(t) {
     t = ((t % L) + L) % L;
     var i, p, k;
 
-    // the goldfish circles its bowl: in front swimming left, behind swimming right
-    var fish = function (tt) {
-      var sn = Math.sin(Math.PI * tt + 0.6), cs = Math.cos(Math.PI * tt + 0.6);
-      return { x: 17 * cs, y: 8 + 5 * sn, s: 0.62 * (0.9 + 0.1 * sn), face: clamp(3 * sn, -1, 1) };
-    };
-    var F = fish(t);
-    tf($('gf-fish'), 'translate(' + f(F.x) + ' ' + f(F.y) + ') scale(' + f(F.s * F.face) + ' ' + f(F.s) + ')');
-    for (k = 0; k < 3; k++) {
-      var u = ((t + k * 2 / 3) % 2) / 2, R = fish(t - 2 * u), b = $('gf-b' + k);
-      var mx = R.x - 19 * R.s * R.face, my = R.y + 13 * R.s;
-      tf(b, 'translate(' + f(mx + 4 * Math.sin(u * 12)) + ' ' + f(my - 95 * u) + ') scale(' + f(0.5 + 0.8 * u) + ')');
-      b.setAttribute('opacity', u > 0.85 ? f((1 - u) / 0.15) : 1);
-    }
-    var q = Math.max(0, back(seg(t, 0.35, 0.6)) * (1 - Math.pow(seg(t, 2.4, 2.65), 3)));
-    show($('gf-q'), q > 0.01);
-    tf($('gf-q'), 'translate(150 ' + f(236 - 4 * Math.sin(t * 6)) + ') rotate(' + f(12 * Math.sin(t * 3)) + ') scale(' + f(q) + ')');
-
     // the terminal: sinks under each reply's pile, breathes out, asks, catches
     var TM = tmState(t);
-    tf($('tm'), TM.m.toString());
+    tf($('terminal'), TM.m.toString());
+    tf($('tm-sh'), 'translate(' + TX + ' 0)');
     var fl = seg(t, 0.5, 0.7) * (1 - seg(t, 4.35, 4.65));
-    var aL = lerp(0, 95 + 16 * Math.sin(t * 13), fl), aR = lerp(90, -4 + 16 * Math.sin(t * 13 + 1.4), fl);
+    var aL = lerp(-62, 14 * Math.sin(t * 13), fl), aR = lerp(62, 14 * Math.sin(t * 13 + 1.4), fl);
     var ask = back(seg(t, 4.95, 5.2)) * (1 - eio(seg(t, 7.0, 7.35)));
-    aR = lerp(aR, 0, ask) + (t > 5.2 && t < 5.9 ? 7 * Math.sin((t - 5.2) * 14) : 0);
-    tf($('tm-arm-l'), 'rotate(' + f(aL) + ' -94 20)');
-    tf($('tm-arm-r'), 'rotate(' + f(aR) + ' 94 10)');
+    aR = lerp(aR, -8, ask) + (t > 5.2 && t < 5.9 ? 7 * Math.sin((t - 5.2) * 14) : 0);
+    var cheer = seg(t, 7.0, 7.15) * (1 - eio(seg(t, 7.45, 7.8)));
+    aL = lerp(aL, 6 * Math.sin(t * 16), cheer); aR = lerp(aR, -6 * Math.sin(t * 16), cheer);
+    tf($('arm-left'), 'rotate(' + f(aL) + ' -94 10)');
+    tf($('arm-right'), 'rotate(' + f(aR) + ' 94 10)');
     var worried = t > 0.62 && t < 4.5, sigh = t >= 4.5 && t < 4.95, asking = t >= 4.95 && t < 6.55, happy = t >= 6.55 && t < 7.45;
-    $('tm-brows').setAttribute('opacity', worried ? 1 : 0);
+    $('term-brows').setAttribute('opacity', worried ? 1 : 0);
     var gx = 0, gy = 0, gs = 1;
     if (worried) { gy = -3; gs = 1.08; if (t > 3.0) { gx = 5; gy = 0; } }
     if (sigh) gs = 0.15;
     if (asking) { gx = 6; gy = -3; }
     if (happy) { gs = 0.5; gy = -2; }
     [3.0, 7.7].forEach(function (b0) { var pb = seg(t, b0, b0 + 0.14); if (pb > 0 && pb < 1) gs *= 1 - 0.9 * Math.sin(Math.PI * pb); });
-    tf($('tm-eye-l'), 'translate(' + f(gx - 34) + ' ' + f(gy - 1) + ') scale(1 ' + f(gs) + ') translate(34 1)');
-    tf($('tm-eye-r'), 'translate(' + f(gx + 34) + ' ' + f(gy - 1) + ') scale(1 ' + f(gs) + ') translate(-34 1)');
+    tf($('term-eye-left'), 'translate(' + f(gx - 34) + ' ' + f(gy - 1) + ') scale(1 ' + f(gs) + ') translate(34 1)');
+    tf($('term-eye-right'), 'translate(' + f(gx + 34) + ' ' + f(gy - 1) + ') scale(1 ' + f(gs) + ') translate(-34 1)');
     var md = 'M-18 28Q0 42 18 28', mf = 'none';
-    if (worried) md = 'M-20 32Q-10 24 0 32T20 32';
+    if (worried) md = 'M-18 30q9 -7 18 0t18 0';
     if (sigh) { md = 'M-8 32a8 8 0 1 0 16 0a8 8 0 1 0 -16 0'; mf = '#2DD4BF'; }
     if (asking) { md = 'M-8 31a8 6 0 1 0 16 0a8 6 0 1 0 -16 0'; mf = '#2DD4BF'; }
     if (happy) { md = 'M-26 22Q0 58 26 22Z'; mf = '#2DD4BF'; }
-    $('tm-mouth').setAttribute('d', md); $('tm-mouth').setAttribute('fill', mf);
+    $('term-mouth').setAttribute('d', md); $('term-mouth').setAttribute('fill', mf);
+
+    // the goldfish: swims its laps; dizzy under the pile (a spiral for an eye), happy at the end
+    var F = fishAt(t), F0 = fishAt(t - 0.02), F1 = fishAt(t + 0.02), dz = DIZZY(t);
+    var face = clamp((F1.x - F0.x) / 0.8, -1, 1);
+    if (Math.abs(face) < 0.25) face = face < 0 ? -0.25 : 0.25;
+    var hop = Math.sin(Math.PI * seg(t, 6.6, 7.2));
+    var rot = 16 * dz * Math.sin(Math.PI * 5 * t) - 14 * hop * (face > 0 ? 1 : -1);
+    var ft = 'translate(' + f(F.x) + ' ' + f(F.y) + ') rotate(' + f(rot) + ') scale(' + f(-1.1 * face) + ' 1.1)';
+    tf($('fish'), ft); tf($('fish-looks'), ft);
+    var dizzy = dz > 0.5, joy = t >= 6.55 && t < 7.5;
+    show($('fish-eye'), !dizzy && !joy); show($('fish-dizzy'), dizzy); show($('fish-joy'), joy);
+    tf($('fish-spiral'), 'rotate(' + f(-t * 540) + ' -15 5)');
+    for (k = 0; k < 3; k++) {
+      var u = ((t + k * 2 / 3) % 2) / 2, R = fishAt(t - 2 * u), R0 = fishAt(t - 2 * u - 0.02), R1 = fishAt(t - 2 * u + 0.02);
+      var rf = (R1.x - R0.x) >= 0 ? 1 : -1, b = $('bubble-' + (k + 1));
+      var bx = R.x + 31 * rf + 3 * Math.sin(u * 12), by = R.y + 16 - 40 * u;
+      tf(b, 'translate(' + f(bx) + ' ' + f(by) + ') scale(' + f(0.6 + 0.6 * u) + ') translate(' + -b.getAttribute('cx') + ' ' + -b.getAttribute('cy') + ')');
+      b.setAttribute('opacity', u > 0.8 ? f((1 - u) / 0.2) : 1);
+    }
+    var q = Math.max(0, back(seg(t, 0.85, 1.1)) * (1 - Math.pow(seg(t, 2.85, 3.05), 3)));
+    show($('question'), q > 0.01);
+    var QP = pt(TM.m, -22, -236);
+    tf($('question'), 'translate(' + f(QP.x) + ' ' + f(QP.y - 3 * Math.sin(t * 6)) + ') rotate(' + f(-10 + 12 * Math.sin(t * 3)) + ') scale(' + f(q) + ')');
+    var hu = Math.max(0, back(seg(t, 1.5, 1.7)) * (1 - Math.pow(seg(t, 2.85, 3.05), 3)));
+    show($('huh'), hu > 0.01);
+    tf($('huh'), 'translate(' + f(QP.x + 196) + ' ' + f(QP.y + 6 - 2 * Math.sin(t * 5)) + ') scale(' + f(hu) + ')');
 
     // the elephant
     var E = elState(t);
-    tf($('el'), E.m.toString());
+    tf($('elephant'), E.m.toString());
     tf($('el-sh'), 'translate(' + f(E.ex) + ' 374) scale(' + f(E.sx) + ' 1)');
     var ea = 0, es = 1;
     if (t >= 2.5 && t < 2.95) ea = 10 * Math.sin(t * 30);
     if (t >= 5.85 && t < 6.6) { var de = t - 5.85; es = 1 + 0.22 * Math.exp(-de * 5) * Math.cos(de * 20); }
     if (t >= 7.55) ea = 12 * Math.sin(t * 40);
-    tf($('el-ear-l'), 'rotate(' + f(-ea) + ' -24 -4) translate(-24 -4) scale(' + f(es) + ') translate(24 4)');
-    tf($('el-ear-r'), 'rotate(' + f(ea) + ' 24 -4) translate(24 -4) scale(' + f(es) + ') translate(-24 4)');
+    tf($('ear-left'), 'rotate(' + f(-ea) + ' -24 -4) translate(-24 -4) scale(' + f(es) + ') translate(24 4)');
+    tf($('ear-right'), 'rotate(' + f(ea) + ' 24 -4) translate(24 -4) scale(' + f(es) + ') translate(-24 4)');
     var ee = 1;
     [4.25, 7.25].forEach(function (b0) { var pb = seg(t, b0, b0 + 0.14); if (pb > 0 && pb < 1) ee = 1 - 0.9 * Math.sin(Math.PI * pb); });
     if (t >= 5.45 && t < 5.95) ee = lerp(1, 0.1, eio(seg(t, 5.45, 5.65)));
     if (t >= 5.95 && t < 6.3) ee = lerp(1.2, 1, seg(t, 5.95, 6.3));
-    tf($('el-eye-l'), 'translate(-17.5 -3) scale(1 ' + f(ee) + ') translate(17.5 3)');
-    tf($('el-eye-r'), 'translate(17.5 -3) scale(1 ' + f(ee) + ') translate(-17.5 3)');
+    tf($('eye-left'), 'translate(-17.5 -3) scale(1 ' + f(ee) + ') translate(17.5 3)');
+    tf($('eye-right'), 'translate(17.5 -3) scale(1 ' + f(ee) + ') translate(-17.5 3)');
 
     var TP = pose(t);
     var td = 'M' + TP.slice(0, 2).map(f).join(' ') + 'C' + TP.slice(2, 8).map(f).join(' ') + 'C' + TP.slice(8, 14).map(f).join(' ');
@@ -356,10 +416,10 @@ svg{display:block;width:100vw;height:100vh}
     };
     bulge(P.length, 0.975, flare > 0.05 ? 9 + 5 * flare : 0);
 
-    // the papers: fall and flutter, pile up, get vacuumed one by one
+    // the papers: fall and flutter (from the right of the name tag), pile up, get vacuumed one by one
     var T = null;
     for (i = 0; i < P.length; i++) {
-      var x = P[i][0], y = P[i][1], rr = P[i][2], j = nth[i];
+      var x = TX + P[i][0], y = P[i][1], rr = P[i][2], j = nth[i];
       var land = WAVES[P[i][3]] + 0.05 * j, v = vacAt(i), el = papers[i];
       var g = (t - v - VDUR) / 0.3;
       bulge(i, 1 - g, g > 0 && g < 1 ? 11 : 0);
@@ -368,7 +428,8 @@ svg{display:block;width:100vw;height:100vh}
       var yr = y + TM.sink * (y < 300 ? 1 : 0.5), px, py, pr, ps = 0.58, psx = 1;
       if (t < land) {
         p = seg(t, land - 0.5, land);
-        px = lerp(x + 40 * Math.sin(i * 2.3), x, p) + 10 * Math.sin(9 * t + i) * (1 - p);
+        var sx0 = clamp(x + 40 * Math.sin(i * 2.3), TX, TX + 150);
+        px = lerp(sx0, x, p * p * p) + 10 * Math.sin(9 * t + i) * (1 - p);
         py = lerp(-50 - 22 * j, yr, p * p);
         pr = rr + 35 * Math.sin(6 * t + i) * (1 - p);
         psx = 0.7 + 0.3 * Math.cos(8 * t + i * 1.7) * (1 - p) + 0.3 * p;
@@ -391,7 +452,7 @@ svg{display:block;width:100vw;height:100vh}
     // SHLOOP
     var sh = Math.max(0, back(seg(t, 3.25, 3.45)) * (1 - Math.pow(seg(t, 4.35, 4.5), 3)));
     show($('w-shloop'), sh > 0.01);
-    tf($('w-shloop'), 'translate(505 160) rotate(-7) scale(' + f(sh * (1 + 0.06 * Math.sin(t * 20))) + ' ' + f(sh * (1 - 0.04 * Math.sin(t * 20))) + ')');
+    tf($('w-shloop'), 'translate(530 150) rotate(-7) scale(' + f(sh * (1 + 0.06 * Math.sin(t * 20))) + ' ' + f(sh * (1 - 0.04 * Math.sin(t * 20))) + ')');
 
     // the terminal breathes out
     var sg = seg(t, 4.55, 5.0);
@@ -403,7 +464,7 @@ svg{display:block;width:100vw;height:100vh}
     // asks for one page; the sneeze sends exactly that page
     var bb = Math.max(0, back(seg(t, 5.0, 5.2)) * (1 - Math.pow(seg(t, 5.88, 5.98), 3)));
     show($('bub'), bb > 0.01);
-    tf($('bub'), 'translate(440 ' + f(150 - 3 * Math.sin(t * 8)) + ') scale(' + f(bb) + ')');
+    tf($('bub'), 'translate(460 ' + f(150 - 3 * Math.sin(t * 8)) + ') scale(' + f(bb) + ')');
     var ac = Math.max(0, back(seg(t, 5.88, 6.02)) * (1 - Math.pow(seg(t, 6.5, 6.65), 3)));
     show($('w-achoo'), ac > 0.01);
     tf($('w-achoo'), 'translate(590 92) rotate(' + f(-6 + 3 * Math.sin(t * 40) * (1 - seg(t, 5.9, 6.2))) + ') scale(' + f(ac) + ')');
@@ -434,7 +495,7 @@ svg{display:block;width:100vw;height:100vh}
       }
       tf(fly, 'translate(' + f(fx) + ' ' + f(fy) + ') rotate(' + f(fr) + ') scale(' + f(fs) + ')');
     }
-    var sp = $('sparks').children, Hs = hand(6.55), Cs = pt(TM.m, 104, -86);
+    var sp = $('sparks').children, Hs = hand(6.55), Cs = pt(TM.m, 108, -86);
     var spk = Math.max(0, back(seg(t, 6.55, 6.7)) * (1 - Math.pow(seg(t, 6.85, 7.0), 3)));
     [[-40, -34], [38, -44], [44, 12]].forEach(function (o, n) {
       show(sp[n], spk > 0.01);
@@ -452,15 +513,15 @@ svg{display:block;width:100vw;height:100vh}
       ln.setAttribute('d', 'M' + f(x1 - 60 - 30 * zp) + ' ' + y0 + 'H' + f(x1));
     });
     var ty = null;
-    if (t >= 6.9) ty = lerp(-50, 64, back(seg(t, 6.9, 7.15)));
-    else if (t < 0.35) ty = lerp(64, -60, Math.pow(seg(t, 0.08, 0.35), 3));
-    show($('tag'), ty !== null);
-    if (ty !== null) tf($('tag'), 'translate(400 ' + f(ty) + ')');
+    if (t >= 6.9) ty = lerp(-50, 62, back(seg(t, 6.9, 7.15)));
+    else if (t < 0.35) ty = lerp(62, -60, Math.pow(seg(t, 0.08, 0.35), 3));
+    show($('motto'), ty !== null);
+    if (ty !== null) tf($('motto'), 'translate(516 ' + f(ty) + ')');
   }
 
   var at = new URLSearchParams(location.search).get('t');
   if (at !== null) { draw(parseFloat(at) || 0); return; }
-  if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) { draw(7.6); return; }
+  if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) { draw(7.4); return; }
   var t0 = performance.now();
   (function tick(now) { draw((now - t0) / 1000); requestAnimationFrame(tick); })(t0);
 })();
