@@ -10,11 +10,13 @@ name: benchmark
 # The five other tools (not the main page's numbers), each on its defaults, in the version
 # bench.py names, fetched here by `bench.py tools`: -f systems=linux
 # -f setups=claude,fewer,concise,rtk,caveman,headroom,context-mode (checked on a Mac only so far)
-# The login: -f login=token (the default: the secret above, the plan's usage). -f login=key (an
+# The login: -f login=token (the default: the secret above, the plan's usage) or -f login=key (an
 # API key, the repository's secret SKB_ANTHROPIC_API_KEY: real dollars on the key's account, cache
-# writes at the five-minute price) is switched off for now: the first step stops a key's run,
-# because Claude Code 2.1.332 gives an API key to every command, hook and MCP server it starts
-# (the plan's token to none). Never both. The login reaches only the step that runs the benchmark
+# writes at the five-minute price), never both. A key's run is Claude Code as a person with an API
+# key has it, no switch set: Claude Code 2.1.332 gives an API key to every command, hook and MCP
+# server it starts (the plan's token to none), so a key runs Fewer's own setups only: the first
+# step stops a key's run that names one of the five other tools, whose hooks and servers are
+# other people's programs. The login reaches only the step that runs the benchmark
 # and the step that cuts it out of the results before the upload; setup.json names it (key or
 # token), and the report says it.
 on:
@@ -45,7 +47,7 @@ on:
         description: "yes: every setup's Claude Code is started as a program starts it (the VS Code extension, the Agent SDK: stream-json on its input and output), so that Fewer's web answers in short are measured; its results are named apart (not the main page's numbers)"
         default: "no"
       login:
-        description: "token (the secret CLAUDE_CODE_OAUTH_TOKEN: the plan's usage, the main page's runs) or key (the secret SKB_ANTHROPIC_API_KEY: an API key, real dollars on its account; switched off for now: the first step stops it, because Claude Code gives an API key to every command, hook and MCP server it starts)"
+        description: "token (the secret CLAUDE_CODE_OAUTH_TOKEN: the plan's usage, the login of the committed results) or key (the secret SKB_ANTHROPIC_API_KEY: an API key, real dollars on its account at the API's list prices; Claude Code gives an API key to every command, hook and MCP server it starts, so Fewer's own setups only: the first step stops a key's run that names concise, rtk, caveman, headroom or context-mode)"
         type: choice
         options:
           - token
@@ -72,6 +74,7 @@ jobs:
       - name: The login
         env:
           BENCH_LOGIN: ${{ inputs.login }}
+          BENCH_SETUPS: ${{ inputs.setups }}
           # (whether each secret is set, never the secret itself: no login reaches this step)
           BENCH_KEY_SET: ${{ secrets.SKB_ANTHROPIC_API_KEY != '' }}
           BENCH_TOKEN_SET: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN != '' }}
@@ -84,18 +87,23 @@ jobs:
                 echo "::error::login key: set the repository secret SKB_ANTHROPIC_API_KEY first (an API key, then gh secret set SKB_ANTHROPIC_API_KEY)"
                 exit 1
               fi
-              # (switched off, for every setup: Claude Code 2.1.332 gives an API key to every
-              # command, hook and MCP server it starts, and the plan's token to none: measured on a
-              # Mac with a made-up key. A key's run would put the key before every task's command
-              # and every other tool's hook, and a command could start a Claude Code of its own
-              # that logs in and is billed, which under the plan's token it is not given the login
-              # to do. Claude Code's own switch CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1 takes the key
-              # out of what such a program is given, not out of its reach (on the Mac it read the
-              # whole key from Claude Code's own process), and refuses commands that hold a loop:
-              # no key's run starts until that is decided: bench/README.md, the login. While this
-              # stands, the cut below is not given the key either: give it back with the run.)
-              echo "::error::login key is switched off: Claude Code 2.1.332 gives an API key to every command, hook and MCP server it starts (the plan's token to none), so a key's run is not safe yet: run with login token"
-              exit 1 ;;
+              # (a key's run is Claude Code as a person with an API key has it, no switch set:
+              # Claude Code 2.1.332 gives an API key to every command, hook and MCP server it
+              # starts, and the plan's token to none: measured on a Mac with a made-up key. So a
+              # key's run puts the key before every task's command and each of Fewer's own hooks,
+              # and a command can start a Claude Code of its own that logs in and is billed, which
+              # under the plan's token it is not given the login to do: bench/README.md, the
+              # login. It runs Fewer's own setups only: the five other tools' hooks and servers
+              # are other people's programs, and a key's run that names one stops here, before
+              # anything is fetched, and again in bench.py. Claude Code's own switch
+              # CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1 is not set: it refuses commands that hold a
+              # loop, so the run would not be what a person gets, and it is no wall.)
+              for other in concise rtk caveman headroom context-mode; do
+                if [[ "$BENCH_SETUPS" == *"$other"* ]]; then
+                  echo "::error::login key: the setup $other is not run with an API key (Claude Code gives a key to every hook and MCP server it starts, the other tools' own too): run it with login token"
+                  exit 1
+                fi
+              done ;;
             token)
               if [ "$BENCH_TOKEN_SET" != true ]; then
                 echo "::error::Set the repository secret CLAUDE_CODE_OAUTH_TOKEN first (claude setup-token, then gh secret set CLAUDE_CODE_OAUTH_TOKEN)"
@@ -217,8 +225,11 @@ jobs:
       - name: The results without the login
         id: clean
         if: success() || failure()
-        # (the token only: a key's run stops in the first step, and this step would still run)
+        # (the run step's login, and only the one asked for: a key's run has its key cut out. This
+        # step runs after a failure too, so a key's run stopped in the first step is handed the key
+        # here as well, with nothing fetched or started on the machine by then)
         env:
+          ANTHROPIC_API_KEY: ${{ inputs.login == 'key' && secrets.SKB_ANTHROPIC_API_KEY || '' }}
           CLAUDE_CODE_OAUTH_TOKEN: ${{ inputs.login == 'token' && secrets.CLAUDE_CODE_OAUTH_TOKEN || '' }}
         run: |
           # (what is uploaded below, where anyone signed in to GitHub can download it: the runs'

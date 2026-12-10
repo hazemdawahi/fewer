@@ -3776,7 +3776,7 @@ def report(*works):
             % (", ".join(logins["key"]), ", ".join(n for k, ns in logins.items() if k != "key" for n in ns)))
     named = [w for w in works if os.path.exists(os.path.join(w, "setup.json")) and json.load(open(os.path.join(w, "setup.json"))).get("login")]
     if named:
-        say = dict(key="an API key (ANTHROPIC_API_KEY): real dollars on the key's account, cache writes at the five-minute price. Not the main page's numbers, which are the plan's token's", token="the plan's token (CLAUDE_CODE_OAUTH_TOKEN)", own="your own Claude Code's")
+        say = dict(key="an API key (ANTHROPIC_API_KEY): real dollars on the key's account, at the API's list prices, cache writes at the five-minute price", token="the plan's token (CLAUDE_CODE_OAUTH_TOKEN)", own="your own Claude Code's")
         for k in sorted(set(login_of(w) for w in named)):
             print("Login: %s, in %s." % (say.get(k, k), ", ".join(os.path.basename(os.path.normpath(w)) for w in named if login_of(w) == k)))
     for line in fewer_lines(works):
