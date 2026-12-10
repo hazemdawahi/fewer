@@ -969,26 +969,33 @@ test('helpers together: a helper whose report comes with no text still closes it
   on('turn.start', ($x: unknown, e: any) => ({ turnId: e.turnId }))
   await start($)
   const noText = (agentId: string) => reportOf('NO TEXT', agentId, 'failed')
-  // the last of its batch with no text: the held report reaches the main chat with it, it an empty text
+  // the last of its batch with no text: the held report reaches the main chat with it, it in its
+  // place, said to have come with no text
   await $.turn.start({ turnId: 'm1', text: 'two parts' } as any)
   for (const p of ['part one', 'part two']) await $.agent.spawn({ ...spawnOf('SK-JOB ' + p), description: p })
   expect((await $.agent.report(reportOf('ONE', 'a1') as any)).consumed).toContain('Fewer holds this report')
   const last = await $.agent.report(noText('a2') as any)
   expect(last.consumed).toBeUndefined()
-  expect(last.text).toBe('Fewer held the reports of the 2 helpers started together, so they reach you in one message. Each report, as its helper wrote it:\n\n[the helper "part one"]\nONE\n\n[the helper "part two"]\n')
+  expect(last.text).toBe('Fewer held the reports of the 2 helpers started together, so they reach you in one message. Each report, as its helper wrote it:\n\n[the helper "part one"]\nONE\n\n[the helper "part two"]\n(this report came with no text)')
   // one with no text before the others end: it goes on as the hooks beneath answered it (nothing
-  // held by Fewer), and the last of the others carries the ones held
+  // held by Fewer), and the last of the others carries the ones held, it in its place, said to have
+  // come with no text: every helper started counted and named, whichever order they end in
   await $.turn.start({ turnId: 'm2', text: 'three parts' } as any)
   for (const p of ['part three', 'part four', 'part five']) await $.agent.spawn({ ...spawnOf('SK-JOB ' + p), description: p })
   const first = await $.agent.report(noText('a3') as any)
   expect(first.consumed).toBe('held beneath')
   expect(first.text).toBeUndefined()
   expect((await $.agent.report(reportOf('FOUR', 'a4') as any)).consumed).toContain('Fewer holds this report')
-  expect((await $.agent.report(reportOf('FIVE', 'a5') as any)).text).toBe('Fewer held the reports of the 2 helpers started together, so they reach you in one message. Each report, as its helper wrote it:\n\n[the helper "part four"]\nFOUR\n\n[the helper "part five"]\nFIVE')
+  expect((await $.agent.report(reportOf('FIVE', 'a5') as any)).text).toBe('Fewer held the reports of the 3 helpers started together, so they reach you in one message. Each report, as its helper wrote it:\n\n[the helper "part three"]\n(this report came with no text)\n\n[the helper "part four"]\nFOUR\n\n[the helper "part five"]\nFIVE')
   // each held report once: a later helper's report carries none of them
   await $.turn.start({ turnId: 'm3', text: 'one more' } as any)
   await $.agent.spawn({ ...spawnOf('SK-JOB alone'), description: 'alone' })
   expect((await $.agent.report(reportOf('ALONE', 'a6') as any)).text).toBe('ALONE')
+  // nothing held by Fewer (the one before came with no text): the last goes on as it came
+  await $.turn.start({ turnId: 'm4', text: 'two more' } as any)
+  for (const p of ['part six', 'part seven']) await $.agent.spawn({ ...spawnOf('SK-JOB ' + p), description: p })
+  expect((await $.agent.report(noText('a7') as any)).consumed).toBe('held beneath')
+  expect((await $.agent.report(reportOf('SEVEN', 'a8') as any)).text).toBe('SEVEN')
 })
 
 test('read-only helpers: an Explore or Plan helper reads whole files with fewer read; exact lines, pictures and other helpers as before', async ($, on) => {
