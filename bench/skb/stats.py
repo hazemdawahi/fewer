@@ -16,8 +16,14 @@ which login the run used and the same medians and totals as a paid key pays (eve
 the five-minute price, from each trial's tokens by kind at its model's list prices: PRICES). A line
 a side for the starts (how many trials' first request read nothing from the cache, or less than the
 side's most) and one for the warm-up (run=warmup: one request a side before the trials, in no pair,
-its dollars apart). The report is Markdown, on the standard output. Python 3.9 and the standard
-library only."""
+its dollars apart). The report is Markdown, on the standard output. With arms in the records
+(sides fewer+NAME: Fewer with an arm's lines in its config, run.sh), after all of that, from
+those two sides only as before (its bill line then says it counts plain and Fewer only): for each arm the same table against plain and against Fewer (pairs
+by task and run, both trials clean: an arm's trial is clean only with its check's good verdict);
+then the sizes, a line a side, and the sure part (arithmetic on the recorded tokens). Records that
+mix trials of a run with arms (collect.py's `arms`) and trials without, or an arm's trial without
+its check, are refused. Without arms the report is what it was before arms, byte for byte. Python
+3.9 and the standard library only."""
 
 import csv
 import json
@@ -46,6 +52,13 @@ WARMUP = "warmup"
 # one-hour life (a plan's login gives it to the main chat), one with the five-minute life (a paid
 # key: every write), a cache read, output
 PRICES = {"claude-sonnet-5": dict(input=2.0, write_1h=4.0, write_5m=2.5, read=0.2, output=10.0)}
+# an arm's side (run.sh fewer+NAME: the Fewer side with the arm's lines in Fewer's config)
+ARM = "fewer+"
+
+
+def side_name(s):
+    """A side's name in the arms' part of the report: Plain, Fewer, Fewer+NAME."""
+    return dict(plain="Plain", fewer="Fewer").get(s) or "Fewer+" + str(s)[len(ARM):]
 
 
 def value(rec, key):
@@ -123,17 +136,17 @@ def load(paths):
     return recs
 
 
-def pairs(recs):
-    """The clean pairs (task, run, plain's record, Fewer's record), and the left-out ones (task,
-    run, the reason), each in the order of task and run."""
+def pairs(recs, two=SIDES):
+    """The clean pairs (task, run, plain's record, Fewer's record: TWO's first side's and its
+    second's), and the left-out ones (task, run, the reason), each in the order of task and run."""
     by = dict()
     for r in recs:
-        if r.get("side") in SIDES and r.get("run") != WARMUP:
+        if r.get("side") in two and r.get("run") != WARMUP:
             by.setdefault((r.get("task"), int(r.get("run") or 1)), dict()).setdefault(r["side"], []).append(r)
     kept, dropped = [], []
     for key in sorted(by):
         sides, why = by[key], []
-        for s in SIDES:
+        for s in two:
             got = sides.get(s, [])
             if len(got) != 1:
                 why.append("%s: %s" % (s, "not run" if not got else "%d trials, not one" % len(got)))
@@ -142,7 +155,7 @@ def pairs(recs):
         if why:
             dropped.append((key[0], key[1], "; ".join(why)))
         else:
-            kept.append((key[0], key[1], sides["plain"][0], sides["fewer"][0]))
+            kept.append((key[0], key[1], sides[two[0]][0], sides[two[1]][0]))
     return kept, dropped
 
 
@@ -291,6 +304,7 @@ def report(recs):
     if any(r.get("side") == "oracle" for r in recs) and not any(r.get("side") in SIDES for r in recs):
         return "\n".join(["# SkillsBench, the JetBrains-style test: the oracle step"] + oracle(recs)) + "\n"
     skills = skills_of(recs)
+    arms = arms_of(recs)
     kept, dropped = pairs(recs)
     first = next((r for r in recs if r.get("side") in SIDES), dict())
     lines = [
@@ -298,9 +312,54 @@ def report(recs):
         "",
         "Model %s, effort %s, Claude Code %s; %d clean pairs, %d left out." % (first.get("model", "-"), first.get("effort", "-"), first.get("claude_code", "-"), len(kept), len(dropped)),
         "",
-        "| Measure | Pairs | Plain, median | Fewer, median | Change per task, median | Wilcoxon p (how) | Reading |",
-        "|---|---|---|---|---|---|---|",
-    ]
+    ] + table(kept, ("Plain", "Fewer"))
+    again = sorted((str(r.get("task")), SIDE_NAMES[r["side"]], r.get("run") or 1, r["results"]) for r in recs
+                   if r.get("side") in SIDES and isinstance(r.get("results"), int) and r["results"] > 1)
+    if again:
+        lines += ["", "Sessions that ended more than once (Claude Code took the session up again, as when a command it had sent to the background ended): "
+                  "Turns adds up the turns of every end, Requests counts each model call once: %s." % "; ".join("%s (%s, run %s: %d ends)" % a for a in again)]
+    lines += ["", "How to read it: Pairs, the clean pairs with the measure on both sides. A p below 0.05: a difference shows; else "
+              "no difference shows means this test cannot tell, not that the two sides are the same. The change that would likely "
+              "show (80% of the time at p < 0.05) is a rough guide: 2.8 times the standard deviation of the changes per task, over "
+              "the square root of their number. Wilcoxon: the differences rounded to 9 decimals, zero differences dropped "
+              "(Wilcoxon's own way), tied sizes given their average rank; exact with 25 or fewer nonzero differences and no ties, "
+              "else the normal approximation with the tie correction and no continuity correction."]
+    better, worse, tied, p = quality(kept)
+    lines += ["", "Quality (the task's own score, 0 to 1): with Fewer %d better, %d worse, %d tied (sign test p = %s)." % (better, worse, tied, p_text(p))]
+    lines += [""] + skill_lines(kept)
+    if skills == "on":
+        # (said beside the result: what the Fewer side's setup leaves out)
+        lines += ["", NAME_ONLY]
+    paid = [(value(a, "dollars"), value(b, "dollars")) for _, _, a, b in kept]
+    paid = [(a, b) for a, b in paid if a is not None and b is not None]
+    tp, tf = sum(a for a, _ in paid), sum(b for _, b in paid)
+    lines += ["", "Totals over the %d clean pairs with a dollar total on both sides (a second line only: one runaway trial can flip a total): plain $%.2f, Fewer $%.2f (%s)." % (len(paid), tp, tf, "%+.1f%%" % change(tp, tf) if tp else "-")]
+    # (the login of plain's and Fewer's trials: an arm's trials are in their own part)
+    lines += ["", login_line([r for r in recs if not str(r.get("side") or "").startswith(ARM)]), "", at_key_price(kept)]
+    # a side that ended early in a way Harbor still scores (collect.py's `ended`) counts as it
+    # scored: named here, and where Claude Code gave no dollar total, out of the cost row only
+    early = ["- %s (run %d): %s: %s%s" % (task, run, s, r["ended"], "" if value(r, "dollars") is not None else "; no dollar total from Claude Code, so out of the cost row and the totals only")
+             for task, run, a, b in kept for s, r in zip(SIDES, (a, b)) if r.get("ended")]
+    if early:
+        lines += ["", "Kept, though a side ended early (Harbor still runs the task's tests and holds the score valid: it counts against that side):"] + early
+    bill = [value(r, "dollars") for r in recs if r.get("side") in SIDES]
+    lines += ["", "The bill, every %strial of these records with a dollar total (the left-out ones too%s): $%.2f over %d trials." % (
+        "plain and Fewer " if arms else "", "; each arm's bill in its own part" if arms else "", sum(b for b in bill if b is not None), len(bill))]
+    lines += [""] + start_lines(kept) + ["", warmup_line(warm)]
+    lines += ["", "Left out (a pair that did not run clean on either side is left out of both):" if dropped else "Left out: none."]
+    lines += ["- %s (run %d): %s" % d for d in dropped]
+    # (with arms only: what follows is new; above, plain against Fewer as before arms)
+    for name in arms:
+        lines += arm_section(recs, name)
+    if arms:
+        lines += size_lines(recs, list(SIDES) + [ARM + a for a in arms], first.get("model"))
+    return "\n".join(lines) + "\n"
+
+
+def table(kept, names):
+    """The table of the measures over the pairs KEPT, its two sides named NAMES (the first the one
+    the change is from)."""
+    lines = ["| Measure | Pairs | %s, median | %s, median | Change per task, median | Wilcoxon p (how) | Reading |" % names, "|---|---|---|---|---|---|---|"]
     for key, name in MEASURES:
         both = [(value(a, key), value(b, key)) for _, _, a, b in kept]
         both = [(a, b) for a, b in both if a is not None and b is not None]
@@ -316,43 +375,107 @@ def report(recs):
         lines.append("| %s | %d | %s | %s | %s | %s (%s) | %s |" % (
             name, len(both), number(statistics.median(a for a, _ in both), key), number(statistics.median(b for _, b in both), key),
             "%+.1f%%" % statistics.median(pcts) if pcts else "-", p_text(w["p"]), how, reading))
-    again = sorted((str(r.get("task")), SIDE_NAMES[r["side"]], r.get("run") or 1, r["results"]) for r in recs
-                   if r.get("side") in SIDES and isinstance(r.get("results"), int) and r["results"] > 1)
-    if again:
-        lines += ["", "Sessions that ended more than once (Claude Code took the session up again, as when a command it had sent to the background ended): "
-                  "Turns adds up the turns of every end, Requests counts each model call once: %s." % "; ".join("%s (%s, run %s: %d ends)" % a for a in again)]
-    lines += ["", "How to read it: Pairs, the clean pairs with the measure on both sides. A p below 0.05: a difference shows; else "
-              "no difference shows means this test cannot tell, not that the two sides are the same. The change that would likely "
-              "show (80% of the time at p < 0.05) is a rough guide: 2.8 times the standard deviation of the changes per task, over "
-              "the square root of their number. Wilcoxon: the differences rounded to 9 decimals, zero differences dropped "
-              "(Wilcoxon's own way), tied sizes given their average rank; exact with 25 or fewer nonzero differences and no ties, "
-              "else the normal approximation with the tie correction and no continuity correction."]
+    return lines
+
+
+def quality(kept):
+    """The scores of the pairs KEPT: the second side better, worse, tied, and the sign test's p."""
     scored = [(value(a, "score"), value(b, "score")) for _, _, a, b in kept]
     scored = [(a, b) for a, b in scored if a is not None and b is not None]
     better = sum(1 for a, b in scored if b > a)
     worse = sum(1 for a, b in scored if b < a)
-    lines += ["", "Quality (the task's own score, 0 to 1): with Fewer %d better, %d worse, %d tied (sign test p = %s)." % (better, worse, len(scored) - better - worse, p_text(sign_test(better, worse)))]
-    lines += [""] + skill_lines(kept)
-    if skills == "on":
-        # (said beside the result: what the Fewer side's setup leaves out)
-        lines += ["", NAME_ONLY]
-    paid = [(value(a, "dollars"), value(b, "dollars")) for _, _, a, b in kept]
-    paid = [(a, b) for a, b in paid if a is not None and b is not None]
-    tp, tf = sum(a for a, _ in paid), sum(b for _, b in paid)
-    lines += ["", "Totals over the %d clean pairs with a dollar total on both sides (a second line only: one runaway trial can flip a total): plain $%.2f, Fewer $%.2f (%s)." % (len(paid), tp, tf, "%+.1f%%" % change(tp, tf) if tp else "-")]
-    lines += ["", login_line(recs), "", at_key_price(kept)]
-    # a side that ended early in a way Harbor still scores (collect.py's `ended`) counts as it
-    # scored: named here, and where Claude Code gave no dollar total, out of the cost row only
-    early = ["- %s (run %d): %s: %s%s" % (task, run, s, r["ended"], "" if value(r, "dollars") is not None else "; no dollar total from Claude Code, so out of the cost row and the totals only")
-             for task, run, a, b in kept for s, r in zip(SIDES, (a, b)) if r.get("ended")]
-    if early:
-        lines += ["", "Kept, though a side ended early (Harbor still runs the task's tests and holds the score valid: it counts against that side):"] + early
-    bill = [value(r, "dollars") for r in recs if r.get("side") in SIDES]
-    lines += ["", "The bill, every trial of these records with a dollar total (the left-out ones too): $%.2f over %d trials." % (sum(b for b in bill if b is not None), len(bill))]
-    lines += [""] + start_lines(kept) + ["", warmup_line(warm)]
-    lines += ["", "Left out (a pair that did not run clean on either side is left out of both):" if dropped else "Left out: none."]
-    lines += ["- %s (run %d): %s" % d for d in dropped]
-    return "\n".join(lines) + "\n"
+    return better, worse, len(scored) - better - worse, sign_test(better, worse)
+
+
+def arms_of(recs):
+    """The arms of these records (their sides fewer+NAME), in the order their `arms` names them.
+    Refused: records that mix trials of a run with arms (collect.py's `arms`, which run.sh gives
+    every trial of a run with SKB_ARMS) and trials without, runs with other arms, and an arm's trial
+    whose record has no arm check (`arm_check`) or names another arm."""
+    said = sorted(set(str(r.get("arms")) for r in recs if "arms" in r))
+    if said and any("arms" not in r for r in recs):
+        raise ValueError("these records mix trials of a run with arms (each with its arm's check) and trials without: compare one run at a time")
+    if len(said) > 1:
+        raise ValueError("these records are of runs with other arms (%s): compare one run at a time" % " and ".join(repr(a) for a in said))
+    arms = said[0].split() if said else []
+    for r in recs:
+        side = str(r.get("side") or "")
+        if side.startswith(ARM) and (side[len(ARM):] not in arms or r.get("arm") != side[len(ARM):] or "arm_check" not in r):
+            raise ValueError("a trial of the side %s (task %s, run %s) without its arm's check in its record, or of an arm the run did not ask for: refused" % (side, r.get("task"), r.get("run")))
+    return arms
+
+
+def arm_section(recs, name):
+    """The arm NAME: its lines and checks, its table against plain and against Fewer as shipped
+    (pairs by task and run, both trials clean), the score, the totals and the pairs left out."""
+    side = ARM + name
+    rs = [r for r in recs if r.get("side") == side]
+    said = next((r.get("arm_lines") for r in rs if r.get("arm_lines")), None)
+    good = sum(1 for r in rs if str(r.get("arm_check") or "").startswith("ok "))
+    lines = ["", "## The arm %s: Fewer with %s in its config" % (name, " and ".join("`%s`" % x for x in said) if said else "the arm's lines (not in these records)"), "",
+             "Its check (each of the arm's lines in the container's Fewer config once, before Claude Code started): good in %d of its %d trials; "
+             "a trial without it did not run: never counted as the arm or as Fewer." % (good, len(rs))]
+    for other in SIDES:
+        kept, dropped = pairs(recs, (other, side))
+        lines += ["", "### %s against %s: %d clean pairs, %d left out" % (side_name(side), side_name(other), len(kept), len(dropped)), ""]
+        lines += table(kept, (side_name(other), side_name(side)))
+        better, worse, tied, p = quality(kept)
+        paid = [(value(a, "dollars"), value(b, "dollars")) for _, _, a, b in kept]
+        paid = [(a, b) for a, b in paid if a is not None and b is not None]
+        ta, tb = sum(a for a, _ in paid), sum(b for _, b in paid)
+        lines += ["", "Quality: with the arm %d better, %d worse, %d tied (sign test p = %s). Totals over the %d pairs with a dollar total on both sides: %s $%.2f, %s $%.2f (%s)." % (
+            better, worse, tied, p_text(p), len(paid), side_name(other), ta, side_name(side), tb, "%+.1f%%" % change(ta, tb) if ta else "-")]
+        lines += ["Left out: none." if not dropped else "Left out:"] + ["- %s (run %d): %s" % d for d in dropped]
+    bill = [value(r, "dollars") for r in rs]
+    lines += ["", "The arm's bill, every trial of it with a dollar total (the left-out ones too): $%.2f over %d trials." % (sum(b for b in bill if b is not None), len(bill))]
+    return lines
+
+
+def size_lines(recs, sides, model):
+    """SIZES, a line a side over its clean trials (collect.py's reading of the chat records and the
+    plugin's log); then the sure part: each side's median request-1 start (its cache read plus its
+    cache write, the same however warm the cache was) less plain's, times plain's median requests a
+    task, at the cache-read price, as a percent of plain's median dollars."""
+    lines = ["", "## Sizes, a line a side (its clean trials; from the chat records and the plugin's log, as collect.py reads the tokens)", ""]
+    med = dict()
+    for s in sides:
+        rs = [r for r in recs if r.get("side") == s and r.get("clean") and r.get("run") != WARMUP]
+
+        def median(key):
+            got = [value(r, key) for r in rs]
+            got = [v for v in got if v is not None]
+            return statistics.median(got) if got else None
+        starts = [(value(r, "start_read"), value(r, "start_write")) for r in rs]
+        starts = [a + b for a, b in starts if a is not None and b is not None]
+        med[s] = (statistics.median(starts) if starts else None, median("requests"), median("dollars"), median("start_read"))
+        counted = [r for r in rs if isinstance(r.get("toolsearch_calls"), int)]
+        loaded = dict()
+        for r in counted:
+            for t in r.get("toolsearch_loaded") or []:
+                loaded[t] = loaded.get(t, 0) + 1
+        refused = [r["api_refused"] for r in rs if isinstance(r.get("api_refused"), int)]
+        lines.append("- %s, %d clean trials: request 1's cache read, median %s; its cache write, median %s; ToolSearch called in %s; the API refused %s; the final message's output tokens, median %s." % (
+            side_name(s), len(rs), number(med[s][3], "tokens"), number(median("start_write"), "tokens"),
+            ("%d of %d trials counted (loaded: %s)" % (sum(1 for r in counted if r["toolsearch_calls"] > 0), len(counted), ", ".join("%s in %d" % (t, n) for t, n in sorted(loaded.items())) or "nothing")) if counted else "- (not counted)",
+            ("%d requests, by the plugin's log of %d trials" % (sum(refused), len(refused))) if refused else "- (no plugin log)", number(median("final_output"), "tokens")))
+    read, req, dollars, _ = med.get("plain", (None, None, None, None))
+    price = (PRICES.get(model) or dict()).get("read")
+    parts = []
+    for s in sides:
+        if s == "plain":
+            continue
+        if None in (med[s][0], read, req) or not price or not dollars:
+            parts.append("%s not counted" % side_name(s))
+            continue
+        d = (med[s][0] - read) * req * price / 1e6
+        parts.append("%s %+.1f%% (%s tokens a request, $%+.4f a task)" % (side_name(s), d / dollars * 100, "{:+,.0f}".format(med[s][0] - read), d))
+    lines += ["", "The sure part (arithmetic on the recorded tokens, not a measured difference: each side's median request-1 start, its cache read plus its cache write "
+              "(the same however warm the cache was), less plain's, "
+              "times plain's median requests a task (%s), at the cache-read price (%s a million tokens), as a percent of plain's median dollars (%s): "
+              "the part that moves neither with how many requests the model happens to make nor with how warm the cache was; what a switch moves "
+              "from written to read, or within the start, is not in it): %s." % (
+                  number(req, "requests"), "$%.2f" % price if price else "not known for %s" % model, "$%.3f" % dollars if dollars else "-", "; ".join(parts))]
+    return lines
 
 
 def write_csv(path, recs):

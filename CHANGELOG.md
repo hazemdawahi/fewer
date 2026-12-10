@@ -445,6 +445,21 @@
   ahead for the first reply, those that fit whole come whole, the smallest first, within the same
   limit, in place of their first lines (`ahead_fit_whole = off`); the benchmark's own 81 messages
   get byte for byte what they got.
+- The read-ahead on data jobs, also from those records. A path written with braces, such as
+  paper{1-3}.pdf, is read as the files it names (`ahead_braces = off`). Every file, command or
+  test run a message names that the read-ahead leaves out, for room, time or a Read rule, now
+  gets a line with its command, its size and why, so its promise holds that nothing is left out
+  unless a line says so; a named folder whose files are not all read (past 300, three levels
+  down, or not held by git) gets one too (`ahead_folder_lines = off`). `fewer table` says in one
+  line that a workbook, a PDF or a picture holds no table it can read, and how to read it,
+  where it printed the file's raw bytes. New, on (`machine_line = off`): a job on spreadsheets,
+  Office files, PDFs, pictures or captures gets one or two lines on what the machine has: which
+  python3 is first on the hook's PATH, which of 14 packages are found in its package folders,
+  which of 10 programs are on PATH, and whether `pip install` needs --break-system-packages
+  there. Fewer runs nothing for it: it looks in folders, each under your Read rules (outside the
+  project only where a rule or the session's mode lets it read), and where it is not sure it
+  writes no line. Off unless set (`ahead_small_first = on`): small named tables whole before a
+  big file's table takes the room; it can push out code and a test run, so it is no default.
 - The benchmark (`bench/`). The report says tokens, dollars and time in every row, each beside
   Claude Code alone's, and first the Fewer it measured: each run's `setup.json` names its version,
   the commit and whether the tree was clean. Five other tools run as setups of their own, each on
@@ -482,7 +497,18 @@
   request started (read from the cache, or written), and prices every run a second time as a
   paid key pays (the five-minute cache price), under the dollars as billed. A warm-up before the
   trials is there and off unless asked: it warms Fewer's whole start but plain Claude Code's
-  only in one working folder.
+  only in one working folder. A switch that is off unless set can be measured as an arm
+  (`-f arms=defer`): one more side, Fewer with the arm's lines in its config, checked before
+  Claude Code starts and compared with plain and with Fewer; an arm is refused when the plugin
+  under test does not read its key, or when `fewer install` reads it first.
+- New, off unless set and being measured (`defer_tools = on`, with Fewer's plugin): Claude
+  Code's Agent tool goes by name only, behind Claude Code's own ToolSearch, as its other rarely
+  used tools do, through Claude Code's own hook for it: Claude loads it when a job needs it, and
+  the first request names it. It stays whole where your chats of the last 30 days called it,
+  from the next chat once a chat calls it, and in a chat whose first message asks for helpers.
+  Workflow always goes whole. Each chat decides as it starts, and a resumed chat keeps how it
+  began. Nothing is removed, and no request is rewritten for it; where Claude Code's tool search
+  is off, every tool goes whole.
 
 ## 1.2.20 (2026-12-04)
 
