@@ -181,8 +181,12 @@
   icon, the Fewer map and the headline picture, with a small form for 32 px and under.
 - A website with a savings calculator, from the benchmark's measured rows only (`site/`, GitHub
   Pages; the page's workflow fails when its numbers differ from `bench/results`).
-- The README and the website wear the cartoon: the elephant (Fewer) brings back the one exact
-  page a goldfish's chat forgot, beside Claude Code's small terminal.
+- The README and the website wear the cartoon: Claude Code is a small terminal with a goldfish
+  for a brain (its glass head, shaped like a brain, holds it), buried in chat papers, and the
+  elephant (Fewer) hands back the one exact page. The top picture carries a Claude Code name
+  tag with Anthropic's logo as they made it, and the README's last line says that Fewer is an
+  independent project, not affiliated with or endorsed by Anthropic.
+  <!-- LEAD: the story GIF, the logo mark (still the elephant with the bowl) and the website follow the new cast: lanes G4 and S3 -->
 - CONTRIBUTING.md: how to build and test Fewer, the rules a change keeps, and how to report a
   problem.
 - New, off unless set (`remember = on` in Fewer's config): a helper's notes are kept. A helper

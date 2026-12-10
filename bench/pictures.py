@@ -677,7 +677,7 @@ def inline(path, x, y, size):
 
 
 def drawing(name, theme, x, y, size, logo=True):
-    """(svg group, its height) for a drawing of the cartoon (terminal, goldfish, elephant), None where it is not there."""
+    """(svg group, its height) for a drawing of the cartoon (terminal, elephant), None where it is not there."""
     path = os.path.join(ROOT, "assets", "cartoon", name + ".svg")
     if os.path.exists(path):
         return inline(path, x, y, size)
@@ -794,7 +794,8 @@ def draw_before_after(e, groups, pal):
         sv.text(20, 56, sub, 13, p["mute"])
         for i, x in enumerate(sides):
             x0 = 20 if i == 0 else 460
-            term, fig = drawing("terminal", th, x0, 70, 84, False), drawing("goldfish" if i == 0 else "elephant", th, x0 + 86, 78, 70, False)
+            # Claude Code alone: the terminal, its goldfish for a brain in its glass head; with Fewer: the terminal and the elephant
+            term, fig = drawing("terminal", th, x0, 70, 84, False), drawing("elephant", th, x0 + 86, 78, 70, False) if i else None
             for d in (term, fig):
                 if d:
                     sv.raw(d[0])

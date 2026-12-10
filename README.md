@@ -131,7 +131,7 @@ the most tokens, but little in dollars.
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/cartoon/hero-dark.svg">
-    <img src="assets/cartoon/hero-light.svg" alt="Claude Code, drawn as a small terminal, is buried in chat papers beside a goldfish in its bowl, while the elephant, Fewer, holds out the one exact page it needs." width="880">
+    <img src="assets/cartoon/hero-light.svg" alt="Claude Code, drawn as a small terminal whose head is a glass dome shaped like a brain with a goldfish swimming in it, is buried in chat papers under a name tag that says Claude Code, while the elephant, Fewer, holds out the one exact page it needs." width="880">
   </picture>
 </p>
 
@@ -365,3 +365,5 @@ Free and open source, Apache 2.0: see [LICENSE](LICENSE).
 ---
 
 <p align="center">If Fewer saved you tokens, a ⭐ helps others find it.</p>
+
+Fewer is an independent project, not affiliated with or endorsed by Anthropic. Claude and Claude Code are trademarks of Anthropic, PBC.
