@@ -473,5 +473,17 @@ class Pictures(unittest.TestCase):
         self.assertEqual((k["rounds"], k["runs_each"], k["runs"]), (["helpers-1", "helpers-2", "m2-1", "m2-2"], 2, 12))
 
 
+class TheRealReadme(unittest.TestCase):
+    def test_no_sentence_line_begins_with_a_number_mark(self):
+        # (GitHub ends a paragraph at a line that begins with an HTML comment: on 2026-12-09 a
+        # picture of the README as GitHub renders it showed five sentences split in two. A mark
+        # alone on its line, around a table, is a block of its own and stays.)
+        import re
+        with open(os.path.join(REPO, "README.md"), encoding="utf-8") as fh:
+            lines = fh.read().split("\n")
+        bad = [i + 1 for i, line in enumerate(lines) if line.startswith("<!--n:") and not re.match(r"<!--n:[a-z0-9-]+-->\s*$", line)]
+        self.assertEqual(bad, [], "README.md: these lines begin with a number mark inside a sentence, and GitHub splits the paragraph there")
+
+
 if __name__ == "__main__":
     unittest.main()
