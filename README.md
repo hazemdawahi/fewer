@@ -5,7 +5,9 @@
   </picture>
 </p>
 
-<h3 align="center">Fewer, an elephant's memory for Claude Code: up to <!--n:t9-tokens-->97%<!--/n--> fewer tokens, up to <!--n:t9-sessions-->30<!--/n--> Claude Code sessions for the price of 1 (in API dollars). Same answers, nothing forgotten.</h3>
+<h3 align="center">Fewer, an elephant's memory for Claude Code: on a long review of 20 files, up to <!--n:t9-sessions-->30<!--/n--> Claude Code sessions for the price of 1 (in API dollars) and up to <!--n:t9-tokens-->97%<!--/n--> fewer tokens. Same answers, nothing forgotten.</h3>
+
+<p align="center">In VS Code, a long chat with work in the background saves tokens but only a few percent in dollars.</p>
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-6366F1?style=flat-square" alt="License: Apache 2.0"></a>
@@ -64,7 +66,7 @@ chats when one grows long; `--no-plugin` skips it).
 
 ## Benchmark
 
-A long chat is where Fewer saves the most: the two terminals at the top are one long review.
+The two terminals at the top are a review of 20 files, one of the <!--n:tasks-count-->9<!--/n--> everyday jobs in the table.
 
 | Job | Fewer tokens | In dollars |
 |---|---|---|
@@ -123,7 +125,7 @@ is left out). In dollars: <!--n:models-dollars-->82–96%<!--/n--> less. Haiku w
 
 **Check it:** Sonnet 5.5 [round 1](https://github.com/hazemdawahi/fewer/actions/runs/48381857745) · [round 2](https://github.com/hazemdawahi/fewer/actions/runs/48381883257) · Haiku 5.5 [round 1](https://github.com/hazemdawahi/fewer/actions/runs/48381865120) · [round 2](https://github.com/hazemdawahi/fewer/actions/runs/48381889490) · Fable 5.2 [round 1](https://github.com/hazemdawahi/fewer/actions/runs/48381871064)
 
-**Started the way the VS Code extension starts Claude Code.** Most people run Claude Code in VS Code. There, a long chat with work in the background saves the most tokens, but little in dollars.
+**Started the way the VS Code extension starts Claude Code.** Most people run Claude Code in VS Code.
 
 <!--n:vscode-->
 
