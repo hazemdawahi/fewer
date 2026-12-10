@@ -99,7 +99,7 @@ class Run:
     """One measured run (results/TASK-SETUP-N.json) as the race shows it."""
 
     def __init__(self, path, setup, n):
-        with open(path) as f:
+        with open(path, encoding="utf-8") as f:
             res = json.load(f)
         self.name = "%s-%d" % (setup, n)
         self.n = n
@@ -280,6 +280,11 @@ def play(race, cols, rows, fps, lead, hold):
 
 
 def main(argv=None):
+    # (standard output and error as UTF-8 whatever the system's default: Windows opens them as
+    # cp1252 when they are no terminal, which has no box-drawing characters for the frames)
+    for s in (sys.stdout, sys.stderr):
+        if hasattr(s, "reconfigure"):
+            s.reconfigure(encoding="utf-8", errors=s.errors)
     ap = argparse.ArgumentParser(description="A replay of two measured benchmark runs of one job, side by side.")
     ap.add_argument("work", nargs="?", default=DEFAULT, help="a work folder of bench.py (default bench/results/main-linux-1)")
     ap.add_argument("--task", default="T9", help="the task (default T9, the long review)")

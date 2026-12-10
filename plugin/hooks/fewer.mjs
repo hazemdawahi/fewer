@@ -1310,11 +1310,14 @@ export function managedBy(answer) {
 // far as a plugin can tell (managed settings, or a managed MCP server file; where it is seated,
 // only its own mods see Claude Code's model requests anyway), and in Fewer's own helper and
 // workflow sessions (Claude Code started by Fewer with its session variables). Anything that
-// cannot be read counts as guarded. `platform`: the session's
+// cannot be read counts as guarded. `platform`: the session's; not known (session.info failed or
+// named none), the managed MCP file is looked for in every system's folder, so a managed Mac or
+// Windows machine is guarded too
 export async function guarded($, platform) {
   try {
     if (managedBy(await $.settings.read({ source: 'policy' }))) return true
-    if (await $.fs.exists(join(MANAGED_DIR[platform] ?? '/etc/claude-code', 'managed-mcp.json'))) return true
+    const dirs = platform ? [MANAGED_DIR[platform] ?? '/etc/claude-code'] : [...Object.values(MANAGED_DIR), '/etc/claude-code']
+    for (const dir of dirs) if (await $.fs.exists(join(dir, 'managed-mcp.json'))) return true
     const mds = await $.env.get('CLAUDE_CODE_DISABLE_CLAUDE_MDS').catch(() => '')
     const reminder = await $.env.get('CLAUDE_CODE_TOTAL_TOKENS_REMINDER').catch(() => '')
     return mds === '1' && reminder === 'off'
@@ -1639,19 +1642,28 @@ async function compactStart($, e, next) {
 }
 
 // One request through the start: `sent` (the request with its start compact, or `e` itself) on
-// through `send`; refused with its start compact (400), the request as Claude Code made it once
-// more, and when that one goes through, the compact start was the cause: `at.refuse()`, and none
-// is sent compact again this session
+// through `send`; refused for its body with its start compact (BODY_REFUSED), the request as
+// Claude Code made it once more, and when that one is not refused the same way, the compact start
+// was the cause: `at.refuse()`, and none is sent compact again this session. Any other status is
+// passed back as it came, sent once (Claude Code retries on its own), and the start stays on
 export async function passCompact(e, sent, send, at) {
   const r = await send(sent)
-  if (sent === e || r?.value?.status !== 400) return r
+  const status = r?.value?.status
+  if (sent === e || !BODY_REFUSED.includes(status)) return r
   const again = await send(e)
-  if (again?.value?.status !== 400) {
+  if (again?.value?.status !== status) {
     at.refuse()
-    at.notes?.push(`the start: the API refused the compact tool descriptions (400), none sent compact again this session: ${String(r?.value?.text ?? '').slice(0, 300)}`)
+    at.notes?.push(`the start: the API refused the compact tool descriptions (${status}), none sent compact again this session: ${String(r?.value?.text ?? '').slice(0, 300)}`)
   }
   return again
 }
+
+// The statuses that say a request's own body was refused: 400 (the API's answer to a body it will
+// not take), 413 (too large) and 422 (cannot be processed), as a gateway set with
+// ANTHROPIC_BASE_URL may answer. Not about the body, so never sent twice by the plugin and the
+// start stays on: 401 and 403 (the key or a rule), 404 (the address), 408 (time), 409 (a
+// conflict), 429 (a rate limit) and every 5xx (the server)
+export const BODY_REFUSED = [400, 413, 422]
 
 // A request on from the http.fetch hook: elephant memory's part (noted: Claude Code's requests
 // seen, an agent's 1st, 10th, 20th and 40th request with its size, why one passed by as it came)

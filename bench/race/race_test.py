@@ -51,13 +51,13 @@ def folder(wrong=None):
     os.makedirs(os.path.join(d, "results"))
     for name, res in RUNS.items():
         res = dict(res, _score="wrong") if name == wrong else res
-        with open(os.path.join(d, "results", name + ".json"), "w") as f:
+        with open(os.path.join(d, "results", name + ".json"), "w", encoding="utf-8") as f:
             json.dump(res, f)
     return d
 
 
 def fast(work, *more):
-    p = subprocess.run([sys.executable, SCRIPT, work, "--fast", "--size", "80x22"] + list(more), capture_output=True, text=True)
+    p = subprocess.run([sys.executable, SCRIPT, work, "--fast", "--size", "80x22"] + list(more), capture_output=True, text=True, encoding="utf-8")
     return p.returncode, ANSI.sub("", p.stdout), p.stderr
 
 
@@ -122,8 +122,17 @@ class RaceTest(unittest.TestCase):
         self.assertNotIn("same answer", mid)
         self.assertEqual("\n".join(race.frame(a, a.end, 80, 22, color=False)), fast(self.work)[1].rstrip("\n"))
 
+    def test_utf8_whatever_the_systems_default(self):
+        # (Windows opens a standard output that is no terminal as cp1252, which has no box-drawing
+        # characters: race.py writes UTF-8 all the same, the same frame as everywhere)
+        env = dict(os.environ, PYTHONIOENCODING="cp1252")
+        p = subprocess.run([sys.executable, SCRIPT, self.work, "--fast", "--size", "80x22"], capture_output=True, text=True, encoding="utf-8", env=env)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertIn("│", p.stdout)
+        self.assertEqual(ANSI.sub("", p.stdout), fast(self.work)[1])
+
     def test_tape_runs_nothing_but_race(self):
-        with open(os.path.join(HERE, "race.tape")) as f:
+        with open(os.path.join(HERE, "race.tape"), encoding="utf-8") as f:
             typed = [x.strip() for x in f if x.strip().startswith("Type")]
         self.assertTrue(typed)
         for x in typed:
@@ -132,7 +141,7 @@ class RaceTest(unittest.TestCase):
     def test_the_default_folder_draws(self):
         if not os.path.isdir(race.DEFAULT):
             self.skipTest("no " + race.DEFAULT)
-        p = subprocess.run([sys.executable, SCRIPT, "--fast", "--size", "80x22"], capture_output=True, text=True)
+        p = subprocess.run([sys.executable, SCRIPT, "--fast", "--size", "80x22"], capture_output=True, text=True, encoding="utf-8")
         self.assertEqual(p.returncode, 0, p.stderr)
 
 
