@@ -660,9 +660,10 @@ fn told(input: &Json, text: &str) -> Option<Told> {
         return None;
     }
     let id = resp.get("agentId").or_else(|| resp.get("agent_id")).and_then(Json::str)?;
-    let chat = crate::hook::helper_chat(input.get("transcript_path").and_then(Json::str)?, id)?;
-    let key = key_in(&first_job(&chat)?)?;
-    let t = crate::handoff::helper_tail_within(&chat, JOB_FILES, JOB_FILES)?;
+    // (a chat a /clear split, hook::helper_parts: its job in its first part)
+    let chat = crate::hook::helper_parts(input.get("transcript_path").and_then(Json::str)?, id);
+    let key = key_in(&first_job(chat.first()?)?)?;
+    let t = crate::handoff::helper_tail_parts(&chat, JOB_FILES, JOB_FILES)?;
     let cwd = folder(input)?;
     let at = |p: &String| canonical(&cwd.join(p));
     let (read, changed): (BTreeSet<PathBuf>, BTreeSet<PathBuf>) = (t.reads.iter().map(at).collect(), t.files.iter().map(at).collect());

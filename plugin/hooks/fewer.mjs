@@ -53,10 +53,13 @@
 // AUTO_AT the person's next message goes to a fresh chat while work runs in the background too:
 // the work goes on through /clear and reports into the fresh chat, which the plugin tells of each
 // task still running, by its id and what it was started for, from Claude Code's own list at the
-// last reply's end (Claude Code tells it nothing). Only commands and workflows: while a helper
-// runs (its job, which its handoff note asks to give a fresh helper, is in the chat before alone,
-// and Fewer's hooks would look for its own chat under the fresh one) or a monitor (its time limit
-// ends it with no notification) the message stays; and only where that list names each task
+// last reply's end (Claude Code tells it nothing). A helper goes on there too: a handoff it
+// reports there comes with the job it was given (withJob: its note asks to give a fresh helper
+// that job, which was in the chat before alone), and Fewer's hooks read its chat in the parts a
+// /clear splits it into (helper_parts in search/src/hook.rs); a monitor too, the fresh chat told
+// when it started and when its time limit stops it, with no notification. The message stays while
+// a helper runs whose job is not noted here (a named one, a fork, a helper's own) or a monitor
+// whose time limit its call's result did not give (busyStays); and only where that list names each task
 // noted here, and no work was started with no task named: else the message stays too, as with
 // `busy = off`, which turns this off (a fresh chat once nothing runs); `fewer autoclear off` turns
 // it off with every fresh chat, and Fewer off with everything, each from the next message (the
@@ -259,8 +262,9 @@ let background = false
 // in flight at the last end of a reply ({ id, type, description, name }; null until one came)
 const BACKGROUND_TOOLS = ['Bash', 'Monitor', 'Workflow', 'TaskStop']
 const tasks = new Set()
-// (the monitors among them: by default no fresh chat while one runs, busyStays)
-const monitors = new Set()
+// (the monitors among them, each with when it started and when its time limit stops it, until:
+// null for a persistent one; null for one whose time limit is not known, busyStays)
+const monitors = new Map()
 const ENDED = ['completed', 'failed', 'killed', 'stopped']
 let inFlight = null
 // The small chat while work runs: 'compact', 'fresh' or '' (`busy` in Fewer's config), and from
@@ -317,6 +321,19 @@ const freshJobs = new Map()
 const stopping = new Set()
 const stoppedFresh = new Set()
 const running = new Set()
+// Fewer's fresh chats made so far (resend), and the count when each background helper started: a
+// helper started before the last carries its job into its handoff (withJob)
+let freshCount = 0
+const startedIn = new Map()
+// A helper's handoff: its own words begin with this line (HANDOFF_LINE in search/src/hook.rs);
+// and where Fewer's hook added its recipe to a helper's job (RECIPE_MARK there)
+const HANDOFF_LINE = 'HANDOFF: not finished.'
+const RECIPE_START = "\n\nfewer's recipe for fewer steps"
+const JOB_HEAD =
+  'Fewer: this helper was started in the chat before this fresh one, so the original job its note names is not in this chat. ' +
+  'Here it is, whole, word for word, up to the line (end of the original job): give the new helper this job and the note above.'
+// (no tags around it: Claude Code writes a report's < and > as &lt; and &gt;)
+const JOB_END = '(end of the original job)'
 
 // Helpers together: the main chat's turn now; the background helpers each turn started (the ones
 // still running, and the reports held: { description, text }); each such helper's turn and job
@@ -440,7 +457,7 @@ export function register(on) {
   on('tool.call', { tool: BACKGROUND_TOOLS }, async ($, e, next) => {
     const answer = await next(e)
     // (a helper's own background work ends with the helper)
-    if (!e.agentId) backgroundCall(e, answer)
+    if (!e.agentId) backgroundCall(e, answer, e.tool === 'Monitor' ? await $.clock.now().catch(() => null) : null)
     return answer
   })
 
@@ -466,7 +483,10 @@ export function register(on) {
     const result = await next(input)
     const id = result?.agentId
     if (!id) return result
-    if (e.background) running.add(id)
+    if (e.background) {
+      running.add(id)
+      startedIn.set(id, freshCount)
+    }
     // (the switches read here too: a first message's helpers start before any reply has ended)
     auto = await autoOn($)
     freshOn = auto && (await freshHelpersOn($))
@@ -529,10 +549,14 @@ export function register(on) {
 
   // A helper's report: a fresh helper's when Fewer stopped it (freshReport), a background
   // helper's without the notes Fewer's hook kept (shortReport), then held with the other helpers
-  // started with it until the last is done (together)
+  // started with it until the last is done (together); a handoff of one started before Fewer's last
+  // fresh chat, with its job (withJob)
   on('agent.report', async ($, e, next) => {
+    const before = startedIn.has(e.agentId) && startedIn.get(e.agentId) < freshCount
     running.delete(e.agentId)
-    return together(e, await shortReport($, e, await freshReport($, e, next)))
+    startedIn.delete(e.agentId)
+    const result = await shortReport($, e, await freshReport($, e, next))
+    return together(e, before ? await withJob($, e, result) : result)
   })
 
   // The workflow card: Claude Code's guide for writing workflows, as the Skill tool loads it, is
@@ -614,6 +638,7 @@ export function register(on) {
         background = false
         tasks.clear()
         running.clear()
+        startedIn.clear()
       }
       draw($)
     }
@@ -707,8 +732,9 @@ function working() {
 // Its task is noted by the id the result gives: a command's backgroundTaskId (also when the
 // person moved it to the background, or it ran past its time), a monitor's and a workflow's
 // taskId; it stays noted until backgroundEnded. A TaskStop that worked: that task is over.
-// Started in the background with no task named: this chat is never cleared, as before 1.3
-function backgroundCall(e, answer) {
+// Started in the background with no task named: this chat is never cleared, as before 1.3. `now`:
+// the time of a monitor's answer (monitorOf)
+function backgroundCall(e, answer, now) {
   // (refused, or failed: nothing started, nothing stopped)
   if (!answer || answer.deny !== undefined || answer.isError === true) return
   const result = answer.result
@@ -721,11 +747,44 @@ function backgroundCall(e, answer) {
   const id = e.tool === 'Bash' ? result?.backgroundTaskId : result?.taskId
   if (typeof id === 'string' && id !== '') {
     tasks.add(id)
-    if (e.tool === 'Monitor') monitors.add(id)
+    if (e.tool === 'Monitor') monitors.set(id, monitorOf(e, result, now))
   }
   // (no task named: a command asked to run in the background; a monitor, or a workflow, whose
   // result does not say it failed to start)
   else if (e.tool === 'Bash' ? e.run_in_background === true : result?.error === undefined) background = true
+}
+
+// A monitor's start (`now`, as its call was answered) and the latest its time limit stops it, as its
+// call's result gave the limit (timeoutMs; else the call's timeout_ms): { at, until }, until null
+// for a persistent one (no time limit). null where the time or the limit is not known
+function monitorOf(e, result, now) {
+  if (typeof now !== 'number' || !Number.isFinite(now)) return null
+  if (result?.persistent === true || (result?.persistent === undefined && e.persistent === true)) return { at: now, until: null }
+  const ms = [result?.timeoutMs, e.timeout_ms].find((n) => typeof n === 'number' && Number.isFinite(n) && n > 0)
+  return ms === undefined ? null : { at: now, until: now + ms }
+}
+
+// A helper's report that is a handoff: its first line that is not empty, past the blocks of Claude
+// Code's own at its start (as `<tools-used-before-summary>`), begins with HANDOFF_LINE (as
+// handoff_reply in search/src/hook.rs reads it)
+function handedOff(text) {
+  let rest = text
+  for (let m; (m = /^\s*<([a-z]+(?:-[a-z]+)+)(?:\s[^>]*)?>[\s\S]*?<\/\1\s*>/.exec(rest)); ) rest = rest.slice(m[0].length)
+  return rest.split('\n').map((l) => l.trim()).find((l) => l !== '')?.startsWith(HANDOFF_LINE) === true
+}
+
+// The report of a background helper started before Fewer's last fresh chat: a handoff gets, after
+// it, the job the helper was given, whole (its prompt without what Fewer's hook added after the
+// job: its recipe and what it read ahead), as its note asks the main chat to give a fresh helper
+// that job and the chat before held it alone. In the report itself: the job was one Agent call's
+// input in the chat before, so it fits here too. Any other report, or a job not noted: as it is
+async function withJob($, e, result) {
+  const job = jobs.get(e.agentId)?.prompt
+  if (typeof result?.text !== 'string' || typeof job !== 'string' || !handedOff(result.text)) return result
+  const cut = job.indexOf(RECIPE_START)
+  const words = cut === -1 ? job : job.slice(0, cut)
+  await logNote($, `a helper's handoff in a fresh chat: its job added (${words.length} characters)`)
+  return { ...result, text: `${result.text}\n\n${JOB_HEAD}\n${words}\n${JOB_END}` }
 }
 
 // A background task's notification, as Claude Code writes it into the chat (<task-id>, and
@@ -759,7 +818,8 @@ function backgroundSeen(list) {
 // on`) 'fresh' from AUTO_AT, where Fewer's fresh chats are (`auto`: `fewer autoclear off` turns it
 // off with them); `busy = compact` or `busy = fresh` from BUSY_AT; `busy = off`, or any other word,
 // '' (none), and so while Fewer is turned off. `busy_at`, a whole number from BUSY_MIN to BUSY_MAX,
-// sets the size in each. `usual`: the default's 'fresh' (no helper or monitor carried, busyStays)
+// sets the size in each. `usual`: the default's 'fresh' (a helper or a monitor it cannot carry
+// keeps the message, busyStays)
 async function busySwitch($, auto) {
   try {
     const dir = await store($)
@@ -796,11 +856,11 @@ function busyTold() {
 }
 
 // Work the default (no `busy` line) does not carry into a fresh chat, so the message stays while it
-// runs: a helper in the background (its job, which its handoff note asks to give a fresh helper, is
-// in this chat alone, and Fewer's hooks would look for its own chat under the fresh one) and a
-// monitor (its time limit ends it with no notification, which the fresh chat would wait for)
+// runs: a helper in the background whose job is not noted here (a named one, a fork: its handoff
+// could not get its job, withJob) and a monitor whose time limit is not known (the fresh chat could
+// not be told when it stops, with no notification, monitorOf)
 function busyStays() {
-  return running.size > 0 || [...tasks].some((id) => monitors.has(id))
+  return [...running].some((id) => typeof jobs.get(id)?.prompt !== 'string') || [...tasks].some((id) => monitors.has(id) && monitors.get(id) === null)
 }
 
 // At an end of a reply of the main chat, with `busy` on: the last one's sizes noted in the
@@ -852,7 +912,19 @@ function busyLines(kind) {
       ? 'Fewer: this fresh chat goes on from a longer one, whose work still ran in the background at its last reply: each task reports here with a task notification when it ends (none comes for one the user stopped since, or a monitor at its time limit), and TaskStop stops it by its id.'
       : 'Fewer: this work, started before the compaction, still runs in the background: it reports with a task notification when it ends, and TaskStop stops it by its id.'
   const what = (t) => [t.name, t.description].filter((s) => s !== '').join(': ') || 'no description'
-  return [head, ...list.map((t) => `- ${t.type || 'task'} ${t.id}: ${what(t).replace(/\s+/g, ' ').slice(0, 300)}`)].join('\n')
+  return [head, ...list.map((t) => `- ${t.type || 'task'} ${t.id}: ${what(t).replace(/\s+/g, ' ').slice(0, 300)}${kind === 'fresh' ? limitOf(t.id) : ''}`)].join('\n')
+}
+
+// For the fresh chat, a monitor's start and time limit (monitorOf): no tool of Claude Code's tells
+// whether a task still runs, and none of its notifications tells a monitor stopped at its time
+// limit, so the fresh chat is told when that is at the latest; '' for any other task
+function limitOf(id) {
+  const m = monitors.get(id)
+  if (!m) return ''
+  const at = (ms) => `${new Date(ms).toISOString().slice(0, 19).replace('T', ' ')} UTC`
+  return m.until === null
+    ? ` (started ${at(m.at)}, persistent: it runs until TaskStop stops it or the session ends, unless the user stops it, of which no notification comes)`
+    : ` (started ${at(m.at)}: its time limit stops it by ${at(m.until)} at the latest, and no notification comes then: before waiting on it, see the time with date -u)`
 }
 
 // The watcher, started at the end of a reply of the main conversation: a timer of turn.complete
@@ -1617,7 +1689,10 @@ async function resend($) {
     busyNow = ''
   }
   // (one fresh chat after another: the fresh chat's first request is yet to come)
-  if (cleared) fresh = { first: null }
+  if (cleared) {
+    fresh = { first: null }
+    freshCount++
+  }
   try {
     const sent = await $.prompt.submit({ text, asUser: true })
     // (refused, as a Stop or a host's limit refuses it: back into the box too)

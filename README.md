@@ -270,9 +270,10 @@ that are off unless you set them: they have no benchmark row yet.
 **Why not just `/clear`?** Do, when you switch tasks: Fewer carries over where you were, and the
 new chat costs far less than a long one. With Fewer's plugin, a long chat does it by itself: once
 it re-reads 80K tokens a reply, your next message goes to a fresh chat (`fewer autoclear off` to
-stop). It does so while a command or a workflow still runs in the background too: the work
-reports into the fresh chat, which is told of each task (a helper or a monitor keeps the message
-in the chat until it has ended; `busy = off` in Fewer's config waits for all work).
+stop). It does so while a command, a workflow, a helper or a monitor still runs in the
+background too: the work reports into the fresh chat, which is told of each task (of a monitor,
+when its time limit stops it; a helper that hands off there brings the job it was given; `busy =
+off` in Fewer's config waits for all work).
 <!-- For the lead (measured: 64% fewer tokens on the benchmark's way-of-working job, against 42% before). -->
 
 **How is it different from Caveman or RTK?** Measured on the same 9 jobs, each tool on its own

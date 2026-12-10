@@ -436,11 +436,27 @@ fn kept(input: &Json, home: &Path, extra: &[Extra], now: i64) -> Option<usize> {
     }
     let id = resp.get("agentId").or_else(|| resp.get("agent_id")).and_then(Json::str)?;
     let main = input.get("transcript_path").and_then(Json::str)?;
-    let chat = crate::hook::helper_chat(main, id)?;
-    if fs::metadata(&chat).ok()?.len() > CHAT_BYTES {
+    // (a chat a /clear split, hook::helper_parts: every part, the first to the last, as one)
+    let parts = crate::hook::helper_parts(main, id);
+    let mut bytes = 0;
+    for p in &parts {
+        bytes += fs::metadata(p).ok()?.len();
+    }
+    if parts.is_empty() || bytes > CHAT_BYTES {
         return None;
     }
-    let programs = chosen(programs_in(&fs::read(&chat).ok()?), extra);
+    let chat = match &parts[..] {
+        [one] => fs::read(one).ok()?,
+        _ => {
+            let mut all = Vec::new();
+            for p in &parts {
+                all.extend(fs::read(p).ok()?);
+                all.push(b'\n');
+            }
+            all
+        }
+    };
+    let programs = chosen(programs_in(&chat), extra);
     if programs.is_empty() {
         return None;
     }

@@ -64,11 +64,16 @@ Fewer off it does nothing; either counts from your next message, as a `busy` lin
 ### While work runs in the background
 
 <!-- For the lead (measured: 64% fewer tokens on the benchmark's way-of-working job, against 42% before). -->
-Your next message goes to a fresh chat at 80,000 tokens also while a command or a workflow you
-started still runs. The work goes on, and its results come into the fresh chat, which the plugin
-tells of each task still running, with its id and what it was started for, so Claude can still
-read or stop it. The message stays in the chat, until that work has ended, while a helper runs
-(its job is in this chat alone) or a monitor (it ends at its time limit with no notice), and
+Your next message goes to a fresh chat at 80,000 tokens also while work you started still runs:
+a command, a workflow, a helper or a monitor. The work goes on, and its results come into the
+fresh chat, which the plugin tells of each task still running, with its id and what it was
+started for, so Claude can still read or stop it; of a monitor also when it started and the
+latest its time limit stops it, since no notice comes then (nor for a task you stop yourself) and
+Claude Code gives Claude no tool that shows whether a task still runs. A helper that hands off
+in the fresh chat (its own chat grew long) brings the job it was given, whole, which was in the
+chat before alone, and Fewer reads that helper's chat in the parts each /clear splits it into.
+The message stays in the chat, until that work has ended, while a helper runs whose job the
+plugin did not note (a named helper, a fork) or a monitor whose time limit it was not given, and
 while work runs that was started with no task named. It also stays while Claude Code's list of
 the work still running, at the end of the last reply, does not name each task: before the first
 reply's end, or for a task started after it; the next reply's end lists it. It hears every end:
@@ -85,8 +90,8 @@ Other lines:
   The work goes on, its notices come into the compacted chat, and Claude is told what still runs
   (Claude Code names the commands, monitors and helpers; the plugin adds each workflow). The next
   one waits until the chat has grown past that size again.
-- `busy = fresh`: the fresh chat while any work runs, helpers and monitors too, from 150,000
-  tokens.
+- `busy = fresh`: the fresh chat while any work runs, from 150,000 tokens, also while a helper
+  whose job the plugin did not note or a monitor whose time limit it was not given runs.
 
 `busy_at = 200000` sets the size for any of them (a whole number from 50,000 to 900,000).
 

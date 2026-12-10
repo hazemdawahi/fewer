@@ -734,6 +734,52 @@ pub(crate) fn helper_chat(main: &str, id: &str) -> Option<std::path::PathBuf> {
     f.is_file().then_some(f)
 }
 
+/// The most parts of one helper's chat helper_parts follows (one a /clear of the main chat).
+const HELPER_PARTS: usize = 8;
+
+/// A helper's chat in its parts, the first to the last. A /clear of the main chat splits a
+/// background helper's chat that goes on through it (Claude Code 2.1.332, plugin_check.py's
+/// SPLIT-AGENT case): its job and the lines before the /clear stay under the chat it started in,
+/// every line after goes to the same file name under the fresh chat, whose first line names as
+/// its parent (parentUuid) the last line of the part before, and the helper's hooks are given the
+/// fresh chat's transcript_path. So from the part under `main` (helper_chat, the chat a hook is
+/// given): while the first part's first line names a parent, the part of the same helper under
+/// another chat of the same project folder that holds that line goes before it. A helper never
+/// split: its one file, as helper_chat finds it; none under `main`: none.
+pub(crate) fn helper_parts(main: &str, id: &str) -> Vec<std::path::PathBuf> {
+    let Some(last) = helper_chat(main, id) else { return Vec::new() };
+    let mut parts = vec![last];
+    let project = std::path::Path::new(main).parent();
+    while parts.len() < HELPER_PARTS {
+        let Some(parent) = first_parent(&parts[0]) else { break };
+        let line = format!("\"uuid\":\"{parent}\"");
+        let before = project
+            .and_then(|p| std::fs::read_dir(p).ok())
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|e| e.path().join("subagents").join(format!("agent-{id}.jsonl")))
+            .find(|f| !parts.contains(f) && f.is_file() && std::fs::read(f).is_ok_and(|b| b.windows(line.len()).any(|w| w == line.as_bytes())));
+        match before {
+            Some(f) => parts.insert(0, f),
+            None => break,
+        }
+    }
+    parts
+}
+
+/// The parent (parentUuid) the first line of a chat file names, from the line's head (Claude
+/// Code writes the key first); None for a line that names none (a chat's own start).
+fn first_parent(file: &std::path::Path) -> Option<String> {
+    let mut b = Vec::new();
+    std::fs::File::open(file).ok()?.take(4096).read_to_end(&mut b).ok()?;
+    let line = b.split(|&c| c == b'\n').next()?;
+    let key = b"\"parentUuid\":\"";
+    let at = line.windows(key.len()).position(|w| w == key)? + key.len();
+    let id = std::str::from_utf8(&line[at..at + line[at..].iter().position(|&c| c == b'"')?]).ok()?;
+    (!id.is_empty() && id.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-')).then(|| id.to_string())
+}
+
 /// The size of a chat (tokens) as its last reply read it: that reply's input, cache read and
 /// cache written tokens, from the file's end (read in growing tails, a long tool result being
 /// the line before it).
@@ -1021,7 +1067,7 @@ fn earlier_helper(j: &Json, job: &str, store: &std::path::Path) -> Option<String
         .flatten()
         .filter_map(|e| {
             let id = e.file_name().to_str()?.to_string();
-            let chat = helper_chat(main, &id)?;
+            let chat = Some(helper_parts(main, &id)).filter(|p| !p.is_empty())?;
             Some((e.metadata().ok()?.modified().ok()?, id, chat))
         })
         .collect();
@@ -1030,7 +1076,7 @@ fn earlier_helper(j: &Json, job: &str, store: &std::path::Path) -> Option<String
     let job = job.split_whitespace().collect::<Vec<_>>().join(" ");
     let (mut best, mut most, mut tie) = (None, 0, false);
     for (_, id, chat) in asked {
-        let Some(t) = crate::handoff::helper_tail(&chat) else { continue };
+        let Some(t) = crate::handoff::helper_tail_of(&chat) else { continue };
         let held = note_held(&t.reply, &job);
         if held > most {
             (best, most, tie) = (Some((id, chat, t)), held, false);
@@ -1127,16 +1173,18 @@ const MARKS_KEPT: u64 = 7 * 24 * 3600;
 fn handoff(b: &[u8], marks: &std::path::Path) -> Option<String> {
     let j = json::parse(b).ok()?;
     let id = j.get("agent_id").and_then(Json::str)?;
-    let file = helper_chat(j.get("transcript_path").and_then(Json::str)?, id)?;
+    // (a chat a /clear split: its size now from its last part, its start from its first)
+    let parts = helper_parts(j.get("transcript_path").and_then(Json::str)?, id);
+    let (start, file) = (parts.first()?, parts.last()?);
     let at = match marks.parent().map_or(HandoffAt::Rule, handoff_at) {
         HandoffAt::Off => return None,
         HandoffAt::Tokens(n) => Some(n),
         HandoffAt::Rule => None,
     };
-    let size = last_size(&file)?;
+    let size = last_size(file)?;
     // (by the rule no helper is due under HANDOFF_AT, whatever its start: the file's head is read
     // only past it)
-    if size < at.unwrap_or(HANDOFF_AT) || (at.is_none() && size < handoff_rule(first_size(&file).unwrap_or(0))) {
+    if size < at.unwrap_or(HANDOFF_AT) || (at.is_none() && size < handoff_rule(first_size(start).unwrap_or(0))) {
         return None;
     }
     let mark = marks.join(id);
@@ -1422,6 +1470,42 @@ mod tests {
         assert_eq!(h.step("new", &[user_line(500)]), None);
         assert_eq!((first_size(&h.chat("new")), last_size(&h.chat("new"))), (None, None));
         assert_eq!(first_size(&h.chat("none")), None);
+    }
+
+    #[test]
+    fn a_helpers_chat_split_by_a_clear_is_read_in_its_parts() {
+        let h = HandoffCase::new("split-parts");
+        let proj = h.0.join("proj");
+        std::fs::create_dir_all(proj.join("s2").join("subagents")).unwrap();
+        std::fs::write(proj.join("s2.jsonl"), "{}\n").unwrap();
+        // (a line of Claude Code's: its parent and its own id first)
+        let line = |l: String, parent: &str, uuid: &str| format!(r#"{{"parentUuid":{parent},"isSidechain":true,"uuid":"{uuid}",{}"#, &l[1..]);
+        let (old, new) = (h.chat("sp1"), proj.join("s2").join("subagents").join("agent-sp1.jsonl"));
+        let main = |s: &str| proj.join(format!("{s}.jsonl")).to_string_lossy().to_string();
+        std::fs::write(&old, format!("{}\n{}\n", line(user_line(500), "null", "a1"), line(reply_line(20_000), "\"a1\"", "a2"))).unwrap();
+        let after = |now: u64| std::fs::write(&new, format!("{}\n{}\n{}\n", line(user_line(300), "\"a2\"", "b1"), line(reply_line(now), "\"b1\"", "b2"), user_line(200_000))).unwrap();
+        after(59_999);
+        // from the fresh chat, where the helper's hooks are after the /clear: both parts, in order;
+        // from the chat it started in: that part alone (no caller asks there after a /clear)
+        assert_eq!(helper_parts(&main("s2"), "sp1"), vec![old.clone(), new.clone()]);
+        assert_eq!(helper_parts(&main("s1"), "sp1"), vec![old.clone()]);
+        // a helper never split: its one file, as helper_chat; none: none
+        std::fs::write(h.chat("one"), format!("{}\n", line(user_line(500), "null", "c1"))).unwrap();
+        assert_eq!(helper_parts(&main("s1"), "one"), vec![h.chat("one")]);
+        assert_eq!(helper_parts(&main("s2"), "one"), Vec::<std::path::PathBuf>::new());
+        // its handoff: its size from the last part, its start (20K) from the first, so asked at 60K
+        // (the fresh part alone would make 60K its start, and ask it at 100K)
+        let ask = || handoff(format!(r#"{{"agent_id":"sp1","agent_type":"Explore","tool_name":"Read","transcript_path":"{}"}}"#, main("s2").replace('\\', "\\\\")).as_bytes(), &h.0.join("store").join("handoffs"));
+        assert_eq!(ask(), None);
+        after(60_000);
+        assert!(ask().unwrap().contains("about 60K tokens"));
+        assert_eq!(first_size(&new), Some(60_000));
+        // the part before gone: the fresh part alone
+        std::fs::remove_file(&old).unwrap();
+        assert_eq!(helper_parts(&main("s2"), "sp1"), vec![new.clone()]);
+        // a helper's tail read across its parts; no part: none
+        assert!(crate::handoff::helper_tail_of(&[h.chat("one"), new.clone()]).is_some());
+        assert!(crate::handoff::helper_tail_of(&[]).is_none());
     }
 
     #[test]

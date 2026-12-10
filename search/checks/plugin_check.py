@@ -33,11 +33,13 @@ stand-in on PATH, which prints a stand-in install script (or fails as curl does 
   lists it at the next reply's end);
 - the fresh chat while work runs (1.3, the default: no `busy` line), in such a session: a reply
   read 90,000 tokens while a command and a helper started in the background run; the next message
-  stays in the chat while the helper runs, and its report comes into that chat; then the next
-  message goes to a fresh chat holding nothing of the chat before, told of the command; its first
-  request read 120,000 tokens, so the messages typed there stay until a reply there read 150,000
-  (one answered at 125,000 stays too); the command's end comes into it; then the next message goes
-  to a second fresh chat, told of nothing; the plugin's log has the first fresh chat's sizes;
+  goes to a fresh chat holding nothing of the chat before, told of both; the helper hands off
+  there, and its report comes into the fresh chat with the job it was given, whole; its chat is in
+  two parts, found from the fresh chat's path back to the one before as Fewer's hooks find them
+  (helper_parts); the fresh chat's first request read 120,000 tokens, so the messages typed there
+  stay until a reply there read 150,000 (one answered at 125,000 stays too); the command's end
+  comes into it; then the next message goes to a second fresh chat, told of nothing; the plugin's
+  log has the first fresh chat's sizes;
 - the small chat while work runs (1.3), in such a session with `busy = compact`: a reply that read
   160,000 tokens started a command in the background, and right after it the plugin's /compact
   compacts the chat (Claude Code's own summary, the made-up API's); the command goes on, its
@@ -130,6 +132,11 @@ REQS = []
 # reads HELPER_SIZE. What each helper's reply read is kept in HELPERS)
 HELPER_SIZE = 500000
 HELPERS = []
+
+
+# The fresh chat's background helper's report: a handoff (HANDOFF_LINE in search/src/hook.rs first)
+FRESH_HANDOFF = ("HANDOFF: not finished. Do not send this helper more (its chat is full): start a new general-purpose helper with the Agent tool, "
+                 "giving it the original job and this note.\nDONE: FRESH-HELPER-REPORT the gate is there. OPEN: the report. FACTS: none. NEXT: report.")
 
 
 def usage_of(req):
@@ -329,8 +336,11 @@ class Api(http.server.BaseHTTPRequestHandler):
                 wait = "while [ ! -f '%s' ]; do sleep 0.2; done; echo the-gate-is-there" % os.path.join(WORK, "gate-split-h" if "SPLIT-HELPER-JOB" in said[0] else "gate-fresh-h")
                 block = dict(type="tool_use", id="toolu_01FreshCheckHelperWait%05d" % len(REQS), name="Bash", input=dict(command=wait, description="wait for the gate"))
                 stop = "tool_use"
-            else:
+            elif "SPLIT-HELPER-JOB" in said[0]:
                 block = dict(type="text", text="FRESH-HELPER-REPORT: the job is done")
+            else:
+                # (FRESH-: a handoff, as a helper whose chat grew long ends its job)
+                block = dict(type="text", text=FRESH_HANDOFF)
         elif "FRESH-AGENT" in last and ("agent", "fresh") not in BG_SENT and {"Agent", "Task"} & set(t.get("name") for t in req.get("tools") or []):
             # (FRESH-AGENT in the newest message, which may hold the last tool's result too: the
             # reply starts a helper in the background, once)
@@ -927,10 +937,10 @@ first = len(REQS)
 started = [c.prompt("%s BG-COMMAND GATE=gate-fresh-c SIZE=50000: start the command" % FRESH_OLD, "turn.complete"),
            c.prompt("%s FRESH-AGENT SIZE=90000: start the helper" % FRESH_OLD, "turn.complete")]
 calm(c)
-kept = sent(c, "PLUGIN-CHECK-FRESH HELPER-STAYS SIZE=90000: now say what the helper is doing please", "HELPER-STAYS")
-ok(started == ["success", "success"] and kept and FRESH_OLD in kept and not notices(first),
-   "the fresh chat while work runs (the default): from 90K a reply, with a command and a helper running, the next message stays in the chat while the helper runs: %r %r %r" % (started, FRESH_OLD in kept, sorted(notices(first))))
-# the helper ends: its report comes into the chat it was started in
+moved = sent(c, "PLUGIN-CHECK-FRESH MOVE-FRESH SIZE=120000: now tell me about the parser module please", "MOVE-FRESH")
+ok(started == ["success", "success"] and moved and FRESH_OLD not in moved and told(moved) == ["shell", "subagent"] and not notices(first),
+   "the fresh chat while work runs (the default): from 90K a reply, with a command and a helper running, the next message goes to a fresh chat that holds nothing of the chat before and is told of both: %r %r %r" % (started, told(moved), sorted(notices(first))))
+# the helper hands off there: its report comes into the fresh chat, with the job it was given
 mark = len(REQS)
 with open(os.path.join(WORK, "gate-fresh-h"), "w"):
     pass
@@ -940,12 +950,12 @@ while not reports and time.time() < end:
     c.wait(lambda j: j.get("type") == "result", 1)
     reports = [json.dumps(r.get("messages")) for r in REQS[mark:] if r.get("tools") and "FRESH-HELPER-REPORT" in json.dumps(user_texts(r))]
 calm(c)
-ok(reports and FRESH_OLD in reports[0] and "HELPER-STAYS" in reports[0], "the fresh chat while work runs: the helper's report came into the chat it was started in: %r" % ([(FRESH_OLD in t, "HELPER-STAYS" in t) for t in reports],))
+JOB_TOLD = "this helper was started in the chat before this fresh one, so the original job its note names is not in this chat"
+ok(reports and "MOVE-FRESH" in reports[0] and FRESH_OLD not in reports[0] and JOB_TOLD in reports[0] and "up to the line (end of the original job): give the new helper this job and the note above.\\nFRESH-HELPER-JOB: wait for the gate, then report\\n(end of the original job)" in reports[0],
+   "the fresh chat while work runs: the helper's handoff came into the fresh chat with the job it was given, whole: %r" % ([("MOVE-FRESH" in t, FRESH_OLD in t, JOB_TOLD in t) for t in reports],))
 # (the ends so far: the helper's alone; the command still runs)
 helper_ended = notices(first)
-moved = sent(c, "PLUGIN-CHECK-FRESH MOVE-FRESH SIZE=120000: now tell me about the parser module please", "MOVE-FRESH")
-ok(moved and FRESH_OLD not in moved and "HELPER-STAYS" not in moved and told(moved) == ["shell"] and len(helper_ended) == 1 and notices(first) == helper_ended,
-   "the fresh chat while work runs: the helper's report in, the command still running, the next message goes to a fresh chat that holds nothing of the chat before and is told of the command: %r %r" % (told(moved), sorted(notices(first))))
+ok(len(helper_ended) == 1, "the fresh chat while work runs: the helper's end alone came so far: %r" % sorted(helper_ended))
 stayed = sent(c, "PLUGIN-CHECK-FRESH STAY-FRESH SIZE=125000: say what the parser module does", "STAY-FRESH")
 ok("MOVE-FRESH" in stayed, "the fresh chat while work runs: its first request read 120K, and the next message typed there stays in it (one fresh chat after another, none): %r" % ("MOVE-FRESH" in stayed,))
 # the command ends: its notification comes into the fresh chat
@@ -957,7 +967,7 @@ while not notices(mark) and time.time() < end:
     c.wait(lambda j: j.get("type") == "result", 1)
 calm(c)
 ended = [json.dumps(r.get("messages")) for r in REQS[mark:] if "<task-notification>" in json.dumps(user_texts(r)[-1:]) and "FRESH-HELPER-JOB" not in json.dumps(user_texts(r)[:1])]
-ok(len(notices(mark)) == 1 and ended and "MOVE-FRESH" in ended[0] and FRESH_OLD not in ended[0], "the fresh chat while work runs: the command's end came into the fresh chat: %r %r" % (sorted(notices(mark)), [("MOVE-FRESH" in t, FRESH_OLD in t) for t in ended]))
+ok(len(notices(mark) - helper_ended) == 1 and ended and "MOVE-FRESH" in ended[0] and FRESH_OLD not in ended[0], "the fresh chat while work runs: the command's end came into the fresh chat: %r %r" % (sorted(notices(mark)), [("MOVE-FRESH" in t, FRESH_OLD in t) for t in ended]))
 # answered at 125K, under 30K past its first request: the next message typed there stays too
 grown = sent(c, "PLUGIN-CHECK-FRESH GROW-FRESH SIZE=150000: say what the lexer module does", "GROW-FRESH")
 ok("MOVE-FRESH" in grown, "the fresh chat while work runs: answered at 125K, under 30K past its first request of 120K, the next message typed there stays in it too: %r" % ("MOVE-FRESH" in grown,))
@@ -981,6 +991,32 @@ except subprocess.TimeoutExpired:
 text, bad = problems(debug)
 bad = [l for l in bad if "skipped: re-entry (the plugin's own code raised it" not in l]
 ok(code == 0 and not bad, "the fresh chat while work runs: the session ended well, no error of the plugin in its debug log: %d %r %r" % (code, bad[:5], err[-300:]))
+
+
+def helper_parts(needle):
+    """The chat of the background helper whose job holds `needle`, in the parts a /clear split it
+    into, as Fewer's hooks find them (helper_parts in search/src/hook.rs): from the part under the
+    fresh chat, whose first line names a parent, back through the part of the same name under
+    another chat of the same project folder that holds that parent's line; and every file of
+    that name."""
+    every = [os.path.join(root, name) for root, dirs, files in os.walk(os.path.join(claude_dir, "projects")) for name in files if os.path.basename(root) == "subagents" and name.endswith(".jsonl")]
+    names = set(os.path.basename(p) for p in every if needle in open(p).read())
+    same = [p for p in every if os.path.basename(p) in names]
+    first = lambda p: json.loads(open(p).readline() or "{}").get("parentUuid")
+    parts = [p for p in same if first(p)][:1]
+    while parts and first(parts[0]):
+        project = os.path.dirname(os.path.dirname(os.path.dirname(parts[0])))
+        before = [p for p in same if p not in parts and os.path.dirname(os.path.dirname(os.path.dirname(p))) == project and ('"uuid":"%s"' % first(parts[0])) in open(p).read()]
+        if not before:
+            break
+        parts.insert(0, before[0])
+    return parts, same
+
+
+# (the helper's chat: its job in the chat before's part, its handoff in the fresh chat's, both found)
+parts, same = helper_parts("FRESH-HELPER-JOB: wait for the gate")
+ok(len(parts) == 2 and sorted(parts) == sorted(same) and "FRESH-HELPER-JOB" in open(parts[0]).readline() and "FRESH-HELPER-REPORT" in open(parts[1]).read() and "FRESH-HELPER-REPORT" not in open(parts[0]).read(),
+   "the fresh chat while work runs: the helper's chat is found in its two parts, from the fresh chat's path back to the chat before's: %r" % [os.path.relpath(p, claude_dir) for p in same])
 
 # (1.3, kept: where a background helper's own chat file is after a /clear, Claude Code 2.1.332)
 # With `busy = fresh` and `busy_at = 80000` (which carry a helper into a fresh chat), a helper
