@@ -62,8 +62,6 @@ cannot be sent again, it goes back into the prompt box. `fewer autoclear off` tu
 Fewer off it does nothing; either counts from your next message, as a `busy` line you add does.
 
 ### While work runs in the background
-
-<!-- For the lead (measured: 64% fewer tokens on the benchmark's way-of-working job, against 42% before). -->
 Your next message goes to a fresh chat at 80,000 tokens also while work you started still runs:
 a command, a workflow, a helper or a monitor. The work goes on, and its results come into the
 fresh chat, which the plugin tells of each task still running, with its id and what it was

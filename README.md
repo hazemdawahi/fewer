@@ -67,7 +67,7 @@ chats when one grows long; `--no-plugin` skips it).
 | <!--n:tasks-count-->9<!--/n--> everyday jobs | <!--n:rounds-tokens-->89–94%<!--/n--> | <!--n:dollars-less-->83–91%<!--/n--> less |
 | Short job: failing tests | <!--n:t1-tokens-->62–66%<!--/n--> | |
 | Short job: fix a bug | <!--n:t6-tokens-->39–70%<!--/n--> | |
-| Pure coding: SlopCodeBench | <!--n:scb-5-tokens-->36% and 65%<!--/n--> | <!--n:scb-5-dollars-->3% more and 28% less<!--/n--> |
+| Pure coding, without the plugin: SlopCodeBench | <!--n:scb-5-tokens-->36% and 65%<!--/n--> | <!--n:scb-5-dollars-->3% more and 28% less<!--/n--> |
 
 Short jobs save the least. SlopCodeBench is not our test.
 In VS Code, `fewer web` cannot run, so web jobs save less (numbers under More).
@@ -413,8 +413,6 @@ monitor whose time limit it was not given, a helper's
 handoff held for the helpers started with it, or work started with no task named, and until
 Claude Code's list of the work still running names each task ([the plugin's README](plugin/README.md));
 `busy = off` in Fewer's config waits for all work.
-<!-- For the lead (measured: 64% fewer tokens on the benchmark's way-of-working job, against 42% before). -->
-
 **How is it different from Caveman or RTK?** Measured on the same 9 jobs, each tool on its own
 defaults, in the same runs as Claude Code alone and Fewer:
 

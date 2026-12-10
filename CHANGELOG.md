@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.3.0 (2026-12-09)
+## 1.3.0 (2026-12-10)
 
 - Update with `fewer update`, then start Claude Code again. Much of 1.3 is in Fewer's plugin, and
   `fewer update` now updates it too where you have it: `claude plugin marketplace update fewer`,
@@ -64,7 +64,6 @@
   with one agent, then two at once, beside two monitors asked for as persistent, carried
   through two fresh chats, the workflow's result with every agent's report coming into the
   second.
-  <!-- LEAD: W1 with this default, from the final benchmark (with busy = fresh at 150,000: 63.5% and 64.1% fewer tokens; 42% before) -->
 - New, off unless set, with Fewer's plugin: two more forms of it. `busy = compact` in Fewer's
   config: a chat that re-reads 150,000 tokens while work runs gets Claude Code's own `/compact`
   right after that reply, and no fresh chat while work runs; the work goes on and Claude is told
@@ -112,7 +111,6 @@
   jobs all finished right from 150,000 up, and jobs that read several big files in one message
   ended unfinished at 100,000 and 120,000 (Claude Code stops an agent that is compacted four
   times in a row), but a made-up summary keeps every fact, and a real one does not.
-  <!-- LEAD: A2W and M2 with fewer-window = 200000 against fewer-plugin, from the final benchmark -->
   Take the line out (then `fewer on`) to go back.
 - Web answers in short where `fewer web` cannot run, with Fewer's plugin. In the VS Code
   extension Claude uses its own WebFetch and WebSearch, and re-reads their whole answers at every
@@ -148,7 +146,6 @@
   until you allow the site. `fewer web` typed by hand in your own shell reads as before, but
   that your organization's policy now holds there too. No switch turns this off: the way to
   widen it is a WebFetch allow rule of your own.
-  <!-- LEAD: the terminal web rows measured again, the web tools allowed on both sides -->
 - Not built, on purpose: Fewer's own page reading in a session a program drives (the VS Code
   extension, the Agent SDK). Every way of handing Claude Fewer's reading there either skipped
   Claude Code's permission check or read the page a second time without saving anything, so
@@ -284,7 +281,6 @@
   differently, and the plugin's log says once a session why a chat's start went as Claude Code
   wrote it (a description Fewer does not know, the switch off, Fewer off, no config, or managed
   settings).
-  <!-- LEAD: the smaller start on Anthropic's API, from the final benchmark -->
 - Before your first chat, the smaller start lists Claude Code 2.1.332's own skills by name only
   too (each still loads by its name), as it already did once a chat had shown them: a fresh
   computer no longer carries their descriptions in every chat's first message. With another
@@ -315,7 +311,6 @@
   reads that part from the cache. With the betas on nothing changes. A request refused with the
   mark goes once more as Claude Code wrote it and none is marked again that session. A run cut
   short after its first reply (`--max-turns 1`) pays more with the mark: turn it off there.
-  <!-- LEAD: the first mark on SlopCodeBench, from the paid round -->
 - New, off unless set (`helper_model = haiku`, or another model's name): the model for Fewer's
   helpers and workflow agents. Fewer writes it into its helper's file at your next `fewer on`,
   install or update. The main chat stays on its own model, and Fewer names no model by itself.
@@ -336,7 +331,6 @@
   chat's requests go as Claude Code made them for the rest of the session (a refused thinking
   edit stops only itself), and the helpers' memory goes on. A request whose headers do not
   come as a plain object goes as it came, with one note in the plugin's log.
-  <!-- LEAD: SlopCodeBench's deep and deep-thinking setups, from the final benchmark; the thinking probe -->
 - SlopCodeBench's runner (`bench/scb`) has the setups `deep` (deep mode as a person turns it
   on: `fewer threads off`, `main_memory = on`, `main_memory_beta = on`, since that harness
   turns Claude Code's experimental betas off) and `deep-thinking` (`main_thinking = 1` too). A
@@ -348,7 +342,13 @@
   (no plugin): use it to repeat a run from before 2026-12-09, and do not compare a `default`
   run from now on with an earlier one.
 - What was measured, with `bench/bench.py` on GitHub's machines, Claude Opus 5.5 unless said, each
-  row against Claude Code alone in the same run, two rounds unless said (each round's own number):
+  row against Claude Code alone in the same run, two rounds unless said (each round's own number).
+  These rounds ran on 2026-12-09, on 1.3.0's code of that day. On 2026-12-10 the finished code
+  ran the 9 everyday jobs once more on both systems, logged in with an API key: 54 of 54 answers
+  right, and with Fewer every job used fewer tokens than in any run of those rounds (about 2%
+  fewer, and 5 to 6% fewer with its plugin, whose start is smaller now); against that one run of
+  Claude Code alone, 88.1 to 89.2% fewer tokens and 81 to 85% less in dollars at the API's
+  prices. The rows:
   - The 9 everyday jobs together, 3 runs a round: on Linux 91.9% and 89.2% fewer tokens, 84% and
     83% fewer dollars, 67% and 66% less time; on Windows 93.8% and 94.0% fewer tokens, 85% and 91%
     fewer dollars, 64% and 69% less time. All 324 runs right (Claude Code alone, Fewer, and Fewer
@@ -382,8 +382,7 @@
     rounds (11.5% and 40.5% in two rounds of one run, 8.6% and 22.2% in two rounds of three runs
     a side), 26% and 65% fewer dollars in the one-run rounds, 43% and 50% in the three-run rounds.
     Fewer's answers right in 7 of 8: the one scored wrong ("6 of 7 facts") held all seven, the
-    scorer's fault. <!-- LEAD: M2 after its fixes -->
-    <!-- LEAD: lane Y's scorer fix -->
+    scorer's fault.
   - A person's way of working (W1: one chat of 12 messages, a command and a helper in the
     background, one question on the web), run the VS Code way (`--sdk`), one run a round: 42%
     fewer tokens in both rounds, 6% fewer dollars, every answer right. With `busy = fresh` and
@@ -397,7 +396,11 @@
   - Pure coding, SlopCodeBench's `circuit_eval` at 5 checkpoints, one run a side: 35.8% fewer
     tokens, 2.7% more dollars, every test passing both ways (1,227 of 1,227). The row swings from
     run to run (an earlier run, of 1.2.x: 62.5% fewer tokens); output tokens and cache writes are
-    most of its dollars, and Fewer does not change them. <!-- LEAD: SCBench 8 checkpoints -->
+    most of its dollars, and Fewer does not change them. Those runs had Fewer without its
+    plugin. With the plugin, as an install has it now, the first three checkpoints ran once on
+    2026-12-10 with an API key: 74.7% fewer tokens and 25.4% less in dollars, every test passed
+    on both sides (205 of 205); the first request's cache mark was set at checkpoints 2 and 3,
+    and no request was refused.
   - Not measured: the switches that are off unless set (`remember`, `short_report`, `learn`,
     `pick`, `review_jobs`, `helper_model`, `main_memory`, `busy = compact`) and
     `fewer threads off`.
