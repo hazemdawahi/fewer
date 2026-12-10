@@ -11,12 +11,11 @@ is its setup's median run by the rule that picture uses too (bench.median_run: t
 tokens, then by dollars, then by their folder's name, then by their own; of an even count, the
 lower middle one), so the race and the picture show the same two runs (bench/pictures_test.py
 holds them together). In each pane the run's own tool calls (its _calls: the tool and its input,
-cut short) come one after another while three counters climb to the run's own numbers:
+cut short) come one after another while two counters climb to the run's own numbers:
 
 - tokens: bench.tokens, the number bench.py's totals add up: the input, cache-read and
   cache-creation tokens of every model in the run's modelUsage, plus its helpers' tokens (output
   tokens are not in it);
-- dollars: bench.cost, the run's total_cost_usd plus its helpers';
 - seconds: the run's _seconds.
 
 Both panes play on one clock: the runs' seconds divided by one speed (to one decimal, rounded up
@@ -27,8 +26,9 @@ so that what an answer says of it stands with the job that asked it. At the end:
 first lines (the record's result, without its markdown marks: answer_lines; for a job with a rule
 in RULES, from its first finding, without an opening paragraph that only says how the job was
 done; any other job's answer from its start, as its opening often is the answer), "same answer" only when both
-runs were checked right (_score), and one line with the ratios of the two runs' tokens and dollars,
-rounded down.
+runs were checked right (_score), and one line with the ratio of the two runs' tokens,
+rounded down. Nothing on screen is money: the run's cost is read only to break a tie in tokens
+when the median run is chosen.
 
 A frame is a pure function of the moment, so the same input gives the same frames; --fast prints
 the last frame at once. bench/race/race.tape records the replay with VHS.
@@ -219,10 +219,9 @@ class Race:
         self.end = slow / self.speed
 
     def ratio(self):
-        """The last line: the two runs' tokens and dollars against each other, rounded down."""
+        """The last line: the two runs' tokens against each other, rounded down."""
         a, b = self.left, self.right
-        said = [less(a.tokens, b.tokens, "tokens") if b.tokens and a.tokens else None,
-                less(a.dollars, b.dollars, "dollars") if b.dollars and a.dollars else None]
+        said = [less(a.tokens, b.tokens, "tokens") if b.tokens and a.tokens else None]
         return "%s: %s" % (TITLES.get(self.setups[1], "Claude Code + " + self.setups[1]), ", ".join(x for x in said if x))
 
 
@@ -283,7 +282,7 @@ def pane(run, r, p, rows, side, setup, from_finding=False):
     num = "{:,}".format(tokens)
     b = big(num)
     out += [[(x, side + "+b")] for x in b] if len(b[0]) <= p else [[], [(num, side + "+b")], []]
-    out.append([("tokens", "dim"), ("  ·  ", "dim"), (bench.usd(run.dollars if done else run.dollars * f), side + "+b")])
+    out.append([("tokens", "dim")])
     out.append([(bench.secs(run.seconds if done else r), "fg"), ("  ·  ", "dim"), ("%d tool call%s" % (k, "" if k == 1 else "s"), "fg")])
     area = rows - 14
     if done:

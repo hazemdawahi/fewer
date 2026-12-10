@@ -140,7 +140,7 @@
   }
 
   // the words over the scene, the big number
-  var say = {}, big = {}, pctTo = null;
+  var say = {}, big = {}, loTo = null, hiTo = null;
   function word(e, s, a, d, z, shake) {
     if (!e) { return; }
     var k = back(seg(s, a, a + d));
@@ -153,13 +153,15 @@
     word(say.a, s, 7.72, 0.25, 8.8, false);
   }
   function count(c) {
-    if (pctTo == null || !big.pct) { return; }
-    big.pct.textContent = String(Math.round(pctTo * out3(seg(c, 0.15, 1.5))));
+    if (loTo == null || !big.lo || !big.hi) { return; }
+    var e = out3(seg(c, 0.15, 1.5));
+    big.lo.textContent = String(Math.round(loTo * e));
+    big.hi.textContent = String(Math.round(hiTo * e));
     var l = Math.sin(Math.PI * seg(c, 1.5, 1.85));
     if (big.num) { big.num.style.transform = "scale(" + r2(1 + 0.1 * l) + "," + r2(1 - 0.08 * l) + ")"; }
   }
   function finals() {
-    if (pctTo != null && big.pct) { big.pct.textContent = String(pctTo); }
+    if (loTo != null && big.lo && big.hi) { big.lo.textContent = String(loTo); big.hi.textContent = String(hiTo); }
     if (big.num) { big.num.style.transform = ""; }
     Object.keys(say).forEach(function (k) { if (say[k]) { say[k].style.opacity = ""; say[k].style.transform = ""; } });
   }
@@ -212,11 +214,15 @@
 
   function hero(data) {
     var stage = $("stage");
-    pctTo = data.pct != null ? +data.pct : null;
+    loTo = data.low != null && data.high != null ? +data.low : null;
+    hiTo = loTo != null ? +data.high : null;
     say = { q: $("say-q"), s: $("say-s"), a: $("say-a") };
-    big = { pct: $("pct"), num: $("num") };
-    // (room for the final number from the start, so nothing moves aside while it counts)
-    if (pctTo != null && big.pct) { big.pct.style.minWidth = String(pctTo).length + "ch"; }
+    big = { lo: $("lo"), hi: $("hi"), num: $("num") };
+    // (room for the final numbers from the start, so nothing moves aside while they count)
+    if (loTo != null && big.lo && big.hi) {
+      big.lo.style.minWidth = String(loTo).length + "ch";
+      big.hi.style.minWidth = String(hiTo).length + "ch";
+    }
     if (calm.matches) { return; }
     if (frozen != null) { clock = frozen; draw(frozen); count(frozen); return; }
     draw(0);

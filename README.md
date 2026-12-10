@@ -5,7 +5,7 @@
   </picture>
 </p>
 
-<h3 align="center">Fewer, an elephant's memory for Claude Code: up to <!--n:t9-tokens-->97%<!--/n--> fewer tokens on a long review of 20 files. Same answers, nothing forgotten.</h3>
+<h3 align="center">Fewer, an elephant's memory for Claude Code: <!--n:rounds-tokens-->89–94%<!--/n--> fewer tokens on <!--n:tasks-count-->9<!--/n--> everyday jobs added together, in every benchmark round. Same answers, nothing forgotten.</h3>
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-6366F1?style=flat-square" alt="License: Apache 2.0"></a>
@@ -17,10 +17,8 @@
 </p>
 
 <p align="center">
-  <img src="assets/race.gif" alt="The same job in two terminals, replayed from two measured benchmark runs. Above the left pane, Claude Code alone, drawn as a little terminal whose glass head holds a goldfish for a brain, beside its Claude Code name tag; above the right pane, the elephant, Fewer. Claude Code alone is still counting tokens long after Claude Code with Fewer has finished, and both give the same answer." width="800">
+  <img src="assets/cartoon.gif" alt="A cartoon: chat papers pile up on Claude Code, a small terminal whose glass head holds a goldfish for a brain; the goldfish goes dizzy and asks: wait, what were we doing? The elephant, Fewer, vacuums the papers up, and when the terminal asks for one page, sneezes back exactly that page; the goldfish is happy. Fewer tokens. Nothing forgotten." width="720">
 </p>
-
-<p align="center">One real job, a long review, run both ways. Same answer.</p>
 
 ## Install
 
@@ -64,20 +62,14 @@ chats when one grows long; `--no-plugin` skips it).
 
 ## Benchmark
 
-The two terminals at the top are a review of 20 files, one of the <!--n:tasks-count-->9<!--/n--> everyday jobs in the table.
-
-| Job | Fewer tokens, each round |
-|---|---|
-| The <!--n:tasks-count-->9<!--/n--> everyday jobs together | <!--n:rounds-tokens-->89–94%<!--/n--> |
-| Failing tests | <!--n:t1-tokens-->62–66%<!--/n--> |
-| Fix a bug | <!--n:t6-tokens-->39–70%<!--/n--> |
+The number in the first line is a total of tokens over the <!--n:tasks-count-->9<!--/n--> jobs, so a job that reads more counts for more. The jobs: find why tests fail, count the errors in a log, add up a CSV file, explain a commit, two web lookups, fix a bug, read 13 files, and review 20 files in one long chat.
 
 Each job ran <!--n:runs-each-->12<!--/n--> times with and without Fewer, on GitHub's clean Linux and Windows machines, in Claude Code <!--n:claude-code-version-->2.1.332<!--/n--> with <!--n:model-name-->Opus 5.5<!--/n-->. We checked each answer. <!--n:main-right-->Every answer was right both ways<!--/n-->.
 
 **Check it:** [round 1](https://github.com/hazemdawahi/fewer/actions/runs/48390968201) · [round 2](https://github.com/hazemdawahi/fewer/actions/runs/48390974180) · [raw results](bench/results) · [rerun it yourself](bench/README.md)
 
 <details>
-<summary>More: every Claude model, and the plugin</summary>
+<summary>More: the tokens, one job before and after, Sonnet, and the plugin</summary>
 
 <p align="center">
   <picture>
@@ -86,11 +78,18 @@ Each job ran <!--n:runs-each-->12<!--/n--> times with and without Fewer, on GitH
   </picture>
 </p>
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/before-after-dark.svg">
+    <img src="assets/before-after-light.svg" alt="One job, before and after: review 20 files one by one (a long chat). Claude Code alone: 1,116,089 tokens, 24.1 s, 39 tool calls; With Fewer: 15,948 tokens, 5.1 s, 0 tool calls. Same answer under both." width="880">
+  </picture>
+</p>
+
 Fewer with its plugin, installed as you install it, used the same tokens within <!--n:plugin-within-->1%<!--/n-->, with <!--n:plugin-right-->every answer right<!--/n-->.
 
-Each model's rounds, in tokens: Sonnet 5.5 <!--n:sonnet-tokens-->88.1–88.5%<!--/n--> fewer, Haiku 5.5 <!--n:haiku-tokens-->95–96%<!--/n-->.
+The same jobs on Sonnet 5.5, added together: <!--n:sonnet-tokens-->88.1–88.5%<!--/n--> fewer tokens in each round.
 
-**Check it:** Sonnet 5.5 [round 1](https://github.com/hazemdawahi/fewer/actions/runs/48381857745) · [round 2](https://github.com/hazemdawahi/fewer/actions/runs/48381883257) · Haiku 5.5 [round 1](https://github.com/hazemdawahi/fewer/actions/runs/48381865120) · [round 2](https://github.com/hazemdawahi/fewer/actions/runs/48381889490)
+**Check it:** Sonnet 5.5 [round 1](https://github.com/hazemdawahi/fewer/actions/runs/48381857745) · [round 2](https://github.com/hazemdawahi/fewer/actions/runs/48381883257)
 
 </details>
 
@@ -112,10 +111,6 @@ Claude Code sends the whole chat again with every reply: every file it opened, e
 
 <details>
 <summary>The cartoon: the goldfish and the elephant</summary>
-
-<p align="center">
-  <img src="assets/cartoon.gif" alt="A cartoon: chat papers pile up on Claude Code, a small terminal whose glass head holds a goldfish for a brain; the goldfish goes dizzy and asks: wait, what were we doing? The elephant, Fewer, vacuums the papers up, and when the terminal asks for one page, sneezes back exactly that page; the goldfish is happy. Fewer tokens. Nothing forgotten." width="720">
-</p>
 
 <p align="center">
   <picture>
@@ -345,48 +340,6 @@ Each one is a line you add to Fewer's config, `~/.fewer/config`. Most people nee
 </details>
 
 ## Details
-
-<details>
-<summary>Each task</summary>
-
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/bench-tasks-dark.svg">
-    <img src="assets/bench-tasks-light.svg" alt="Each task, Claude Code alone then with Fewer (each round's saving): review 20 files one by one (a long chat) 1,116,262 then 18,708 (97–99% fewer); find two status codes in a web page 299,202 then 17,041 (93–95%); fix a bug, then run its test 100,094 then 34,960 (39–70%); read 13 files and answer 5 questions 79,453 then 19,950 (69–77%); a web search: when Rust 1.0 came out 78,897 then 17,218 (77–80%); count the errors in a log 75,171 then 17,415 (79–80%); explain the last commit 63,895 then 16,645 (73–75%); add up the totals in a CSV file 63,452 then 16,952 (73–84%); find why the tests fail 46,780 then 16,845 (62–66%). All 9 tasks: 1,923,207 then 175,735 (89–94%). Every answer was right both ways." width="880">
-  </picture>
-</p>
-
-</details>
-
-<details>
-<summary>Long jobs with helpers</summary>
-
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/bench-agents-dark.svg">
-    <img src="assets/bench-agents-light.svg" alt="Long jobs with helpers, Claude Code alone then with Fewer's plugin (each round's saving): one helper reads 40 files, one at a time 5,487,260 then 1,799,902 (67–68% fewer); an Explore agent reviews 20 files 651,262 then 127,566 (80–81%); four helpers at once review 20 files 437,516 then 92,176 (78.9–79.0%); a workflow of four agents reviews 20 files 336,274 then 248,836 (11–40%). All 4 jobs: 6,912,313 then 2,268,480 (66–68%). Right answers: 6 of 8 alone, 8 of 8 with Fewer's plugin." width="880">
-  </picture>
-</p>
-
-Fewer's plugin is installed as you install it; every helper's tokens are counted, both ways.
-
-**Check it:** helpers [round 1](https://github.com/hazemdawahi/fewer/actions/runs/48399341523) · [round 2](https://github.com/hazemdawahi/fewer/actions/runs/48399354925)
-
-</details>
-
-<details>
-<summary>A long workday in one chat</summary>
-
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/bench-workday-dark.svg">
-    <img src="assets/bench-workday-light.svg" alt="A long workday in one chat: 9 tasks, 45 messages, run twice. Claude Code alone 15,679,789 tokens; Fewer, never typing /clear, 7,320,818 (53% fewer); Fewer with /clear at each new task, 2,508,081 (84% fewer). Every answer was right." width="880">
-  </picture>
-</p>
-
-**Check it:** [round 1](https://github.com/hazemdawahi/fewer/actions/runs/46611084238) · [round 2](https://github.com/hazemdawahi/fewer/actions/runs/46611096862)
-
-</details>
 
 <details>
 <summary>The Fewer map</summary>

@@ -17,7 +17,7 @@ const visible = html
   .replace(/<script[\s\S]*?<\/script>/g, " ").replace(/<style[\s\S]*?<\/style>/g, " ").replace(/<svg[\s\S]*?<\/svg>/g, " ")
   .replace(/<!--[\s\S]*?-->/g, " ")
   .replace(/<[^>]*?\balt="([^"]*)"[^>]*>/g, " $1 ").replace(/<[^>]*>/g, " ")
-  .replace(/&quot;|&amp;|&lt;|&gt;/g, " ").replace(/Apache 2\.0/g, " ");
+  .replace(/&quot;|&amp;|&lt;|&gt;/g, " ").replace(/Apache 2\.0|review of 20 files/g, " ");
 const unknown = (visible.match(/\d[\d,]*(?:\.\d+)?/g) || []).filter((n) => !known.has(canon(n)));
 assert.deepStrictEqual(unknown, [], "numbers on the page that data.json does not hold: " + unknown.join(", "));
 // the page's sources of anything outside itself: none
@@ -37,14 +37,13 @@ const literals = (src) => src.match(/"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'/g) 
 assert.deepStrictEqual(literals(app).filter((s) => /\d\s*%|\$\s*\d/.test(s)), [], "app.js types a percent or an amount");
 assert.ok(!/content:\s*["'][^"']*\d/.test(style), "style.css types a number into the page");
 // the big number is the data's, read by the script from the data
-assert.ok(/data\.pct/.test(app), "app.js does not read its number from the data");
+assert.ok(/data\.low/.test(app) && /data\.high/.test(app), "app.js does not read its number from the data");
 // the page says nothing about money and nothing weak: not in its text, its data, its script or its style
 const clean = /dollar|\busd\b|\bprices?\b|pricing|cheap|\bcosts?\b|\bbill|\bmoney|\bspen[dt]|\$\s*\d|\bweak|\bleast\b|not measured|not proven|being measured|swing/i;
 for (const [name, src] of [["index.html", html.replace(/<svg[\s\S]*?<\/svg>/g, " ")], ["data.json", raw], ["app.js", app], ["style.css", style]]) {
   assert.ok(!clean.test(src), name + " says: " + (src.match(new RegExp(".{0,30}(" + clean.source + ").{0,30}", "i")) || [""])[0]);
 }
-// the table holds only savings in tokens
-assert.ok(data.rows.every((r) => r.tokens_less > 0 && Object.keys(r).sort().join() === "name,tokens_less"), "a row of the data holds more than a saving in tokens");
+assert.ok(!("rows" in data) && !/<table|<details/.test(html), "the page or its data holds per-job rows again");
 // no address on the page but Fewer's own on GitHub (and the svg namespace its inline pictures name); no request from its code
 const addrs = (html.match(/https?:\/\/[^\s"'<>)\\]+/g) || []).filter((u) => u !== "http://www.w3.org/2000/svg" && !u.startsWith("https://github.com/hazemdawahi/fewer"));
 assert.deepStrictEqual(addrs, [], "addresses on the page that are not Fewer's on GitHub");
@@ -68,9 +67,7 @@ assert.ok(words(first).length <= 64, "words on the first screen: " + words(first
 assert.ok(words(html).length <= 250, "words on the page: " + words(html).length);
 // it does its job on the first screen: the install command with Copy, Fewer on GitHub, free and open source
 assert.ok(first.includes('id="install"') && first.includes('id="copy"') && first.includes(">Fewer on GitHub<") && first.includes("Apache 2.0"), "the first screen misses its job");
-// the table, all its rows, behind one click, with where the numbers were measured
-const table = html.slice(html.indexOf('<details class="all">'), html.indexOf("</details>", html.indexOf('<details class="all">')));
-assert.strictEqual((table.match(/<tr>/g) || []).length, data.rows.length + 1, "the table behind the click does not hold every row");
+// where the numbers were measured
 assert.ok(/Every number is measured: <!--g:source-->/.test(html), "the line that every number is measured, and where");
 // the cartoon's new cast: no sentence says bowl; the footer's line on Anthropic is gone (the founder's word, 2026-12-10)
 assert.ok(!/\bbowl/i.test(visible), "a sentence on the page still says bowl");
@@ -82,8 +79,10 @@ const inst = html.match(/<code id="install"><!--g:install-->([\s\S]*?)<!--\/g-->
 assert.ok(inst && inst[1].replace(/<wbr>/g, "") === data.install, "the install command is not the data's, whole");
 assert.ok(/https:\/\/<wbr>github\.com\/<wbr>hazemdawahi\/<wbr>/.test(inst[1]), "no place to break after a slash in the install command");
 assert.ok(!/overflow-wrap:\s*anywhere|word-break:\s*break-all/.test((style.match(/\.install code \{[^}]*\}/) || [""])[0]), "the install command breaks inside words");
-// The big number keeps the headline's "up to" and names its job.
-assert.ok(/<span class="upto">up to<\/span>/.test(html) && /on a long review of 20 files/.test(html), "the big number drops its 'up to' or its job");
+// The big number is the measured range of the 9 jobs added together: no "up to", no single job, no replay line.
+assert.ok(!/class="upto"|up to <|class="replay"|long review/.test(html), "the page still has the 'up to' pill, the long review or its replay line");
+assert.ok(new RegExp("on " + data.source.jobs + " everyday jobs added together").test(html.replace(/<!--\/?g:?\w*-->/g, "")), "the big number does not name its job");
+assert.ok(!("long" in data) && !("pct" in data), "data.json still has long or pct");
 // SHLOOP stands clear of the trunk, where the papers go (the trunk's point with the elephant's lean, in the 1200 x 500 picture).
 const shloop = style.match(/\.say-s \{ left: ([\d.]+)%; top: ([\d.]+)%; font-size: max\(([\d.]+)px, ([\d.]+)cqw\)/);
 assert.ok(shloop, "SHLOOP's place in style.css");
@@ -97,7 +96,7 @@ assert.ok(+at("q")[3] + 0.3 <= +at("s")[1], "the question's words still stand wh
 
 // The page's script on a made-up page (no browser): its frames, the scene seen or not, the tab shown or hidden.
 const vm = require("vm");
-const pctTo = String(data.pct);
+const loTo = String(data.low), hiTo = String(data.high);
 function page(search) {
   const byId = {}, queue = [], watchers = [], heard = {};
   let ids = 0, now = 1000;
@@ -113,8 +112,8 @@ function page(search) {
   const pic = { "l-page": node(null, { transform: "translate(728 170) rotate(-8)" }), "l-terminal": node(null, { transform: "translate(380 256) rotate(-6) scale(1.05)" }), "l-glow": node(null) };
   const svg = node(null);
   svg.querySelector = (s) => pic[s.slice(5, -2)] || null;
-  ["data", "stage", "pct", "num", "say-q", "say-s", "say-a"].forEach((id) => node(id));
-  byId.data.textContent = raw; byId.pct.textContent = pctTo;
+  ["data", "stage", "lo", "hi", "num", "say-q", "say-s", "say-a"].forEach((id) => node(id));
+  byId.data.textContent = raw; byId.lo.textContent = loTo; byId.hi.textContent = hiTo;
   const win = { location: { search }, navigator: {},
     matchMedia: () => ({ matches: false, addEventListener() {} }),
     requestAnimationFrame: (f) => { queue.push({ id: ++ids, f }); return ids; },
@@ -132,7 +131,8 @@ function page(search) {
 // the scene never seen (the page opened lower down): the big number still ends on its value
 let P = page("");
 P.frames(250);
-assert.strictEqual(P.el.pct.textContent, pctTo, "the big number, the scene not seen");
+assert.strictEqual(P.el.lo.textContent, loTo, "the big number's low end, the scene not seen");
+assert.strictEqual(P.el.hi.textContent, hiTo, "the big number's high end, the scene not seen");
 // one story loop, however often the tab hides and comes back
 P.seen(true); P.frames(3);
 assert.strictEqual(P.ticks(), 1, "story loops: " + P.ticks());

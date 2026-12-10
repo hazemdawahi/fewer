@@ -3,7 +3,7 @@
 claude and fewer, a tool with no runs (rtk), one wrong answer and one round that ended in an error;
 then, each in its own test: a folder without facts.json, rounds of several Fewer commits, the tools'
 batch, a folder of --sdk runs, a folder that ran only part of the main page's tasks, the long review's
-"up to", the models, the tools' marks, the helper jobs and the controls, and the Fable picture.
+"up to", the models, the tools' marks, the helper jobs and the controls.
 Then the one rule that picks the real run shown of a row (bench.median_run): its own tests, the
 before-and-after picture's two runs by it, and, on the committed results, that this picture and the race
 (bench/race/race.py) show the same two runs, as README.md says under the picture.
@@ -93,7 +93,6 @@ class Pictures(unittest.TestCase):
             dict(file="bench-tools", title="Other tools", draw="tools", models=(pictures.OPUS,), tasks=two, batch="tools", setups=("claude", "fewer", "rtk")),
             dict(file="bench-agents", title="Long jobs with helpers", draw="tasks", models=(pictures.OPUS,), tasks=("A2", "M1"), more=("W1",), each=True,
                  setups=("claude", "fewer-plugin"), labels=dict(A2="One helper reads", M1="Four helpers review", W1="A long chat")),
-            dict(file="bench-fable", title="Dollars", draw="fable", models=(pictures.FABLE, pictures.OPUS), tasks=two, setups=both, systems=("Linux",)),
             dict(file="bench-workday", title="A long workday", draw=None, models=(pictures.OPUS,), tasks=("L3",), setups=both),
             dict(file="headline", title="Fewer in numbers", draw="headline", models=(pictures.OPUS,), tasks=two, setups=both),
             dict(file="before-after", title="One job, before and after", draw="before_after", models=(pictures.OPUS,), tasks=("T9",), need=two, setups=both),
@@ -142,7 +141,6 @@ class Pictures(unittest.TestCase):
     def test_pictures_not_in_the_results(self):
         code, said = run(self.res, self.work)
         self.assertIn("bench-tools: not in the results: not drawn", said)
-        self.assertIn("bench-fable: not in the results: not drawn", said)
         self.assertIn("bench-agents: not in the results: not drawn", said)
         self.assertIn("bench-workday: not in the results: not drawn", said)
         self.assertIn("controls a1: not in the results", said)
@@ -220,17 +218,16 @@ class Pictures(unittest.TestCase):
         last = "\n".join(race.frame(r, r.end, 160, 40, color=False))
         for head, x, want, never in (("Claude Code alone", r.left, "1,235 s", "1234.6 s"), ("With Fewer", r.right, "123 s", "123.4 s")):
             self.assertEqual((x.folder, pictures.bench.secs(x.seconds)), ("a", want))
-            usd = pictures.bench.usd(x.dollars)
             # (the race's line under its counter; the picture's alt text in README.md; the picture's Seconds row and
             # its description)
             self.assertIn("%s  ·  %d tool call" % (want, len(x.calls)), last)
-            self.assertIn("%s: %s tokens, %s, %s, %d tool calls" % (head, "{:,}".format(x.tokens), usd, want, len(x.calls)), alt)
+            self.assertIn("%s: %s tokens, %s, %d tool calls" % (head, "{:,}".format(x.tokens), want, len(x.calls)), alt)
             self.assertNotIn(never, alt)
             for th in ("light", "dark"):
                 ba = files[os.path.join(work, "assets", "before-after-%s.svg" % th)]
                 self.assertIn(">%s/%s<" % (x.folder, x.file), ba)
                 self.assertIn(">%s<" % want, ba)
-                self.assertIn("%s, %s" % (usd, want), ba)
+                self.assertNotIn("$", ba)
                 self.assertNotIn(never, ba)
         # (under 100 s bench.secs writes what the picture wrote before it, to the letter: no drawn picture moves)
         for s in (0.04, 5.1, 9.96, 24.1, 99.94):
@@ -257,8 +254,9 @@ class Pictures(unittest.TestCase):
             ba = pictures.slurp(os.path.join(work, "assets", "before-after-%s.svg" % th))
             self.assertIn(">b/T9-claude-1<", ba)
             self.assertIn(">a/T9-fewer-3<", ba)
-            self.assertIn("One real run of each: the median run by tokens, then by dollars, out of 6 alone and 6 with Fewer.", ba)
-            self.assertIn("Claude Code alone: 2,000 tokens, $3.10, 43.0 s; With Fewer: 100 tokens, $0.050, 7.0 s", ba)
+            self.assertIn("One real run of each: the median run by tokens, out of 6 alone and 6 with Fewer.", ba)
+            self.assertIn("Claude Code alone: 2,000 tokens, 43.0 s; With Fewer: 100 tokens, 7.0 s", ba)
+            self.assertNotIn("$", ba)
         rounds, notes = pictures.scan(res)
         g = pictures.Group(pictures.OPUS, rounds, [])
         for setup, want in (("claude", ("b", "T9-claude-1", 2000, 3.1, 43)), ("fewer", ("a", "T9-fewer-3", 100, 0.05, 7))):
@@ -377,7 +375,7 @@ class Pictures(unittest.TestCase):
         self.assertIn("<!--n:t9-sessions-->30<!--/n-->", readme)
 
     def test_the_models_and_fable(self):
-        # (g) each model's rounds as a range, one round said; Opus from its Linux rounds only; (j) Fable's dollars against Opus alone
+        # (g) each model's rounds as a range, one round said; Opus from its Linux rounds only
         folder(self.res, "s1", scale(ROUNDS["a"], 1.0, 0.5), model="claude-sonnet-5-5")
         folder(self.res, "s2", scale(ROUNDS["b"], 1.0, 0.5), model="claude-sonnet-5-5")
         fable = {("T1", "claude"): (500, 5.0, 10, "alpha"), ("T1", "fewer"): (100, 0.5, 5, "alpha"), ("T9", "claude"): (1000, 10.0, 40, "beta"), ("T9", "fewer"): (100, 1.0, 6, "beta")}
@@ -397,10 +395,6 @@ class Pictures(unittest.TestCase):
         self.assertIn("Sonnet <!--n:sonnet-tokens-->74–77%<!--/n-->, Fable <!--n:fable-tokens-->87%<!--/n--> in <!--n:fable-rounds-->one round<!--/n-->", readme)
         self.assertIn("<!--n:sonnet-right-->3 of 4<!--/n-->", readme)
         self.assertIn("<!--n:haiku-tokens-->not run<!--/n-->", readme)
-        # Fable with Fewer $1.50 against Opus alone $3.50 and $3.70 (the Linux rounds): 57% and 59% less
-        fab = self.read("assets/bench-fable-light.svg")
-        self.assertIn("Fable 5.2 with Fewer, one round: 57–59% less than Opus 5.5 alone ($1.50 against $3.50 and $3.70).", fab)
-        self.assertIn("Fable 5.2: one round, 1 run a task; Opus 5.5: two rounds, 1 run a task", fab)
 
     def test_the_helper_jobs_and_the_controls(self):
         # (i) a job's rows from every round that ran it, W1 drawn once its folders are in; the controls' numbers
@@ -855,10 +849,9 @@ class TheRealReadme(unittest.TestCase):
         for head, x in sides:
             # (bench.secs: the picture and the race both write a run's seconds with it, at any size: the test of a run
             # of 100 seconds or more, above)
-            tokens, usd, secs = "{:,}".format(x.tokens), pictures.bench.usd(x.dollars), pictures.bench.secs(x.seconds)
+            tokens, secs = "{:,}".format(x.tokens), pictures.bench.secs(x.seconds)
             for line in race.big(tokens):
                 self.assertIn(line, last)
-            self.assertIn("tokens  ·  " + usd, last)
             self.assertIn("%s  ·  %d tool call%s" % (secs, len(x.calls), "" if len(x.calls) == 1 else "s"), last)
         self.assertEqual([os.path.basename(d) for d in race.default()], took, "race.py with no folder given (as README.md's GIF is recorded: bench/race/render.py) "
                          "does not take the folders the before-and-after picture is drawn from: record the GIF from those folders, named")

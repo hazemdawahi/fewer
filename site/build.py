@@ -19,8 +19,6 @@ import pictures  # noqa: E402
 
 REPO_URL = "https://github.com/hazemdawahi/fewer"
 
-# The long review of 20 files: the job of the page's big number.
-LONG = "T9"
 # Copied from assets/ into site/assets/ when they are there (by file name: a new logo changes the site with no edit here).
 # Nothing else stays in site/assets/: a file that is not listed here is taken out of it.
 COPY = ["logo-light.svg", "logo-dark.svg", "logo-mark-light.svg", "logo-mark-dark.svg", "logo-small-light.svg", "logo-small-dark.svg",
@@ -37,8 +35,8 @@ MARK = re.compile(r"<!--g:([a-z-]+)-->(.*?)<!--/g-->", re.S)
 # both can stand in one page, and its svg element a class by which the style shows the one for the system's
 # light or dark setting; nothing else in them changes (the name tag and its mark above all).
 HERO = (("cartoon/hero-light.svg", "l-", "scene scene-l"), ("cartoon/hero-dark.svg", "d-", "scene scene-d"))
-# The headline's own number, which the page shows big: its percent of fewer tokens.
-HEADLINE_PCT = re.compile(r"up to (\d+)% fewer tokens")
+# The headline's own range, which the page shows big: low and high percent of fewer tokens (en dash).
+HEADLINE_RANGE = re.compile(r"(\d+)–(\d+)% fewer tokens")
 
 
 def inline_svg(text, prefix, cls):
@@ -68,27 +66,16 @@ def build_data(results, root):
     if differ:
         raise SystemExit("site/build.py: %s%s" % (pictures.REFUSED, differ))
     headline, install = readme_bits(pictures.slurp(os.path.join(root, "README.md")))
-    pct = HEADLINE_PCT.search(headline)
-    if not pct:
-        raise SystemExit("site/build.py: the README's headline no longer says 'up to N% fewer tokens': change the page's big number with it")
-    pct = int(pct.group(1))
+    rng = HEADLINE_RANGE.search(headline)
+    if not rng:
+        raise SystemExit("site/build.py: the README's headline no longer says 'N–M% fewer tokens' (two whole numbers, an en dash between): change the page's big number with it")
+    low, high = int(rng.group(1)), int(rng.group(2))
     both = ("claude", "fewer")
-    rows = []
-    for t in bench.MAIN:
-        if not g.has((t,), both):
-            continue
-        less = pictures.pct(bench.summed(g.got, (t,), "claude"), bench.summed(g.got, (t,), "fewer"))
-        if t == LONG:
-            # (the long review has one number on the page: the headline's, the lowest round's)
-            less = pct
-        if less > 0:
-            rows.append(dict(name=bench.NAMES.get(t, t), tokens_less=less))
-    rows.sort(key=lambda r: (-r["tokens_less"], r["name"]))
+    jobs = len([t for t in bench.MAIN if g.has((t,), both)])
     data = dict(
-        pct=pct, install=install,
-        source=dict(model=pictures.short_name(g.model), claude_code=g.version, systems=g.systems, jobs=len(rows),
-                    runs=g.runs(tuple(bench.MAIN), both), bench_url=REPO_URL + "/tree/main/bench", results_url=REPO_URL + "/tree/main/bench/results"),
-        long=dict(runs=g.runs((LONG,), both)) if g.has((LONG,), both) else None, rows=rows)
+        low=low, high=high, install=install,
+        source=dict(model=pictures.short_name(g.model), claude_code=g.version, systems=g.systems, jobs=jobs,
+                    runs=g.runs(tuple(bench.MAIN), both), bench_url=REPO_URL + "/tree/main/bench", results_url=REPO_URL + "/tree/main/bench/results"))
     return data
 
 
@@ -106,16 +93,15 @@ def parts(data, assets, root=ROOT):
     out["install"] = re.sub(r"/(?=[^/\s])", "/<wbr>", esc(data["install"]))
     out["source"] = "Claude %s, Claude Code %s: %d runs of the %d everyday jobs on GitHub's clean %s machines." % (
         esc(s["model"]), s["claude_code"], s["runs"], s["jobs"], systems)
-    out["table"] = "\n".join('<tr><td>%s</td><td class="n">%d%% fewer</td></tr>' % (esc(r["name"]), r["tokens_less"]) for r in data["rows"])
     out["gif"] = '<p class="gif"><img src="assets/cartoon.gif" alt="%s" width="720" loading="lazy"></p>' % esc(GIF_ALT) if "cartoon.gif" in assets else ""
     out["data"] = '<script type="application/json" id="data">\n%s\n</script>' % json.dumps(data, indent=1, sort_keys=True).replace("</", "<\\/")
     # the tab icon is drawn at 16 pixels: the small form, drawn for that size, before the full mark
     icon = [f for f in ("logo-small-light.svg", "logo-mark-light.svg") if f in assets]
     out["icon"] = '<link rel="icon" href="assets/%s" type="image/svg+xml">' % icon[0] if icon else ""
-    # the first screen: the scene, the headline's big number, the long review's replay
-    out["pct"] = str(data["pct"])
-    out["replay"] = "One long review, replayed: %d measured runs" % data["long"]["runs"] if data["long"] else ""
-    out["rows"] = str(len(data["rows"]))
+    # the first screen: the scene, the headline's big range and its job count
+    out["low"] = str(data["low"])
+    out["high"] = str(data["high"])
+    out["jobs"] = str(data["source"]["jobs"])
     out["hero"] = "\n".join(inline_svg(pictures.slurp(os.path.join(root, "assets", f)), pre, cls) for f, pre, cls in HERO if f in assets)
     return out
 

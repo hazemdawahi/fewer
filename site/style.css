@@ -46,7 +46,7 @@ h2 { font-size: clamp(1.6rem, 4vw, 2.5rem); line-height: 1.15; letter-spacing: -
 .big { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px 18px; margin: 16px 0 4px; line-height: 1; font-size: 1rem; }
 .upto { display: inline-block; background: var(--orange); color: #1E1B4B; border: 3px solid #1E1B4B; border-radius: 12px; padding: 6px 12px 8px; font-size: clamp(1rem, 2.2vw, 1.4rem); font-weight: 900; transform: rotate(-6deg); box-shadow: 0 4px 0 #1E1B4B; }
 .num { display: inline-block; font-size: clamp(4rem, 9.5vw, 6.4rem); font-weight: 900; letter-spacing: -.03em; color: var(--teal); -webkit-text-stroke: 5px #1E1B4B; paint-order: stroke fill; text-shadow: 0 6px 0 #1E1B4B; transform-origin: 50% 90%; }
-#pct { display: inline-block; text-align: right; font-variant-numeric: tabular-nums; }
+#lo, #hi { display: inline-block; text-align: right; font-variant-numeric: tabular-nums; }
 .what { text-align: left; font-size: clamp(1.4rem, 3.4vw, 2.4rem); font-weight: 900; letter-spacing: -.01em; }
 .what em { display: block; font-style: normal; color: var(--accent); font-size: .72em; margin-top: 4px; }
 .badges { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; list-style: none; padding: 0; margin: 16px 0 0; }
@@ -63,12 +63,6 @@ h2 { font-size: clamp(1.6rem, 4vw, 2.5rem); line-height: 1.15; letter-spacing: -
 #copy.done { background: var(--teal); }
 .free { margin: 12px 0 0; color: var(--mute); font-weight: 600; font-size: .92rem; }
 
-.note { color: var(--mute); font-size: .88rem; margin: 16px auto 0; max-width: 34em; }
-details { background: var(--card); border: 3px solid var(--line); border-radius: 20px; box-shadow: 0 5px 0 var(--shadow); text-align: left; }
-summary { list-style: none; display: flex; align-items: center; gap: 12px; padding: 11px 16px; font-weight: 800; cursor: pointer; }
-summary::-webkit-details-marker { display: none; }
-summary::before { content: "+"; display: grid; place-items: center; flex: none; width: 30px; height: 30px; border-radius: 50%; background: var(--teal); color: #1E1B4B; border: 3px solid #1E1B4B; font-weight: 900; line-height: 1; transition: transform .25s cubic-bezier(.34, 1.56, .64, 1); }
-details[open] > summary::before { transform: rotate(45deg); }
 
 /* how it works */
 .how { max-width: 1040px; margin: 72px auto 0; padding: 0 16px; text-align: center; }
@@ -89,11 +83,6 @@ details[open] > summary::before { transform: rotate(45deg); }
 /* the numbers, behind one click */
 .proof { max-width: 860px; margin: 64px auto 0; padding: 0 16px; text-align: center; }
 .source { color: var(--mute); font-size: .9rem; margin: 0 auto 14px; max-width: 44em; }
-.all > :not(summary) { margin-left: 16px; margin-right: 16px; }
-table { width: calc(100% - 32px); border-collapse: collapse; font-size: .92rem; }
-th, td { padding: 7px 6px; border-bottom: 2px solid var(--soft); text-align: left; vertical-align: top; }
-.n { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.all .note { text-align: left; max-width: none; }
 
 /* the end */
 .foot { max-width: 860px; margin: 72px auto 0; padding: 0 16px 44px; text-align: center; }

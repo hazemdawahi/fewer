@@ -168,9 +168,11 @@ class RaceTest(unittest.TestCase):
         self.assertEqual(code, 0, err)
         for line in race.big("3,000") + race.big("70"):
             self.assertIn(line, out)
-        # (25 s / 20 s: x1.3; 3,000 / 70 tokens and $1.50 / $0.05)
-        for said in ("$1.50", "$0.050", "25.0 s", "6.0 s", "5 tool calls", "x1.3 speed", "same answer", "42x fewer tokens, 30x fewer dollars"):
+        # (25 s / 20 s: x1.3; 3,000 / 70 tokens)
+        for said in ("25.0 s", "6.0 s", "5 tool calls", "x1.3 speed", "same answer", "42x fewer tokens"):
             self.assertIn(said, out)
+        self.assertNotIn("$", out)
+        self.assertNotIn("dollar", out)
         self.assertEqual(out, fast([two, one])[1])
         self.assertEqual(out.rstrip("\n"), "\n".join(race.frame(r, r.end, 80, 22, color=False)))
         self.assertNotEqual(out, fast(one)[1])
@@ -226,7 +228,7 @@ class RaceTest(unittest.TestCase):
         self.assertEqual(race.times(2, 1), "2x")
         self.assertIsNone(race.times(1, 0))
         self.assertEqual(race.less(3, 6, "tokens"), "2x more tokens")
-        self.assertEqual(race.Race(self.work).ratio(), "Claude Code + Fewer: 85x fewer tokens, 39x fewer dollars")
+        self.assertEqual(race.Race(self.work).ratio(), "Claude Code + Fewer: 85x fewer tokens")
 
     def test_one_clock(self):
         r = race.Race(self.work)
@@ -239,8 +241,8 @@ class RaceTest(unittest.TestCase):
         self.assertEqual(code, 0, err)
         for line in race.big("6,000") + race.big("70"):
             self.assertIn(line, out)
-        for said in ("$1.99", "$0.050", "31.0 s", "6.0 s", "5 tool calls", "0 tool calls", "x1.6 speed", "same answer",
-                     "85x fewer tokens, 39x fewer dollars", race.SMALL[:60], "Five functions", "calc/n02.py share_n02 divides",
+        for said in ("31.0 s", "6.0 s", "5 tool calls", "0 tool calls", "x1.6 speed", "same answer",
+                     "85x fewer tokens", race.SMALL[:60], "Five functions", "calc/n02.py share_n02 divides",
                      "each file read whole", "Two functions divide by parts:", "- share_n02 in calc/n02.py"):
             self.assertIn(said, out)
         self.assertNotIn("**", out)

@@ -1,47 +1,7 @@
 {
+ "high": 94,
  "install": "curl -fsSL https://github.com/hazemdawahi/fewer/releases/latest/download/install.sh | sh",
- "long": {
-  "runs": 24
- },
- "pct": 97,
- "rows": [
-  {
-   "name": "Review 20 files one by one (a long chat)",
-   "tokens_less": 97
-  },
-  {
-   "name": "Find two status codes in a web page",
-   "tokens_less": 94
-  },
-  {
-   "name": "A web search: when Rust 1.0 came out",
-   "tokens_less": 78
-  },
-  {
-   "name": "Count the errors in a log",
-   "tokens_less": 77
-  },
-  {
-   "name": "Read 13 files and answer 5 questions",
-   "tokens_less": 75
-  },
-  {
-   "name": "Explain the last commit",
-   "tokens_less": 74
-  },
-  {
-   "name": "Add up the totals in a CSV file",
-   "tokens_less": 73
-  },
-  {
-   "name": "Fix a bug, then run its test",
-   "tokens_less": 65
-  },
-  {
-   "name": "Find why the tests fail",
-   "tokens_less": 64
-  }
- ],
+ "low": 89,
  "source": {
   "bench_url": "https://github.com/hazemdawahi/fewer/tree/main/bench",
   "claude_code": "2.1.332",

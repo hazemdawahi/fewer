@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="880" height="330" viewBox="0 0 880 330" role="img" aria-labelledby="t d">
 <title id="t">Fewer in numbers</title>
-<desc id="d">Up to 97% fewer tokens (the long review, its lowest round). The 9 everyday jobs together, each round: 89–94% fewer tokens, 9 everyday jobs together; 83–91% less in dollars, the same 9 jobs; 64–69% less time waiting, the same 9 jobs; 216 of 216 answers right, with and without Fewer. Claude Opus 5.5, Claude Code 2.1.332, measured on GitHub's machines: 216 real runs.</desc>
+<desc id="d">Up to 97% fewer tokens (the long review, its lowest round). The 9 everyday jobs together, each round: 89–94% fewer tokens, 9 everyday jobs together; 64–69% less time waiting, the same 9 jobs; 216 of 216 answers right, with and without Fewer. Claude Opus 5.5, Claude Code 2.1.332, measured on GitHub's machines: 216 real runs.</desc>
 <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
 <text x="20" y="34" font-size="20" font-weight="700" fill="#1F2937">Fewer in numbers</text>
 <g transform="translate(20 70) scale(0.6250) translate(-0.0 -0.0)"><!-- a light edge around the whole figure: unseen on a light page, it keeps the outline on a dark one -->
@@ -63,14 +63,11 @@
 <text x="230" y="236" font-size="30" font-weight="800" fill="#0D9488">89–94%</text>
 <text x="230" y="258" font-size="12" fill="#1F2937">fewer tokens, 9</text>
 <text x="230" y="274" font-size="12" fill="#1F2937">everyday jobs together</text>
-<text x="388" y="236" font-size="30" font-weight="800" fill="#0D9488">83–91%</text>
-<text x="388" y="258" font-size="12" fill="#1F2937">less in dollars, the</text>
-<text x="388" y="274" font-size="12" fill="#1F2937">same 9 jobs</text>
-<text x="545" y="236" font-size="30" font-weight="800" fill="#0D9488">64–69%</text>
-<text x="545" y="258" font-size="12" fill="#1F2937">less time waiting,</text>
-<text x="545" y="274" font-size="12" fill="#1F2937">the same 9 jobs</text>
-<text x="702" y="236" font-size="30" font-weight="800" fill="#0D9488">216 of 216</text>
-<text x="702" y="258" font-size="12" fill="#1F2937">answers right, with</text>
-<text x="702" y="274" font-size="12" fill="#1F2937">and without Fewer</text>
+<text x="440" y="236" font-size="30" font-weight="800" fill="#0D9488">64–69%</text>
+<text x="440" y="258" font-size="12" fill="#1F2937">less time waiting,</text>
+<text x="440" y="274" font-size="12" fill="#1F2937">the same 9 jobs</text>
+<text x="650" y="236" font-size="30" font-weight="800" fill="#0D9488">216 of 216</text>
+<text x="650" y="258" font-size="12" fill="#1F2937">answers right, with</text>
+<text x="650" y="274" font-size="12" fill="#1F2937">and without Fewer</text>
 <text x="20" y="312" font-size="12" fill="#6B7280">Claude Opus 5.5, Claude Code 2.1.332, measured on GitHub's machines: 216 real runs.</text>
 </g></svg>

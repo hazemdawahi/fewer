@@ -59,7 +59,6 @@ PICTURES = [
          setups=("claude", "fewer-plugin"),
          labels=dict(A2="One helper reads 40 files, one at a time", M1="Four helpers at once review 20 files", M2="A workflow of four agents reviews 20 files",
                      E1="An Explore agent reviews 20 files", W1="A long chat with a command and a helper")),
-    dict(file="bench-fable", title="Dollars on the 9 everyday jobs", draw="fable", models=(FABLE, OPUS), tasks=EVERYDAY, setups=("claude", "fewer"), systems=("Linux",)),
     dict(file="headline", title="Fewer in numbers", draw="headline", models=(OPUS,), tasks=EVERYDAY, setups=("claude", "fewer")),
     # (the long review of the main page's rounds: need, the tasks a round must have run)
     dict(file="before-after", title="One job, before and after", draw="before_after", models=(OPUS,), tasks=("T9",), need=EVERYDAY, setups=("claude", "fewer")),
@@ -634,10 +633,9 @@ def draw_tools(e, groups, pal):
     for s in others:
         rs = g.of_rounds(e["tasks"], ("claude", s))
         vals = [(bench.summed(r.got, e["tasks"], "claude"), bench.summed(r.got, e["tasks"], s)) for r in rs]
-        dols = [(bench.summed(r.got, e["tasks"], "claude", bench.DOLLARS), bench.summed(r.got, e["tasks"], s, bench.DOLLARS)) for r in rs]
         oks = [sum(1 for t in e["tasks"] for x in r.got[(t, s)] if x[1]) for r in rs]
         ns = [sum(len(r.got[(t, s)]) for t in e["tasks"]) for r in rs]
-        rows.append(dict(s=s, vals=vals, dols=dols, right=rounds_right(oks, ns)))
+        rows.append(dict(s=s, vals=vals, right=rounds_right(oks, ns)))
     allp = [100 * (m / a - 1) for r in rows for a, m in r["vals"]]
     lo, hi = -100, max(20, int((max(allp) + 19) // 20 * 20))
     x0, x1 = 250, 560
@@ -679,48 +677,9 @@ def draw_tools(e, groups, pal):
                 else:
                     sv.raw('<circle cx="%.1f" cy="%d" r="5" fill="%s" stroke="%s" stroke-width="2.5"/>' % (X(v), mid, p["card"] if False else "none", colour))
             sv.text(860, y + 8, "  ·  ".join(said(m, a) for a, m in r["vals"]), 13, colour, 700, "end")
-            sv.text(860, y + 26, "dollars: " + "  ·  ".join(said(m, a).replace("fewer", "less") for a, m in r["dols"]), 11, p["mute"], anchor="end")
             if i < len(rows) - 1:
                 sv.line(20, y + 40, 860, y + 40, p["rule"])
         sv.line(round(X(0)), 112, round(X(0)), 120 + 54 * len(rows) - 14, p["mute"], 1, ' stroke-dasharray="3 3"')
-        out.append(sv.done())
-    return out[0], out[1], alt
-
-
-def draw_fable(e, groups, pal):
-    rows = []
-    for g in groups:
-        rows.append((short_name(g.model) + " alone", bench.summed(g.got, e["tasks"], "claude", bench.DOLLARS), g, False))
-    for g in groups:
-        rows.append((short_name(g.model) + " + Fewer", bench.summed(g.got, e["tasks"], "fewer", bench.DOLLARS), g, True))
-    top = max(v for _, v, _, _ in rows)
-    # the caption: Fable with Fewer against Opus alone, each round's own sums (every pair of rounds)
-    fg, og = [g for g in groups if g.model == FABLE][0], [g for g in groups if g.model == OPUS][0]
-    fable_f = [bench.summed(r.got, e["tasks"], "fewer", bench.DOLLARS) for r in fg.of_rounds(e["tasks"], e["setups"])]
-    opus_a = [bench.summed(r.got, e["tasks"], "claude", bench.DOLLARS) for r in og.of_rounds(e["tasks"], e["setups"])]
-    vs = [100 * (1 - f / o) for f in fable_f for o in opus_a]
-    cmp_ = ("%s less" % rng(vs)) if min(vs) >= 0 else ("%s more" % rng([-v for v in vs])) if max(vs) < 0 else "from %d%% more to %d%% less" % (round(-min(vs)), round(max(vs)))
-    caption = "%s with Fewer%s: %s than %s alone (%s against %s)." % (short_name(FABLE), ", one round" if len(fable_f) == 1 else "", cmp_, short_name(OPUS),
-                                                                    " and ".join(bench.usd(x) for x in fable_f), " and ".join(bench.usd(x) for x in opus_a))
-    sub = "The same %d jobs, in dollars at Claude Code's list prices (the sum of each job's median run)." % len(e["tasks"])
-    notes = "; ".join("%s: %s, %s" % (short_name(g.model), rounds_word(small_stats(g, e["tasks"], e["setups"])[1]), runs_a_task(small_stats(g, e["tasks"], e["setups"])[0]))
-                      for g in groups)
-    notes += ". On GitHub's clean %s machine%s." % (systems_say(sorted(set(s for g in groups for s in g.systems))), "s" if len(set(s for g in groups for s in g.systems)) > 1 else "")
-    desc = "; ".join("%s %s" % (n, bench.usd(v)) for n, v, _, _ in rows) + ". " + caption
-    alt = "The same %d everyday jobs in dollars: %s. %s" % (len(e["tasks"]), "; ".join("%s %s" % (n, bench.usd(v)) for n, v, _, _ in rows), caption)
-    out = []
-    for p in pal:
-        sv = Svg(880, 330, e["title"], desc, p)
-        sv.text(20, 32, e["title"], 20, p["ink"], 700)
-        sv.text(20, 56, sub, 13, p["mute"])
-        for i, (n, v, g, f) in enumerate(rows):
-            y = 84 + 40 * i
-            w = round(500 * v / top, 1)
-            sv.text(20, y + 17, n, 14, p["ink"], 700 if f else 400)
-            sv.rect(190, y, "%.1f" % w, 24, 4, p["teal"] if f else p["bar"])
-            sv.text("%.1f" % (190 + w + 8), y + 17, bench.usd(v), 14, p["teal"] if f else p["mute"], 700 if f else 400)
-        sv.text(20, 276, caption, 14, p["ink"], 700)
-        sv.text(20, 302, notes, 12, p["mute"])
         out.append(sv.done())
     return out[0], out[1], alt
 
@@ -770,15 +729,15 @@ def headline_facts(g, e):
 def draw_headline(e, groups, pal):
     g = groups[0]
     f = headline_facts(g, e)
-    tiles = [(rng(f["tokens"]), "fewer tokens, 9 everyday jobs together"), (rng(f["dollars"]), "less in dollars, the same 9 jobs")]
+    tiles = [(rng(f["tokens"]), "fewer tokens, 9 everyday jobs together")]
     if f["seconds"] is not None:
         tiles.append((rng(f["seconds"]), "less time waiting, the same 9 jobs"))
     tiles.append(("%d of %d" % (f["ok"], f["n"]), "answers right, with and without Fewer"))
     small = "%s, Claude Code %s%s, measured on GitHub's machines: %s real runs." % (bench_name(g.model), g.version, ", Fewer %s" % g.fewer if g.fewer else "", comma(f["runs"]))
     title = "Fewer in numbers"
     desc = "Up to %d%% fewer tokens (the long review, its lowest round). The 9 everyday jobs together, each round: %s." % (f["t9"], "; ".join("%s %s" % a for a in tiles)) + " " + small
-    alt = "Fewer in numbers: up to %d%% fewer tokens on a long review; on the 9 everyday jobs together, each round, %s fewer tokens, %s less in dollars%s; %d of %d answers right. %s" % (
-        f["t9"], rng(f["tokens"]), rng(f["dollars"]), ", %s less time" % rng(f["seconds"]) if f["seconds"] is not None else "", f["ok"], f["n"], small)
+    alt = "Fewer in numbers: up to %d%% fewer tokens on a long review; on the 9 everyday jobs together, each round, %s fewer tokens%s; %d of %d answers right. %s" % (
+        f["t9"], rng(f["tokens"]), ", %s less time" % rng(f["seconds"]) if f["seconds"] is not None else "", f["ok"], f["n"], small)
     out = []
     for th, p in zip(("light", "dark"), pal):
         sv = Svg(880, 330, title, desc, p)
@@ -836,21 +795,21 @@ def draw_before_after(e, groups, pal):
     sides = []
     for s in e["setups"]:
         (rname, name, res, right), n = median_record(g, task, s)
-        sides.append(dict(s=s, rname=rname, name=name, res=res, right=right, n=n, parts=parts(res), tok=bench.tokens(res), usd=bench.cost(res), secs=res.get("_seconds"),
+        sides.append(dict(s=s, rname=rname, name=name, res=res, right=right, n=n, parts=parts(res), tok=bench.tokens(res), secs=res.get("_seconds"),
                           lines=[x.rstrip() for x in (res.get("result") or "").splitlines() if x.strip()]))
     same = all(x["right"] for x in sides)
     k = min(6, *[len(x["lines"]) for x in sides])
     cut = lambda s: s if len(s) <= 52 else s[:51] + "…"
     title = "One job, before and after: %s" % bench.NAMES[task][0].lower() + bench.NAMES[task][1:]
-    sub = "One real run of each: the median run by tokens, then by dollars, out of %s." % " and ".join("%d %s" % (x["n"], "alone" if x["s"] == "claude" else "with Fewer") for x in sides)
+    sub = "One real run of each: the median run by tokens, out of %s." % " and ".join("%d %s" % (x["n"], "alone" if x["s"] == "claude" else "with Fewer") for x in sides)
     heads = ("Claude Code alone", "With Fewer")
     # (a run's seconds as the benchmark writes them, bench.secs: one decimal under 100 s, none from 100 s up, as the
     # race's counters write them (race/race.py), so the same run reads the same in both)
     rows = [("Input tokens", lambda x: comma(x["parts"][0])), ("Cache writes", lambda x: comma(x["parts"][1])), ("Cache reads", lambda x: comma(x["parts"][2])),
             ("Output tokens", lambda x: comma(x["parts"][3])), ("Tokens (input + cache)", lambda x: comma(x["tok"])),
-            ("Dollars", lambda x: bench.usd(x["usd"])), ("Seconds", lambda x: bench.secs(x["secs"])), ("Tool calls", lambda x: calls_say(x["res"]))]
-    desc = title + ". " + "; ".join("%s: %s tokens, %s, %s" % (h, comma(x["tok"]), bench.usd(x["usd"]), bench.secs(x["secs"])) for h, x in zip(heads, sides))
-    alt = "%s. %s. %s" % (title, "; ".join("%s: %s tokens, %s, %s, %s tool calls" % (h, comma(x["tok"]), bench.usd(x["usd"]), bench.secs(x["secs"]), calls_say(x["res"]).split(":")[0]) for h, x in zip(heads, sides)),
+            ("Seconds", lambda x: bench.secs(x["secs"])), ("Tool calls", lambda x: calls_say(x["res"]))]
+    desc = title + ". " + "; ".join("%s: %s tokens, %s" % (h, comma(x["tok"]), bench.secs(x["secs"])) for h, x in zip(heads, sides))
+    alt = "%s. %s. %s" % (title, "; ".join("%s: %s tokens, %s, %s tool calls" % (h, comma(x["tok"]), bench.secs(x["secs"]), calls_say(x["res"]).split(":")[0]) for h, x in zip(heads, sides)),
                           "Same answer under both." if same else "Not both answers were right.")
     out = []
     for th, p in zip(("light", "dark"), pal):
@@ -872,7 +831,7 @@ def draw_before_after(e, groups, pal):
                 y = 178 + 26 * j
                 bold = j == 4
                 sv.text(x0, y, label, 13, p["ink"], 700 if bold else 400)
-                sv.text(x0 + 400, y, fn(x), 13 if j < 7 else 11, p["teal"] if (bold and i) else p["ink"], 700 if bold else 400, "end")
+                sv.text(x0 + 400, y, fn(x), 13 if j < 6 else 11, p["teal"] if (bold and i) else p["ink"], 700 if bold else 400, "end")
                 sv.line(x0, y + 8, x0 + 400, y + 8, p["rule"])
             wmax = max(y_["tok"] for y_ in sides)
             sv.rect(x0, 148, "%.1f" % max(2, 400 * x["tok"] / wmax), 10, 3, p["bar"] if i == 0 else p["teal"])
@@ -887,7 +846,7 @@ def draw_before_after(e, groups, pal):
     return out[0], out[1], alt
 
 
-DRAW = dict(main=draw_main, tasks=draw_tasks, models=draw_models, tools=draw_tools, fable=draw_fable, headline=draw_headline, before_after=draw_before_after)
+DRAW = dict(main=draw_main, tasks=draw_tasks, models=draw_models, tools=draw_tools, headline=draw_headline, before_after=draw_before_after)
 MAIN_STYLE = ("main",)
 
 
@@ -1226,7 +1185,7 @@ def build(results, root):
         alts[e["file"]] = alt
         used[e["file"]] = (groups, e)
         for g in groups:
-            if len(g.rounds) == 1 and e["draw"] in ("models", "tools", "fable", "tasks"):
+            if len(g.rounds) == 1 and e["draw"] in ("models", "tools", "tasks"):
                 msgs.append("%s: %s has one round only" % (e["file"], short_name(g.model)))
         msgs.append("%s: drawn from %s%s%s" % (e["file"], "; ".join("%s (%d round%s, %d runs: %s; %s)" % (
             short_name(g.model), len(g.rounds), "" if len(g.rounds) == 1 else "s", g.runs(tasks, e["setups"]), ", ".join(r.name for r in g.rounds), g.made_say()) for g in groups),

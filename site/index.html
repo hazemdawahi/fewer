@@ -373,8 +373,7 @@
     <span class="say say-s" id="say-s" aria-hidden="true">SHLOOP!</span>
     <span class="say say-a" id="say-a" aria-hidden="true">ACHOO!</span>
   </div>
-  <p class="replay"><!--g:replay-->One long review, replayed: 24 measured runs<!--/g--></p>
-  <h1 class="big"><span class="upto">up to</span> <span class="num" id="num"><span id="pct"><!--g:pct-->97<!--/g--></span>%</span> <span class="what">fewer tokens <em>on a long review of 20 files</em></span></h1>
+  <h1 class="big"><span class="num" id="num"><span id="lo"><!--g:low-->89<!--/g--></span>–<span id="hi"><!--g:high-->94<!--/g--></span>%</span> <span class="what">fewer tokens <em>on <!--g:jobs-->9<!--/g--> everyday jobs added together</em></span></h1>
   <ul class="badges">
     <li><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M7 12.5l3.2 3L17 9"/></svg>Same answers</li>
     <li><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="2" width="14" height="20" rx="3"/><path d="M9 9h6M9 13h6M9 17h3"/></svg>Nothing forgotten</li>
@@ -398,24 +397,6 @@
 
 <section class="proof">
   <p class="source">Every number is measured: <!--g:source-->Claude Opus 5.5, Claude Code 2.1.332: 216 runs of the 9 everyday jobs on GitHub's clean Linux and Windows machines.<!--/g--> <a href="https://github.com/hazemdawahi/fewer/tree/main/bench/results">See the runs</a></p>
-  <details class="all">
-    <summary>The <!--g:rows-->9<!--/g--> everyday jobs</summary>
-    <table>
-      <thead><tr><th scope="col">Job</th><th scope="col" class="n">Tokens</th></tr></thead>
-      <tbody>
-<!--g:table--><tr><td>Review 20 files one by one (a long chat)</td><td class="n">97% fewer</td></tr>
-<tr><td>Find two status codes in a web page</td><td class="n">94% fewer</td></tr>
-<tr><td>A web search: when Rust 1.0 came out</td><td class="n">78% fewer</td></tr>
-<tr><td>Count the errors in a log</td><td class="n">77% fewer</td></tr>
-<tr><td>Read 13 files and answer 5 questions</td><td class="n">75% fewer</td></tr>
-<tr><td>Explain the last commit</td><td class="n">74% fewer</td></tr>
-<tr><td>Add up the totals in a CSV file</td><td class="n">73% fewer</td></tr>
-<tr><td>Fix a bug, then run its test</td><td class="n">65% fewer</td></tr>
-<tr><td>Find why the tests fail</td><td class="n">64% fewer</td></tr><!--/g-->
-      </tbody>
-    </table>
-    <p class="note">Each row: Claude Code alone against Claude Code with Fewer, on the same job.</p>
-  </details>
 </section>
 </main>
 
@@ -427,49 +408,9 @@
 
 <!--g:data--><script type="application/json" id="data">
 {
+ "high": 94,
  "install": "curl -fsSL https://github.com/hazemdawahi/fewer/releases/latest/download/install.sh | sh",
- "long": {
-  "runs": 24
- },
- "pct": 97,
- "rows": [
-  {
-   "name": "Review 20 files one by one (a long chat)",
-   "tokens_less": 97
-  },
-  {
-   "name": "Find two status codes in a web page",
-   "tokens_less": 94
-  },
-  {
-   "name": "A web search: when Rust 1.0 came out",
-   "tokens_less": 78
-  },
-  {
-   "name": "Count the errors in a log",
-   "tokens_less": 77
-  },
-  {
-   "name": "Read 13 files and answer 5 questions",
-   "tokens_less": 75
-  },
-  {
-   "name": "Explain the last commit",
-   "tokens_less": 74
-  },
-  {
-   "name": "Add up the totals in a CSV file",
-   "tokens_less": 73
-  },
-  {
-   "name": "Fix a bug, then run its test",
-   "tokens_less": 65
-  },
-  {
-   "name": "Find why the tests fail",
-   "tokens_less": 64
-  }
- ],
+ "low": 89,
  "source": {
   "bench_url": "https://github.com/hazemdawahi/fewer/tree/main/bench",
   "claude_code": "2.1.332",

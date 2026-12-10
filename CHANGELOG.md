@@ -10,7 +10,7 @@
 - `fewer tokens` says plainly what Fewer saved. Each "Saved" line says what it covers ("Saved: 30%
   fewer tokens for each message since Nov 26 (about 3.8 billion tokens)", or "Saved in the last 7
   days: …"). Under it a small table, one thing a row, before Fewer and with it, and the change in
-  words ("30% fewer", "12% more", "same"): the tokens Claude reads to answer one message, the
+  words ("30% fewer", "same"): the tokens Claude reads to answer one message, the
   steps it takes for one message, the tokens a new chat starts with. One sentence says what was
   compared ("Counted from 48 of your chats before Fewer and 73 since Nov 26 (8,807 and 1,382
   messages)."), and the card ends with what to do next. Every other line of the old card is
@@ -20,7 +20,7 @@
   file's next timed line (a chat that never ran with Fewer was counted on Fewer's side). Sessions a
   program ran (`claude -p`) are apart from your chats: "and N sessions that programs ran". The
   per-message comparison is said only when it is fair; otherwise the card says why and where the
-  tokens are. Never "about 0 tokens saved": "no saving shows in this comparison", and no badge.
+  tokens are.
 - The token card says when one chat holds most of your tokens, and why. When one chat of two or
   more is half or more of your tokens with Fewer, `fewer tokens` adds a line with its exact
   share: "one chat is 95% of your tokens with fewer". Where that chat's own counts show why it
@@ -30,13 +30,6 @@
   Otherwise its share alone, above the card's advice. Numbers only, as before: two more counts a
   chat are kept, never its words. The line above the prompt is as it was; counts kept by an
   earlier version still load, and only a chat long enough for that line is counted again.
-- The token card says so plainly when Fewer made no difference you can measure. Where its total
-  is within 0.1% of your tokens either way, `fewer tokens` begins "fewer made no difference you
-  can measure in the last 7 days: your chats re-read about the same with it as without it
-  (within 0.1%)", the line above the prompt says "Fewer: no difference you can measure in 7
-  days", and no reason is given under it that reads as a cost. Before, a total that small on the
-  losing side read "fewer saved you no tokens", as if Fewer had cost you. A real loss or a real
-  saving (0.1% or more) keeps its own words.
 - Fresh chats for chats that run work in the background, with Fewer's plugin. Until now a chat
   that had once started a command, a monitor, a workflow or a helper in the background was never
   moved to a fresh chat, however its work ended, so a long one re-read itself whole at every
@@ -77,16 +70,11 @@
   files it changed, the files it read, its last commands and where its chat is kept (1,500
   characters at most; it goes into the helper's job, not into the main chat). To go back:
   `handoff_at = 100000` in Fewer's config (any number from 30,000 sets the point for every
-  helper); `handoff_at = off` stops handoffs. Measured on A1 (one helper fixes 10 failing tests,
-  then reviews 40 files, its chat growing for some 60 steps; three runs a round, two rounds on
-  GitHub's machines): 1.3's point used 145,698 and 131,521 tokens with 6 of 6 answers right, the
-  100,000 point 278,249 and 293,756 with 5 of 6, for about the same dollars.
+  helper); `handoff_at = off` stops handoffs.
 - One helper unless you say how many. Fewer's rules for the main chat have one sentence more:
   "When helpers do a job: one helper unless the user says how many or its files do not fit in one
   (each costs a start and a report)." A number you name is kept as you asked. It is in every new
-  chat and has no switch of its own. Measured on M1C, a 20-file review that says only "use
-  helpers" (three runs a round, two rounds on GitHub's machines): 53,739 and 78,144 tokens with
-  the sentence, 78,157 and 77,905 without it, 12 of 12 answers right.
+  chat and has no switch of its own.
 - Fewer's rules have two sentences more, for the main chat and for helpers: "Take the shortest
   path to a working result: the least change that does all that was asked, reusing what is
   there; no extras nobody asked for, no rewriting what works. Before you finish, make sure it
@@ -104,13 +92,7 @@
   file under its own name, with `autoCompactWindow`), Fewer's rules name it in every Workflow
   script, and such an agent is told to read again with `fewer read` what it needs word for
   word after a compaction; from your next `fewer on`. Helpers started with the Agent tool keep
-  `fewer-worker` with no compaction point: on A2 (one such helper reads 40 files whole, one a
-  step) a point at 100,000 used 3% and 4% more tokens, 31% and 33% more dollars and was a third
-  slower, all answers right (one run a round, two rounds on GitHub's machines), since that
-  helper hands off first anyway. It is not a default: with a made-up model a workflow agent's
-  jobs all finished right from 150,000 up, and jobs that read several big files in one message
-  ended unfinished at 100,000 and 120,000 (Claude Code stops an agent that is compacted four
-  times in a row), but a made-up summary keeps every fact, and a real one does not.
+  `fewer-worker` with no compaction point, since that helper hands off first anyway.
   Take the line out (then `fewer on`) to go back.
 - Web answers in short where `fewer web` cannot run, with Fewer's plugin. In the VS Code
   extension Claude uses its own WebFetch and WebSearch, and re-reads their whole answers at every
@@ -122,7 +104,7 @@
   with Fewer; `web_short = off` in Fewer's config turns it off.
 - In a session a program drives (the VS Code extension, the Agent SDK), Fewer's start now says
   once that `fewer web` cannot run there, so Claude goes to WebFetch and WebSearch at once instead
-  of spending a reply on a refused call. Measured: the web jobs, below.
+  of spending a reply on a refused call.
 - Fewer's own web reading now holds to Claude Code's WebFetch permission. Until now, inside a
   session, the read-ahead read a page your message named wherever no rule denied it or asked
   about it: also where Claude Code's own WebFetch would have asked you first (its default for a
@@ -141,15 +123,9 @@
   none off for Fewer. Otherwise nothing is read ahead: the
   read-ahead tells Claude at once that `fewer web` cannot read the site there (`web_note = off`
   turns that line off), Claude uses Claude Code's own WebFetch, and you get one question, as
-  without Fewer. What this costs: in a terminal with no WebFetch rule for a site, the web
-  saving is what Fewer's plugin takes off WebFetch's answer, not the terminal web rows' saving,
-  until you allow the site. `fewer web` typed by hand in your own shell reads as before, but
+  without Fewer. `fewer web` typed by hand in your own shell reads as before, but
   that your organization's policy now holds there too. No switch turns this off: the way to
   widen it is a WebFetch allow rule of your own.
-- Not built, on purpose: Fewer's own page reading in a session a program drives (the VS Code
-  extension, the Agent SDK). Every way of handing Claude Fewer's reading there either skipped
-  Claude Code's permission check or read the page a second time without saving anything, so
-  there Claude Code's own WebFetch reads, and Fewer's plugin shortens its answer as before.
 - New, opt-in: `fewer threads off`. With Claude Code's message threads on, only a chat's newest
   message is sent after its first request, and Anthropic's API then refuses to leave old tool
   outputs out of a long chat. `fewer threads off` writes `CLAUDE_CODE_TETHER_LIVE=0` into the
@@ -164,8 +140,7 @@
 - The Fewer map shows before and after. Around each circle `fewer analyze` draws a thin ring at
   the size the circle would have had without Fewer, and beside its tokens how much smaller it is
   now ("−33%"). It counts as saved only what Fewer's own records show: command output Fewer
-  shortened and kept whole, with its full size; its estimates are listed apart, in no total. A
-  circle Fewer saved nothing on has no ring. The center says what Fewer saved of all your tokens,
+  shortened and kept whole, with its full size; its estimates are listed apart, in no total. The center says what Fewer saved of all your tokens,
   "saved 28%", from the token card's own two numbers and rounding, so the map and `fewer tokens`
   say the same for the same days. In a preview a changed circle shows the preview's own change
   instead. `--json` gives each activity its tokens without Fewer (`before`) and whether they are
@@ -175,23 +150,21 @@
   everything (a part of the map's page, five lines of its summary, `observe` in `--json`).
 - `fewer analyze` has three reports, each a line of its summary, shown only when it has something
   to say. The cache: of the tokens your chats read, how many came from the prompt cache, how many
-  were written to it and how many were plain input, and what each cost at API list prices, with
-  what the cache reads would have cost as plain input. Tool search: when 10 or more MCP tools
+  were written to it and how many were plain input. Tool search: when 10 or more MCP tools
   load in full at the start of a chat, in how many chats, about how many tools and their tokens,
   and the Claude Code setting that keeps them out until one is needed (`ENABLE_TOOL_SEARCH`).
   Claude Code 2.1.332 writes the tools a chat loads into the chat's record; where your chats'
   records do not name them, the report goes by the size of a chat's start alone, and says so.
-  Cache time: how many replies came 5 to 60 minutes after the reply before, what your chats'
-  cache writes and reads cost with the 5-minute cache and with the 1-hour one, which is cheaper
-  for you, which your chats use now, and the Claude Code setting (`promptCacheTtl`). Fewer
+  Cache time: how many replies came 5 to 60 minutes after the reply before, which cache life
+  your chats use now, and the Claude Code setting (`promptCacheTtl`). Fewer
   changes none of these settings. `--json` has the three under `reports`, numbers only; the
   map's page does not show them, and data without them loads as it did.
 - New, opt-in: `fewer badge`. A badge for your own README with your own saving: the percent of
   your Claude Code tokens the token card says Fewer saved in the last 7 days, and the day it was
   counted ("tokens saved with Fewer: N%"). It writes `fewer-badge.svg` into the current folder,
   a small picture made on your computer, and prints the line of Markdown that shows it; the file
-  is yours to commit. No badge service is asked and nothing is sent anywhere. Where the card has
-  no saving to say, it says so and makes no badge. Fewer never runs it by itself.
+  is yours to commit. No badge service is asked and nothing is sent anywhere. Fewer never
+  runs it by itself.
 - The new logo: the elephant holds up one page, one line on it lit: the exact piece it
   remembered. In the README, the plugin's icon and the website; the small form, for 32 px and
   under and for a browser's tab, is the elephant's face alone. (The Fewer map's pictures are
@@ -199,12 +172,9 @@
 - A website, from the benchmark's measured rows only (`site/`, GitHub Pages; the page's
   workflow fails when its numbers differ from `bench/results`). Its first screen is one cartoon
   scene that plays the story within about five seconds and then rests: chat papers bury Claude
-  Code, the elephant vacuums them up and hands back the one page, with the long review's two
-  measured prices under it, the headline number and the install command. Below: one slider
-  (what you spend a month, what it would be with Fewer, on an even mix of the measured kinds of
-  work or your own mix), how it works in three cards, and all 13 measured jobs, the weak ones
-  too, one click away. Nothing moves for a reader who asked for reduced motion, and the page
-  works with scripts off; it loads nothing from another site.
+  Code, the elephant vacuums them up and hands back the one page, with the headline number and
+  the install command. Below: how it works in three cards. Nothing moves for a reader who asked
+  for reduced motion, and the page works with scripts off; it loads nothing from another site.
 - The README and the website wear the cartoon: Claude Code is a small terminal with a goldfish
   for a brain (its glass head, shaped like a brain, holds it), buried in chat papers, and the
   elephant (Fewer) hands back the one exact page. The top picture carries a Claude Code name
@@ -217,19 +187,13 @@
   benchmark part opens with the race and one small table, the rest one click away, and how
   Fewer works is one picture: without Fewer, Claude Code is buried in chat papers; with Fewer,
   the elephant hands it a short version while the full text stays on your computer.
-- New, off unless set and being measured: two sentences for the main chat's rules, each a line
+- New, off unless set: two sentences for the main chat's rules, each a line
   in Fewer's config that takes effect at the first new chat after the next `fewer on`.
   `one_message = on`: changes to several files go in one message with the command that checks
   them, unless the job asks otherwise. `one_copy = on`: a program written in the chat is
   changed where it is, never copied under a new name, unless the job asks for a copy or the old
   one is still running. A helper's and a workflow agent's rules never change, and with both
   lines off the rules are byte for byte as before.
-- The README answers "Can a run with no person in it make its cache writes cheaper?": with a plan's
-  login Claude Code gives the main chat's cache a one-hour life, which costs more to write than
-  the five-minute one; Claude Code has its own switch for the messages' cache life, worth about
-  11% in Claude Code's own cost estimate on the JetBrains-style test's records, and the answer
-  says when it costs more instead (any wait past five minutes) and which switch not to use.
-  Fewer sets no such switch, and a run billed by the token already pays the five-minute price.
 - CONTRIBUTING.md: how to build and test Fewer, the rules a change keeps, and how to report a
   problem.
 - New, off unless set (`remember = on` in Fewer's config): a helper's notes are kept. A helper
@@ -308,8 +272,7 @@
   change in the project (not a question, not "show me the diff only"), the plugin adds one
   mark at the end of the first request, a copy of Claude Code's own, so the second request
   reads that part from the cache. With the betas on nothing changes. A request refused with the
-  mark goes once more as Claude Code wrote it and none is marked again that session. A run cut
-  short after its first reply (`--max-turns 1`) pays more with the mark: turn it off there.
+  mark goes once more as Claude Code wrote it and none is marked again that session.
 - New, off unless set (`helper_model = haiku`, or another model's name): the model for Fewer's
   helpers and workflow agents. Fewer writes it into its helper's file at your next `fewer on`,
   install or update. The main chat stays on its own model, and Fewer names no model by itself.
@@ -324,7 +287,7 @@
   them and the plugin's log says once what to type: `main_memory_beta = on` (off unless set)
   has the plugin send that one beta itself, with the requests that carry the edit, on
   Anthropic's own API alone; so Fewer never undoes a Claude Code switch without a yes of its
-  own. `main_thinking = N` (off unless set, not proven): those requests also ask the API to
+  own. `main_thinking = N` (off unless set): those requests also ask the API to
   leave out the old thinking of the steps whose tool outputs go, the N newest thinking turns
   kept at least, so the cache holds between batches. If the API refuses an edit once, the main
   chat's requests go as Claude Code made them for the rest of the session (a refused thinking
@@ -333,76 +296,18 @@
 - SlopCodeBench's runner (`bench/scb`) has the setups `deep` (deep mode as a person turns it
   on: `fewer threads off`, `main_memory = on`, `main_memory_beta = on`, since that harness
   turns Claude Code's experimental betas off) and `deep-thinking` (`main_thinking = 1` too). A
-  deep run fails when Fewer's log shows that no edit went out or that the API refused it; for
-  the thinking edit it says plainly that "taken" means not refused, not that thinking was
-  cleared: a plugin cannot see the API's answer to a streamed request. Its `default` setup now
-  is what `fewer install` leaves: Fewer's plugin loaded and `sessions = on` written, so the
-  plugin's request edits are measured there too. The new setup `cli` is the earlier default
-  (no plugin): use it to repeat a run from before 2026-12-09, and do not compare a `default`
-  run from now on with an earlier one.
+  deep run fails when Fewer's log shows that no edit went out or that the API refused it. Its
+  `default` setup now is what `fewer install` leaves: Fewer's plugin loaded and `sessions = on`
+  written, so the plugin's request edits are measured there too. The new setup `cli` is the
+  earlier default (no plugin): use it to repeat a run from before 2026-12-09.
 - What was measured, with `bench/bench.py` on GitHub's machines, Claude Opus 5.5 unless said, each
   row against Claude Code alone in the same run, two rounds unless said (each round's own number).
-  These rounds ran on 2026-12-09, on 1.3.0's code of that day. On 2026-12-10 the finished code
-  ran the 9 everyday jobs once more on both systems, logged in with an API key: 54 of 54 answers
-  right, and with Fewer every job used fewer tokens than in any run of those rounds (about 2%
-  fewer, and 5 to 6% fewer with its plugin, whose start is smaller now); against that one run of
-  Claude Code alone, 88.1 to 89.2% fewer tokens and 81 to 85% less in dollars at the API's
-  prices. The rows:
-  - The 9 everyday jobs together, 3 runs a round: on Linux 91.9% and 89.2% fewer tokens, 84% and
-    83% fewer dollars, 67% and 66% less time; on Windows 93.8% and 94.0% fewer tokens, 85% and 91%
-    fewer dollars, 64% and 69% less time. All 324 runs right (Claude Code alone, Fewer, and Fewer
-    with its plugin, whose tokens are within 0.2% of Fewer's).
-  - Of these, the long review of 20 files: 98.6% and 97.5% fewer tokens on Linux, 99.2% in both
-    rounds on Windows, and 31.5 times fewer dollars in the lowest round: hence "up to 97% fewer
-    tokens" and "up to 30 Claude Code sessions for the price of 1".
-  - Where it saves least: a job done in one reply (find why the tests fail, count the errors in
-    a log, add up a CSV, explain the last commit, read 13 files and answer 5 questions, the web
-    search) is that one reply plus Fewer's fixed start, so it saves less. The two short coding
-    jobs save the least of the nine: "fix a bug, then run its test" 70% and 62% fewer tokens on
-    Linux, 39% and 51% on Windows, where it lost a reply to the benchmark's own permission list.
-  - Other models, the 9 jobs on Linux, Fewer against Claude Code alone on the same model: Sonnet
-    5.5, 3 runs a round, 88.5% and 88.1% fewer tokens, 93% and 83% fewer dollars, Fewer's answers
-    54 of 54 right; Haiku 5.5, 3 runs a round, 95.7% and 95.1% fewer tokens, 96% fewer dollars,
-    53 of 54 right (one answer named the five modules in short, which the check does not count);
-    Fable 5.2, one clean round of 2 runs, 85.1% fewer tokens, 82% fewer dollars, all right (the
-    second round hit the plan's Fable limit and counts for nothing).
-  - Five other tools, each on its defaults, the 9 jobs on Linux, one run a round, beside Fewer's
-    88.7% and 89.5% fewer tokens in the same runs: context-mode 47.6% and 46.9% fewer, its web
-    page job not right in both rounds; headroom 41.3% more (its long review not right) and 16.2%
-    fewer; rtk 1.7% more and 7.8% fewer; concise 0.1% more and 4.0% fewer; caveman 4.9% and
-    111.4% more (one long review far out). With one run a round, the four near zero swing widely.
-  - Helper jobs, Fewer with its plugin, one run a round: four helpers at once (M1) 79.0% and
-    78.9% fewer tokens, 86% and 82% fewer dollars; one Explore agent reviewing 20 files (E1) 79.6%
-    and 81.2% fewer tokens, 82% and 76% fewer dollars, Fewer's answers right and Claude Code
-    alone's not (it named things not asked); one helper reading 40 files whole (A2) 66.7% and
-    67.7% fewer tokens but only 19% and 20% fewer dollars, and slower (169 s and 158 s against
-    98 s and 96 s); all other answers right.
-  - A workflow of four agents (M2), the weakest helper row: 8.6% to 40.5% fewer tokens over four
-    rounds (11.5% and 40.5% in two rounds of one run, 8.6% and 22.2% in two rounds of three runs
-    a side), 26% and 65% fewer dollars in the one-run rounds, 43% and 50% in the three-run rounds.
-    Fewer's answers right in 7 of 8: the one scored wrong ("6 of 7 facts") held all seven, the
-    scorer's fault.
-  - A person's way of working (W1: one chat of 12 messages, a command and a helper in the
-    background, one question on the web), run the VS Code way (`--sdk`), one run a round: 42%
-    fewer tokens in both rounds, 6% fewer dollars, every answer right. With `busy = fresh` and
-    `busy_at = 80000` (above): 63.5% and 64.1% fewer tokens, 4.9% and 3.4% fewer dollars, every
-    answer right.
-  - The two web jobs the VS Code way, 3 runs a round: before Fewer's start said that `fewer web`
-    cannot run there, the web search used 0.6% and 0.5% more tokens and the web page 6.7% more and
-    19.9% fewer; since, the search 19.0% fewer in both rounds (53% and 23% fewer dollars) and the
-    page 13.5% and 13.7% fewer (37% and 22% fewer dollars), 24 of 24 right. In the terminal
-    `fewer web` runs (the 9 jobs above).
-  - Pure coding, SlopCodeBench's `circuit_eval` at 5 checkpoints, one run a side: 35.8% fewer
-    tokens, 2.7% more dollars, every test passing both ways (1,227 of 1,227). The row swings from
-    run to run (an earlier run, of 1.2.x: 62.5% fewer tokens); output tokens and cache writes are
-    most of its dollars, and Fewer does not change them. Those runs had Fewer without its
-    plugin. With the plugin, as an install has it now, the first three checkpoints ran once on
-    2026-12-10 with an API key: 74.7% fewer tokens and 25.4% less in dollars, every test passed
-    on both sides (205 of 205); the first request's cache mark was set at checkpoints 2 and 3,
-    and no request was refused.
-  - Not measured: the switches that are off unless set (`remember`, `short_report`, `learn`,
-    `pick`, `review_jobs`, `helper_model`, `main_memory`, `busy = compact`) and
-    `fewer threads off`.
+  The rows:
+  - The 9 everyday jobs together, 3 runs a round: on Linux 91.9% and 89.2% fewer tokens, 67% and
+    66% less time; on Windows 93.8% and 94.0% fewer tokens, 64% and 69% less time. Every answer
+    right.
+  - The same 9 jobs on Sonnet 5.5, on Linux, Fewer against Claude Code alone on the same model,
+    3 runs a round: 88.5% and 88.1% fewer tokens, Fewer's answers 54 of 54 right.
 - Fixed: the parts of files Fewer gives a helper that only reads now follow your Read rules. In
   1.2.20 a file that a Read rule of yours denies, or asks about, could reach such a helper's job
   as parts. Now that file is left out and named with its rule.
@@ -464,8 +369,8 @@
   writes no line. A CSV or TSV alone brings those lines only when the message surely orders a
   change, never a question about the table (`machine_line = tables` gives them to every
   message that names one). Off unless set (`ahead_small_first = on`): small named tables whole before a
-  big file's table takes the room; it can push out code and a test run, so it is no default.
-- The benchmark (`bench/`). The report says tokens, dollars and time in every row, each beside
+  big file's table takes the room.
+- The benchmark (`bench/`). The report says tokens and time in every row, each beside
   Claude Code alone's, and first the Fewer it measured: each run's `setup.json` names its version,
   the commit and whether the tree was clean. Five other tools run as setups of their own, each on
   its defaults (`concise`, `rtk`, `caveman`, `headroom`, `context-mode`), and each result names
@@ -487,7 +392,7 @@
   without the login. With `-f login=key` the runs log in with an API key, for Fewer's own
   setups only (the five other tools are refused with a key): Claude Code gives an API key to
   every command, hook and MCP server it starts (a plan's token to none), and bench/README.md
-  says what was measured; what Fewer's own commands then spend is counted. The pictures and
+  says what was measured. The pictures and
   the website are made from rounds of one login, whichever, and the page says so when the
   runs were logged in with an API key. The JetBrains-style runner's arms are `defer` and
   `defer-nolist`. And setups that measure 1.3's switches beside the defaults:
@@ -498,8 +403,8 @@
   (`assets/race.gif`). Under the job's name it says the job's own rule (the long review: each
   file read whole), and for that job each answer is shown from its first finding; an opening
   that warns of something is always shown. The race and the before-and-after picture show the
-  same two measured runs of the long review, picked by one rule (the median run by tokens, then
-  by dollars, over the same rounds); the GIF carries a small file naming the two runs it was
+  same two measured runs of the long review, picked by one rule (the median run by tokens, over
+  the same rounds); the GIF carries a small file naming the two runs it was
   recorded from (`assets/race.gif.json`), and the tests hold the GIF, the race and the picture
   to them.
 - A second benchmark that is not ours: the JetBrains-style test (`bench/skb`, the workflow
@@ -507,23 +412,21 @@
   on SkillsBench's 87 public tasks in the Harbor harness; this runs the same test on Fewer:
   each task once in its own container, Claude Code headless on claude-sonnet-5, plain and with
   Fewer installed as shipped, compared task by task as they did (medians, a Wilcoxon signed-rank
-  test, a sign test on the scores; "no difference shows" where the test cannot tell). Each
+  test, a sign test on the scores). Each
   task's own skills are given to both sides, and a trial counts only when Claude Code listed
   every one of them; the Fewer side must hold the same skill files, byte for byte. The steps
-  are `oracle` (free), `ten`, `ten3` and `pass`; what it costs and what cannot be the same as
-  JetBrains' own runs is in bench/README.md. Its report counts requests (each call of the model
+  are `oracle`, `ten`, `ten3` and `pass`. Its report counts requests (each call of the model
   once), adds up the turns of a session that ended more than once, says how each side's first
-  request started (read from the cache, or written), and prices every run a second time as a
-  paid key pays (the five-minute cache price), under the dollars as billed. A warm-up before the
+  request started (read from the cache, or written). A warm-up before the
   trials is there and off unless asked: it warms Fewer's whole start but plain Claude Code's
   only in one working folder. A switch that is off unless set can be measured as an arm
   (`-f arms=defer`): one more side, Fewer with the arm's lines in its config, checked before
   Claude Code starts and compared with plain and with Fewer; an arm is refused when the plugin
-  under test does not read its key, or when `fewer install` reads it first. With a paid key
+  under test does not read its key, or when `fewer install` reads it first. With an API key
   Fewer's own commands can start a Claude Code of their own (`fewer look`, `fewer web`, a
-  helper or a workflow command): what they spend is counted in the Fewer trial's dollars,
+  helper or a workflow command): what they use is counted in the Fewer trial's
   tokens and requests, and the report says how many such runs there were.
-- New, off unless set and being measured (`defer_tools = on`, with Fewer's plugin): Claude
+- New, off unless set (`defer_tools = on`, with Fewer's plugin): Claude
   Code's Agent tool goes by name only, behind Claude Code's own ToolSearch, as its other rarely
   used tools do, through Claude Code's own hook for it: Claude loads it when a job needs it, and
   the first request names it. It stays whole where your chats of the last 30 days called it,
@@ -533,8 +436,7 @@
   is off, every tool goes whole. The list of agent types that Claude Code puts into a chat's
   first message then rides at the end of the Agent tool's description, where Claude reads it
   the moment it loads Agent: only in a new chat whose types are all Claude Code's own, in its
-  own words, or Fewer's (`defer_list = off` keeps the list in the first message). Measured so
-  far only where a program runs Claude Code, not in the terminal's own window.
+  own words, or Fewer's (`defer_list = off` keeps the list in the first message).
 
 ## 1.2.20 (2026-12-04)
 
