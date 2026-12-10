@@ -194,7 +194,7 @@ fn context_with(a: Option<&Asked>, card: &str) -> Option<String> {
         Some(a) => {
             let me = crate::savers::me();
             let moved = long_file_with(a, &me, card);
-            give_in(&a.prompt, &a.jobs, &a.cwd, &a.rules, &a.mode, moved.as_ref().map(|(i, _, p)| (*i, p.len())), ROOM - card_room(card))
+            give_in(&a.prompt, &a.jobs, &a.cwd, &a.rules, &a.mode, moved.as_ref().map(|(i, _, p)| (*i, p.len())), ROOM - card_room(card), true)
         }
         None => String::new(),
     };
@@ -404,7 +404,7 @@ fn helper_ahead_at(prompt: &str, mode: &str, kind: &str, named: Vec<Job>, cwd: &
         && let Some(mut picks) = pick_ahead(&named, prompt, cwd, rules)
     {
         let others: Vec<Job> = named.into_iter().filter(|j| !matches!(j, Job::Files(_) | Job::Web)).collect();
-        let text = give_in(prompt, &others, cwd, rules, mode, None, ROOM.min(HELPER_ROOM.saturating_sub(picks.len())));
+        let text = give_in(prompt, &others, cwd, rules, mode, None, ROOM.min(HELPER_ROOM.saturating_sub(picks.len())), false);
         if !text.is_empty() {
             picks.push_str(&format!("{HELPER_HEAD}\n{text}"));
         }
@@ -429,7 +429,7 @@ fn helper_ahead_at(prompt: &str, mode: &str, kind: &str, named: Vec<Job>, cwd: &
         let (notes, files) = readable_files(&named, cwd, rules);
         if let Some(line) = whole_line(prompt, &files) {
             let others = helper_jobs(named.into_iter().filter(|j| !matches!(j, Job::Files(_))).collect(), cwd);
-            let text = if others.is_empty() { String::new() } else { with_end(give_in(prompt, &others, cwd, rules, mode, None, ROOM.saturating_sub(notes.len() + line.len()))) };
+            let text = if others.is_empty() { String::new() } else { with_end(give_in(prompt, &others, cwd, rules, mode, None, ROOM.saturating_sub(notes.len() + line.len()), false)) };
             return Some(if text.is_empty() && notes.is_empty() { line } else { format!("{HELPER_HEAD}\n{text}{notes}{line}") });
         }
     }
@@ -437,7 +437,7 @@ fn helper_ahead_at(prompt: &str, mode: &str, kind: &str, named: Vec<Job>, cwd: &
     if jobs.is_empty() {
         return None;
     }
-    let text = give_in(prompt, &jobs, cwd, rules, mode, None, if whole { HELPER_ROOM } else { ROOM });
+    let text = give_in(prompt, &jobs, cwd, rules, mode, None, if whole { HELPER_ROOM } else { ROOM }, false);
     (!text.is_empty()).then(|| format!("{HELPER_HEAD}\n{text}"))
 }
 
@@ -1223,12 +1223,15 @@ fn listed_end(text: &str, tag: &str, at: usize, own: bool) -> Option<usize> {
 /// (ahead's own: context, which leaves a workflow's card its room)
 #[cfg(test)]
 fn give(prompt: &str, jobs: &[Job], cwd: &Path, rules: &crate::perms::Rules, mode: &str, moved: Option<(usize, usize)>) -> String {
-    give_in(prompt, jobs, cwd, rules, mode, moved, ROOM)
+    give_in(prompt, jobs, cwd, rules, mode, moved, ROOM, true)
 }
 
 /// give, within `total` characters in place of ROOM (a helper's job whose files all fit whole:
-/// HELPER_ROOM).
-fn give_in(prompt: &str, jobs: &[Job], cwd: &Path, rules: &crate::perms::Rules, mode: &str, moved: Option<(usize, usize)>, total: usize) -> String {
+/// HELPER_ROOM); `first`: for a message's first reply (context_with), whose files that do not all
+/// fit are shown by read::first_view (the files that fit whole in the room left given whole),
+/// else as before (a helper's: read::ahead_view).
+#[allow(clippy::too_many_arguments)]
+fn give_in(prompt: &str, jobs: &[Job], cwd: &Path, rules: &crate::perms::Rules, mode: &str, moved: Option<(usize, usize)>, total: usize, first: bool) -> String {
     let start = Instant::now();
     let me = crate::savers::me();
     let mut out = String::new();
@@ -1266,7 +1269,8 @@ fn give_in(prompt: &str, jobs: &[Job], cwd: &Path, rules: &crate::perms::Rules, 
                 if ok.is_empty() {
                     continue;
                 }
-                let (view, all) = crate::read::ahead_view(&ok, room.saturating_sub(notes.len() + 200), &me);
+                let view_of = if first { crate::read::first_view } else { crate::read::ahead_view };
+                let (view, all) = view_of(&ok, room.saturating_sub(notes.len() + 200), &me);
                 if all {
                     whole = ok.iter().map(|f| cwd.join(f).to_string_lossy().into_owned()).collect();
                 }
@@ -2161,7 +2165,7 @@ mod tests {
         let jobs = vec![Job::Files(names.clone())];
         let rules = crate::perms::Rules::default();
         assert!(files_fit_whole(&jobs));
-        let whole = format!("{HELPER_HEAD}\n{}", give_in(PICK_JOB, &jobs, &d, &rules, "default", None, HELPER_ROOM));
+        let whole = format!("{HELPER_HEAD}\n{}", give_in(PICK_JOB, &jobs, &d, &rules, "default", None, HELPER_ROOM, false));
         assert!(whole.contains(&format!("== {} (89 lines)\n1 RATE = 0.37\n", names[2])), "{whole}");
         assert!(!whole.contains(crate::pick::HEAD) && !whole.contains("the job's terms:"), "{whole}");
         for kind in ["general-purpose", "workflow-subagent", "fewer-worker", "Explore", "Plan"] {
@@ -2864,7 +2868,7 @@ mod tests {
                 }
             }
             // (files that fit whole: the files whole, as before 1.3)
-            let whole = format!("{HELPER_HEAD}\n{}", give_in(PICK_JOB, &fit, &d, &rules, "default", None, HELPER_ROOM));
+            let whole = format!("{HELPER_HEAD}\n{}", give_in(PICK_JOB, &fit, &d, &rules, "default", None, HELPER_ROOM, false));
             assert_eq!(helper_ahead_with(PICK_JOB, "default", kind, fit.clone(), &d, &rules, Switches { pick: false, review: review_of(None, kind) }).as_deref(), Some(whole.as_str()), "{kind}");
         }
         let _ = std::fs::remove_dir_all(&d);
@@ -3617,7 +3621,7 @@ mod tests {
                     assert!(got.starts_with(&format!("{HEAD}\n")), "{got}");
                     // (what it names, as before but in the room the card leaves)
                     let moved = long_file(a, &crate::savers::me());
-                    let text = give_in(&a.prompt, &a.jobs, &a.cwd, &a.rules, &a.mode, moved.as_ref().map(|(i, _, p)| (*i, p.len())), ROOM - card_room(card));
+                    let text = give_in(&a.prompt, &a.jobs, &a.cwd, &a.rules, &a.mode, moved.as_ref().map(|(i, _, p)| (*i, p.len())), ROOM - card_room(card), true);
                     assert_eq!(got, format!("{HEAD}\n{text}{card}"));
                 }
             }

@@ -91,6 +91,57 @@ fn files_that_are_not_text_in_one_line_unless_the_switch_is_off() {
 }
 
 #[test]
+fn the_first_reply_gives_whole_a_file_that_fits_unless_the_switch_is_off() {
+    // (SkillsBench glm-lake-mendota, 2026-12-09: glm3.nml came as its first lines among big files)
+    let base = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("read-{}-fit-whole", std::process::id()));
+    let _ = fs::remove_dir_all(&base);
+    let store = base.join("store");
+    let proj = base.join("proj");
+    fs::create_dir_all(base.join("home/.claude")).unwrap();
+    fs::create_dir_all(&store).unwrap();
+    fs::create_dir_all(&proj).unwrap();
+    // (keys in letters: lines that differ only in their numbers would fold)
+    let w = |i: usize| format!("{}{}", (b'a' + (i / 26) as u8) as char, (b'a' + (i % 26) as u8) as char);
+    for k in 1..=3 {
+        let rows: String = (0..4_000).map(|i| format!("station {} {} reading {i}\n", w(k), w(i % 500))).collect();
+        fs::write(proj.join(format!("met{k}.txt")), rows).unwrap();
+    }
+    let nml: String = (0..125).map(|i| format!("   {}_depth = {}.5\n", w(i), i * 3)).collect();
+    fs::write(proj.join("glm3.nml"), nml).unwrap();
+    let input = format!(
+        r#"{{"session_id":"s","transcript_path":"/dev/null","cwd":"{}","hook_event_name":"UserPromptSubmit","permission_mode":"default","prompt":"Run the model from met1.txt, met2.txt, met3.txt and glm3.nml please"}}"#,
+        proj.display().to_string().replace('\\', "\\\\")
+    );
+    let ahead = || {
+        let mut c = Command::new(BIN)
+            .env_clear()
+            .envs(windows_keep())
+            .env("FEWER_DEV", "1")
+            .env("HOME", base.join("home"))
+            .env("FEWER_CLAUDE_DIR", base.join("home/.claude"))
+            .env("FEWER_HOME", &store)
+            .env("PATH", sys_path())
+            .current_dir(&proj)
+            .args(["hook", "ahead"])
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        use std::io::Write;
+        c.stdin.take().unwrap().write_all(input.as_bytes()).unwrap();
+        String::from_utf8(c.wait_with_output().unwrap().stdout).unwrap()
+    };
+    // (the hook's JSON writes a line end as \n)
+    let last = r"125    eu_depth = 372.5\n";
+    let on = ahead();
+    assert!(on.contains("glm3.nml (125 lines)") && on.contains(last) && on.contains("met3.txt (4,000 lines): "), "{on}");
+    fs::write(store.join("config"), "ahead_fit_whole = off\n").unwrap();
+    let off = ahead();
+    assert!(off.contains("glm3.nml (125 lines): ") && !off.contains(last), "{off}");
+    let _ = fs::remove_dir_all(&base);
+}
+
+#[test]
 fn files_past_one_output_listed_to_send_together_and_a_denied_one_refused() {
     // a workflow agent's 5 modules past one output (2026-12-03, M2): the first that fit, then the
     // rest as commands to send in one message; a file a Read deny rule blocks gets its refusal

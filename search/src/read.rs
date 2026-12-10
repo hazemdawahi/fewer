@@ -302,6 +302,21 @@ fn together(files: &[OsString], from: Option<usize>, skip: usize, max: usize, me
 /// view of many; one: as far as `max` goes, with the line that reads on (read-ahead, ahead.rs).
 /// Also whether each file is shown whole (read-ahead's test runs do not show its lines again).
 pub fn ahead_view(files: &[OsString], max: usize, me: &str) -> (String, bool) {
+    ahead_view_in(files, max, false, me)
+}
+
+/// ahead_view for read-ahead's first reply (ahead.rs give_in): when the files do not all fit,
+/// the files that fit whole in what is left of `max` are given whole too, the smallest first
+/// (outline_view_in's `fit_whole`), within the same `max`. SkillsBench, 2026-12-09
+/// (glm-lake-mendota): five files of 5.8 MB together against 8,568 characters; the one Claude
+/// needed whole, glm3.nml (3.3 KB, 125 lines), came as its first lines, and Claude's first step
+/// was a `cat` of it. `ahead_fit_whole = off` in Fewer's config: as before.
+pub fn first_view(files: &[OsString], max: usize, me: &str) -> (String, bool) {
+    ahead_view_in(files, max, !crate::config::off("ahead_fit_whole"), me)
+}
+
+/// ahead_view, with outline_view_in's `fit_whole`.
+fn ahead_view_in(files: &[OsString], max: usize, fit_whole: bool, me: &str) -> (String, bool) {
     let (view, _, stopped) = read_files(files, None, 0, max, me);
     let whole = !(stopped || view.lines().any(is_cut_line));
     if files.len() == 1 || whole {
@@ -309,7 +324,7 @@ pub fn ahead_view(files: &[OsString], max: usize, me: &str) -> (String, bool) {
     }
     let size: u64 = files.iter().filter_map(|f| std::fs::metadata(f).ok()).map(|m| m.len()).sum();
     let fits = !read_files(files, None, 0, MAX_CHARS, me).2;
-    (outline_view(files, size as usize, max, fits, me), false)
+    (outline_view_in(files, size as usize, max, fits, fit_whole, me), false)
 }
 
 /// The most commands an outline of many files names to send together (a workflow agent's five
@@ -343,6 +358,12 @@ fn block_name(k: usize) -> String {
     if k < 26 { ((b'A' + k as u8) as char).to_string() } else { (k + 1).to_string() }
 }
 
+/// outline_view_in as `fewer read` and the helpers' read-ahead give it: a file with more than
+/// OWN_WHOLE characters of its own lines as its outline.
+fn outline_view(files: &[OsString], view: usize, max: usize, fits: bool, me: &str) -> String {
+    outline_view_in(files, view, max, fits, false, me)
+}
+
 /// Many files past `max`: each file's own lines whole (empty lines left out), with the blocks
 /// that come 3 times or more in a row differing only in their numbers (the same block in any of
 /// the files) shown once and named where they are; a file with many lines of its own: its module
@@ -351,7 +372,10 @@ fn block_name(k: usize) -> String {
 /// `max`, the largest files' own lines given up for their outlines first; secrets hidden, as in
 /// every view (2026-11-26: a job asking for constants, imports and one call in 37 modules saw
 /// their definitions only, then searched them twice; their own lines hold the answers).
-fn outline_view(files: &[OsString], view: usize, max: usize, fits: bool, me: &str) -> String {
+/// `fit_whole` (read-ahead's first reply): when that view of all of them fits in `max`, the files
+/// shown as their outline are shown whole too, the smallest first, while the view stays within
+/// `max`; the rest stay outlines.
+fn outline_view_in(files: &[OsString], view: usize, max: usize, fits: bool, fit_whole: bool, me: &str) -> String {
     let head = format!(
         "{} files, {} bytes together, past the {} characters shown at once: each file's lines (empty ones left out), a block that repeats in a row, the same but for its numbers, shown once and named where it is; a file with many lines of its own: its module lines and definitions (lines).\n",
         files.len(),
@@ -549,6 +573,26 @@ fn outline_view(files: &[OsString], view: usize, max: usize, fits: bool, me: &st
     // again and again; then the last files are left out
     let mut as_whole: Vec<bool> = parts.iter().map(|p| p.whole.as_ref().is_some_and(|(_, own)| *own <= OWN_WHOLE)).collect();
     let mut upto = parts.len();
+    // (fit_whole: the room left given to the files shown as their outline, the smallest first,
+    // each whole or not at all; the first that does not fit ends it)
+    if fit_whole {
+        let v = render(&as_whole, upto);
+        if v.len() <= max {
+            let size = |k: usize| parts[k].whole.as_ref().map_or(0, |(t, _)| t.len());
+            let mut more: Vec<usize> = (0..parts.len()).filter(|&k| !as_whole[k] && size(k) > 0).collect();
+            more.sort_by_key(|&k| size(k));
+            let mut best = v;
+            for k in more {
+                as_whole[k] = true;
+                let w = render(&as_whole, upto);
+                if w.len() > max {
+                    break;
+                }
+                best = w;
+            }
+            return best;
+        }
+    }
     loop {
         let v = render(&as_whole, upto);
         if v.len() <= max || upto == 0 {
@@ -2210,6 +2254,58 @@ mod tests {
         assert!(outline_view(&all, 3_014, 1, true, "fewer").contains("… and 5 more files\n"));
         let one = outline_view(&[a.clone(), j1.clone(), b.clone()], 1_014, MANY_CHARS, true, "fewer");
         assert!(one.contains(&format!("== {}: not text (1,000 bytes), not shown\n", s(&j1))), "{one}");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn the_first_reply_gives_whole_the_files_that_fit() {
+        // (SkillsBench glm-lake-mendota, 2026-12-09: five files of 5.8 MB, the one needed whole,
+        // glm3.nml, 3.3 KB, came as its first lines)
+        let d = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target").join("test-tmp").join(format!("{}-read-fit-whole", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let f = |name: &str, text: String| {
+            let p = d.join(name);
+            std::fs::write(&p, text).unwrap();
+            OsString::from(p)
+        };
+        let rows = |k: usize, n: usize| (0..n).map(|i| format!("{k},{i},{},{}\n", i * 7 + k, i * 13 + k)).collect::<String>();
+        let big: Vec<OsString> = (1..=4).map(|k| f(&format!("met{k}.csv"), rows(k, 4_000))).collect();
+        let glm_text: String = (0..125).map(|i| if i % 10 == 0 { "\n".to_string() } else { format!("   key_{i} = {}.5\n", i * 3) }).collect();
+        let glm = f("glm3.nml", glm_text.clone());
+        let mid = f("mid.nml", (0..200).map(|i| format!("   other_{i} = '{}'\n", i * 11)).collect());
+        let small = f("a.txt", "one\ntwo\n".to_string());
+        let max = 8_000;
+        let glm_lines: Vec<String> = glm_text.lines().enumerate().filter(|(_, l)| !l.is_empty()).map(|(i, l)| numbered(i, l)).collect();
+        let has_all = |v: &str, lines: &[String]| lines.iter().all(|l| v.contains(l.as_str()));
+        let mid_last = "200    other_199 = '2189'\n";
+        // the small ones fit: glm3.nml whole (the smaller), mid.nml (larger: both do not fit) and
+        // the big files as their outlines, within the same max; before, glm3.nml as its outline
+        let files = [big[0].clone(), mid.clone(), big[1].clone(), glm.clone(), small.clone(), big[2].clone(), big[3].clone()];
+        let (before, all) = ahead_view(&files, max, "fewer");
+        assert!(!all && !has_all(&before, &glm_lines) && !before.contains(mid_last), "{before}");
+        let (v, all) = ahead_view_in(&files, max, true, "fewer");
+        assert!(!all && v.len() <= max && has_all(&v, &glm_lines) && !v.contains(mid_last), "{} {v}", v.len());
+        assert!(v.contains("1 one\n2 two\n") && v.contains(&format!("== {} (4,000 lines): ", shown(&big[3].to_string_lossy()))), "{v}");
+        // (mid.nml alone would fit: the smallest first, not the first named)
+        let (alone, _) = ahead_view_in(&[big[0].clone(), mid.clone(), big[1].clone()], max, true, "fewer");
+        assert!(alone.contains(mid_last), "{alone}");
+        // the same lines and the same files as before but glm3.nml's
+        assert_eq!(v.lines().filter(|l| l.starts_with("== ")).count(), before.lines().filter(|l| l.starts_with("== ")).count());
+        // all fit: today's bytes, all of them whole
+        let fit = [glm.clone(), small.clone(), mid.clone()];
+        assert_eq!(ahead_view_in(&fit, max, true, "fewer"), ahead_view(&fit, max, "fewer"));
+        assert!(ahead_view(&fit, max, "fewer").1);
+        // none fits (no file shown as its outline fits in the room left): today's bytes
+        let none = [big[0].clone(), big[1].clone(), small.clone(), big[2].clone()];
+        assert_eq!(ahead_view_in(&none, max, true, "fewer"), ahead_view(&none, max, "fewer"));
+        let tight = ahead_view(&files, max, "fewer").0.len() + 100;
+        assert_eq!(ahead_view_in(&files, tight, true, "fewer"), ahead_view(&files, tight, "fewer"));
+        // (past max even with the outlines: today's bytes, the largest given up first)
+        assert_eq!(ahead_view_in(&files, 1_500, true, "fewer"), ahead_view(&files, 1_500, "fewer"));
+        // `fewer read` of many files: as before
+        let size: u64 = files.iter().filter_map(|f| std::fs::metadata(f).ok()).map(|m| m.len()).sum();
+        assert_eq!(outline_view(&files, size as usize, max, false, "fewer"), before);
         let _ = std::fs::remove_dir_all(&d);
     }
 
