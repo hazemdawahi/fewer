@@ -276,6 +276,20 @@ fn run_sh_refuses_before_it_removes_or_fetches_anything() {
     }
     let o = run(&["alone", "8", "default"], &[("FEWER_BIN", base.to_str().unwrap())]);
     assert!(refused(&o, "CLAUDE_CODE_OAUTH_TOKEN"), "{:?} {}", o.status, text(&o.stderr));
+    // the login asked for by its name (SCB_LOGIN): a key's run without a key, a name that is
+    // neither, and both logins at once (a run uses one, never both): each stopped before anything
+    // is removed, and no login is said
+    let bin = ("FEWER_BIN", base.to_str().unwrap());
+    for (more, said) in [
+        (vec![bin, ("SCB_LOGIN", "key")], "ANTHROPIC_API_KEY"),
+        (vec![bin, ("SCB_LOGIN", "both")], "login (SCB_LOGIN): token or key"),
+        (vec![bin, ("SCB_LOGIN", "key"), ("CLAUDE_CODE_OAUTH_TOKEN", LOGIN)], "never both"),
+        (vec![bin, ("SCB_LOGIN", "key"), ("ANTHROPIC_API_KEY", "made-up-key-of-this-test"), ("CLAUDE_CODE_OAUTH_TOKEN", LOGIN)], "never both"),
+        (vec![bin, ("ANTHROPIC_API_KEY", "made-up-key-of-this-test"), ("CLAUDE_CODE_OAUTH_TOKEN", LOGIN)], "never both"),
+    ] {
+        let o = run(&["alone", "8", "default"], &more);
+        assert!(refused(&o, said) && !text(&o.stderr).contains(LOGIN) && !text(&o.stderr).contains("made-up-key"), "{said}: {:?} {}", o.status, text(&o.stderr));
+    }
     let _ = fs::remove_dir_all(&base);
 }
 
@@ -319,7 +333,9 @@ fn the_files_agree_with_each_other() {
     assert!(run_sh.contains("--agent \"$here/agents/claude-$side.yaml\"") && run_sh.contains("case \"$side\" in alone | fewer) ;;"));
     // the image run.sh builds is the environment's; the model it names is the model file's
     assert!(run_sh.contains("\ndocker build -q -t scb-base:local ctx\n") && read(ENVIRONMENT).contains("\n  image: scb-base:local\n") && run_sh.contains("--environment \"$here/environments/scb-base.yaml\""));
-    assert!(run_sh.contains("--model claude_code_oauth/opus-5.5 ") && read(MODEL).contains("\n  - opus-5.5\n") && run_sh.contains("cp \"$here/models/opus-5.5.yaml\" slop-code-bench/configs/models/\n"));
+    // (the harness's provider before the model's name: claude_code_oauth for the plan's token, as
+    // before, anthropic for an API key)
+    assert!(run_sh.contains("--model \"$provider/opus-5.5\" ") && run_sh.contains("\ntoken)\n  provider=claude_code_oauth\n") && run_sh.contains("\nkey)\n  provider=anthropic\n") && run_sh.contains("\nlogin=${SCB_LOGIN:-token}\n") && read(MODEL).contains("\n  - opus-5.5\n") && run_sh.contains("cp \"$here/models/opus-5.5.yaml\" slop-code-bench/configs/models/\n"));
     // the harness and the problems: each at a commit, never a branch that moves
     for name in ["harness_commit", "problems_commit"] {
         let value = run_sh.lines().find_map(|l| l.strip_prefix(&format!("{name}="))).unwrap_or_else(|| panic!("{name}"));
@@ -337,21 +353,27 @@ fn the_workflow_runs_by_hand_and_uploads_only_checked_results() {
     // its two inputs; the setups are the starter's four
     let head = flow.split("\npermissions:\n").next().unwrap();
     let inputs: Vec<&str> = head.lines().filter(|l| l.starts_with("      ") && !l.starts_with("       ") && l.ends_with(':')).map(str::trim).collect();
-    assert_eq!(inputs, ["setup:", "checkpoints:"]);
-    assert!(head.contains("\n        type: choice\n        options:\n          - default\n          - cli\n          - deep\n          - deep-thinking\n        default: default\n") && head.ends_with("\n        default: \"8\""));
+    assert_eq!(inputs, ["setup:", "checkpoints:", "login:"]);
+    assert!(head.contains("\n        type: choice\n        options:\n          - default\n          - cli\n          - deep\n          - deep-thinking\n        default: default\n") && head.contains("\n        default: \"8\"\n      login:\n"));
+    // the login: the plan's token unless a key is asked for
+    assert!(head.ends_with("\n        type: choice\n        options:\n          - token\n          - key\n        default: token"));
     assert!(flow.contains("\n          case \"$SCB_SETUP\" in default | cli | deep | deep-thinking) ;; *) echo \"::error::setup must be default, cli, deep or deep-thinking\"; exit 1 ;; esac\n"));
     // both sides, at the same hour
     assert!(flow.contains("\n        side: [alone, fewer]\n"));
-    // the login: in three steps' own settings (its check, the run, the clean step), never the
-    // whole job's or the workflow's
-    let login: Vec<&str> = flow.lines().filter(|l| l.contains("secrets.")).collect();
-    assert_eq!(login, ["          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}"; 3]);
+    // the login: in two steps' own settings (the run, the clean step), only the one asked for,
+    // never the whole job's or the workflow's; its check gets only whether each secret is set
+    let login: Vec<&str> = flow.lines().filter(|l| l.contains("secrets.")).map(str::trim).collect();
+    let key = "ANTHROPIC_API_KEY: ${{ inputs.login == 'key' && secrets.SKB_ANTHROPIC_API_KEY || '' }}";
+    let token = "CLAUDE_CODE_OAUTH_TOKEN: ${{ inputs.login == 'token' && secrets.CLAUDE_CODE_OAUTH_TOKEN || '' }}";
+    assert_eq!(login, ["SCB_KEY_SET: ${{ secrets.SKB_ANTHROPIC_API_KEY != '' }}", "SCB_TOKEN_SET: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN != '' }}", key, token, token]);
+    // (the clean step: the token only, while the first step refuses a key's run; it runs after a
+    // failure too, and would be handed the key of a run that never started: bench_login.rs)
     assert!(!flow.lines().any(|l| l == "env:" || l == "    env:"));
     // nothing GitHub fills in is written into a script: each such value is a step's variable,
     // a step's name or the upload's
     for line in flow.lines().filter(|l| l.contains("${{")) {
         let l = line.trim_start();
-        assert!(["CLAUDE_CODE_OAUTH_TOKEN: ", "SCB_SETUP: ", "SCB_CHECKPOINTS: ", "SCB_SIDE: ", "FEWER_BIN: ", "- name: ", "name: ", "path: "].iter().any(|p| l.starts_with(p)), "{line}");
+        assert!(["CLAUDE_CODE_OAUTH_TOKEN: ", "ANTHROPIC_API_KEY: ", "SCB_LOGIN: ", "SCB_KEY_SET: ", "SCB_TOKEN_SET: ", "SCB_SETUP: ", "SCB_CHECKPOINTS: ", "SCB_SIDE: ", "FEWER_BIN: ", "- name: ", "name: ", "path: "].iter().any(|p| l.starts_with(p)), "{line}");
     }
     assert!(flow.contains("\n        run: bash bench/scb/run.sh \"$SCB_SIDE\" \"$SCB_CHECKPOINTS\" \"$SCB_SETUP\"\n"));
     // one upload, after the clean step and only when that step went through (also after a run
@@ -361,7 +383,7 @@ fn the_workflow_runs_by_hand_and_uploads_only_checked_results() {
     assert!(run_at < clean_at && clean_at < upload_at);
     assert_eq!((flow.matches("upload-artifact").count(), flow.matches("id: clean").count()), (1, 1));
     // the folder run.sh writes is the one the clean step reads and the upload takes
-    assert!(read(RUN_SH).contains("\nwork=${WORK:-${RUNNER_TEMP:-/tmp}/scb}\n") && flow.contains("python3 - \"$RUNNER_TEMP/scb/out\" <<'EOF'\n") && flow.contains("\n          path: ${{ runner.temp }}/scb/out\n"));
+    assert!(read(RUN_SH).contains("\nwork=${WORK:-${RUNNER_TEMP:-/tmp}/scb}\n") && flow.contains("python3 -I -S - \"$RUNNER_TEMP/scb/out\" <<'EOF'\n") && flow.contains("\n          path: ${{ runner.temp }}/scb/out\n"));
 }
 
 fn python3() -> Option<&'static str> {
@@ -487,10 +509,11 @@ fn the_python_parts_cut_the_problem_gather_the_logs_and_clean_the_results() {
     let o = python(&clean, &[out.to_str().unwrap()], Some(LOGIN));
     let said = text(&o.stdout);
     assert!(o.status.success(), "{}", text(&o.stderr));
-    assert!(said.contains("::warning::the login token was in 3 of the results' files") && said.contains("::warning::2 of the results' files could not be checked") && !said.contains(LOGIN) && !text(&o.stderr).contains(LOGIN), "{said}");
-    assert_eq!(fs::read_to_string(out.join("run.log")).unwrap(), "the end of the log: (the login token) and (the login token)\n");
-    assert_eq!(fs::read(out.join("bytes.bin")).unwrap(), [&[0u8, 255][..], &b"(the login token)"[..], &[254u8, 0][..]].concat());
-    assert_eq!(fs::read_to_string(run.join("checkpoint_3").join("agent").join("stdout.jsonl")).unwrap(), "{\"env\":\"CLAUDE_CODE_OAUTH_TOKEN=(the login token)\"}\n");
+    // (the step's words are skillsbench.yml's since the login can be a key too: "the login")
+    assert!(said.contains("::warning::the login was in 3 of the results' files") && said.contains("::warning::2 of the results' files could not be checked") && !said.contains(LOGIN) && !text(&o.stderr).contains(LOGIN), "{said}");
+    assert_eq!(fs::read_to_string(out.join("run.log")).unwrap(), "the end of the log: (the login) and (the login)\n");
+    assert_eq!(fs::read(out.join("bytes.bin")).unwrap(), [&[0u8, 255][..], &b"(the login)"[..], &[254u8, 0][..]].concat());
+    assert_eq!(fs::read_to_string(run.join("checkpoint_3").join("agent").join("stdout.jsonl")).unwrap(), "{\"env\":\"CLAUDE_CODE_OAUTH_TOKEN=(the login)\"}\n");
     assert_eq!(names(&out), ["bytes.bin", "link-in", "link-to-nothing", "outputs", "plugin-log", "run.log", "run.txt"]);
     // (what the links pointed at outside is as it was, and so is a file without the login)
     assert!(fs::read_to_string(&outside).unwrap().contains(LOGIN) && base.join("outside").join("file").exists());

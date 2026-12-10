@@ -689,7 +689,7 @@ fn the_workflow_runs_by_hand_and_the_files_agree() {
     assert!(flow.contains("\n        run: bash bench/skb/run.sh \"$SKB_SIDE\" \"$SKB_TASK\" \"$SKB_RUN\"\n") && flow.contains("\n        run: python3 bench/skb/plan.py >>\"$GITHUB_OUTPUT\"\n"));
     // one trial upload, after the clean step and only when it went through
     assert!(at("\n        id: clean\n") < at("\n        if: always() && steps.clean.outcome == 'success'\n") && flow.matches("id: clean").count() == 1);
-    assert!(run_sh.contains("\nwork=${WORK:-${RUNNER_TEMP:-/tmp}/skb}\n") && flow.contains("python3 - \"$RUNNER_TEMP/skb/out\" <<'EOF'\n") && flow.contains("\n          path: ${{ runner.temp }}/skb/out\n"));
+    assert!(run_sh.contains("\nwork=${WORK:-${RUNNER_TEMP:-/tmp}/skb}\n") && flow.contains("python3 -I -S - \"$RUNNER_TEMP/skb/out\" <<'EOF'\n") && flow.contains("\n          path: ${{ runner.temp }}/skb/out\n"));
     // the harness and the tasks: each at a full commit, fetched by it and checked
     for (name, url) in [("harbor_commit", "https://github.com/harbor-framework/harbor.git harbor"), ("tasks_commit", "https://github.com/benchflow-ai/skillsbench.git skillsbench")] {
         let value = run_sh.lines().find_map(|l| l.strip_prefix(&format!("{name}="))).unwrap_or_else(|| panic!("{name}"));

@@ -3,7 +3,7 @@
 
     python3 site/build.py            write site/data.json, the generated parts of site/index.html, and site/assets/
     python3 site/build.py --check    change nothing; exit 1 naming what is stale
-    (--results DIR, --root DIR as bench/pictures.py has them; bench/pictures.py runs this after its own work)
+    (--results DIR, --root DIR, --key as bench/pictures.py has them; bench/pictures.py runs this after its own work)
 
 Every number comes through bench/pictures.py's own functions (scan, Group) and bench.py's (median_of,
 summed, NAMES): nothing is counted again here. A kind of work with no committed row is "measured": false
@@ -104,9 +104,14 @@ def kind_row(g, kid, label, about, tasks, setup):
     return k
 
 
-def build_data(results, root):
+def build_data(results, root, key=False):
     rounds, notes = pictures.scan(results)
     g = pictures.Group(pictures.OPUS, rounds, [])
+    # (rounds made with an API key and rounds made on the plan are priced apart: never one page's numbers,
+    # and a key's only when --key asks, KEY: pictures.py's site_differ, which it asks too before it writes)
+    differ = pictures.site_differ(rounds, key)
+    if differ:
+        raise SystemExit("site/build.py: %s%s" % (pictures.REFUSED, differ))
     headline, install, alts = readme_bits(pictures.slurp(os.path.join(root, "README.md")))
     rows = []
     for t in sorted(set(k[0] for k in g.got)):
@@ -182,7 +187,7 @@ def main(argv):
     results = argv[argv.index("--results") + 1] if "--results" in argv else os.path.join(ROOT, "bench", "results")
     root = argv[argv.index("--root") + 1] if "--root" in argv else ROOT
     site = os.path.join(root, "site")
-    data = build_data(results, root)
+    data = build_data(results, root, "--key" in argv)
     assets = [f for f in COPY if os.path.exists(os.path.join(root, "assets", f))]
     want = dict()
     want[os.path.join(site, "data.json")] = json.dumps(data, indent=1, sort_keys=True) + "\n"

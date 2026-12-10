@@ -11,7 +11,10 @@ projects/ (the chat's records of that checkpoint, *.jsonl).
 Tokens: every assistant message id once (the last record of it), its usage's input_tokens +
 cache_creation_input_tokens + cache_read_input_tokens; output_tokens apart. Files whose name holds
 "fewer-plugin-log" are Fewer's own log, not a chat: skipped. Dollars (cost) and tests (passed_tests,
-total_tests) come from checkpoint_results.jsonl.
+total_tests) come from checkpoint_results.jsonl. The login comes from each side's run.txt, by name (its
+line `login: key`, an API key, or `login: token`, the plan's; none named: the plan's token): the table
+and the summary say it where it is named, and two sides of different logins are not counted at all (a
+key's cache writes are priced at the five-minute price, the plan's at the one-hour price).
 
 Why the chat records: the harness's own token fields (input + cache_read + cache_write) count only
 part of a checkpoint it continued, while its dollars are the whole chat's. Wherever the two counts
@@ -86,6 +89,27 @@ def side(run_folder, sub):
     return out
 
 
+LOGIN_SAY = dict(key=" Login: an API key (ANTHROPIC_API_KEY): real dollars on the key's account, cache writes at the five-minute price.",
+                 token=" Login: the plan's token (CLAUDE_CODE_OAUTH_TOKEN).")
+
+
+def login_of(run_folder, sub):
+    """The login one side's run was made with, by name, as its run.txt says it (bench/scb/run.sh's line
+    `login: key` or `login: token`); None where run.txt names none (a run from before it did: the plan's
+    token) or is not there. Any other word is no name: the downloaded folder is data, and nothing of it but
+    one of these two names is taken."""
+    p = os.path.join(run_folder, sub, "run.txt")
+    if not os.path.isfile(p):
+        return None
+    with open(p, encoding="utf-8", errors="replace") as fh:
+        named = [line.split(":", 1)[1].strip() for line in fh if line.startswith("login:")]
+    if not named:
+        return None
+    if len(named) != 1 or named[0] not in LOGIN_SAY:
+        raise SystemExit("%s: its login line must name key or token, once" % p)
+    return named[0]
+
+
 def totals(s, n=None):
     """The sums of the first n checkpoints (all when None), and the tests at the last of them."""
     n = len(s["tokens"]) if n is None else n
@@ -111,6 +135,12 @@ def count(run_folder, run=None):
     a, f = sides["alone"], sides["fewer"]
     if a["checkpoint"] != f["checkpoint"]:
         raise SystemExit("the two sides ran other checkpoints: %s against %s" % (a["checkpoint"], f["checkpoint"]))
+    # (the login, by name: an API key's dollars and the plan's are priced apart, so the two sides of one
+    # table are of one login; a side whose run.txt names none counts as the plan's token)
+    logins = [login_of(run_folder, sub) for _, sub, _ in SIDES]
+    if (logins[0] or "token") != (logins[1] or "token"):
+        raise SystemExit("the two sides were logged in differently (alone: %s, with Fewer: %s): an API key's cache writes are priced at the five-minute price "
+                         "and the plan's at the one-hour price, so the two are never in one table" % tuple(x or "token" for x in logins))
     notes = []
     for k, _, label in SIDES:
         s = sides[k]
@@ -121,12 +151,16 @@ def count(run_folder, run=None):
                                                                                                          "{:,}".format(s["harness_tokens"][i]), s["usd"][i]))
     for s in sides.values():
         s["totals"] = totals(s)
-    return dict(run=run or os.path.basename(os.path.abspath(run_folder)), benchmark="SlopCodeBench", problem=a["problem"], model=a["model"],
-                checkpoints=len(a["checkpoint"]),
-                counted="tokens: every assistant message id once in the chat's records (input + cache write + cache read), output apart; "
-                        "dollars and tests: checkpoint_results.jsonl",
-                alone=a, fewer=f, tokens_less=less(a["totals"]["tokens"], f["totals"]["tokens"]),
-                usd_less=less(a["totals"]["usd"], f["totals"]["usd"]), notes=notes)
+    c = dict(run=run or os.path.basename(os.path.abspath(run_folder)), benchmark="SlopCodeBench", problem=a["problem"], model=a["model"],
+             checkpoints=len(a["checkpoint"]),
+             counted="tokens: every assistant message id once in the chat's records (input + cache write + cache read), output apart; "
+                     "dollars and tests: checkpoint_results.jsonl",
+             alone=a, fewer=f, tokens_less=less(a["totals"]["tokens"], f["totals"]["tokens"]),
+             usd_less=less(a["totals"]["usd"], f["totals"]["usd"]), notes=notes)
+    # (named only where a run.txt names it: the summary of a run from before is as it was)
+    if logins[0] or logins[1]:
+        c["login"] = logins[0] or logins[1]
+    return c
 
 
 def table(c, first=None):
@@ -151,8 +185,8 @@ def table(c, first=None):
         said.append("Checkpoints 1 to %d: %s, %s; output tokens apart: %s alone, %s with Fewer; tests at checkpoint %d: %d of %d alone, %d of %d with Fewer." % (
             n, less_say(less(x["tokens"], y["tokens"]), "tokens"), less_say(less(x["usd"], y["usd"]), "dollars"),
             "{:,}".format(x["output"]), "{:,}".format(y["output"]), n, x["passed_last"], x["total_last"], y["passed_last"], y["total_last"]))
-    out = "Run %s, %s, %s: tokens from the chat's records, dollars and tests from the harness.\n\n%s\n\n%s\n" % (
-        c["run"], c["problem"], c["model"], "\n".join(lines), "\n".join(said))
+    out = "Run %s, %s, %s: tokens from the chat's records, dollars and tests from the harness.%s\n\n%s\n\n%s\n" % (
+        c["run"], c["problem"], c["model"], LOGIN_SAY.get(c.get("login"), ""), "\n".join(lines), "\n".join(said))
     for n in c["notes"]:
         out += "\nNote: %s.\n" % n
     return out

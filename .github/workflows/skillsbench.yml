@@ -201,7 +201,7 @@ jobs:
           # that points outside the results or names it, is not uploaded. This is for a login
           # that lands in the results by accident: a task's own files can take it anyway
           # (bench/README.md). The upload waits for this step.)
-          python3 - "$RUNNER_TEMP/skb/out" <<'EOF'
+          python3 -I -S - "$RUNNER_TEMP/skb/out" <<'EOF'
           import base64, os, shutil, sys
           root = os.path.realpath(sys.argv[1])
           logins = [v.encode() for v in (os.environ.get("ANTHROPIC_API_KEY", ""), os.environ.get("CLAUDE_CODE_OAUTH_TOKEN", "")) if v]
