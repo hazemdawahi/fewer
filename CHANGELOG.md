@@ -217,7 +217,10 @@
   vacuums the pile and hands back the one page. The race GIF carries the two figures in a still
   band above the replay, which nothing covers. In both, the name tag stands still in every
   frame, with its mark in its own colour. One command makes the race's video and GIF from a
-  folder of results (`python3 bench/race/render.py`, in bench/README.md).
+  folder of results (`python3 bench/race/render.py`, in bench/README.md). The README's
+  benchmark part opens with the race and one small table, the rest one click away, and how
+  Fewer works is one picture: without Fewer, Claude Code is buried in chat papers; with Fewer,
+  the elephant hands it a short version while the full text stays on your computer.
 - New, off unless set and being measured: two sentences for the main chat's rules, each a line
   in Fewer's config that takes effect at the first new chat after the next `fewer on`.
   `one_message = on`: changes to several files go in one message with the command that checks

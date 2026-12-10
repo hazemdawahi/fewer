@@ -57,14 +57,33 @@ chats when one grows long; `--no-plugin` skips it).
 ## Benchmark
 
 <p align="center">
+  <img src="assets/race.gif" alt="The same job in two terminals, replayed from two measured benchmark runs. Above the left pane, Claude Code alone, drawn as a little terminal whose glass head holds a goldfish for a brain, beside its Claude Code name tag; above the right pane, the elephant, Fewer. Claude Code alone is still counting tokens long after Claude Code with Fewer has finished, and both give the same answer." width="800">
+</p>
+
+<p align="center">A long chat is where Fewer saves the most. One real job, a long review, run both ways. Same answer.</p>
+
+| Job | Fewer tokens | In dollars |
+|---|---|---|
+| <!--n:tasks-count-->9<!--/n--> everyday jobs | <!--n:rounds-tokens-->89–94%<!--/n--> | <!--n:dollars-less-->83–91%<!--/n--> less |
+| Short job: failing tests | <!--n:t1-tokens-->62–66%<!--/n--> | |
+| Short job: fix a bug | <!--n:t6-tokens-->39–70%<!--/n--> | |
+| Pure coding: SlopCodeBench | <!--n:scb-5-tokens-->36% and 65%<!--/n--> | <!--n:scb-5-dollars-->3% more and 28% less<!--/n--> |
+
+Short jobs save the least. SlopCodeBench is not our test.
+In VS Code, `fewer web` cannot run, so web jobs save less (numbers under More).
+
+Each job ran <!--n:runs-each-->12<!--/n--> times with and without Fewer, on GitHub's clean Linux and Windows machines, in Claude Code <!--n:claude-code-version-->2.1.332<!--/n--> with <!--n:model-name-->Opus 5.5<!--/n-->. We checked each answer. <!--n:main-right-->Every answer was right both ways<!--/n-->.
+
+**Check it:** [round 1](https://github.com/hazemdawahi/fewer/actions/runs/48390968201) · [round 2](https://github.com/hazemdawahi/fewer/actions/runs/48390974180) · [raw results](bench/results) · [rerun it yourself](bench/README.md)
+
+<details>
+<summary>More: one job before and after, every Claude model, the VS Code way</summary>
+
+<p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/headline-dark.svg">
     <img src="assets/headline-light.svg" alt="Fewer in numbers: up to 97% fewer tokens on a long review; on the 9 everyday jobs together, each round, 89–94% fewer tokens, 83–91% less in dollars, 64–69% less time; 216 of 216 answers right. Claude Opus 5.5, Claude Code 2.1.332, measured on GitHub's machines: 216 real runs." width="880">
   </picture>
-</p>
-
-<p align="center">
-  <img src="assets/race.gif" alt="The same job in two terminals, replayed from two measured benchmark runs. Above the left pane, Claude Code alone, drawn as a little terminal whose glass head holds a goldfish for a brain, beside its Claude Code name tag; above the right pane, the elephant, Fewer. Claude Code alone is still counting tokens long after Claude Code with Fewer has finished, and both give the same answer." width="800">
 </p>
 
 <p align="center">
@@ -74,22 +93,9 @@ chats when one grows long; `--no-plugin` skips it).
   </picture>
 </p>
 
-All <!--n:tasks-count-->9<!--/n--> tasks ran <!--n:runs-each-->12<!--/n--> times each with and without Fewer, on GitHub's clean Linux and Windows machines
-(Claude Code <!--n:claude-code-version-->2.1.332<!--/n-->, <!--n:model-name-->Opus 5.5<!--/n-->). <!--n:main-right-->Every answer was right both ways<!--/n-->. Each round, on each system: <!--n:rounds-tokens-->89–94%<!--/n--> fewer
-tokens, and <!--n:dollars-less-->83–91%<!--/n--> less in dollars. Fewer with its plugin, installed as you install it, used the
-same tokens within <!--n:plugin-within-->1%<!--/n-->, with <!--n:plugin-right-->every answer right<!--/n-->.
+Fewer with its plugin, installed as you install it, used the same tokens within <!--n:plugin-within-->1%<!--/n-->, with <!--n:plugin-right-->every answer right<!--/n-->.
 
-Short coding tasks save the least of the 9, and they are shown too: fixing a bug and running its
-test, <!--n:t6-tokens-->39–70%<!--/n--> fewer tokens; finding why the tests fail, <!--n:t1-tokens-->62–66%<!--/n-->.
-
-The web tasks' saving holds where your settings already let Claude Code's WebFetch read the site
-without asking: Fewer reads a page itself only then. The rounds shown ran before Fewer held its own
-web reading to those rules; its new rounds give both sides WebFetch and WebSearch for every site
-(Claude Code alone by `--allowedTools`, Fewer by the same rules in its settings). With no such rule
-(Claude Code's default; a "Yes" given once saves none), Claude uses Claude Code's own WebFetch and
-the web saving is about what the VS Code rows below show (not measured in a terminal).
-
-**Check it:** [round 1](https://github.com/hazemdawahi/fewer/actions/runs/48390968201) · [round 2](https://github.com/hazemdawahi/fewer/actions/runs/48390974180) · [raw results](bench/results) · [rerun it yourself](bench/README.md)
+**Web jobs.** The saving holds where your settings already let Claude Code's WebFetch read the site without asking: Fewer reads a page itself only then. The rounds shown ran before Fewer held its own web reading to those rules; its new rounds give both sides WebFetch and WebSearch for every site (Claude Code alone by `--allowedTools`, Fewer by the same rules in its settings). With no such rule (Claude Code's default; a "Yes" given once saves none), Claude uses Claude Code's own WebFetch and the web saving is about what the VS Code rows below show (not measured in a terminal).
 
 <p align="center">
   <picture>
@@ -97,6 +103,8 @@ the web saving is about what the VS Code rows below show (not measured in a term
     <img src="assets/before-after-light.svg" alt="One job, before and after: review 20 files one by one (a long chat). Claude Code alone: 1,116,089 tokens, $1.97, 24.1 s, 39 tool calls; With Fewer: 15,948 tokens, $0.011, 5.0 s, 0 tool calls. Same answer under both." width="880">
   </picture>
 </p>
+
+This is the same job as the two terminals at the top, in another real run with the same tokens. The dollars differ because one of the two runs found its start in the cache.
 
 <p align="center">
   <picture>
@@ -111,9 +119,7 @@ is left out). In dollars: <!--n:models-dollars-->82–96%<!--/n--> less. Haiku w
 
 **Check it:** Sonnet 5.5 [round 1](https://github.com/hazemdawahi/fewer/actions/runs/48381857745) · [round 2](https://github.com/hazemdawahi/fewer/actions/runs/48381883257) · Haiku 5.5 [round 1](https://github.com/hazemdawahi/fewer/actions/runs/48381865120) · [round 2](https://github.com/hazemdawahi/fewer/actions/runs/48381889490) · Fable 5.2 [round 1](https://github.com/hazemdawahi/fewer/actions/runs/48381871064)
 
-**Started the way the VS Code extension starts Claude Code.** Most people run Claude Code in VS Code.
-There `fewer web` cannot run, so the web jobs save less; a long chat with work in the background saves
-the most tokens, but little in dollars.
+**Started the way the VS Code extension starts Claude Code.** Most people run Claude Code in VS Code. There, a long chat with work in the background saves the most tokens, but little in dollars.
 
 <!--n:vscode-->
 
@@ -126,7 +132,23 @@ the most tokens, but little in dollars.
 
 <!--/n-->
 
+</details>
+
 ## How it works
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/how-it-works-dark.svg">
+    <img src="assets/how-it-works-light.svg" alt="Without Fewer, Claude Code (a little terminal with a goldfish for a brain) is buried in chat papers, because every reply it rereads the whole chat. With Fewer, the elephant hands Claude Code a short version instead, and the full text stays on your computer, word for word." width="880">
+  </picture>
+</p>
+
+- Fewer also reads ahead what your message names.
+- Claude Code finds the full text when it needs it.
+- A fresh chat picks up where you left off.
+
+<details>
+<summary>The cartoon: the goldfish and the elephant</summary>
 
 <p align="center">
   <picture>
@@ -137,17 +159,7 @@ the most tokens, but little in dollars.
 
 <p align="center">The goldfish: a chat that reads everything again at every reply. The elephant: Fewer, which keeps it all and hands back the exact page.</p>
 
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/how-it-works-dark.svg">
-    <img src="assets/how-it-works-light.svg" alt="Each time Claude replies, it reads your whole chat again. Fewer plugs into Claude Code: it reads ahead what you ask, makes long outputs short, and saves everything word for word in its memory, where Claude finds old details. After /clear, the new chat picks up where you left off." width="880">
-  </picture>
-</p>
-
-1. Every reply, Claude Code reads your whole chat again, so a long chat costs the most.
-2. Fewer gives Claude short versions of long output, and reads ahead what your message names.
-3. The full text stays on your computer, word for word: Claude finds it when it needs it, and a
-   fresh chat picks up where you left off.
+</details>
 
 ## Use
 
