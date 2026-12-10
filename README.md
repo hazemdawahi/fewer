@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/logo-dark.svg">
-    <img src="assets/logo-light.svg" alt="Fewer: an elephant holding up a goldfish in its bowl." width="340">
+    <img src="assets/logo-light.svg" alt="Fewer: an elephant holding up one page with its trunk, one line on the page lit." width="340">
   </picture>
 </p>
 
@@ -330,6 +330,23 @@ It asks before it deletes what Fewer saved.
 **Why are my numbers different from the benchmark's?** The benchmark runs the same 9 tasks on
 clean machines; your chats are your own mix of work. Your numbers are the ones the token card
 (`fewer tokens`) and the Fewer map (`fewer analyze`) count on your computer, from your own chats.
+
+**Can a run with no person in it make its cache writes cheaper?** In Claude Code's own estimate of
+dollars (`total_cost_usd`), with Claude Code's own switch. Logged in with a plan, Claude Code marks
+its main chat's cache to live 1 hour, and its estimate counts such a write at 2 times the input
+price (1.25 times for 5 minutes). A paid API key, a plan past its limits, Claude Code's helpers and
+a workflow's agents already get 5 minutes, so a run billed by the token already pays the 5-minute
+price; on a plan's flat fee, whether its usage limits count a 1-hour write at 2 times is not
+checked. `CLAUDE_CODE_MESSAGES_PROMPT_CACHE_TTL=5m`, set for that run alone, gives the messages 5
+minutes and keeps the shared start (tools and system) at 1 hour: it would have cut that estimate
+for our short benchmark jobs, whose requests came under 3 minutes apart, by about 11% (counted from
+their records, not run), with the same tokens. It costs more unless every request comes within 5
+minutes of the one before and nobody picks the chat up again: a person thinking, a Bash over 5
+minutes, background work, a workflow, a long helper or ScheduleWakeup each writes the chat's
+messages again, and one such wait two thirds of the way through the chat already loses the whole
+saving. Do not use `CLAUDE_CODE_PROMPT_CACHE_TTL=5m`: it gives the shared start 5 minutes too, so
+runs 5 to 60 minutes apart write it again, and a chat of yours that starts the same way within 5
+minutes can pay for its whole start as a 1-hour write instead of a read. Fewer sets neither.
 
 **What about pure coding?** On SlopCodeBench, a coding benchmark that is not ours, Fewer used
 <!--n:scb-5-tokens-->36% and 65%<!--/n--> fewer tokens over checkpoints 1 to 5 in each of two runs (<!--n:scb-5-dollars-->3% more and 28% less<!--/n--> in dollars),
