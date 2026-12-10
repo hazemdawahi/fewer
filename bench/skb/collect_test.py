@@ -99,7 +99,13 @@ class Collect(unittest.TestCase):
         # 1000, output 125; Harbor's input (with the cache) 1315 and output 125 agree
         self.assertEqual(r["tokens"], dict(input=115, cache_write=200, cache_read=1000, output=125))
         self.assertEqual((r["tokens_differ"], r["helpers"], r["project_folders"], r["steps"]), (False, 1, 1, 7))
-        self.assertEqual((r["dollars"], r["turns"], r["score"], r["claude_code_seen"]), (0.75, 3, 1.0, "2.1.332"))
+        # (the made-up session ended twice: 2 turns, then 3: added up; the dollars are the last
+        # total, Claude Code's own for the whole session; the requests msg_1, msg_2 and the
+        # helper's, each once though msg_1 is written four times)
+        self.assertEqual((r["dollars"], r["turns"], r["results"], r["requests"], r["score"], r["claude_code_seen"]), (0.75, 5, 2, 3, 1.0, "2.1.332"))
+        # the first request (msg_1) read nothing from the cache: written cold; no usage said how
+        # long its writes live
+        self.assertEqual((r["start_read"], r["start_cached"], r["cache_write_1h"]), (0, 0.0, None))
         self.assertEqual((r["seconds"], r["total_seconds"], r["harbor"]["dollars"], r["harbor"]["cost_source"]), (120.2, 330.5, 0.5, "claude-code"))
         self.assertEqual((r["fewer_installed"], r["fewer_version"], r["fewer_plugin_log"]), (True, "fewer 1.3.0", False))
         self.assertEqual((r["clean"], r["why"], r["failed"], r["side"], r["run"]), (True, None, None, "fewer", "1"))
@@ -186,6 +192,55 @@ class Collect(unittest.TestCase):
         self.assertEqual((r["skills"], r["skills_given"], r["skills_listed"], r["skill_calls"], r["fewer_skill_calls"], r["clean"]), ("off", [], 0, 0, 0, True))
         shutil.rmtree(self.base)
         self.assertEqual((self.trial()["clean"], "skills" in self.trial()), (True, False))
+
+    def test_a_session_that_ended_three_times(self):
+        # glm-lake-mendota, Fewer, run 2 of 2026-12-10, made up after its record: a command went
+        # to the background, so the session ended three times (num_turns 21, 6 and 5, each
+        # result's total the session's so far): the turns are 32, not the last end's 5; the
+        # dollars the last total. Each request once by its id though the transcript and the chat
+        # file write it in several lines (one a content block); the first request read its start
+        # from the cache (25,387 of 29,730: 0.854); the writes say their life (one hour)
+        self.trial()
+        agent = os.path.join(self.base, "jobs", "t-fewer-1", "t__abc1234", "agent")
+        hour = lambda w: dict(ephemeral_5m_input_tokens=0, ephemeral_1h_input_tokens=w)  # noqa: E731
+        first = dict(type="assistant", message=dict(id="msg_a", usage=dict(input_tokens=2, cache_creation_input_tokens=4341, cache_read_input_tokens=25387, output_tokens=9, cache_creation=hour(4341))))
+        later = dict(type="assistant", message=dict(id="msg_b", usage=dict(input_tokens=1, cache_creation_input_tokens=100, cache_read_input_tokens=29728, output_tokens=40, cache_creation=hour(100))))
+        told = [dict(type="system", subtype="init", claude_code_version="2.1.332"), first, first, dict(type="result", num_turns=21, total_cost_usd=0.2),
+                dict(type="system", subtype="init"), later, dict(type="result", num_turns=6, total_cost_usd=0.3),
+                dict(type="system", subtype="init"), later, later, dict(type="result", num_turns=5, total_cost_usd=0.3786108)]
+        put(os.path.join(agent, "claude-code.txt"), lines(*told))
+        put(os.path.join(agent, "sessions", "projects", "-app", "s.jsonl"), lines(first, later, later))
+        r = collect.record(os.path.join(self.base, "jobs"), dict(side="fewer", task="t", run="1"))
+        self.assertEqual((r["turns"], r["results"], r["dollars"]), (32, 3, 0.3786108))
+        # msg_a, msg_b and the helper's msg_h
+        self.assertEqual(r["requests"], 3)
+        self.assertEqual((r["start_read"], r["start_cached"], r["cache_write_1h"]), (25387, 0.854, 4441))
+        self.assertEqual(r["tokens"], dict(input=103, cache_write=4441, cache_read=55415, output=104))
+
+    def test_a_warmups_record_keeps_nothing_the_container_wrote(self):
+        # run=warmup (run.sh): the values given and the numbers only; no text of the trial's
+        # files (its version line, Claude Code's version, Harbor's names), so that it needs no
+        # clean step before its upload
+        self.trial()
+        out = os.path.join(self.base, "out.json")
+        argv = [sys.executable, "-I", os.path.join(HERE, "collect.py"), os.path.join(self.base, "jobs"), "side=fewer", "task=t", "run=warmup", "model=claude-sonnet-5"]
+        import subprocess
+        with open(out, "w", encoding="utf-8") as f:
+            subprocess.run(argv, stdout=f, check=True)
+        with open(out, encoding="utf-8") as f:
+            r = json.load(f)
+        self.assertEqual((r["side"], r["task"], r["run"], r["model"], r["dollars"], r["requests"], r["start_cached"]), ("fewer", "t", "warmup", "claude-sonnet-5", 0.75, 3, 0.0))
+        self.assertEqual(r["tokens"], dict(input=115, cache_write=200, cache_read=1000, output=125))
+        for gone in ("claude_code_seen", "fewer_version", "trial", "harbor", "skills_given"):
+            self.assertNotIn(gone, r)
+        texts = [k for k, v in r.items() if isinstance(v, str)]
+        self.assertEqual(sorted(texts), ["model", "run", "side", "task"])
+        # a trial's own run keeps its whole record
+        argv[6] = "run=1"
+        with open(out, "w", encoding="utf-8") as f:
+            subprocess.run(argv, stdout=f, check=True)
+        with open(out, encoding="utf-8") as f:
+            self.assertEqual(json.load(f)["fewer_version"], "fewer 1.3.0")
 
     def test_a_file_the_container_writes_is_never_a_trial(self):
         # the container writes below the trial's folder (agent/, verifier/): a result.json it

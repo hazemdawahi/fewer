@@ -9,9 +9,11 @@ name: skillsbench
 # login's: an API key of its own with a spend limit (the repository secret SKB_ANTHROPIC_API_KEY;
 # that limit is the hard stop: no trial has a cap of its own, as in JetBrains' runs) or a plan's
 # token (CLAUDE_CODE_OAUTH_TOKEN). Both sides get the task's own skills (skills=on, the default;
-# off: none, as the first look of 2026-12-10 ran). It runs only by hand:
+# off: none, as the first look of 2026-12-10 ran). Before the trials, one warm-up a side (one
+# request in the first trial's task, in no pair, its dollars apart: so that the order of the jobs
+# leaves no side's first trial to write its start to the cache alone). It runs only by hand:
 # gh workflow run skillsbench -f step=oracle
-# gh workflow run skillsbench -f step=ten [-f effort=low] [-f model=claude-sonnet-5] [-f login=key] [-f skills=on]
+# gh workflow run skillsbench -f step=ten [-f effort=low] [-f model=claude-sonnet-5] [-f login=key] [-f warmup=on] [-f skills=on]
 on:
   workflow_dispatch:
     inputs:
@@ -45,6 +47,13 @@ on:
           - key
           - token
         default: key
+      warmup:
+        description: "on (one request a side before the trials, in no pair: no side's first trial starts cold for the order of the jobs) or off (none, as the runs of 2026-12-10)"
+        type: choice
+        options:
+          - "on"
+          - "off"
+        default: "on"
       skills:
         description: "on (each task's own skills given to both sides, as SkillsBench means) or off (none: the run as the first look of 2026-12-10 had it)"
         type: choice
@@ -59,6 +68,7 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
+      warmup: ${{ steps.plan.outputs.warmup }}
     steps:
       - uses: actions/checkout@v4
       - name: The inputs and the trials
@@ -85,8 +95,52 @@ jobs:
         with:
           name: fewer-bin
           path: ${{ runner.temp }}/fewer-bin
-  trial:
+  warmup:
+    # one request a side, in the first trial's task, before any trial: the side's start (its tools
+    # and system prompt, the same in every task) written to the cache, so that no side's first
+    # trial pays that write for the order of the jobs (bench/README.md). In no pair; its record
+    # keeps the numbers only (collect.py), so it is uploaded with no clean step
     needs: plan
+    if: inputs.step != 'oracle' && inputs.warmup == 'on'
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [plain, fewer]
+    name: warm-up ${{ matrix.side }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        if: matrix.side == 'fewer'
+        with:
+          name: fewer-bin
+          path: ${{ runner.temp }}/fewer-bin
+      - name: uv
+        run: |
+          curl -LsSf https://astral.sh/uv/install.sh | sh
+          echo "$HOME/.local/bin" >>"$GITHUB_PATH"
+      - name: The warm-up, ${{ matrix.side }}
+        env:
+          ANTHROPIC_API_KEY: ${{ inputs.step != 'oracle' && inputs.login == 'key' && secrets.SKB_ANTHROPIC_API_KEY || '' }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ inputs.step != 'oracle' && inputs.login == 'token' && secrets.CLAUDE_CODE_OAUTH_TOKEN || '' }}
+          FEWER_BIN: ${{ runner.temp }}/fewer-bin
+          SKB_TASK: ${{ needs.plan.outputs.warmup }}
+          SKB_SIDE: ${{ matrix.side }}
+          SKB_STEP: ${{ inputs.step }}
+          SKB_EFFORT: ${{ inputs.effort }}
+          SKB_MODEL: ${{ inputs.model }}
+          SKB_SKILLS: ${{ inputs.skills }}
+        run: bash bench/skb/run.sh "$SKB_SIDE" "$SKB_TASK" warmup
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: skb-warmup-${{ matrix.side }}
+          path: ${{ runner.temp }}/skb/out/record.json
+  trial:
+    # (after both warm-ups, whatever they did; with none on the oracle step or warmup off)
+    needs: [plan, warmup]
+    if: ${{ !cancelled() && needs.plan.result == 'success' }}
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}

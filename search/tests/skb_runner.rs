@@ -379,6 +379,54 @@ fn with_skills_off_harbor_is_started_as_before_the_skills() {
 }
 
 #[test]
+fn the_warm_up_is_the_trials_start_with_a_one_line_task() {
+    // run.sh SIDE TASK warmup, with the made-up git, uv and Harbor of the test above: Harbor gets
+    // the trial's very arguments and environment (the same agent, model, effort, flags and
+    // skills; the Fewer side's tree) but for a copy of the task whose instruction is one line,
+    // its job's name, and no tests; the task itself is left as it was. Its record keeps the
+    // numbers and the values given only (collect.py), the login's kind among them; the oracle
+    // has none
+    let base = scratch("warm-up");
+    let (bin, made_up, fewer_bin, work, record) = (base.join("bin"), base.join("made-up"), base.join("fewer-bin"), base.join("work"), base.join("harbor.txt"));
+    put(&bin.join("git"), MADE_UP_GIT.as_bytes(), 0o755);
+    put(&bin.join("uv"), b"#!/bin/sh\nexit 0\n", 0o755);
+    put(&made_up.join("harbor").join(".venv").join("bin").join("harbor"), MADE_UP_HARBOR.as_bytes(), 0o755);
+    let task = made_up.join("skillsbench").join("tasks").join("edit-pdf");
+    put(&task.join("instruction.md"), b"Fill the form in /root/form.pdf.\n", 0o644);
+    put(&task.join("environment").join("skills").join("pdf").join("SKILL.md"), b"x", 0o644);
+    for name in ["fewer", "fewer-pack"] {
+        put(&fewer_bin.join(name), b"x", 0o755);
+    }
+    let path = format!("{}:{SYSTEM_PATH}", bin.display());
+    let run = |side: &str, run: &str| -> (std::process::Output, Vec<String>, String, String) {
+        let _ = fs::remove_file(&record);
+        let mut c = Command::new("/bin/bash");
+        c.arg(repo(RUN_SH)).args([side, "edit-pdf", run]).env_clear().env("PATH", &path).env("HOME", base.join("home")).env("WORK", &work);
+        c.env("MADE_UP", &made_up).env("RECORD", &record).env("FEWER_BIN", &fewer_bin).env("ANTHROPIC_API_KEY", KEY).stdin(Stdio::null());
+        let o = c.output().unwrap();
+        let said = fs::read_to_string(&record).unwrap_or_default().lines().map(str::to_string).collect();
+        let told = fs::read_to_string(work.join("warmup-tasks").join("edit-pdf").join("instruction.md")).unwrap_or_default();
+        (o, said, told, fs::read_to_string(work.join("out").join("record.json")).unwrap_or_default())
+    };
+    let w = work.display().to_string();
+    for side in ["plain", "fewer"] {
+        let (o, trial, told, rec) = run(side, "2");
+        assert!(!trial.is_empty() && told.is_empty() && rec.contains("\"login\": \"key\"") && rec.contains("\"why\": "), "{side}: {}", text(&o.stderr));
+        let mut warm: Vec<String> = trial.iter().map(|a| if *a == format!("{w}/skillsbench/tasks") { format!("{w}/warmup-tasks") } else if *a == format!("edit-pdf-{side}-2") { format!("edit-pdf-{side}-warmup") } else { a.clone() }).collect();
+        warm.push("--disable-verification".into());
+        let (o, said, told, rec) = run(side, "warmup");
+        assert_eq!(said, warm, "{side}: {}", text(&o.stderr));
+        assert!(said.contains(&format!("{w}/skillsbench/tasks/edit-pdf/environment/skills/pdf")) && said.contains(&"--model".to_string()));
+        assert_eq!(told, "Answer with the one word ready, and nothing else: use no tool.\n");
+        assert_eq!(fs::read_to_string(work.join("skillsbench").join("tasks").join("edit-pdf").join("instruction.md")).unwrap(), "Fill the form in /root/form.pdf.\n");
+        assert!(rec.contains("\"run\": \"warmup\"") && rec.contains("\"login\": \"key\"") && rec.contains("\"side\": \"") && !rec.contains("\"why\"") && !rec.contains(KEY), "{rec}");
+    }
+    let (o, said, _, _) = run("oracle", "warmup");
+    assert!(o.status.code() == Some(2) && said.is_empty() && text(&o.stderr).contains("the oracle has no warm-up"), "{}", text(&o.stderr));
+    let _ = fs::remove_dir_all(&base);
+}
+
+#[test]
 fn the_python_parts_gather_plan_count_and_clean() {
     let Some(py) = python3() else {
         eprintln!("no python3 in /usr/bin or /bin: the SkillsBench runner's Python parts not run");
@@ -462,11 +510,16 @@ fn the_workflow_runs_by_hand_and_the_files_agree() {
     assert_eq!(on, ["  workflow_dispatch:"]);
     let head = flow.split("\npermissions:\n").next().unwrap();
     let inputs: Vec<&str> = head.lines().filter(|l| l.starts_with("      ") && !l.starts_with("       ") && l.ends_with(':')).map(str::trim).collect();
-    assert_eq!(inputs, ["step:", "effort:", "model:", "tasks:", "login:", "skills:"]);
+    assert_eq!(inputs, ["step:", "effort:", "model:", "tasks:", "login:", "warmup:", "skills:"]);
+    // the warm-up: on unless said, its switch the warm-up job's condition only
+    assert!(flow.contains("\n      warmup:\n        description: ") && flow.contains("\n          - \"on\"\n          - \"off\"\n        default: \"on\"\n      skills:\n"));
+    assert_eq!(flow.matches("inputs.warmup").count(), 1);
     // the tasks' skills: on unless said, and handed to the trial's run only
     assert!(flow.contains("\n      skills:\n") && flow.contains("\n          - \"on\"\n          - \"off\"\n        default: \"on\"\npermissions:\n"));
-    assert_eq!(flow.matches("SKB_SKILLS").count(), 1);
+    // (the trial's run and the warm-up's)
+    assert_eq!(flow.matches("SKB_SKILLS").count(), 2);
     assert!(flow.contains("\n          SKB_SKILLS: ${{ inputs.skills }}\n        run: bash bench/skb/run.sh \"$SKB_SIDE\" \"$SKB_TASK\" \"$SKB_RUN\"\n"));
+    assert!(flow.contains("\n          SKB_SKILLS: ${{ inputs.skills }}\n        run: bash bench/skb/run.sh \"$SKB_SIDE\" \"$SKB_TASK\" warmup\n"));
     // what a task's own files can do with the login, said where the login is chosen
     let readme = read("bench/README.md");
     let choose = &readme[readme.find("`login` (`key`").unwrap()..];
@@ -475,19 +528,33 @@ fn the_workflow_runs_by_hand_and_the_files_agree() {
         assert!(choose.contains(said), "bench/README.md, where the login is chosen: {said}");
     }
     assert!(head.contains("\n          - oracle\n          - ten\n          - ten3\n          - pass\n        default: oracle\n") && head.contains("\n        default: claude-sonnet-5\n"));
-    // the login: in the trial's run and its clean step only, the one asked for, never the oracle's
+    // the login: in the warm-up's run, the trial's run and its clean step only, the one asked
+    // for, never the oracle's
     let login: Vec<&str> = flow.lines().filter(|l| l.contains("secrets.")).map(str::trim).collect();
     let key = "ANTHROPIC_API_KEY: ${{ inputs.step != 'oracle' && inputs.login == 'key' && secrets.SKB_ANTHROPIC_API_KEY || '' }}";
     let token = "CLAUDE_CODE_OAUTH_TOKEN: ${{ inputs.step != 'oracle' && inputs.login == 'token' && secrets.CLAUDE_CODE_OAUTH_TOKEN || '' }}";
-    assert_eq!(login, [key, token, key, token]);
+    assert_eq!(login, [key, token, key, token, key, token]);
     let at = |what: &str| flow.find(what).unwrap_or_else(|| panic!("{what}"));
-    assert!(at("\n  trial:\n") < at(key) && at("bash bench/skb/run.sh") < at("\n        id: clean\n        if: always()\n"));
+    let trial = &flow[at("\n  trial:\n")..];
+    assert!(trial.matches(key).count() == 2 && trial.find(key) < trial.find("bash bench/skb/run.sh") && trial.find("bash bench/skb/run.sh") < trial.find("\n        id: clean\n        if: always()\n"));
+    // the warm-up (bench/README.md): one job a side before the trials, the login in its run step
+    // only (no clean step: it uploads its record alone, which keeps the numbers only, collect.py);
+    // the trials start after both, whatever they did, and on the oracle step with none
+    let warm = &flow[at("\n  warmup:\n")..at("\n  trial:\n")];
+    assert!(at("\n  plan:\n") < at("\n  warmup:\n") && warm.matches(key).count() == 1 && warm.matches(token).count() == 1 && !warm.contains("id: clean"));
+    for said in ["\n    needs: plan\n    if: inputs.step != 'oracle' && inputs.warmup == 'on'\n","\n      matrix:\n        side: [plain, fewer]\n", "\n          SKB_TASK: ${{ needs.plan.outputs.warmup }}\n",
+                 "\n      - uses: actions/upload-artifact@v4\n        if: always()\n        with:\n          name: skb-warmup-${{ matrix.side }}\n          path: ${{ runner.temp }}/skb/out/record.json\n  trial:\n"] {
+        assert!(warm.contains(said) || flow[at("\n  warmup:\n")..].contains(said), "the warm-up: {said}");
+    }
+    assert!(warm.find(key) < warm.find("bash bench/skb/run.sh") && warm.matches("upload-artifact").count() == 1 && warm.matches("path: ").count() == 2);
+    assert!(trial.starts_with("\n  trial:\n    # (after both warm-ups, whatever they did; with none on the oracle step or warmup off)\n    needs: [plan, warmup]\n    if: ${{ !cancelled() && needs.plan.result == 'success' }}\n"));
+    assert!(flow.contains("\n      warmup: ${{ steps.plan.outputs.warmup }}\n"));
     assert!(!flow.lines().any(|l| l == "env:" || l == "    env:"));
     // nothing GitHub fills in is written into a script: each such value is a step's variable,
     // a step's or job's name, a condition, the matrix or an artifact's name or path
     for line in flow.lines().filter(|l| l.contains("${{")) {
         let l = line.trim_start();
-        let ok = ["ANTHROPIC_API_KEY: ", "CLAUDE_CODE_OAUTH_TOKEN: ", "SKB_", "FEWER_BIN: ", "- name: ", "name: ", "path: ", "matrix: ", "if: "].iter().any(|p| l.starts_with(p));
+        let ok = ["ANTHROPIC_API_KEY: ", "CLAUDE_CODE_OAUTH_TOKEN: ", "SKB_", "FEWER_BIN: ", "- name: ", "name: ", "path: ", "matrix: ", "warmup: ", "if: "].iter().any(|p| l.starts_with(p));
         assert!(ok, "{line}");
     }
     assert!(flow.contains("\n        run: bash bench/skb/run.sh \"$SKB_SIDE\" \"$SKB_TASK\" \"$SKB_RUN\"\n") && flow.contains("\n        run: python3 bench/skb/plan.py >>\"$GITHUB_OUTPUT\"\n"));

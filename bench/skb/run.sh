@@ -5,6 +5,11 @@
 # fewer_agent.py), or with the task's own solution and no model at all (SIDE oracle: whether the
 # task builds and passes on this machine).
 #   bash bench/skb/run.sh SIDE TASK [RUN]      (RUN: the trial's number, 1 to 9; 1 unless given)
+#   bash bench/skb/run.sh SIDE TASK warmup     (the side's warm-up: the trial's very start, but the
+#                                               task's instruction is one line that asks for one
+#                                               word, and no tests: one request that writes the
+#                                               side's start to the cache before the trials; its
+#                                               record keeps the numbers only: collect.py)
 # From the environment: SKB_MODEL (claude-sonnet-5 unless given), SKB_EFFORT (low, medium or high;
 # low unless given), SKB_STEP (the step the trial is of, written into its record: oracle, ten,
 # ten3 or pass; pass unless given), SKB_SKILLS (on: the task's skills given to both sides alike,
@@ -30,7 +35,8 @@ here=$(cd "$(dirname "$0")" && pwd)
 case "$side" in plain | fewer | oracle) ;; *) echo "side: plain, fewer or oracle" >&2; exit 2 ;; esac
 case "$task" in "" | \#*) echo "task: one of the 87 names in bench/skb/tasks.txt" >&2; exit 2 ;; esac
 grep -qxF -- "$task" "$here/tasks.txt" || { echo "task: one of the 87 names in bench/skb/tasks.txt" >&2; exit 2; }
-case "$run" in [1-9]) ;; *) echo "run: 1 to 9" >&2; exit 2 ;; esac
+case "$run" in [1-9] | warmup) ;; *) echo "run: 1 to 9, or warmup" >&2; exit 2 ;; esac
+[ "$side" != oracle ] || [ "$run" != warmup ] || { echo "the oracle has no warm-up: no model" >&2; exit 2; }
 case "$effort" in low | medium | high) ;; *) echo "effort: low, medium or high" >&2; exit 2 ;; esac
 case "$model" in claude-*[!a-z0-9.-]*) echo "model: a Claude model's name (claude-sonnet-5)" >&2; exit 2 ;; claude-?*) ;; *) echo "model: a Claude model's name (claude-sonnet-5)" >&2; exit 2 ;; esac
 case "$step" in oracle | ten | ten3 | pass) ;; *) echo "step: oracle, ten, ten3 or pass" >&2; exit 2 ;; esac
@@ -58,6 +64,10 @@ elif [ -z "${ANTHROPIC_API_KEY:-}${CLAUDE_CODE_OAUTH_TOKEN:-}" ]; then
   echo "the login: ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN" >&2
   exit 2
 fi
+# (which login, for the record: a key's cache writes all have the five-minute price, a plan's
+# login gives the main chat's the one-hour one; with both, Harbor takes the key)
+login=
+[ "$side" = oracle ] || login=$([ -n "${ANTHROPIC_API_KEY:-}" ] && echo key || echo token)
 rm -rf "$work" && mkdir -p "$work/out" && cd "$work"
 commit=$(git -C "$here" rev-parse HEAD 2>/dev/null || echo unknown)
 printf 'task: %s\nside: %s\nrun: %s\nstep: %s\nmodel: %s\neffort: %s\nClaude Code: %s\nharness: %s\ntasks: %s\nthis repository: %s\n' \
@@ -100,7 +110,18 @@ if [ "$side" = fewer ]; then
   cp "$here/skills-check.sh" fewer-src/
 fi
 
-args=(run --path "$work/skillsbench/tasks" --include-task-name "$task" --n-concurrent 1 --jobs-dir "$work/jobs" --job-name "$task-$side-$run")
+# the warm-up: a copy of the task with one line for its instruction (Claude Code reads it on its
+# standard input, after its start: the tools and the system prompt, the same in every task of a
+# side), the same container, agent, model, effort, flags, skills and, on the Fewer side, install
+tasks_dir="$work/skillsbench/tasks"
+if [ "$run" = warmup ]; then
+  tasks_dir="$work/warmup-tasks"
+  mkdir -p "$tasks_dir"
+  cp -R "$work/skillsbench/tasks/$task" "$tasks_dir/"
+  echo "Answer with the one word ready, and nothing else: use no tool." >"$tasks_dir/$task/instruction.md"
+fi
+
+args=(run --path "$tasks_dir" --include-task-name "$task" --n-concurrent 1 --jobs-dir "$work/jobs" --job-name "$task-$side-$run")
 case "$side" in
 oracle) args+=(--agent oracle) ;;
 plain) args+=(--agent claude-code) ;;
@@ -108,11 +129,13 @@ fewer) args+=(--agent fewer_agent:FewerClaudeCode) ;;
 esac
 [ "$side" = oracle ] || args+=(--model "anthropic/$model" --effort "$effort" --ak "version=$claude_code")
 for name in $given; do args+=(--skill "$work/skillsbench/tasks/$task/environment/skills/$name"); done
+# (the warm-up's one word is not the task's answer: its tests are not run)
+[ "$run" != warmup ] || args+=(--disable-verification)
 status=0
 PYTHONPATH="$here" SKB_FEWER_SRC="$work/fewer-src" "$work/harbor/.venv/bin/harbor" "${args[@]}" </dev/null 2>&1 | tail -n 200 | tee "$work/out/run.log" || status=$?
 # (what the harness wrote is kept when it stopped early too)
 cp -R "$work/jobs" "$work/out/" 2>/dev/null || true
 python3 "$here/collect.py" "$work/out/jobs" task="$task" side="$side" run="$run" step="$step" skills="$skills" model="$model" effort="$effort" \
-  claude_code="$claude_code" harness="$harbor_commit" tasks="$tasks_commit" commit="$commit" >"$work/out/record.json" || status=$?
+  claude_code="$claude_code" harness="$harbor_commit" tasks="$tasks_commit" commit="$commit" ${login:+login="$login"} >"$work/out/record.json" || status=$?
 cat "$work/out/record.json"
 exit "$status"
