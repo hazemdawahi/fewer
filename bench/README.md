@@ -132,11 +132,15 @@ program saves is the mock `A1L` (the program given with the job) until a task as
 store.
 
 To see what rules in every agent cost, give the project a CLAUDE.md (`--claude-md`, about 3 KB,
-every setup alike) and add `fewer-rules` (Fewer with `subagents_claude_md = on`: its agents load the
-CLAUDE.md too, as Claude Code's own agents always do):
+every setup alike). Since 1.3 Fewer's agents load the CLAUDE.md by default, as Claude Code's own
+agents always do, so `fewer` and `fewer-rules` (Fewer with `claude_md = on` written) start them
+the same: `fewer-rules` is kept for the runs measured before 1.3, and no longer measures that cost.
+What the default costs against starting the agents without the CLAUDE.md (as Fewer did by default
+before 1.3) is `fewer-norules` beside `fewer-plugin`: the same with `claude_md = off` in Fewer's
+config (it stops where fewer-worker's file does not then leave the files out):
 
 ```
-python3 bench/bench.py run ~/fewer-bench-rules --tasks M1,M2 --setups claude,fewer,fewer-rules --claude-md
+python3 bench/bench.py run ~/fewer-bench-norules --tasks M1,M2 --setups claude,fewer-plugin,fewer-norules --claude-md
 ```
 
 To measure Claude Code as the VS Code extension and the Agent SDK run it (the message goes in as stream-json, and
