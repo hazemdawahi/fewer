@@ -740,10 +740,74 @@ pub const HELPER_ENV: [(&str, &str); 1] = [("CLAUDE_CODE_DISABLE_ATTACHMENTS", "
 /// the others alone). Those notes cost a helper's every step even with no CLAUDE.md anywhere: a
 /// `fewer helper` session's first request, 48,845 bytes with the switch on against 42,090 with
 /// `claude_md = off` (2.1.332 against a made-up API, 2026-12-09; an Agent tool's fewer-worker in
-/// the same project: the same bytes either way).
+/// the same project: the same bytes either way), so a helper with no CLAUDE.md to load
+/// (claude_md_near) is given `claude_md` false by its caller (run).
 pub fn session_env(kind: &str, claude_md: bool) -> Vec<(&'static str, &'static str)> {
     let helper: &[(&'static str, &'static str)] = if kind == "helper" && !claude_md { &HELPER_ENV } else { &[] };
     SESSION_ENV.iter().chain(helper).filter(|(k, _)| !(claude_md && *k == "CLAUDE_CODE_DISABLE_CLAUDE_MDS")).copied().collect()
+}
+
+/// The names Claude Code loads its CLAUDE.md files by, in a folder (2.1.332): the project's, the
+/// person's own beside it, and the one in its `.claude` folder; `.claude/rules` holds more.
+const CLAUDE_MD_NAMES: [&str; 4] = ["CLAUDE.md", "CLAUDE.local.md", ".claude/CLAUDE.md", ".claude/rules"];
+/// The folder's entries a helper's look for a CLAUDE.md goes through at most (claude_md_found):
+/// past it, one is taken to be there.
+const CLAUDE_MD_LOOK: usize = 20_000;
+
+/// Whether a helper started in `cwd` may load a CLAUDE.md file (the review of 2026-12-09: with
+/// the switch on, the default since 1.3, a helper keeps Claude Code's notes, HELPER_ENV, 6.7 KB a
+/// step, only for them): one in `cwd`, a folder below it (a note when the helper reads a file
+/// there) or above it, the person's own (CLAUDE_CONFIG_DIR's, else ~/.claude's) or the computer's
+/// (managed). With none there a helper starts as with `claude_md = off`, byte for byte, which
+/// loses nothing. When it cannot tell (a folder it cannot read, more than CLAUDE_MD_LOOK
+/// entries), true: the switch as it is.
+pub fn claude_md_near(cwd: &Path) -> bool {
+    let mut outer: Vec<PathBuf> = cwd.ancestors().skip(1).flat_map(|a| CLAUDE_MD_NAMES.map(|n| a.join(n))).collect();
+    let own = std::env::var_os("CLAUDE_CONFIG_DIR").map(PathBuf::from).or_else(|| std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(|h| PathBuf::from(h).join(".claude")));
+    match own {
+        Some(o) => outer.extend([o.join("CLAUDE.md"), o.join("rules")]),
+        None => return true,
+    }
+    let managed: &[&str] = if cfg!(windows) {
+        &["C:\\Program Files\\ClaudeCode\\CLAUDE.md", "C:\\ProgramData\\ClaudeCode\\CLAUDE.md"]
+    } else if cfg!(target_os = "macos") {
+        &["/Library/Application Support/ClaudeCode/CLAUDE.md"]
+    } else {
+        &["/etc/claude-code/CLAUDE.md"]
+    };
+    outer.extend(managed.iter().map(PathBuf::from));
+    claude_md_found(cwd, &outer)
+}
+
+/// Whether `cwd` or a folder below it (but `.git`) holds one of CLAUDE_MD_NAMES, or a path of
+/// `outer` is there (a `rules` folder: with anything in it); true when it cannot tell.
+fn claude_md_found(cwd: &Path, outer: &[PathBuf]) -> bool {
+    let there = |p: &Path| match std::fs::metadata(p) {
+        Ok(m) if m.is_dir() => std::fs::read_dir(p).map_or(true, |mut r| r.next().is_some()),
+        Ok(_) => true,
+        Err(e) => e.kind() != std::io::ErrorKind::NotFound,
+    };
+    if outer.iter().any(|p| there(p)) {
+        return true;
+    }
+    let (mut todo, mut seen) = (vec![cwd.to_path_buf()], 0usize);
+    while let Some(dir) = todo.pop() {
+        if CLAUDE_MD_NAMES.iter().any(|n| there(&dir.join(n))) {
+            return true;
+        }
+        let Ok(entries) = std::fs::read_dir(&dir) else { return true };
+        for e in entries {
+            let Ok(e) = e else { return true };
+            seen += 1;
+            if seen > CLAUDE_MD_LOOK {
+                return true;
+            }
+            if e.file_type().is_ok_and(|t| t.is_dir()) && e.file_name() != ".git" {
+                todo.push(e.path());
+            }
+        }
+    }
+    false
 }
 
 fn run_one(kind: &str, claude: &Path, job: &str, extra: &[&str], settings: Option<&Json>, env: &[(&str, &str)]) -> Done {
@@ -815,6 +879,9 @@ fn run(kind: &str, jobs: &[String], extra: &[&str], more: Option<&Json>, model: 
     // (the CLAUDE.md files as the store's config says now: on unless claude_md = off; with no
     // store known, the default)
     let claude_md = crate::store::home().ok().is_none_or(|h| crate::savers::claude_md_on(&crate::config::text(&h)));
+    // (a helper with no CLAUDE.md to load: the environment of the switch off, Claude Code's notes
+    // left out, as before 1.3: claude_md_near)
+    let claude_md = claude_md && (kind != "helper" || std::env::current_dir().map_or(true, |d| claude_md_near(&d)));
     let env = session_env(kind, claude_md);
     let done: Vec<Done> = std::thread::scope(|sc| {
         let handles: Vec<_> = jobs.iter().map(|job| sc.spawn(|| run_one(kind, &claude, job, &extra, settings.as_ref(), &env))).collect();
@@ -1046,6 +1113,32 @@ mod tests {
         assert_eq!(set(session_env("workflow", false)), [&base[..], &[no_md][..]].concat());
         assert_eq!(set(session_env("helper", true)), base);
         assert_eq!(set(session_env("workflow", true)), base);
+        // (the review of 2026-12-09) a helper keeps Claude Code's notes only with a CLAUDE.md it
+        // may load: none in its folder, below it or in the places outside it, the switch off's
+        // environment (run's claude_md); one anywhere of those, or a folder it cannot read, the
+        // switch's
+        let d = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target").join("test-tmp").join(format!("{}-claude-md-near", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let (cwd, out) = (d.join("project"), d.join("outside"));
+        std::fs::create_dir_all(cwd.join("src").join(".git").join("x")).unwrap();
+        std::fs::create_dir_all(&out).unwrap();
+        std::fs::write(cwd.join("src").join(".git").join("x").join("CLAUDE.md"), "not one").unwrap();
+        let places = [out.join("CLAUDE.md"), out.join("rules")];
+        assert!(!claude_md_found(&cwd, &places));
+        std::fs::create_dir_all(out.join("rules")).unwrap();
+        assert!(!claude_md_found(&cwd, &places));
+        std::fs::write(out.join("rules").join("a.md"), "rule").unwrap();
+        assert!(claude_md_found(&cwd, &places));
+        std::fs::remove_dir_all(out.join("rules")).unwrap();
+        for (at, name) in [(cwd.clone(), "CLAUDE.md"), (cwd.join("src").join("deep"), "CLAUDE.md"), (cwd.join("src"), "CLAUDE.local.md"), (cwd.join("src").join(".claude"), "CLAUDE.md"), (out.clone(), "CLAUDE.md")] {
+            std::fs::create_dir_all(&at).unwrap();
+            std::fs::write(at.join(name), "rule").unwrap();
+            assert!(claude_md_found(&cwd, &places), "{}", at.join(name).display());
+            std::fs::remove_file(at.join(name)).unwrap();
+            assert!(!claude_md_found(&cwd, &places), "{}", at.join(name).display());
+        }
+        assert!(claude_md_found(&d.join("no-such-folder"), &places));
+        std::fs::remove_dir_all(&d).unwrap();
         // (fewer look keeps them out whatever the switch says: it takes SESSION_ENV as it is)
         assert!(SESSION_ENV.contains(&("CLAUDE_CODE_DISABLE_CLAUDE_MDS", "1")));
         // the help texts: they start with the files (the default since 1.3), the switch's command

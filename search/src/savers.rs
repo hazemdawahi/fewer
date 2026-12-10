@@ -580,12 +580,13 @@ mod tests {
         // person's own choice of 1.2.13 to 1.2.x): on by "on" in any case, as the other switches
         // read it, a `# comment` after it allowed (the issue's own line); anything else, off.
         // 1.2.x's cases keep their place: those with a line that counts mean what they meant; ""
-        // and "dna = off", and those whose only line is not read (a comment, another key, no `=`),
-        // were off and are on now, the default
-        for on in ["", "dna = off\n", "claude_md = on\n", "  claude_md=ON  \r\n", "claude_md = on    # mine\n", "claude_md = on#mine\n", "claude_md = On\nclaude_md = off\n", "subagents_claude_md = on\n", "  subagents_claude_md=ON  \r\n", "subagents_claude_md = on    # off by default\n", "subagents_claude_md = on#mine\n", "subagents_claude_md = On\nsubagents_claude_md = off\n", "# subagents_claude_md = on\n", "subagents_claude_md.x = on\n", "Subagents_Claude_Md = on\n", "subagents_claude_md: on\n", "subagents_claude_md on\n", "# claude_md = off\n", "CLAUDE_MD = off\n", "claude_md: off\n", "subagents_claude_md = off\nclaude_md = on\n"] {
+        // and "dna = off", and a comment alone, were off and are on now, the default; a line meant
+        // for it that is not read (another key like it, no `=`) stays off, as 1.2.x had it: a typo
+        // never turns it on (the review of 2026-12-09)
+        for on in ["", "dna = off\n", "claude_md = on\n", "  claude_md=ON  \r\n", "claude_md = on    # mine\n", "claude_md = on#mine\n", "claude_md = On\nclaude_md = off\n", "subagents_claude_md = on\n", "  subagents_claude_md=ON  \r\n", "subagents_claude_md = on    # off by default\n", "subagents_claude_md = on#mine\n", "subagents_claude_md = On\nsubagents_claude_md = off\n", "# subagents_claude_md = on\n", "# claude_md = off\n", "subagents_claude_md = off\nclaude_md = on\n", "SUBAGENTS_CLAUDE_MD = off\nsubagents_claude_md = on\n"] {
             assert!(claude_md_on(on), "{on:?}");
         }
-        for off in ["subagents_claude_md = off\n", "subagents_claude_md = off # on later\n", "subagents_claude_md = yes\n", "subagents_claude_md =\n", "subagents_claude_md = # on\n", "subagents_claude_md = off\nsubagents_claude_md = on\n", "claude_md = off\n", "claude_md = OFF # mine\n", "claude_md = yes\n", "claude_md =\n", "claude_md = off\nclaude_md = on\n", "claude_md = off\nsubagents_claude_md = on\n", "subagents_claude_md = on\nclaude_md = off\n"] {
+        for off in ["subagents_claude_md = off\n", "subagents_claude_md = off # on later\n", "subagents_claude_md = yes\n", "subagents_claude_md =\n", "subagents_claude_md = # on\n", "subagents_claude_md = off\nsubagents_claude_md = on\n", "claude_md = off\n", "claude_md = OFF # mine\n", "claude_md = yes\n", "claude_md =\n", "claude_md = off\nclaude_md = on\n", "claude_md = off\nsubagents_claude_md = on\n", "subagents_claude_md = on\nclaude_md = off\n", "subagents_claude_md.x = on\n", "Subagents_Claude_Md = on\n", "subagents_claude_md: on\n", "subagents_claude_md on\n", "CLAUDE_MD = off\n", "claude_md: off\n", "SUBAGENTS_CLAUDE_MD = off\n", "subagents_claude_md: off\n", "dna = off\nClaude-MD = on\n"] {
             assert!(!claude_md_on(off), "{off:?}");
         }
         // which line decides: the new name's, else the old one's, else none (the default)
@@ -610,31 +611,33 @@ mod tests {
         let both = |s: &str| format!("both claude_md and subagents_claude_md (its old name) are set; only claude_md counts ({s}), and fewer claude-md {s} takes the old line out");
         assert_eq!(notes("subagents_claude_md = off\nclaude_md = on\nsubagents_claude_md = on\n"), [both("on")]);
         assert_eq!(notes("subagents_claude_md = on\nclaude_md = off\n"), [both("off")]);
-        // (a key like it that is not it: the switch as it is without it)
-        assert_eq!(notes("SUBAGENTS_CLAUDE_MD = on\n"), ["`SUBAGENTS_CLAUDE_MD = on` is not read: the switch is written claude_md (to turn it off: fewer claude-md off)"]);
-        assert_eq!(notes("subagent_claude_md = on\n"), ["`subagent_claude_md = on` is not read: the switch is written claude_md (to turn it off: fewer claude-md off)"]);
-        assert_eq!(notes("CLAUDE_MD = off\n"), ["`CLAUDE_MD = off` is not read: the switch is written claude_md (to turn it off: fewer claude-md off)"]);
+        // (a key like it that is not it: off with no line that counts, else the switch as that
+        // line says)
+        assert_eq!(notes("SUBAGENTS_CLAUDE_MD = on\n"), ["`SUBAGENTS_CLAUDE_MD = on` is not read: the switch is written claude_md, so it is off (to turn it on: fewer claude-md on)"]);
+        assert_eq!(notes("subagent_claude_md = on\n"), ["`subagent_claude_md = on` is not read: the switch is written claude_md, so it is off (to turn it on: fewer claude-md on)"]);
+        assert_eq!(notes("CLAUDE_MD = off\n"), ["`CLAUDE_MD = off` is not read: the switch is written claude_md, so it is off (to turn it on: fewer claude-md on)"]);
         assert_eq!(notes("subagents-claude-md = on\n").len(), 1);
         assert_eq!(notes("claude-md = off\n").len(), 1);
         assert_eq!(notes("SUBAGENTS_CLAUDE_MD = off\nsubagents_claude_md = on\n"), ["`SUBAGENTS_CLAUDE_MD = off` is not read: the switch is written claude_md (to turn it off: fewer claude-md off)"]);
         assert_eq!(notes("claude_md = off\nClaude_MD = on\n"), ["`Claude_MD = on` is not read: the switch is written claude_md (to turn it on: fewer claude-md on)"]);
         // (a line about it with no `=`, which the config's readers skip)
-        assert_eq!(notes("subagents_claude_md: on\n"), ["`subagents_claude_md: on` is not read: the switch is written claude_md = on or off (to turn it off: fewer claude-md off)"]);
-        assert_eq!(notes("dna = off\r\n  SUBAGENTS_CLAUDE_MD on  \r\n"), ["`SUBAGENTS_CLAUDE_MD on` is not read: the switch is written claude_md = on or off (to turn it off: fewer claude-md off)"]);
+        assert_eq!(notes("subagents_claude_md: on\n"), ["`subagents_claude_md: on` is not read: the switch is written claude_md = on or off, so it is off (to turn it on: fewer claude-md on)"]);
+        assert_eq!(notes("dna = off\r\n  SUBAGENTS_CLAUDE_MD on  \r\n"), ["`SUBAGENTS_CLAUDE_MD on` is not read: the switch is written claude_md = on or off, so it is off (to turn it on: fewer claude-md on)"]);
         assert_eq!(notes("subagents_claude_md = on\nsubagents_claude_md: off\n"), ["`subagents_claude_md: off` is not read: the switch is written claude_md = on or off (to turn it off: fewer claude-md off)"]);
         assert_eq!(notes("subagents_claude_md = off\nclaude_md: on\n"), ["`claude_md: on` is not read: the switch is written claude_md = on or off (to turn it on: fewer claude-md on)"]);
         // (hidden characters: a byte-order mark; UTF-16 text appended to a UTF-8 file, as
         // config::text reads its bytes)
-        let hidden = ["a subagents_claude_md line holds hidden characters (a byte-order mark, or UTF-16 text), so it is not read (to turn it off: fewer claude-md off)"];
+        let hidden = ["a subagents_claude_md line holds hidden characters (a byte-order mark, or UTF-16 text), so it is not read, and the switch is off (to turn it on: fewer claude-md on)"];
         assert_eq!(notes("\u{feff}subagents_claude_md = on\n"), hidden);
-        assert_eq!(notes("\u{feff}subagents_claude_md = off\nsubagents_claude_md = on\n"), hidden);
+        assert!(!claude_md_on("\u{feff}subagents_claude_md = on\n"));
+        assert_eq!(notes("\u{feff}subagents_claude_md = off\nsubagents_claude_md = on\n"), ["a subagents_claude_md line holds hidden characters (a byte-order mark, or UTF-16 text), so it is not read (to turn it off: fewer claude-md off)"]);
         assert_eq!(notes("\u{feff}claude_md = on\nsubagents_claude_md = off\n"), ["a claude_md line holds hidden characters (a byte-order mark, or UTF-16 text), so it is not read (to turn it on: fewer claude-md on)"]);
         let utf16: Vec<u8> = b"dna = off\n".iter().copied().chain([0xff, 0xfe]).chain("subagents_claude_md = on\r\n".encode_utf16().flat_map(u16::to_le_bytes)).collect();
         let read = String::from_utf8_lossy(&utf16);
-        assert!(claude_md_on(&read) && claude_md_switch(&read).1 == hidden, "{read:?}");
+        assert!(!claude_md_on(&read) && claude_md_switch(&read).1 == hidden, "{read:?}");
         let utf16: Vec<u8> = b"dna = off\n".iter().copied().chain([0xff, 0xfe]).chain("claude_md = off\r\n".encode_utf16().flat_map(u16::to_le_bytes)).collect();
         let read = String::from_utf8_lossy(&utf16);
-        assert!(claude_md_on(&read) && claude_md_switch(&read).1 == ["a claude_md line holds hidden characters (a byte-order mark, or UTF-16 text), so it is not read (to turn it off: fewer claude-md off)"], "{read:?}");
+        assert!(!claude_md_on(&read) && claude_md_switch(&read).1 == ["a claude_md line holds hidden characters (a byte-order mark, or UTF-16 text), so it is not read, and the switch is off (to turn it on: fewer claude-md on)"], "{read:?}");
         // the main session's rules say to put the rules each agent must keep into its job, for the
         // Agent tool's agents and a Workflow script's alike (not inside the Workflow script's part),
         // whatever the switch says: an open chat keeps the rules it began with when the switch
@@ -652,6 +655,13 @@ mod tests {
         assert_eq!(worker_off.replacen("omitClaudeMd: true\n", "", 1), worker_on);
         assert_eq!(worker_agent_text("fewer", claude_md_on(""), None, None), worker_on);
         assert_eq!(worker_agent_text("fewer", claude_md_on("subagents_claude_md = off\n"), None, None), worker_off);
+        // (off: the worker's file 1.2.x wrote by default, byte for byte, held here as a fixed text
+        // and not made by this version's code (a024575's agent_text; the review of 2026-12-09):
+        // its head, then the rules, the same in both states as checked above; with helper_model
+        // and helper_window too)
+        let head_1_2 = "---\nname: fewer-worker\ndescription: fewer: one job\ntools: Bash, Read, Edit, Write\nomitClaudeMd: true\n---\n<!-- fewer's lean mode: written by fewer install; uninstall removes it -->\n";
+        assert_eq!(worker_off, format!("{head_1_2}{}\n", core_rules("fewer", WORKER_WHO)));
+        assert!(worker_agent_text("fewer", false, Some("haiku"), Some(100_000)).starts_with("---\nname: fewer-worker\ndescription: fewer: one job\ntools: Bash, Read, Edit, Write\nomitClaudeMd: true\nmodel: haiku\nautoCompactWindow: 100000\n---\n<!-- fewer's lean mode: written by fewer install; uninstall removes it -->\nYou are a helper of Claude Code doing one job"));
         // (bench.py's setups fewer-rules and fewer-norules write the switch's line by this name)
         let bench = fs::read_to_string(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..").join("bench").join("bench.py")).unwrap();
         assert!(bench.contains(&format!("\"{CLAUDE_MD_SWITCH} = %s\\n\" % (\"on\" if rules else \"off\")")), "bench.py's config line");
@@ -1710,7 +1720,9 @@ pub fn claude_md_line(config: &str) -> Option<&'static str> {
 /// default; with one, on when its first line's value is "on" in any case, as the other switches
 /// read theirs, a `# comment` after it allowed (the line GitHub issue #1 suggests:
 /// `subagents_claude_md = on    # off by default`), and off for any other value (as 1.2.13 read
-/// the old line, and as a session's switch reads a value neither on nor off). And a note for each
+/// the old line, and as a session's switch reads a value neither on nor off). With no line that
+/// counts but one meant for it that is not read (a key like it, hidden characters, no `=`; a
+/// `# comment` is not one), off, as 1.2.x had it: a typo never turns it on. And a note for each
 /// line that does not say what it seems to, which `fewer on`, install and update show, so that the
 /// switch is never left unsaid: a value neither on nor off; the key again with another value (the
 /// first line counts); both names set (one note: the new one counts); a key like it that is not it
@@ -1730,7 +1742,14 @@ pub fn claude_md_switch(config: &str) -> (bool, Vec<String>) {
     let name = key.unwrap_or(CLAUDE_MD_SWITCH);
     let values: Vec<&str> = settings.iter().filter(|(k, _)| k == name).map(|(_, v)| v.as_str()).collect();
     let first = values.first().map(|v| value(v));
-    let on = first.as_deref().is_none_or(|v| v == "on");
+    // (no line that counts, but one meant for the switch that is not read: a key like it, hidden
+    // characters before it, no `=`. Off, as 1.2.x had it and as a value neither on nor off reads:
+    // a typo never gives the agents the files, nor costs more tokens, unsaid; a `# comment` is
+    // not such a line)
+    let lines_about = |l: &str| !l.is_empty() && !l.starts_with('#') && !l.contains('=') && about(l);
+    let unread = key.is_none() && (settings.iter().any(|(k, _)| about(k)) || config.lines().map(str::trim).any(lines_about));
+    let on = !unread && first.as_deref().is_none_or(|v| v == "on");
+    let so = if unread { ", so it is off" } else { "" };
     let (state, other) = if on { ("on", "off") } else { ("off", "on") };
     let turn = format!(" (to turn it {other}: {CLAUDE_MD_COMMAND} {other})");
     let mut notes = Vec::new();
@@ -1749,15 +1768,15 @@ pub fn claude_md_switch(config: &str) -> (bool, Vec<String>) {
         if k != CLAUDE_MD_SWITCH && k != OLD_CLAUDE_MD_SWITCH && about(k) {
             let hidden = shown(k);
             notes.push(if hidden == CLAUDE_MD_SWITCH || hidden == OLD_CLAUDE_MD_SWITCH {
-                format!("a {hidden} line holds hidden characters (a byte-order mark, or UTF-16 text), so it is not read{turn}")
+                format!("a {hidden} line holds hidden characters (a byte-order mark, or UTF-16 text), so it is not read{}{turn}", if unread { ", and the switch is off" } else { "" })
             } else {
-                format!("`{hidden} = {}` is not read: the switch is written {CLAUDE_MD_SWITCH}{turn}", shown(v))
+                format!("`{hidden} = {}` is not read: the switch is written {CLAUDE_MD_SWITCH}{so}{turn}", shown(v))
             });
         }
     }
     for l in config.lines().map(str::trim) {
-        if !l.is_empty() && !l.starts_with('#') && !l.contains('=') && about(l) {
-            notes.push(format!("`{}` is not read: the switch is written {CLAUDE_MD_SWITCH} = on or off{turn}", shown(l)));
+        if lines_about(l) {
+            notes.push(format!("`{}` is not read: the switch is written {CLAUDE_MD_SWITCH} = on or off{so}{turn}", shown(l)));
         }
     }
     (on, notes)

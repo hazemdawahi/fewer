@@ -38,11 +38,12 @@ ran and the most at once, and what the runs took of the computer (time, CPU, the
 tests, then reviews 40 files one at a time and answers questions on them, its chat growing for
 some 60 steps; checked as the fixes and the answers.
 
---claude-md gives the made-up project a CLAUDE.md of rules (about 3 KB, every setup alike), and
---setups claude,fewer,fewer-rules measures Fewer with its agents starting with it too
-(`claude_md = on`, the default since 1.3): what rules in every agent cost (not the main page's
-numbers); --setups claude,fewer-plugin,fewer-norules measures the default against its control
-(`claude_md = off`: Fewer's agents start without it, as by default before 1.3).
+--claude-md gives the made-up project a CLAUDE.md of rules (about 3 KB, every setup alike).
+fewer-rules (`claude_md = on` written) starts Fewer's agents with it, as fewer does by default
+since 1.3, so the two measure the same (fewer-rules is kept for the runs before 1.3); what rules
+in every agent cost (not the main page's numbers) is --setups claude,fewer-plugin,fewer-norules:
+the default against its control (`claude_md = off`: Fewer's agents start without it, as by
+default before 1.3).
 
 The same setup for everyone: the model is fixed (Claude Opus 5.5 unless --model), and none of
 your own Claude Code is loaded (no CLAUDE.md, settings, add-ons, skills or claude.ai

@@ -568,8 +568,9 @@ def check_already(ctx):
             ok(out.startswith("fewer's MCP server is left as it is: fewer keeps it off (Claude runs fewer's commands instead), and Claude Code neither shows nor adds it then (fewer off shows it again).\n"), "already (%s), fewer on:\n%s" % (run, out))
         ok(c.calls()[n:] == [GET], "already (%s): calls %r" % (run, c.calls()[n:]))
     # (the store's config holds only when the token savers went on: tokens reports before and after
-    # it; and, 1.2.16, the smaller start's tools as decided, written first)
-    ok(c.server()["command"] == "/elsewhere/fewer" and re.fullmatch(rb"savers\.tools = (?:none|[A-Za-z]+(?:, [A-Za-z]+)*)\nsavers\.on = \d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\n(savers\.off = \n)?(savers\.made = settings\.json\n)?(savers\.made_agents = agents\n)?savers\.start = (?:skill:[^,\n]+(?:,skill:[^,\n]+)*)?\nsavers\.lean = lean:agent(,lean:(?:[a-zA-Z_:-]+|allow:Bash\([^()\n]+\)))+\n", c.config() or b"") is not None, "already: something else changed: %r" % c.config())
+    # it; and, 1.2.16, the smaller start's tools as decided, written first; and, 1.3, the record
+    # that the default of claude_md came to it, savers.md_news, last)
+    ok(c.server()["command"] == "/elsewhere/fewer" and re.fullmatch(rb"savers\.tools = (?:none|[A-Za-z]+(?:, [A-Za-z]+)*)\nsavers\.on = \d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\n(savers\.off = \n)?(savers\.made = settings\.json\n)?(savers\.made_agents = agents\n)?savers\.start = (?:skill:[^,\n]+(?:,skill:[^,\n]+)*)?\nsavers\.lean = lean:agent(,lean:(?:[a-zA-Z_:-]+|allow:Bash\([^()\n]+\)))+\n(savers\.md_news = 1\.3\n)?", c.config() or b"") is not None, "already: something else changed: %r" % c.config())
     c.done()
 
 

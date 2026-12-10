@@ -143,6 +143,32 @@ const CLAUDE_MD_OFF: &str = "Subagents, workflows and helpers start without your
 /// earlier version wrote without the CLAUDE.md files, the config having no line for the switch
 /// (say_claude_md): the one-time line of the founder's decision of 2026-12-09.
 const CLAUDE_MD_NEW: &str = "New in 1.3: helpers and workflow agents now read your CLAUDE.md files, as in Claude Code itself; fewer claude-md off starts them without.";
+/// The store's record that 1.3's default of savers::CLAUDE_MD_SWITCH (on) came to it: written
+/// once fewer's agents' files are written (or found) for the switch on, CLAUDE_MD_NEW said or not
+/// (say_claude_md, tools_step), so that a later `fewer on` after `fewer off` says nothing new.
+/// (Its key holds no "claudemd": savers::claude_md_switch would take it for a line meant for the
+/// switch.)
+const CLAUDE_MD_SAID: &str = "savers.md_news";
+
+/// Whether CLAUDE_MD_NEW is due (`md`: the switch as the store's config says it, on; `switched`:
+/// the agents' files there as this version writes them for its other state, which says
+/// CLAUDE_MD_ON instead): on by the default, no line for it in the config, over what an earlier
+/// version left: its worker's file without the CLAUDE.md files (savers::worker_without_claude_md),
+/// or fewer turned off (savers.off: 1.2.x's `fewer off` took that file away, and an update while
+/// it is off says only that it is off) before this version's record (CLAUDE_MD_SAID).
+fn claude_md_news(s: &Setup, dir: &Path, md: bool, switched: bool) -> bool {
+    let Ok(h) = &s.home else { return false };
+    let cfg = config::read(h);
+    let off_before = config::get(&cfg, "savers.off").is_some_and(|v| !v.is_empty()) && config::get(&cfg, CLAUDE_MD_SAID).is_none();
+    md && !switched && savers::claude_md_line(&config::text(h)).is_none() && (savers::worker_without_claude_md(dir) || off_before)
+}
+
+/// CLAUDE_MD_SAID written, when the switch is on (`md`) and it is not there yet.
+fn claude_md_told(s: &Setup, md: bool) {
+    if md && let Ok(h) = &s.home && config::get(&config::read(h), CLAUDE_MD_SAID).is_none() {
+        let _ = config::set(h, CLAUDE_MD_SAID, "1.3");
+    }
+}
 /// When `fewer claude-md on|off` applies, with fewer on (`on`: the switch on now): new
 /// chats, and open chats within seconds. Claude Code 2.1.332 reads the agents' files again when it
 /// sees them change: it looks every 2 s (every 30 s once nobody has used the chat for a minute) and
@@ -203,8 +229,10 @@ line is there.";
 /// files: once, as the files are then written for it); else CLAUDE_MD_OFF while `md` is off (the
 /// person's choice, the default's other state, said each time as 1.2.x said the switch on), and
 /// CLAUDE_MD_ON when it was just turned on (`switched`). Nothing while it is on as before: the
-/// default, unsaid.
-fn say_claude_md(t: &mut Talk, md: bool, switched: bool, fresh: bool, plan: Plan) -> io::Result<()> {
+/// default, unsaid. Called once the agents' files are written or found so: CLAUDE_MD_SAID is
+/// written then while it is on.
+fn say_claude_md(t: &mut Talk, s: &Setup, md: bool, switched: bool, fresh: bool, plan: Plan) -> io::Result<()> {
+    claude_md_told(s, md);
     let line = if fresh {
         CLAUDE_MD_NEW
     } else if !md {
@@ -2198,9 +2226,11 @@ fn tenx_step(s: &Setup, o: Opts, t: &mut Talk, me: &Path, plan_shown: Plan) -> i
     // (the agents' files are this version's for the switch's other state: it changed since)
     let switched = savers::agents_there(&dir, &word, !md, model.as_deref(), window, &left);
     // (1.3: on by the default, over a worker's file an earlier version wrote without the CLAUDE.md
-    // files, no line for the switch in the config: said once, CLAUDE_MD_NEW, as the files are
-    // written for it now)
-    let fresh = md && !switched && savers::worker_without_claude_md(&dir) && s.home.as_ref().is_ok_and(|h| savers::claude_md_line(&config::text(h)).is_none());
+    // files, or after its `fewer off`, no line for the switch in the config: said once,
+    // CLAUDE_MD_NEW, as the files are written for it now; in the update's list of changes when
+    // there is one, and in a dry run, else under the done line: fresh_due)
+    let fresh = claude_md_news(s, &dir, md, switched);
+    let mut fresh_due = fresh;
     // (a config line meant for the switch that does not say what it seems to: said in the list of
     // changes when there is one, else under what was said; not again after install's question,
     // whose screen said it)
@@ -2268,7 +2298,7 @@ fn tenx_step(s: &Setup, o: Opts, t: &mut Talk, me: &Path, plan_shown: Plan) -> i
             writeln!(t.out, "fewer is on already in {}.", file.display())?;
         }
         if !o.dry_run {
-            say_claude_md(t, md, false, false, plan_shown)?;
+            say_claude_md(t, s, md, false, false, plan_shown)?;
         }
         if notes_due {
             say_md_notes(t, &md_notes, &config_file, "  ", "  ")?;
@@ -2285,6 +2315,9 @@ fn tenx_step(s: &Setup, o: Opts, t: &mut Talk, me: &Path, plan_shown: Plan) -> i
                 writeln!(t.out, "{}", wrapped("", "", &format!("fewer is on; its agents' files would be written again for the {} line ({} unchanged): subagents and workflows would start {with} your CLAUDE.md files.", savers::CLAUDE_MD_SWITCH, file.display())))?;
             } else {
                 writeln!(t.out, "fewer is on; its agents' files would be brought up to this version ({} unchanged).", file.display())?;
+            }
+            if fresh {
+                writeln!(t.out, "{}", wrapped("  ", "  ", CLAUDE_MD_NEW))?;
             }
             if notes_due {
                 say_md_notes(t, &md_notes, &config_file, "  ", "  ")?;
@@ -2305,7 +2338,7 @@ fn tenx_step(s: &Setup, o: Opts, t: &mut Talk, me: &Path, plan_shown: Plan) -> i
         } else {
             writeln!(t.out, "{}", wrapped("✓ ", "  ", &format!("fewer is on; its agents' files are brought up to this version ({} unchanged): they apply to new chats.", tilde(&file))))?;
         }
-        say_claude_md(t, md, switched, fresh, plan_shown)?;
+        say_claude_md(t, s, md, switched, fresh, plan_shown)?;
         if notes_due {
             say_md_notes(t, &md_notes, &config_file, "  ", "  ")?;
         }
@@ -2350,6 +2383,11 @@ fn tenx_step(s: &Setup, o: Opts, t: &mut Talk, me: &Path, plan_shown: Plan) -> i
         }
         if tools_due {
             writeln!(t.out, "{}", wrapped("  - ", "    ", &tools_part(&left, true)))?;
+        }
+        // (under a head line only: else the done line says it)
+        if fresh && (add_ons_back || features_back || titles_back || reads || o.dry_run || plan_shown == Plan::Preview) {
+            writeln!(t.out, "{}", wrapped("  - ", "    ", CLAUDE_MD_NEW))?;
+            fresh_due = false;
         }
     } else if !matches!(plan_shown, Plan::Shown | Plan::Quiet) {
     // (numbered as the second part of install's screen; alone for `fewer on`)
@@ -2462,7 +2500,7 @@ fn tenx_step(s: &Setup, o: Opts, t: &mut Talk, me: &Path, plan_shown: Plan) -> i
                     writeln!(t.out, "  fewer tokens shows the tokens saved; fewer off turns it off.")?;
                 }
             }
-            say_claude_md(t, md, switched, fresh, plan_shown)?;
+            say_claude_md(t, s, md, switched, fresh_due, plan_shown)?;
             if notes_due {
                 say_md_notes(t, &md_notes, &config_file, "  ", "  ")?;
             }
@@ -3274,7 +3312,12 @@ fn tools_step(s: &Setup, all: Option<bool>, t: &mut Talk) -> io::Result<i32> {
     }
     let (left, _) = tools_for(s, &dir, all.is_none());
     let fewer_on = is_on(s);
-    if all.is_some() && fewer_on && let Err(e) = write_agents_for(s, savers::claude_md_on(&config::text(home)), &left) {
+    // (the agents' files written again by this version: over an earlier version's worker file
+    // with the switch on by the default, CLAUDE_MD_NEW is said here, once (CLAUDE_MD_SAID), as
+    // `fewer on` would)
+    let md = savers::claude_md_on(&config::text(home));
+    let news = all.is_some() && fewer_on && claude_md_news(s, &dir, md, agents_for(s, !md, &left));
+    if all.is_some() && fewer_on && let Err(e) = write_agents_for(s, md, &left) {
         writeln!(t.err, "{}", wrapped("", "", &format!("fewer tools: the switch is set in {}, but fewer's agents' files could not be written: {e}", tilde(&config::path(home)))))?;
         return Ok(1);
     }
@@ -3299,6 +3342,12 @@ fn tools_step(s: &Setup, all: Option<bool>, t: &mut Talk) -> io::Result<i32> {
         }
     };
     writeln!(t.out, "{}", wrapped("", "", &line))?;
+    if news {
+        writeln!(t.out, "{}", wrapped("  ", "  ", CLAUDE_MD_NEW))?;
+    }
+    if all.is_some() && fewer_on {
+        claude_md_told(s, md);
+    }
     if all.is_none() && !fewer_on {
         writeln!(t.out, "Fewer is off: this applies once it is on (fewer on).")?;
     } else if all.is_none() && !agents_for(s, savers::claude_md_on(&config::text(home)), &left) {
@@ -5498,19 +5547,78 @@ mod tests {
         // once (not again after its question); `fewer on` says it under its line
         config::remove_lines(&home, "claude_md", &|_| true).unwrap();
         config::set(&home, "CLAUDE_MD", "off").unwrap();
-        let note = format!("{config_file}: `CLAUDE_MD = off` is not read: the switch is written claude_md (to turn it off: fewer claude-md off).");
+        // (1.3, the review of 2026-12-09: with no line that counts, such a line leaves the switch
+        // off, as 1.2.x had it: a typo never gives the agents the files unsaid)
+        let note = format!("{config_file}: `CLAUDE_MD = off` is not read: the switch is written claude_md, so it is off (to turn it on: fewer claude-md on).");
         let (code, out, _) = talk(install, &s, yes, false, "");
-        assert!(code == 0 && flat(&out).matches(&note).count() == 1 && flat(&out).contains(&format!("- {note}")), "{out}");
-        assert!(!worker().contains("omitClaudeMd"), "{}", worker());
+        assert!(code == 0 && flat(&out).matches(&note).count() == 1 && flat(&out).contains(&format!("- {note}")) && !out.contains("New in 1.3"), "{out}");
+        assert!(worker().contains("\nomitClaudeMd: true\n"), "{}", worker());
         let (code, out, _) = talk(ON, &s, Opts::default(), false, "");
-        assert_eq!((code, out), (0, format!("{already}{}\n", wrapped("  ", "  ", &note))));
+        assert_eq!((code, out), (0, format!("{already}{md_off}\n{}\n", wrapped("  ", "  ", &note))));
         // a line about it with no `=` (which the config's readers skip): said at `fewer on` too
         config::remove_lines(&home, "CLAUDE_MD", &|_| true).unwrap();
         let kept = fs::read_to_string(config::path(&home)).unwrap();
         fs::write(config::path(&home), format!("{}\nclaude_md: off\n", kept.trim_end())).unwrap();
-        let note = format!("{config_file}: `claude_md: off` is not read: the switch is written claude_md = on or off (to turn it off: fewer claude-md off).");
+        let note = format!("{config_file}: `claude_md: off` is not read: the switch is written claude_md = on or off, so it is off (to turn it on: fewer claude-md on).");
         let (code, out, _) = talk(ON, &s, Opts::default(), false, "");
-        assert_eq!((code, out), (0, format!("{already}{}\n", wrapped("  ", "  ", &note))));
+        assert_eq!((code, out), (0, format!("{already}{md_off}\n{}\n", wrapped("  ", "  ", &note))));
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// A worker's file as 1.2.x wrote it by default (its head byte for byte; its rules cut short).
+    const WORKER_1_2: &str = "---\nname: fewer-worker\ndescription: fewer: one job\ntools: Bash, Read, Edit, Write\nomitClaudeMd: true\n---\n<!-- fewer's lean mode: written by fewer install; uninstall removes it -->\nYou are a helper of Claude Code (1.2) doing one job in the user's repository.\n";
+
+    #[test]
+    fn the_claude_md_default_is_said_once_after_fewer_off_by_tools_and_in_a_dry_run() {
+        // (the review of 2026-12-09) a 1.2.x person who had fewer off at the update (its `fewer
+        // off` took the worker's file away, and the update says only that it is off) hears of the
+        // new default at `fewer on`, once; `fewer tools all` over a 1.2.x worker's file says it as
+        // it writes the files again; a dry run over one says it too and writes nothing. A person
+        // of 1.3 itself, off and on again, hears nothing of it
+        let (d, s) = setup("claude-md-told");
+        let home = d.join("home");
+        let yes = Opts { yes: true, ..Opts::default() };
+        let worker_file = d.join("claude").join("agents").join("fewer-worker.md");
+        let worker = || fs::read_to_string(&worker_file).unwrap_or_default();
+        let new = flat(CLAUDE_MD_NEW);
+        let (code, out, _) = talk(install, &s, yes, false, "");
+        assert!(code == 0 && !out.contains("New in 1.3") && config::get(&config::read(&home), CLAUDE_MD_SAID) == Some("1.3"), "{out}");
+        assert_eq!(talk(OFF, &s, Opts::default(), false, "").0, 0);
+        let (code, out, _) = talk(ON, &s, Opts::default(), false, "");
+        assert!(code == 0 && !out.contains("New in 1.3"), "{out}");
+        // 1.2.x's state at the update while off: no record, no worker's file
+        assert_eq!(talk(OFF, &s, Opts::default(), false, "").0, 0);
+        config::remove_lines(&home, CLAUDE_MD_SAID, &|_| true).unwrap();
+        assert!(!worker_file.exists());
+        let (code, out, _) = talk(install, &s, yes, false, "");
+        assert!(code == 0 && out.contains("fewer is off, as it was turned off") && !out.contains("CLAUDE.md"), "{out}");
+        let (code, out, _) = talk(ON, &s, Opts::default(), false, "");
+        assert!(code == 0 && out.starts_with("✓ Fewer is on.") && flat(&out).matches(&new).count() == 1 && out.matches("CLAUDE.md").count() == 1, "{out}");
+        assert!(!worker().contains("omitClaudeMd"), "{}", worker());
+        assert_eq!(talk(OFF, &s, Opts::default(), false, "").0, 0);
+        let (code, out, _) = talk(ON, &s, Opts::default(), false, "");
+        assert!(code == 0 && !out.contains("New in 1.3"), "{out}");
+        // a dry run over a 1.2.x worker's file (on already): said, nothing written
+        fs::write(&worker_file, WORKER_1_2).unwrap();
+        config::remove_lines(&home, CLAUDE_MD_SAID, &|_| true).unwrap();
+        let (code, out, _) = talk(ON_DRY, &s, Opts::default(), false, "");
+        assert!(code == 0 && out.contains("would be brought up to this version") && flat(&out).matches(&new).count() == 1, "{out}");
+        assert_eq!(worker(), WORKER_1_2);
+        // `fewer tools all` over it (the program updated without install running): said, once
+        const TOOLS_ALL_FLOW: Flow = |s, _, t| tools_step(s, Some(true), t);
+        let (code, out, _) = talk(TOOLS_ALL_FLOW, &s, Opts::default(), false, "");
+        assert!(code == 0 && flat(&out).matches(&new).count() == 1, "{out}");
+        assert!(!worker().contains("omitClaudeMd") && !worker().contains("(1.2)"), "{}", worker());
+        let (code, out, _) = talk(TOOLS_ALL_FLOW, &s, Opts::default(), false, "");
+        assert!(code == 0 && !out.contains("New in 1.3"), "{out}");
+        let (code, out, _) = talk(ON, &s, Opts::default(), false, "");
+        assert!(code == 0 && !out.contains("New in 1.3"), "{out}");
+        // with the switch's line off, nothing new, the files kept without
+        fs::write(&worker_file, WORKER_1_2).unwrap();
+        config::remove_lines(&home, CLAUDE_MD_SAID, &|_| true).unwrap();
+        config::set(&home, "claude_md", "off").unwrap();
+        let (code, out, _) = talk(TOOLS_ALL_FLOW, &s, Opts::default(), false, "");
+        assert!(code == 0 && !out.contains("New in 1.3") && worker().contains("\nomitClaudeMd: true\n"), "{out}");
         fs::remove_dir_all(&d).unwrap();
     }
 
@@ -5526,8 +5634,9 @@ mod tests {
         let worker_file = d.join("claude").join("agents").join("fewer-worker.md");
         let worker = || fs::read_to_string(&worker_file).unwrap();
         let new = format!("{}\n", wrapped("  ", "  ", CLAUDE_MD_NEW));
-        // (a worker's file as 1.2.x wrote it: without the files, its rules not this version's)
-        let old = || fs::write(&worker_file, savers::worker_agent_text(&agents_word(ME), false, None, None).replace("You are a helper of Claude Code", "You are a helper of Claude Code (1.2)")).unwrap();
+        // (a worker's file as 1.2.x wrote it: without the files, its rules not this version's; a
+        // fixed text, not made by this version's code)
+        let old = || fs::write(&worker_file, WORKER_1_2).unwrap();
         let (code, out, _) = talk(install, &s, yes, false, "");
         assert!(code == 0 && !out.contains("New in 1.3"), "{out}");
         old();
