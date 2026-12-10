@@ -756,29 +756,36 @@ def check_sessions_config(ctx):
 
 def check_helper_window(ctx):
     # (1.3) `helper_window = N` in the store's config, off unless set: install (through its one
-    # question, in a terminal) writes fewer-worker's file with `autoCompactWindow: N`, the last of
-    # its front matter, and no other agent's; with no line the worker's file has none and is the
-    # same file less that line; a value it does not take writes none and is said once, in install's
+    # question, in a terminal) writes fewer-flow's file (a Workflow script's agents' own type) with
+    # `autoCompactWindow: N`, the last of its front matter, and the rules naming it; fewer-worker's
+    # file never gets the line; with no line, a value it does not take or `helper_window = off`, no
+    # fewer-flow and the files as without the switch; a refused value is said once, in install's
     # list of changes; `fewer off` takes the files out
     worker = lambda c: open(os.path.join(c.agent_dir("FEWER_CLAUDE_DIR"), "agents", "fewer-worker.md")).read()
     others = lambda c: [open(os.path.join(c.agent_dir("FEWER_CLAUDE_DIR"), "agents", n)).read() for n in ("fewer-lean.md", "fewer-lean-workflow.md")]
+    flow_path = lambda c: os.path.join(c.agent_dir("FEWER_CLAUDE_DIR"), "agents", "fewer-flow.md")
+    flow = lambda c: open(flow_path(c)).read() if os.path.exists(flow_path(c)) else None
     texts = dict()
-    for name, line in (("plain", b""), ("set", b"helper_window = 100000\n"), ("refused", b"helper_window = 99999\n")):
+    for name, line in (("plain", b""), ("set", b"helper_window = 100000\n"), ("refused", b"helper_window = 99999\n"), ("off", b"helper_window = off\n")):
         c = Case(ctx, "window-" + name)
         c.put_config(b"dna = off\n" + line)
         code, out, asked = c.tty(["install", "claude"], ["y"])
         ok(code == 0 and asked == 1 and TENX_ON in out, "helper_window %s: exit %r, %d questions\n%s" % (name, code, asked, out))
-        texts[name] = (worker(c), others(c))
-        note = "`helper_window = 99999` is not a whole number of tokens of 100000 or more, so fewer-worker's file gets no compaction point (autoCompactWindow) of its own."
+        texts[name] = (worker(c), others(c), flow(c))
+        note = "`helper_window = 99999` is not a whole number of tokens of 100000 or more, so a Workflow script's agents get no compaction point (autoCompactWindow) of their own."
         ok(flat(out).count(note) == (1 if name == "refused" else 0), "helper_window %s: the note said %d times:\n%s" % (name, flat(out).count(note), out))
         if name == "set":
             code, out, err = c.pipe(["off"])
-            ok(code == 0 and not os.path.exists(os.path.join(c.agent_dir("FEWER_CLAUDE_DIR"), "agents", "fewer-worker.md")), "helper_window: fewer off takes the files out: %r %r" % (code, err))
+            ok(code == 0 and not os.path.exists(os.path.join(c.agent_dir("FEWER_CLAUDE_DIR"), "agents", "fewer-worker.md")) and not os.path.exists(flow_path(c)), "helper_window: fewer off takes the files out: %r %r" % (code, err))
         c.done()
-    plain, with_line, refused = texts["plain"][0], texts["set"][0], texts["refused"][0]
-    ok("autoCompactWindow" not in plain and refused == plain, "helper_window: no line without it or with a refused value:\n%s" % refused[:400])
-    ok("\ntools: Bash, Read, Edit, Write\nautoCompactWindow: 100000\n---\n" in with_line and with_line.replace("autoCompactWindow: 100000\n", "", 1) == plain, "helper_window: the worker's line:\n%s" % with_line[:400])
-    ok(texts["set"][1] == texts["plain"][1] and not any("autoCompactWindow" in t for t in texts["set"][1]), "helper_window: the other agents' files are as without it")
+    plain = texts["plain"]
+    ok("autoCompactWindow" not in plain[0] and plain[2] is None and "agentType: 'fewer-worker' for every" in plain[1][0] and "fewer-flow" not in "".join(plain[1])
+       and texts["refused"] == plain and texts["off"] == plain, "helper_window: no line, a refused value or off: no fewer-flow, the files as without the switch:\n%s" % plain[0][:400])
+    with_line, flow_set = texts["set"][0], texts["set"][2] or ""
+    ok(with_line == plain[0] and texts["set"][1] == [t.replace("agentType: 'fewer-worker'", "agentType: 'fewer-flow'") for t in plain[1]] and "agentType: 'fewer-flow' for every" in texts["set"][1][0],
+       "helper_window: the worker's file as without it, the rules naming fewer-flow:\n%s" % with_line[:400])
+    ok(flow_set.startswith("---\nname: fewer-flow\ndescription: fewer: one job of a Workflow script\ntools: Bash, Read, Edit, Write\nautoCompactWindow: 100000\n---\n") and "whatever you need word for word" in flow_set
+       and flow_set.split("\n---\n", 1)[1].startswith(plain[0].split("\n---\n", 1)[1].rstrip("\n")), "helper_window: fewer-flow's file at the person's number, the worker's rules and one more:\n%s" % flow_set[:400])
 
 
 def check_uninstall(ctx):

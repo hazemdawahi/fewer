@@ -649,7 +649,7 @@ fn input_within(wait: std::time::Duration) -> Vec<u8> {
 /// Whether an agent type is one of fewer's own (its file carries fewer's rules): by its name, or a
 /// plugin's name for it (`plugin:fewer-worker`).
 fn ours(kind: &str) -> bool {
-    [crate::savers::WORKER_AGENT, crate::savers::LEAN_AGENT, crate::savers::WORKFLOW_AGENT].iter().any(|a| kind == *a || kind.ends_with(&format!(":{a}")))
+    [crate::savers::WORKER_AGENT, crate::savers::LEAN_AGENT, crate::savers::WORKFLOW_AGENT, crate::savers::FLOW_AGENT].iter().any(|a| kind == *a || kind.ends_with(&format!(":{a}")))
 }
 
 /// fewer's few tool lines for a helper of Claude Code's own kinds: every step of it re-reads
@@ -1273,7 +1273,7 @@ mod tests {
 
     #[test]
     fn helpers_of_claude_codes_kinds_get_fewers_lines_fewers_own_none() {
-        for own in ["fewer-worker", "fewer-lean", "fewer-lean-workflow", "fewer:fewer-worker"] {
+        for own in ["fewer-worker", "fewer-lean", "fewer-lean-workflow", "fewer:fewer-worker", "fewer-flow", "fewer:fewer-flow"] {
             assert_eq!(subagent_start(format!(r#"{{"agent_type":"{own}"}}"#).as_bytes()), None, "{own}");
         }
         // (every step of such a helper re-reads them: short)
