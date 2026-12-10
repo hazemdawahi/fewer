@@ -1,6 +1,6 @@
 // The page's wiring, with no library and no request: the cartoon story in the scene at the top, the
-// count-up, the slider toy (its arithmetic is calc.js's) and the Copy button. Every number it shows comes
-// from the page's own data (site/data.json, embedded in index.html as #data): none is typed here.
+// count-up and the Copy button. Every number it shows comes from the page's own data (site/data.json,
+// embedded in index.html as #data): none is typed here.
 // The story plays while the scene is on the screen and the tab is shown: twice, a long rest between, then
 // it rests on blinks and breathing (a click on the scene plays it again). With prefers-reduced-motion:
 // reduce nothing moves: the picture as drawn, the final numbers. ?t=SECONDS freezes it at that moment.
@@ -11,9 +11,7 @@
   var calm = media("(prefers-reduced-motion: reduce)"), dark = media("(prefers-color-scheme: dark)");
   var at = /[?&]t=([0-9.]+)/.exec(location.search);
   var frozen = at ? parseFloat(at[1]) : null;
-  // (before the page is drawn: "js" shows the toy, whose numbers are the script's; the papers and the question
-  // mark wait for the story to bring them in)
-  html.classList.add("js");
+  // (before the page is drawn: the papers and the question mark wait for the story to bring them in)
   if (!calm.matches) { html.classList.add("story"); }
 
   // The story, in its own seconds, played PACE times as fast (the elephant is at work before 4 s on the clock):
@@ -141,8 +139,8 @@
     });
   }
 
-  // the words over the scene, the two prices under it, the big number
-  var say = {}, price = {}, big = {}, fmt = null, usd = null, pctTo = null;
+  // the words over the scene, the big number
+  var say = {}, big = {}, pctTo = null;
   function word(e, s, a, d, z, shake) {
     if (!e) { return; }
     var k = back(seg(s, a, a + d));
@@ -153,11 +151,8 @@
     word(say.q, s, 3.8, 0.35, 5.1, false);
     word(say.s, s, 5.4, 0.3, 6.9, true);
     word(say.a, s, 7.72, 0.25, 8.8, false);
-    // the price with Fewer stands readable from the start; it pops when the page comes back
-    if (usd && price.fewer) { price.fewer.style.transform = "scale(" + r2(1 + 0.3 * Math.sin(Math.PI * seg(s, 7.8, 8.2))) + ")"; }
   }
   function count(c) {
-    if (usd && price.alone) { price.alone.textContent = fmt(usd[0] * seg(c, 0.3, 2.4)); }
     if (pctTo == null || !big.pct) { return; }
     big.pct.textContent = String(Math.round(pctTo * out3(seg(c, 0.15, 1.5))));
     var l = Math.sin(Math.PI * seg(c, 1.5, 1.85));
@@ -166,13 +161,11 @@
   function finals() {
     if (pctTo != null && big.pct) { big.pct.textContent = String(pctTo); }
     if (big.num) { big.num.style.transform = ""; }
-    if (usd && price.alone) { price.alone.textContent = fmt(usd[0]); }
-    if (price.fewer) { price.fewer.style.opacity = ""; price.fewer.style.transform = ""; }
     Object.keys(say).forEach(function (k) { if (say[k]) { say[k].style.opacity = ""; say[k].style.transform = ""; } });
   }
 
-  // the big number and the price alone stand outside the scene, so they count on the page's own clock: once,
-  // from the first frame shown, whether the scene is seen or not, and they end on their final values
+  // the big number stands outside the scene, so it counts on the page's own clock: once,
+  // from the first frame shown, whether the scene is seen or not, and it ends on its final value
   var t1 = null;
   function numbers(ms) {
     if (t1 == null) { t1 = ms; }
@@ -217,18 +210,13 @@
     finals();
   }
 
-  function hero(data, C) {
-    var stage = $("stage"), m = /up to (\d+)% fewer tokens/.exec(data.headline || "");
-    var long = data.kinds.filter(function (k) { return k.id === "long" && k.measured; })[0];
-    fmt = C.money;
-    usd = long ? [long.usd_alone, long.usd_fewer] : null;
-    pctTo = m ? +m[1] : null;
+  function hero(data) {
+    var stage = $("stage");
+    pctTo = data.pct != null ? +data.pct : null;
     say = { q: $("say-q"), s: $("say-s"), a: $("say-a") };
-    price = { alone: $("usd-alone"), fewer: $("usd-fewer") };
     big = { pct: $("pct"), num: $("num") };
-    // (room for the final numbers from the start, so nothing moves aside while they count)
+    // (room for the final number from the start, so nothing moves aside while it counts)
     if (pctTo != null && big.pct) { big.pct.style.minWidth = String(pctTo).length + "ch"; }
-    if (usd && price.alone) { price.alone.style.minWidth = fmt(usd[0]).length * 0.62 + "em"; }
     if (calm.matches) { return; }
     if (frozen != null) { clock = frozen; draw(frozen); count(frozen); return; }
     draw(0);
@@ -244,56 +232,6 @@
     run();
   }
 
-  // the toy: one slider for the spend, two piles of paper; the mix of work behind a click
-  function toy(data, C) {
-    var spend = $("spend"), sliders = $("sliders"), piles = [$("pile-a"), $("pile-b")], most = 12, shown = false;
-    if (!spend || !piles[0] || !piles[1]) { return; }
-    var kinds = data.kinds.map(function (k) { return { id: k.id, ratio: k.measured ? k.ratio : null }; });
-    var mix = JSON.parse(JSON.stringify(data.defaults.mix)), inputs = {}, notes = {};
-    spend.value = data.defaults.spend;
-    data.kinds.forEach(function (k) {
-      var row = document.createElement("div"), lab = document.createElement("label"), val = document.createElement("output");
-      var inp = document.createElement("input"), note = document.createElement("small");
-      row.className = "slider"; lab.textContent = k.label; lab.htmlFor = "mix-" + k.id;
-      inp.type = "range"; inp.min = 0; inp.max = 100; inp.step = 1; inp.id = "mix-" + k.id;
-      inp.addEventListener("input", function () { mix = C.rebalance(mix, k.id, +inp.value); draw(true); });
-      note.textContent = k.measured ? k.about : "not measured yet";
-      row.appendChild(lab); row.appendChild(val); row.appendChild(inp); row.appendChild(note);
-      if (sliders) { sliders.appendChild(row); }
-      inputs[k.id] = inp; notes[k.id] = val;
-    });
-    function sheets(box, n, fresh) {
-      while (box.children.length > n) { box.removeChild(box.lastChild); }
-      while (box.children.length < n) {
-        var i = box.children.length, e = document.createElement("i");
-        e.style.bottom = i * 8 + "px";
-        e.style.setProperty("--r", ((i * 37) % 11) - 5 + "deg");
-        if (fresh) { e.className = "new"; e.style.animationDelay = (fresh === "all" ? i * 70 : 0) + "ms"; }
-        box.appendChild(e);
-      }
-    }
-    function bump(e) { if (!e || calm.matches) { return; } e.classList.remove("bump"); void e.offsetWidth; e.classList.add("bump"); }
-    function draw(fresh) {
-      data.kinds.forEach(function (k) { inputs[k.id].value = mix[k.id]; notes[k.id].textContent = mix[k.id] + "%"; });
-      var v = Math.max(0, +spend.value || 0), r = C.calc(kinds, v, mix);
-      $("spend-out").textContent = C.money(v);
-      $("before").textContent = C.money(r.before);
-      $("after").textContent = C.money(r.after);
-      $("times").textContent = C.times(r.times);
-      if (!shown) { return; }
-      // the piles hold the measured share: all of it alone, the same work's share with Fewer
-      sheets(piles[0], r.before > 0 ? most : 0, fresh);
-      sheets(piles[1], r.before > 0 ? Math.max(1, Math.round(most * r.after / r.before)) : 0, fresh);
-    }
-    spend.addEventListener("input", function () { draw(true); bump($("before")); bump($("after")); });
-    function show() { if (!shown) { shown = true; draw(calm.matches || frozen != null ? false : "all"); } }
-    draw(false);
-    if ("IntersectionObserver" in window && !calm.matches && frozen == null) {
-      var io = new IntersectionObserver(function (es) { if (es[es.length - 1].isIntersecting) { show(); io.disconnect(); } }, { threshold: 0.3 });
-      io.observe(piles[0]);
-    } else { show(); }
-  }
-
   function copy() {
     var b = $("copy"), code = $("install");
     if (!b || !code) { return; }
@@ -305,12 +243,10 @@
   }
 
   function start() {
-    var el = $("data"), C = window.FewerCalc;
+    var el = $("data");
     copy();
-    if (!el || !C) { still(); return; }
-    var data = JSON.parse(el.textContent);
-    toy(data, C);
-    hero(data, C);
+    if (!el) { still(); return; }
+    hero(JSON.parse(el.textContent));
   }
   if (document.readyState === "loading") { document.addEventListener("DOMContentLoaded", start); } else { start(); }
 })();

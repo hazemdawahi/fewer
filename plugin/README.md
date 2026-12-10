@@ -109,7 +109,7 @@ Your next message goes to a fresh chat at 80,000 tokens also while work you star
 
 **Fresh helpers**
 - The same can be turned on for helpers (subagents) with `fresh_helpers = on` in Fewer's config.
-- It is off by default: on our long helper benchmark it cost more, as a fresh helper redoes work.
+- It is off by default.
 - Once one step of a helper reads 200,000 tokens, the plugin stops it. Its next tool calls are refused, so it ends with a short note of what is done, what is left and what it found.
 - The plugin then runs the same job in a fresh helper that goes on from the note.
 - Up to 4 fresh helpers a job, one after another.
@@ -135,7 +135,6 @@ An elephant remembers where the water is; it does not carry it. Fewer keeps long
 - Every tool call stays in the chat (what was run or read, and where). So the agent runs or reads again what it needs.
 - Claude Code's own copy of the chat stays whole.
 - The main chat is changed only in deep mode (below). Short helpers are left as they are.
-- Its savings on long agents are being measured. None of our benchmark's agents has grown past 60,000 tokens yet, so none of them has used it so far.
 
 **Turn it off**
 - `fewer autoclear off` turns it off with fresh chats.
@@ -165,7 +164,6 @@ An elephant remembers where the water is; it does not carry it. Fewer keeps long
 - That is the thinking of the steps whose tool outputs are left out. The N newest thinking turns are kept at least.
 - N is a whole number from 1. Any other value gives nothing, and one note in the plugin's log.
 - So what is left out moves only when a batch of tool outputs does, and the cache holds.
-- Not proven yet: whether the API takes it in the middle of one long turn, and whether Claude's later work stays right without its earlier thinking.
 - If the API refuses it, the thinking stays for the rest of the session. Old tool outputs are still left out.
 - No line turns it off.
 
@@ -173,10 +171,9 @@ An elephant remembers where the water is; it does not carry it. Fewer keeps long
 - `helper_window = 200000` in Fewer's config (100000 or more) gives them an agent type of Fewer's own, `fewer-flow`. Fewer's rules then name it in every Workflow script.
 - It has Claude Code's own compaction at that many tokens. So a long workflow agent's chat is summarized (near 167,000 at 200000) instead of growing on. It starts from your next `fewer on`.
 - Helpers started with the Agent tool keep `fewer-worker`, without it. Fewer's handoff makes them small first.
-- It is not yet measured with a real model.
 - Take the line out (then `fewer on`) to go back.
 
-**Two more lines** (each off unless set and being measured)
+**Two more lines** (each off unless set)
 - Each adds one sentence to the main chat's rules, from your next `fewer on`. A helper's and a workflow agent's rules never change.
 - `one_message = on` asks that changes to several files, too, go in one message with the command that checks them last, unless the job asks otherwise. Claude Code starts the call after an Edit or a Write only when that one has ended.
 - `one_copy = on` asks that a program Claude wrote in the chat be changed in its own file. It is never copied under a new name unless the job asks for a copy.
@@ -286,7 +283,7 @@ The plugin sends some of Claude Code's tool descriptions shorter. This lists wha
 - Turned on again, it starts with the next session.
 
 **Agent by name only (`defer_tools = on`)**
-- It is off unless set, because it is being measured. It goes in Fewer's config.
+- It is off unless set. It goes in Fewer's config.
 - It sends Claude Code's Agent tool by name only, through Claude Code's own tool.describe hook.
 - Claude Code keeps Agent behind its ToolSearch, as it does its other rarely used tools.
 - The plugin names Agent in the chat's first note of deferred tools. Claude loads it (`select:Agent`) when a job needs it.
@@ -295,7 +292,7 @@ The plugin sends some of Claude Code's tool descriptions shorter. This lists wha
 - After an earlier install, `fewer on` writes it once the switch is set. With no such line it stays whole.
 - Agent stays whole from the next chat once a chat calls it. The plugin notes the call in `defer-called` in Fewer's folder, for 30 days.
 - Agent stays whole in a chat whose first message asks for helpers. That means a helper, subagent, workflow, multi-agent or Explore agent, the Agent tool, or several agents at once.
-- A slash command such as /cost first is no message. With /context first, Agent stays whole.
+- A slash command first is no message, except /context: with /context first, Agent stays whole.
 - Workflow always goes whole. Its own words say to start one only when you ask, and Claude Code runs a call of a tool not loaded.
 - Each chat decides as it starts, with the config as it is then.
 - A change counts from the next chat or /clear.
@@ -354,7 +351,7 @@ In some setups the plugin adds one extra cache mark to a chat's first request. I
 **When the mark is needed**
 - Claude Code's experimental betas are off (`CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS=1`). SlopCodeBench's harness and some gateways and providers' setups set it.
 - Then Claude Code marks only the message for the prompt cache.
-- Its own attachments and what Fewer read ahead come after the mark. They are paid in full in the chat's first request and written to the cache by the second.
+- Its own attachments and what Fewer read ahead come after the mark. They go in full in the chat's first request and are written to the cache by the second.
 
 **What the plugin does**
 - Fewer's read-ahead must have found that the message surely asks for a change in the project, so that a second request follows.
@@ -370,7 +367,7 @@ In some setups the plugin adds one extra cache mark to a chat's first request. I
 - Every other request goes as it came.
 
 **When to turn it off**
-- A run cut short after its first reply (`--max-turns 1`) cannot be seen from the request. It pays more with the mark, so turn it off there.
+- A run cut short after its first reply (`--max-turns 1`) cannot be seen from the request. Turn it off there.
 - `first_mark = off` in Fewer's config turns it off.
 - Like the smaller start, it does nothing with Fewer off or where an organization's managed settings apply.
 

@@ -5,7 +5,7 @@ version = "1.3.0"
 edition = "2024"
 # std File::lock
 rust-version = "1.89"
-description = "Fewer: 87% fewer tokens in Claude Code, with the same answers; the full text stays on your computer"
+description = "Claude Code with fewer tokens and the same answers"
 license = "Apache-2.0"
 # (open source, Apache 2.0; not on crates.io until the owner says so)
 publish = false

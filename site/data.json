@@ -1,194 +1,54 @@
 {
- "defaults": {
-  "mix": {
-   "coding": 25,
-   "everyday": 25,
-   "helpers": 25,
-   "long": 25
-  },
-  "spend": 100
- },
- "headline": "Fewer, an elephant's memory for Claude Code: on a long review of 20 files, up to 30 Claude Code sessions for the price of 1 (in API dollars) and up to 97% fewer tokens. Same answers, nothing forgotten.",
  "install": "curl -fsSL https://github.com/hazemdawahi/fewer/releases/latest/download/install.sh | sh",
- "kinds": [
-  {
-   "about": "review 20 files one by one, in one long chat",
-   "id": "long",
-   "jobs": 1,
-   "label": "Long reviews",
-   "measured": true,
-   "ratio": 0.030181241586,
-   "rounds": [
-    "main-linux-1",
-    "main-linux-2",
-    "main-windows-1",
-    "main-windows-2"
-   ],
-   "runs": 24,
-   "runs_each": 12,
-   "tokens_less": 98,
-   "usd_alone": 1.98,
-   "usd_fewer": 0.06,
-   "usd_less": 97
-  },
-  {
-   "about": "the 9 everyday jobs of the benchmark, together",
-   "id": "everyday",
-   "jobs": 9,
-   "label": "Everyday jobs",
-   "measured": true,
-   "ratio": 0.164674046499,
-   "rounds": [
-    "main-linux-1",
-    "main-linux-2",
-    "main-windows-1",
-    "main-windows-2"
-   ],
-   "runs": 216,
-   "runs_each": 12,
-   "tokens_less": 91,
-   "usd_alone": 2.75,
-   "usd_fewer": 0.454,
-   "usd_less": 84
-  },
-  {
-   "about": "jobs done by helpers: one helper for a whole job, four at once, a workflow of four, an Explore helper; with Fewer's plugin",
-   "id": "helpers",
-   "jobs": 4,
-   "label": "Helper jobs",
-   "measured": true,
-   "ratio": 0.491156151721,
-   "rounds": [
-    "helpers-linux-1",
-    "helpers-linux-2"
-   ],
-   "runs": 16,
-   "runs_each": 2,
-   "tokens_less": 67,
-   "usd_alone": 6.36,
-   "usd_fewer": 3.12,
-   "usd_less": 51
-  },
-  {
-   "about": "the two short coding jobs: fix a bug and run its test, find why the tests fail",
-   "id": "coding",
-   "jobs": 2,
-   "label": "Short coding jobs",
-   "measured": true,
-   "ratio": 0.531039641346,
-   "rounds": [
-    "main-linux-1",
-    "main-linux-2",
-    "main-windows-1",
-    "main-windows-2"
-   ],
-   "runs": 48,
-   "runs_each": 12,
-   "tokens_less": 65,
-   "usd_alone": 0.209,
-   "usd_fewer": 0.111,
-   "usd_less": 47
-  }
- ],
- "pictures": {
-  "before-after": "One job, before and after: review 20 files one by one (a long chat). Claude Code alone: 1,116,089 tokens, $1.97, 24.1 s, 39 tool calls; With Fewer: 15,948 tokens, $0.060, 5.1 s, 0 tool calls. Same answer under both.",
-  "headline": "Fewer in numbers: up to 97% fewer tokens on a long review; on the 9 everyday jobs together, each round, 89\u201394% fewer tokens, 83\u201391% less in dollars, 64\u201369% less time; 216 of 216 answers right. Claude Opus 5.5, Claude Code 2.1.332, measured on GitHub's machines: 216 real runs."
+ "long": {
+  "runs": 24
  },
- "plans": [],
+ "pct": 97,
  "rows": [
   {
    "name": "Review 20 files one by one (a long chat)",
-   "plugin": false,
-   "tokens_less": 98,
-   "usd_less": 97
+   "tokens_less": 97
   },
   {
    "name": "Find two status codes in a web page",
-   "plugin": false,
-   "tokens_less": 94,
-   "usd_less": 69
-  },
-  {
-   "name": "One Explore agent reviews 20 files one by one",
-   "plugin": true,
-   "tokens_less": 80,
-   "usd_less": 79
-  },
-  {
-   "name": "Four helpers at once review 20 files, five each",
-   "plugin": true,
-   "tokens_less": 79,
-   "usd_less": 84
+   "tokens_less": 94
   },
   {
    "name": "A web search: when Rust 1.0 came out",
-   "plugin": false,
-   "tokens_less": 78,
-   "usd_less": 48
+   "tokens_less": 78
   },
   {
    "name": "Count the errors in a log",
-   "plugin": false,
-   "tokens_less": 77,
-   "usd_less": 45
+   "tokens_less": 77
   },
   {
    "name": "Read 13 files and answer 5 questions",
-   "plugin": false,
-   "tokens_less": 75,
-   "usd_less": 41
+   "tokens_less": 75
   },
   {
    "name": "Explain the last commit",
-   "plugin": false,
-   "tokens_less": 74,
-   "usd_less": 44
+   "tokens_less": 74
   },
   {
    "name": "Add up the totals in a CSV file",
-   "plugin": false,
-   "tokens_less": 73,
-   "usd_less": 48
-  },
-  {
-   "name": "One helper reads 40 files whole, one a step, then answers about early ones (an agent that grows)",
-   "plugin": true,
-   "tokens_less": 67,
-   "usd_less": 19
+   "tokens_less": 73
   },
   {
    "name": "Fix a bug, then run its test",
-   "plugin": false,
-   "tokens_less": 65,
-   "usd_less": 41
+   "tokens_less": 65
   },
   {
    "name": "Find why the tests fail",
-   "plugin": false,
-   "tokens_less": 64,
-   "usd_less": 53
-  },
-  {
-   "name": "A workflow of four agents reviews 20 files, five each",
-   "plugin": true,
-   "tokens_less": 26,
-   "usd_less": 46
+   "tokens_less": 64
   }
  ],
  "source": {
   "bench_url": "https://github.com/hazemdawahi/fewer/tree/main/bench",
   "claude_code": "2.1.332",
+  "jobs": 9,
   "model": "Opus 5.5",
   "results_url": "https://github.com/hazemdawahi/fewer/tree/main/bench/results",
-  "rounds": [
-   "helpers-linux-1",
-   "helpers-linux-2",
-   "main-linux-1",
-   "main-linux-2",
-   "main-windows-1",
-   "main-windows-2"
-  ],
-  "runs": 340,
+  "runs": 216,
   "systems": [
    "Linux",
    "Windows"

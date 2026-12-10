@@ -8,7 +8,6 @@
 <meta name="color-scheme" content="light dark">
 <!--g:icon--><link rel="icon" href="assets/logo-small-light.svg" type="image/svg+xml"><!--/g-->
 <link rel="stylesheet" href="style.css">
-<script src="calc.js" defer></script>
 <script src="app.js"></script>
 </head>
 <body>
@@ -374,14 +373,9 @@
     <span class="say say-s" id="say-s" aria-hidden="true">SHLOOP!</span>
     <span class="say say-a" id="say-a" aria-hidden="true">ACHOO!</span>
   </div>
-  <div class="prices">
-    <p class="price alone"><b id="usd-alone"><!--g:usd-alone-->$1.98<!--/g--></b> Claude Code alone</p>
-    <p class="price with"><b id="usd-fewer"><!--g:usd-fewer-->$0.06<!--/g--></b> with Fewer</p>
-    <p class="replay"><!--g:replay-->One long review, replayed: 24 measured runs<!--/g--></p>
-  </div>
-  <h1 class="big"><span class="upto">up to</span> <span class="num" id="num"><span id="pct"><!--g:pct-->97<!--/g--></span>%</span> <span class="what">fewer tokens <em>for Claude Code</em></span></h1>
+  <p class="replay"><!--g:replay-->One long review, replayed: 24 measured runs<!--/g--></p>
+  <h1 class="big"><span class="upto">up to</span> <span class="num" id="num"><span id="pct"><!--g:pct-->97<!--/g--></span>%</span> <span class="what">fewer tokens <em>on a long review of 20 files</em></span></h1>
   <ul class="badges">
-    <li><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="4"/><path d="M7 10l3 2-3 2M13 15h4"/></svg><span><!--g:sessions-->up to 30 sessions for the price of 1<!--/g--> <small>(API dollars)</small></span></li>
     <li><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M7 12.5l3.2 3L17 9"/></svg>Same answers</li>
     <li><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="2" width="14" height="20" rx="3"/><path d="M9 9h6M9 13h6M9 17h3"/></svg>Nothing forgotten</li>
   </ul>
@@ -393,33 +387,6 @@
   <p class="free">Free, open source, Apache 2.0</p>
 </section><!--/first-->
 
-<section class="toy" id="try">
-  <h2>How much do you spend a month?</h2>
-  <div class="spend">
-    <input id="spend" type="range" min="0" max="1000" step="10" aria-label="What you spend on Claude Code a month, in dollars">
-    <output id="spend-out" for="spend">-</output>
-  </div>
-  <div class="duel">
-    <div class="side alone">
-      <p class="who">Without Fewer</p>
-      <p class="money" id="before">-</p>
-      <div class="stack"><div class="pile" id="pile-a"></div><img src="assets/cartoon/terminal.svg" alt="Claude Code, a small terminal with a goldfish for a brain" width="88" height="88"></div>
-    </div>
-    <p class="mid"><b id="times">-</b> <span>the work, same money</span></p>
-    <div class="side with">
-      <p class="who">With Fewer</p>
-      <p class="money" id="after">-</p>
-      <div class="stack"><div class="pile" id="pile-b"></div><img src="assets/cartoon/elephant.svg" alt="The elephant, Fewer" width="88" height="88"></div>
-    </div>
-  </div>
-  <noscript><p class="note">This toy needs JavaScript. Every measured number is in the table below.</p></noscript>
-  <p class="note">An even mix of the measured kinds of work. Savings depend on your own work: <code>fewer tokens</code> shows yours.</p>
-  <details class="mix">
-    <summary>Your own mix of work</summary>
-    <div id="sliders" class="sliders"></div>
-  </details>
-</section>
-
 <section class="how">
   <h2>How it works</h2>
   <ol class="cards">
@@ -430,32 +397,24 @@
 </section>
 
 <section class="proof">
-  <p class="source">Every number is measured: <!--g:source-->Claude Opus 5.5, Claude Code 2.1.332: 340 runs on GitHub's clean Linux and Windows machines.<!--/g--> <a href="https://github.com/hazemdawahi/fewer/tree/main/bench/results">See the runs</a></p>
+  <p class="source">Every number is measured: <!--g:source-->Claude Opus 5.5, Claude Code 2.1.332: 216 runs of the 9 everyday jobs on GitHub's clean Linux and Windows machines.<!--/g--> <a href="https://github.com/hazemdawahi/fewer/tree/main/bench/results">See the runs</a></p>
   <details class="all">
-    <summary>All <!--g:rows-->13<!--/g--> measured jobs, the weak ones too</summary>
+    <summary>The <!--g:rows-->9<!--/g--> everyday jobs</summary>
     <table>
-      <thead><tr><th scope="col">Job</th><th scope="col" class="n">Tokens</th><th scope="col" class="n">Dollars</th></tr></thead>
+      <thead><tr><th scope="col">Job</th><th scope="col" class="n">Tokens</th></tr></thead>
       <tbody>
-<!--g:table--><tr><td>Review 20 files one by one (a long chat)</td><td class="n">98% fewer</td><td class="n">97% less</td></tr>
-<tr><td>Find two status codes in a web page</td><td class="n">94% fewer</td><td class="n">69% less</td></tr>
-<tr><td>One Explore agent reviews 20 files one by one <small>(Fewer's plugin)</small></td><td class="n">80% fewer</td><td class="n">79% less</td></tr>
-<tr><td>Four helpers at once review 20 files, five each <small>(Fewer's plugin)</small></td><td class="n">79% fewer</td><td class="n">84% less</td></tr>
-<tr><td>A web search: when Rust 1.0 came out</td><td class="n">78% fewer</td><td class="n">48% less</td></tr>
-<tr><td>Count the errors in a log</td><td class="n">77% fewer</td><td class="n">45% less</td></tr>
-<tr><td>Read 13 files and answer 5 questions</td><td class="n">75% fewer</td><td class="n">41% less</td></tr>
-<tr><td>Explain the last commit</td><td class="n">74% fewer</td><td class="n">44% less</td></tr>
-<tr><td>Add up the totals in a CSV file</td><td class="n">73% fewer</td><td class="n">48% less</td></tr>
-<tr><td>One helper reads 40 files whole, one a step, then answers about early ones (an agent that grows) <small>(Fewer's plugin)</small></td><td class="n">67% fewer</td><td class="n">19% less</td></tr>
-<tr><td>Fix a bug, then run its test</td><td class="n">65% fewer</td><td class="n">41% less</td></tr>
-<tr><td>Find why the tests fail</td><td class="n">64% fewer</td><td class="n">53% less</td></tr>
-<tr><td>A workflow of four agents reviews 20 files, five each <small>(Fewer's plugin)</small></td><td class="n">26% fewer</td><td class="n">46% less</td></tr><!--/g-->
+<!--g:table--><tr><td>Review 20 files one by one (a long chat)</td><td class="n">97% fewer</td></tr>
+<tr><td>Find two status codes in a web page</td><td class="n">94% fewer</td></tr>
+<tr><td>A web search: when Rust 1.0 came out</td><td class="n">78% fewer</td></tr>
+<tr><td>Count the errors in a log</td><td class="n">77% fewer</td></tr>
+<tr><td>Read 13 files and answer 5 questions</td><td class="n">75% fewer</td></tr>
+<tr><td>Explain the last commit</td><td class="n">74% fewer</td></tr>
+<tr><td>Add up the totals in a CSV file</td><td class="n">73% fewer</td></tr>
+<tr><td>Fix a bug, then run its test</td><td class="n">65% fewer</td></tr>
+<tr><td>Find why the tests fail</td><td class="n">64% fewer</td></tr><!--/g-->
       </tbody>
     </table>
-    <p class="note">Each row: Claude Code alone against Claude Code with Fewer, on the same job. Short coding jobs save the least.</p>
-    <div class="pics">
-<!--g:pictures--><picture><source media="(prefers-color-scheme: dark)" srcset="assets/headline-dark.svg"><img src="assets/headline-light.svg" alt="Fewer in numbers: up to 97% fewer tokens on a long review; on the 9 everyday jobs together, each round, 89–94% fewer tokens, 83–91% less in dollars, 64–69% less time; 216 of 216 answers right. Claude Opus 5.5, Claude Code 2.1.332, measured on GitHub's machines: 216 real runs." loading="lazy"></picture>
-<picture><source media="(prefers-color-scheme: dark)" srcset="assets/before-after-dark.svg"><img src="assets/before-after-light.svg" alt="One job, before and after: review 20 files one by one (a long chat). Claude Code alone: 1,116,089 tokens, $1.97, 24.1 s, 39 tool calls; With Fewer: 15,948 tokens, $0.060, 5.1 s, 0 tool calls. Same answer under both." loading="lazy"></picture><!--/g-->
-    </div>
+    <p class="note">Each row: Claude Code alone against Claude Code with Fewer, on the same job.</p>
   </details>
 </section>
 </main>
@@ -468,196 +427,56 @@
 
 <!--g:data--><script type="application/json" id="data">
 {
- "defaults": {
-  "mix": {
-   "coding": 25,
-   "everyday": 25,
-   "helpers": 25,
-   "long": 25
-  },
-  "spend": 100
- },
- "headline": "Fewer, an elephant's memory for Claude Code: on a long review of 20 files, up to 30 Claude Code sessions for the price of 1 (in API dollars) and up to 97% fewer tokens. Same answers, nothing forgotten.",
  "install": "curl -fsSL https://github.com/hazemdawahi/fewer/releases/latest/download/install.sh | sh",
- "kinds": [
-  {
-   "about": "review 20 files one by one, in one long chat",
-   "id": "long",
-   "jobs": 1,
-   "label": "Long reviews",
-   "measured": true,
-   "ratio": 0.030181241586,
-   "rounds": [
-    "main-linux-1",
-    "main-linux-2",
-    "main-windows-1",
-    "main-windows-2"
-   ],
-   "runs": 24,
-   "runs_each": 12,
-   "tokens_less": 98,
-   "usd_alone": 1.98,
-   "usd_fewer": 0.06,
-   "usd_less": 97
-  },
-  {
-   "about": "the 9 everyday jobs of the benchmark, together",
-   "id": "everyday",
-   "jobs": 9,
-   "label": "Everyday jobs",
-   "measured": true,
-   "ratio": 0.164674046499,
-   "rounds": [
-    "main-linux-1",
-    "main-linux-2",
-    "main-windows-1",
-    "main-windows-2"
-   ],
-   "runs": 216,
-   "runs_each": 12,
-   "tokens_less": 91,
-   "usd_alone": 2.75,
-   "usd_fewer": 0.454,
-   "usd_less": 84
-  },
-  {
-   "about": "jobs done by helpers: one helper for a whole job, four at once, a workflow of four, an Explore helper; with Fewer's plugin",
-   "id": "helpers",
-   "jobs": 4,
-   "label": "Helper jobs",
-   "measured": true,
-   "ratio": 0.491156151721,
-   "rounds": [
-    "helpers-linux-1",
-    "helpers-linux-2"
-   ],
-   "runs": 16,
-   "runs_each": 2,
-   "tokens_less": 67,
-   "usd_alone": 6.36,
-   "usd_fewer": 3.12,
-   "usd_less": 51
-  },
-  {
-   "about": "the two short coding jobs: fix a bug and run its test, find why the tests fail",
-   "id": "coding",
-   "jobs": 2,
-   "label": "Short coding jobs",
-   "measured": true,
-   "ratio": 0.531039641346,
-   "rounds": [
-    "main-linux-1",
-    "main-linux-2",
-    "main-windows-1",
-    "main-windows-2"
-   ],
-   "runs": 48,
-   "runs_each": 12,
-   "tokens_less": 65,
-   "usd_alone": 0.209,
-   "usd_fewer": 0.111,
-   "usd_less": 47
-  }
- ],
- "pictures": {
-  "before-after": "One job, before and after: review 20 files one by one (a long chat). Claude Code alone: 1,116,089 tokens, $1.97, 24.1 s, 39 tool calls; With Fewer: 15,948 tokens, $0.060, 5.1 s, 0 tool calls. Same answer under both.",
-  "headline": "Fewer in numbers: up to 97% fewer tokens on a long review; on the 9 everyday jobs together, each round, 89\u201394% fewer tokens, 83\u201391% less in dollars, 64\u201369% less time; 216 of 216 answers right. Claude Opus 5.5, Claude Code 2.1.332, measured on GitHub's machines: 216 real runs."
+ "long": {
+  "runs": 24
  },
- "plans": [],
+ "pct": 97,
  "rows": [
   {
    "name": "Review 20 files one by one (a long chat)",
-   "plugin": false,
-   "tokens_less": 98,
-   "usd_less": 97
+   "tokens_less": 97
   },
   {
    "name": "Find two status codes in a web page",
-   "plugin": false,
-   "tokens_less": 94,
-   "usd_less": 69
-  },
-  {
-   "name": "One Explore agent reviews 20 files one by one",
-   "plugin": true,
-   "tokens_less": 80,
-   "usd_less": 79
-  },
-  {
-   "name": "Four helpers at once review 20 files, five each",
-   "plugin": true,
-   "tokens_less": 79,
-   "usd_less": 84
+   "tokens_less": 94
   },
   {
    "name": "A web search: when Rust 1.0 came out",
-   "plugin": false,
-   "tokens_less": 78,
-   "usd_less": 48
+   "tokens_less": 78
   },
   {
    "name": "Count the errors in a log",
-   "plugin": false,
-   "tokens_less": 77,
-   "usd_less": 45
+   "tokens_less": 77
   },
   {
    "name": "Read 13 files and answer 5 questions",
-   "plugin": false,
-   "tokens_less": 75,
-   "usd_less": 41
+   "tokens_less": 75
   },
   {
    "name": "Explain the last commit",
-   "plugin": false,
-   "tokens_less": 74,
-   "usd_less": 44
+   "tokens_less": 74
   },
   {
    "name": "Add up the totals in a CSV file",
-   "plugin": false,
-   "tokens_less": 73,
-   "usd_less": 48
-  },
-  {
-   "name": "One helper reads 40 files whole, one a step, then answers about early ones (an agent that grows)",
-   "plugin": true,
-   "tokens_less": 67,
-   "usd_less": 19
+   "tokens_less": 73
   },
   {
    "name": "Fix a bug, then run its test",
-   "plugin": false,
-   "tokens_less": 65,
-   "usd_less": 41
+   "tokens_less": 65
   },
   {
    "name": "Find why the tests fail",
-   "plugin": false,
-   "tokens_less": 64,
-   "usd_less": 53
-  },
-  {
-   "name": "A workflow of four agents reviews 20 files, five each",
-   "plugin": true,
-   "tokens_less": 26,
-   "usd_less": 46
+   "tokens_less": 64
   }
  ],
  "source": {
   "bench_url": "https://github.com/hazemdawahi/fewer/tree/main/bench",
   "claude_code": "2.1.332",
+  "jobs": 9,
   "model": "Opus 5.5",
   "results_url": "https://github.com/hazemdawahi/fewer/tree/main/bench/results",
-  "rounds": [
-   "helpers-linux-1",
-   "helpers-linux-2",
-   "main-linux-1",
-   "main-linux-2",
-   "main-windows-1",
-   "main-windows-2"
-  ],
-  "runs": 340,
+  "runs": 216,
   "systems": [
    "Linux",
    "Windows"

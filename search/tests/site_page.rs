@@ -1,4 +1,4 @@
-//! The website (site/index.html, site/style.css, site/app.js, site/calc.js, site/build.py, site/test.js,
+//! The website (site/index.html, site/style.css, site/app.js, site/build.py, site/test.js,
 //! site/data.json, .github/workflows/pages.yml): `python3 site/build.py --check` is green on this
 //! tree (data.json, the page's generated parts and site/assets are what bench/results and assets/
 //! give) and the page's tests (`node site/test.js`) pass. Each runs where python3 or node is found.
@@ -8,8 +8,8 @@
 use std::path::Path;
 use std::process::Command;
 
-/// The files this lane covers, by path (the page, its style, its script and arithmetic, its numbers, the workflow that publishes it).
-const FILES: [&str; 6] = ["site/index.html", "site/style.css", "site/app.js", "site/calc.js", "site/data.json", ".github/workflows/pages.yml"];
+/// The files this lane covers, by path (the page, its style, its script, its numbers, the workflow that publishes it).
+const FILES: [&str; 5] = ["site/index.html", "site/style.css", "site/app.js", "site/data.json", ".github/workflows/pages.yml"];
 
 #[test]
 fn site_files_are_there() {
@@ -60,7 +60,7 @@ fn site_page_name_tag_is_the_picture_s_own() {
         assert!(tag.contains(&format!("<path d=\"{mark}\" fill=\"{fill}\"/>")), "{pic}: the name tag holds the mark as Anthropic made it");
         assert!(page.contains(&tag), "{pic}: the page's name tag is not the picture's own, untouched");
     }
-    for f in ["site/style.css", "site/app.js", "site/calc.js"] {
+    for f in ["site/style.css", "site/app.js"] {
         let s = read(f);
         assert!(!s.contains("name-tag") && !s.contains("anthropic-mark"), "{f} names the name tag or its mark");
     }
@@ -72,7 +72,7 @@ fn site_page_name_tag_is_the_picture_s_own() {
 }
 
 #[test]
-fn site_calculator_tests_pass() {
+fn site_page_tests_pass() {
     if let Some((ok, said)) = run("node", &["site/test.js"]) {
         assert!(ok, "node site/test.js failed:\n{said}");
     }

@@ -27,7 +27,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: The site's numbers are what the results give
         run: python3 site/build.py --check
-      - name: The calculator's tests
+      - name: The page's tests
         run: node site/test.js
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3

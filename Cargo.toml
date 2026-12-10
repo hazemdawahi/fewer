@@ -3,7 +3,7 @@ name = "fewer-pack"
 version = "1.4.0"
 edition = "2024"
 rust-version = "1.85"
-description = "A lossless compressor for log files: files, folders or streams, packed far smaller than general-purpose compressors"
+description = "Claude Code with fewer tokens and the same answers"
 readme = "README.md"
 license = "Apache-2.0"
 # (open source, Apache 2.0; not on crates.io until the owner says so)

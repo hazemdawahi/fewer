@@ -537,14 +537,6 @@ class Pictures(unittest.TestCase):
         self.assertIn("bench-agents: drawn from Opus 5.5 (4 rounds, 12 runs: helpers-1, helpers-2, m2-1, m2-2; Fewer not named in setup.json); "
                       "each job from its own folders: A2, M1: helpers-1, helpers-2; M2: m2-1, m2-2", said)
         self.assertIn("each job run twice (2 rounds), alone and with Fewer's plugin.", self.read("assets/bench-agents-light.svg"))
-        import importlib.util
-        spec = importlib.util.spec_from_file_location("site_build", os.path.join(REPO, "site", "build.py"))
-        site = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(site)
-        rounds, notes = pictures.scan(self.res)
-        k = site.kind_row(pictures.Group(pictures.OPUS, rounds, []), "helpers", "Helper jobs", "the helper jobs", ("A2", "M1", "M2"), "fewer-plugin")
-        self.assertTrue(k["measured"])
-        self.assertEqual((k["rounds"], k["runs_each"], k["runs"]), (["helpers-1", "helpers-2", "m2-1", "m2-2"], 2, 12))
 
 
 # (the main README's sentence that names the model, as a made-up page has it, and the piece a key's page gets)
@@ -672,7 +664,7 @@ class Logins(unittest.TestCase):
         self.assertRegex(said, r"vscode: the table from [^\n]*; made with an API key: the dollars are at the key's prices")
         self.assertIn("bench-tasks: drawn from Opus 5.5 (2 rounds, 8 runs: a, b; Fewer not named in setup.json)\n", said)
 
-    def test_a_keys_page_with_no_place_for_its_words_is_refused_and_the_site_says_a_keys(self):
+    def test_a_keys_page_with_no_place_for_its_words_is_refused(self):
         # (changed on purpose, lane KL3: this test held that a key's rounds are refused unless --key asks.
         # Now they are drawn with no flag, but never without the login said: a README.md whose sentence
         # is not there has no place for the piece, and the whole is refused, nothing rewritten)
@@ -697,18 +689,6 @@ class Logins(unittest.TestCase):
         self.assertNotIn("refused", said)
         self.assertNotEqual(self.read("assets/bench-tasks-light.svg"), drawn)
         self.assertIn(KEY_PIECE, self.read("README.md"))
-        # the website: a key's rounds are its page's with no flag, named in source.login and said in its
-        # source line; the plan's add nothing to either (data.json's source as it was)
-        site = site_build()
-        head = re.search(r'<h3 align="center">.*?</h3>', pictures.slurp(os.path.join(REPO, "README.md")), re.S).group(0)
-        self.readme(head + "\n## Install\n```sh\nx\n```\n")
-        data = site.build_data(res, self.work)
-        self.assertEqual(data["source"]["login"], "key")
-        self.assertTrue(site.parts(data, [], self.work)["source"].endswith(" machines. Logged in with an API key: the dollars are at the API's list prices."))
-        data = site.build_data(self.res, self.work)
-        self.assertNotIn("login", data["source"])
-        self.assertTrue(site.parts(data, [], self.work)["source"].endswith(" machines."))
-
     def test_the_sites_refusal_comes_before_anything_is_written(self):
         # (the review's finding: the helpers' rounds made with a key beside the plan's main rounds. No picture
         # holds both, but the website sums every round of Opus 5.5: it refused only after README.md and the
@@ -844,30 +824,6 @@ class TheRealReadme(unittest.TestCase):
         self.assertEqual(refused, [])
         self.assertIn("with <!--n:model-name-->Opus 5.5<!--/n-->." + KEY_PIECE + " We checked each answer.", key)
         self.assertEqual(key.replace(KEY_PIECE, ""), text)
-        # beside a key's page, the parts with words of their own say the plan's beside their dollars; the
-        # others the page shows are refused by name; a control the page does not show needs none
-        parts = [("bench-tools", "plan"), ("vscode", "plan"), ("controls a1", "plan"), ("scb", "plan"), ("bench-agents", "plan"), ("bench-models", "key"), ("controls window", "plan")]
-        mixed, refused = pictures.login_words(text, "key", parts)
-        plan = " These runs were logged in with a Claude plan, not an API key: their dollars are Claude Code's own count, the main chat's cache writes at the one-hour price.<!--/n-->\n"
-        self.assertIn("had a wrong fact in round 1.<!--n:login-tools-->" + plan, mixed)
-        self.assertIn("<!--/n--><!--n:login-vscode-->" + plan, mixed)
-        self.assertIn("answers right against 5 of 6<!--/n-->.<!--n:login-a1-->" + plan, mixed)
-        self.assertEqual([r.split(":")[1].strip() for r in refused], ["scb", "bench-agents"])
-        # and back, every part the plan's again: the committed page, byte for byte
-        self.assertEqual(pictures.login_words(mixed, "plan", parts[:5]), (text, []))
-
-    def test_the_sentence_under_the_before_and_after_picture(self):
-        # (the race at the top and the picture under More show one job: the reader is told they are the same two
-        # runs, and the test below holds that they are: the picture's two, race.py's two, and the two that the GIF
-        # at the top was recorded from, which bench/race/render.py wrote beside it)
-        with open(os.path.join(REPO, "README.md"), encoding="utf-8") as fh:
-            text = fh.read()
-        race_at = text.index('<img src="assets/race.gif"')
-        picture_at = text.index('<img src="assets/before-after-light.svg"')
-        self.assertLess(race_at, picture_at)
-        under = [x for x in text[text.index("</p>", picture_at) + len("</p>"):].split("\n") if x.strip()][0]
-        self.assertEqual(under, "These are the same two runs as the two terminals at the top.")
-
     def test_the_before_and_after_picture_and_the_race_show_the_same_two_runs(self):
         # (the picture's two runs as pictures.py draws them from the committed results, and the race's when it is
         # given the folders the picture took them from: the same folder, the same run, the same tokens, dollars and
@@ -895,14 +851,11 @@ class TheRealReadme(unittest.TestCase):
             self.assertIn(x.folder, took)
             rec = pictures.slurp(os.path.join(results, x.folder, "results", x.file + ".json"), True)
             self.assertEqual((x.tokens, x.dollars, x.seconds), (pictures.bench.tokens(rec), pictures.bench.cost(rec), rec["_seconds"]))
-        with open(os.path.join(REPO, "README.md"), encoding="utf-8") as fh:
-            alt = re.search(r'<img src="assets/before-after-light\.svg" alt="([^"]*)"', fh.read()).group(1)
         last = "\n".join(race.frame(r, r.end, 160, 40, color=False))
         for head, x in sides:
             # (bench.secs: the picture and the race both write a run's seconds with it, at any size: the test of a run
             # of 100 seconds or more, above)
             tokens, usd, secs = "{:,}".format(x.tokens), pictures.bench.usd(x.dollars), pictures.bench.secs(x.seconds)
-            self.assertIn("%s: %s tokens, %s, %s, %d tool calls" % (head, tokens, usd, secs, len(x.calls)), alt)
             for line in race.big(tokens):
                 self.assertIn(line, last)
             self.assertIn("tokens  ·  " + usd, last)

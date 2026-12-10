@@ -8,6 +8,6 @@
   "repository": "https://github.com/hazemdawahi/fewer",
   "license": "Apache-2.0",
   "icon": "./icon.svg",
-  "keywords": ["tokens", "cost", "context", "usage"],
+  "keywords": ["tokens", "context", "usage"],
   "network": { "hosts": ["github.com", "*.githubusercontent.com"] }
 }
