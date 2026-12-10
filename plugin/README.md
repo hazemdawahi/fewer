@@ -230,6 +230,19 @@ sent twice, and the start stays on. Turned off during a session (`fewer off` or
 `compact_tools = off`), the next request goes as Claude Code wrote it; turned on again, it starts
 with the next session.
 
+## The first request's cache mark
+
+Started with its message on the command line (`claude -p "..."`), Claude Code marks only the
+message for the prompt cache: its own attachments and what Fewer read ahead come after the mark,
+paid in full in the chat's first request and written to the cache by the second. When Fewer's
+read-ahead found that the message surely asks for a change in the project, so that a second
+request follows, the plugin adds one more mark, a copy of Claude Code's own, at the end of the
+first request, and the second reads that part from the cache. A question, a helper's or a
+workflow agent's request and every later request go as they came; `first_mark = off` in Fewer's
+config turns it off, and like the smaller start it does nothing with Fewer off or where an
+organization's managed settings apply, and a request refused for it goes once more as Claude
+Code wrote it.
+
 ## What `/fewer-install` runs
 
 It shows the command first, asks yes or no, and runs it only after your yes. On Mac and Linux:
