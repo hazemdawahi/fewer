@@ -41,16 +41,21 @@
   limit stops it, since no notice may come then. A helper that hands its job off in the fresh
   chat brings the job it was given, whole (also after SendMessage, and with `<`, `>` and `&` as
   you wrote them), and Fewer reads that helper's chat in the parts a `/clear` splits it into.
-  The message stays in the chat, until that work has ended, while a helper runs whose job the
-  plugin did not note (a named helper, a fork, a helper's own helper, a workflow's agent), a
-  monitor whose time limit it was not given, a helper's handoff held for the helpers started
-  with it, or work started with no task named; and until Claude Code's list names each task. A
+  A workflow's agents report to their workflow, not to the chat, so the fresh chat that is told
+  of the workflow carries them, its result coming there. The message stays in the chat, until
+  that work has ended, while a helper runs whose job the plugin did not note (a named helper, a
+  fork, a helper's own helper), a monitor whose time limit it was not given (Claude Code 2.1.332
+  gives every monitor one), a helper's handoff held for the helpers started with it, or work
+  started with no task named; and until Claude Code's list names each task. A
   chat that starts past 80,000 tokens (a long carry-over, many tools) is not made fresh again
   until it has grown 30,000 past its first request. `busy = off` in Fewer's config keeps every
   message in the chat until all the work has ended; `fewer autoclear off` turns off every
   fresh chat, this one too. Shown with the real Claude Code against a made-up API: a command,
-  a background helper and a monitor carried through two fresh chats in a row.
-  <!-- LEAD: W1 with this default, from the final benchmark (with busy = fresh at 150,000: 63.5% and 64.1% fewer tokens; 42% before); lane Z3: a workflow's agents, and monitors with no time limit -->
+  a background helper and a monitor carried through two fresh chats in a row; and a workflow
+  with one agent, then two at once, beside two monitors asked for as persistent, carried
+  through two fresh chats, the workflow's result with every agent's report coming into the
+  second.
+  <!-- LEAD: W1 with this default, from the final benchmark (with busy = fresh at 150,000: 63.5% and 64.1% fewer tokens; 42% before) -->
 - New, off unless set, with Fewer's plugin: two more forms of it. `busy = compact` in Fewer's
   config: a chat that re-reads 150,000 tokens while work runs gets Claude Code's own `/compact`
   right after that reply, and no fresh chat while work runs; the work goes on and Claude is told
@@ -181,8 +186,12 @@
   icon, the Fewer map and the headline picture, with a small form for 32 px and under.
 - A website with a savings calculator, from the benchmark's measured rows only (`site/`, GitHub
   Pages; the page's workflow fails when its numbers differ from `bench/results`).
-- The README and the website wear the cartoon: the elephant (Fewer) brings back the one exact
-  page a goldfish's chat forgot, beside Claude Code's small terminal.
+- The README and the website wear the cartoon: Claude Code is a small terminal with a goldfish
+  for a brain (its glass head, shaped like a brain, holds it), buried in chat papers, and the
+  elephant (Fewer) hands back the one exact page. The top picture carries a Claude Code name
+  tag with Anthropic's logo as they made it, and the README's last line says that Fewer is an
+  independent project, not affiliated with or endorsed by Anthropic.
+  <!-- LEAD: the story GIF, the logo mark (still the elephant with the bowl) and the website follow the new cast: lanes G4 and S3 -->
 - CONTRIBUTING.md: how to build and test Fewer, the rules a change keeps, and how to report a
   problem.
 - New, off unless set (`remember = on` in Fewer's config): a helper's notes are kept. A helper

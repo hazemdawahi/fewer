@@ -131,7 +131,7 @@ the most tokens, but little in dollars.
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/cartoon/hero-dark.svg">
-    <img src="assets/cartoon/hero-light.svg" alt="Claude Code, drawn as a small terminal, is buried in chat papers beside a goldfish in its bowl, while the elephant, Fewer, holds out the one exact page it needs." width="880">
+    <img src="assets/cartoon/hero-light.svg" alt="Claude Code, drawn as a small terminal whose head is a glass dome shaped like a brain with a goldfish swimming in it, is buried in chat papers under a name tag that says Claude Code, while the elephant, Fewer, holds out the one exact page it needs." width="880">
   </picture>
 </p>
 
@@ -339,8 +339,9 @@ it re-reads 80K tokens a reply, your next message goes to a fresh chat (`fewer a
 stop). It does so while a command, a workflow, a helper or a monitor still runs in the
 background too: the work reports into the fresh chat, which is told of each task (of a monitor,
 the latest its time limit stops it; a helper that hands off there brings the job it was given).
-The message stays in the chat while a helper runs whose job Fewer did not note (a named helper, a
-fork, a helper's own, a workflow's agent), a monitor whose time limit it was not given, a helper's
+A workflow's agents report to their workflow, which carries them. The message stays in the chat
+while a helper runs whose job Fewer did not note (a named helper, a fork, a helper's own), a
+monitor whose time limit it was not given, a helper's
 handoff held for the helpers started with it, or work started with no task named, and until
 Claude Code's list of the work still running names each task ([the plugin's README](plugin/README.md));
 `busy = off` in Fewer's config waits for all work.
@@ -369,3 +370,5 @@ Free and open source, Apache 2.0: see [LICENSE](LICENSE).
 ---
 
 <p align="center">If Fewer saved you tokens, a ⭐ helps others find it.</p>
+
+Fewer is an independent project, not affiliated with or endorsed by Anthropic. Claude and Claude Code are trademarks of Anthropic, PBC.

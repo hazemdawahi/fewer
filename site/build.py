@@ -35,8 +35,8 @@ DEFAULTS = dict(spend=100, mix=dict(long=25, everyday=25, helpers=25, coding=25)
 # Copied from assets/ into site/assets/ when they are there (by file name: a new logo changes the site with no edit here).
 COPY = ["logo-light.svg", "logo-dark.svg", "logo-mark-light.svg", "logo-mark-dark.svg", "logo-small-light.svg", "logo-small-dark.svg",
         "headline-light.svg", "headline-dark.svg", "before-after-light.svg", "before-after-dark.svg",
-        # the cartoon: the scene at the top, the goldfish and the elephant at the calculator's cards, the GIF in "How it works"
-        "cartoon/hero-light.svg", "cartoon/hero-dark.svg", "cartoon/goldfish.svg", "cartoon/elephant.svg", "cartoon.gif"]
+        # the cartoon: the scene at the top, Claude Code (a terminal with a goldfish for a brain) and the elephant at the calculator's cards, the GIF in "How it works"
+        "cartoon/hero-light.svg", "cartoon/hero-dark.svg", "cartoon/terminal.svg", "cartoon/elephant.svg", "cartoon.gif"]
 # The GIF's words, for whoever cannot see it (the page shows the GIF only once assets/cartoon.gif is there).
 GIF_ALT = ("A goldfish forgets and Claude Code, a small terminal, is buried in chat papers; the elephant, Fewer, "
            "vacuums the papers up with its trunk, then sneezes back the one exact page.")
