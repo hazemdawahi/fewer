@@ -446,6 +446,17 @@ fn policy(config: Option<&Path>) -> Vec<(Json, PathBuf, bool)> {
     docs
 }
 
+/// The organization's settings Claude Code 2.1.332 holds to that web::managed_settings does not
+/// read, for fewer's own web reading (web::web_rules): on Windows the managed settings files of
+/// Claude Code's own folder (C:\Program Files\ClaudeCode), and the policy (policy: the MDM
+/// profile, the Windows registry, the WSL host's, the server-managed settings in `config`).
+pub(crate) fn more_managed(config: Option<&Path>) -> Vec<Json> {
+    let (before, claudes) = (crate::web::managed_dir(), claude_managed_dir());
+    let mut v = if before == claudes { Vec::new() } else { crate::web::managed_settings(&claudes) };
+    v.extend(policy(config).into_iter().map(|(j, ..)| j));
+    v
+}
+
 /// The Windows host's managed settings folder and registry tool as a Claude Code in WSL reaches
 /// them (`SH`, `qLt`), and the registry keys it asks about (`AXt`, `E6r`).
 #[cfg(target_os = "linux")]
