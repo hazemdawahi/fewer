@@ -72,12 +72,16 @@ latest its time limit stops it, since no notice comes then (nor for a task you s
 Claude Code gives Claude no tool that shows whether a task still runs. A helper that hands off
 in the fresh chat (its own chat grew long) brings the job it was given, whole, which was in the
 chat before alone, and Fewer reads that helper's chat in the parts each /clear splits it into.
-The message stays in the chat, until that work has ended, while a helper runs whose job the
-plugin did not note (a named helper, a fork) or a monitor whose time limit it was not given, and
-while work runs that was started with no task named. It also stays while Claude Code's list of
+A helper resumed with SendMessage keeps the job it was first given, and one Claude Code moved to
+the background counts as running once its list names it. The message stays in the chat, until
+that work has ended, while a helper runs whose job the plugin did not note (a named helper, a
+fork, a helper's own helper, a workflow's agent) or a monitor whose time limit it was not given,
+while a helper's handoff is held until the other helpers started with it are done (Fewer's record
+of that helper is found only from the chat it ran in), and while work runs that was started with
+no task named. It also stays while Claude Code's list of
 the work still running, at the end of the last reply, does not name each task: before the first
 reply's end, or for a task started after it; the next reply's end lists it. It hears every end:
-Claude Code's notice, a stop, and the ends no notice tells (a monitor at its time limit), from
+Claude Code's notice, a stop, and the ends a notice may not tell (a monitor at its time limit), from
 Claude Code's own list of the work still running at the end of each reply.
 
 To keep every message in the chat while work runs, add `busy = off` to Fewer's config (`config`

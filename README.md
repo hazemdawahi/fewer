@@ -310,8 +310,12 @@ new chat costs far less than a long one. With Fewer's plugin, a long chat does i
 it re-reads 80K tokens a reply, your next message goes to a fresh chat (`fewer autoclear off` to
 stop). It does so while a command, a workflow, a helper or a monitor still runs in the
 background too: the work reports into the fresh chat, which is told of each task (of a monitor,
-when its time limit stops it; a helper that hands off there brings the job it was given; `busy =
-off` in Fewer's config waits for all work).
+the latest its time limit stops it; a helper that hands off there brings the job it was given).
+The message stays in the chat while a helper runs whose job Fewer did not note (a named helper, a
+fork, a helper's own, a workflow's agent), a monitor whose time limit it was not given, a helper's
+handoff held for the helpers started with it, or work started with no task named, and until
+Claude Code's list of the work still running names each task ([the plugin's README](plugin/README.md));
+`busy = off` in Fewer's config waits for all work.
 <!-- For the lead (measured: 64% fewer tokens on the benchmark's way-of-working job, against 42% before). -->
 
 **How is it different from Caveman or RTK?** Measured on the same 9 jobs, each tool on its own

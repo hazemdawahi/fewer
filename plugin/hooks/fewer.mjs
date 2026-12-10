@@ -56,10 +56,12 @@
 // last reply's end (Claude Code tells it nothing). A helper goes on there too: a handoff it
 // reports there comes with the job it was given (withJob: its note asks to give a fresh helper
 // that job, which was in the chat before alone), and Fewer's hooks read its chat in the parts a
-// /clear splits it into (helper_parts in search/src/hook.rs); a monitor too, the fresh chat told
-// when it started and when its time limit stops it, with no notification. The message stays while
-// a helper runs whose job is not noted here (a named one, a fork, a helper's own) or a monitor
-// whose time limit its call's result did not give (busyStays); and only where that list names each task
+// /clear splits it into (helper_parts in search/src/hook.rs), a resumed one (SendMessage) with its
+// first job, one Claude Code moved to the background as running from its list; a monitor too, the
+// fresh chat told when it started and the latest its time limit stops it (a notification of its end
+// may not come). The message stays while a helper runs whose job is not noted here (a named one, a
+// fork, a helper's own, a workflow's agent), a monitor whose time limit its call's result did not
+// give, or a handoff is held for the helpers started with it (busyStays); and only where that list names each task
 // noted here, and no work was started with no task named: else the message stays too, as with
 // `busy = off`, which turns this off (a fresh chat once nothing runs); `fewer autoclear off` turns
 // it off with every fresh chat, and Fewer off with everything, each from the next message (the
@@ -321,10 +323,16 @@ const freshJobs = new Map()
 const stopping = new Set()
 const stoppedFresh = new Set()
 const running = new Set()
-// Fewer's fresh chats made so far (resend), and the count when each background helper started: a
-// helper started before the last carries its job into its handoff (withJob)
+// Fewer's fresh chats made so far (resend), and the count when each helper started (a resumed one's,
+// SendMessage, its first start's): a helper started before the last carries its job into its
+// handoff (withJob); the helpers in the foreground, which Claude Code may move to the background
+// (backgroundSeen); each job so carried that Claude Code's escaping shows changed there, by each
+// form it may show (spawnJob)
 let freshCount = 0
 const startedIn = new Map()
+const fore = new Set()
+const carried = new Map()
+const CARRIED_MOST = 32
 // A helper's handoff: its own words begin with this line (HANDOFF_LINE in search/src/hook.rs);
 // and where Fewer's hook added its recipe to a helper's job (RECIPE_MARK there)
 const HANDOFF_LINE = 'HANDOFF: not finished.'
@@ -480,13 +488,19 @@ export function register(on) {
       const job = auto ? await workflowJob($, e) : null
       if (job) input = { ...e, prompt: job }
     }
+    // (a resumed helper, SendMessage: its job and its start stay its first's)
+    const resumed = e.resume !== undefined
+    // (a job Fewer carried into a fresh chat, as Claude Code's escaping showed it there: given as it was)
+    if (!resumed && typeof input.prompt === 'string') {
+      const prompt = spawnJob(input.prompt)
+      if (prompt !== input.prompt) input = { ...input, prompt }
+    }
     const result = await next(input)
     const id = result?.agentId
     if (!id) return result
-    if (e.background) {
-      running.add(id)
-      startedIn.set(id, freshCount)
-    }
+    if (!resumed) startedIn.set(id, freshCount)
+    if (e.background) running.add(id)
+    else fore.add(id)
     // (the switches read here too: a first message's helpers start before any reply has ended)
     auto = await autoOn($)
     freshOn = auto && (await freshHelpersOn($))
@@ -499,12 +513,12 @@ export function register(on) {
       batchOf.set(id, { turn: mainTurn, description: e.description })
     }
     // (a fresh helper's job, found in its prompt: Fewer's helper recipe may have added to it)
-    const key = typeof e.prompt === 'string' ? [...freshJobs.keys()].find((k) => e.prompt.includes(k)) : undefined
+    const key = !resumed && typeof e.prompt === 'string' ? [...freshJobs.keys()].find((k) => e.prompt.includes(k)) : undefined
     if (key !== undefined) {
       jobs.set(id, freshJobs.get(key))
       freshJobs.delete(key)
-    } else if (!e.fork && !e.name && !e.parentAgentId && !e.workflow && e.subagentType !== 'fork') {
-      jobs.set(id, { prompt: e.prompt, description: e.description, subagentType: e.subagentType, restarts: 0 })
+    } else if (!resumed && !e.fork && !e.name && !e.parentAgentId && !e.workflow && e.subagentType !== 'fork') {
+      jobs.set(id, { prompt: input.prompt, description: e.description, subagentType: e.subagentType, restarts: 0 })
     }
     // (the smaller main chat, the notes and programs kept: a background helper whose report
     // Fewer's hook is run on, noted)
@@ -550,13 +564,13 @@ export function register(on) {
   // A helper's report: a fresh helper's when Fewer stopped it (freshReport), a background
   // helper's without the notes Fewer's hook kept (shortReport), then held with the other helpers
   // started with it until the last is done (together); a handoff of one started before Fewer's last
-  // fresh chat, with its job (withJob)
+  // fresh chat, with its job, as it reaches the main chat (withJob). Its start stays noted: SendMessage
+  // may resume it
   on('agent.report', async ($, e, next) => {
-    const before = startedIn.has(e.agentId) && startedIn.get(e.agentId) < freshCount
     running.delete(e.agentId)
-    startedIn.delete(e.agentId)
+    fore.delete(e.agentId)
     const result = await shortReport($, e, await freshReport($, e, next))
-    return together(e, before ? await withJob($, e, result) : result)
+    return together($, e, result)
   })
 
   // The workflow card: Claude Code's guide for writing workflows, as the Skill tool loads it, is
@@ -641,6 +655,7 @@ export function register(on) {
         tasks.clear()
         running.clear()
         startedIn.clear()
+        fore.clear()
       }
       draw($)
     }
@@ -775,18 +790,38 @@ function handedOff(text) {
   return rest.split('\n').map((l) => l.trim()).find((l) => l !== '')?.startsWith(HANDOFF_LINE) === true
 }
 
-// The report of a background helper started before Fewer's last fresh chat: a handoff gets, after
-// it, the job the helper was given, whole (its prompt without what Fewer's hook added after the
-// job: its recipe and what it read ahead), as its note asks the main chat to give a fresh helper
-// that job and the chat before held it alone. In the report itself: the job was one Agent call's
-// input in the chat before, so it fits here too. Any other report, or a job not noted: as it is
-async function withJob($, e, result) {
-  const job = jobs.get(e.agentId)?.prompt
-  if (typeof result?.text !== 'string' || typeof job !== 'string' || !handedOff(result.text)) return result
+// The report of the helper `id` as it reaches the main chat, where that helper started before
+// Fewer's last fresh chat: a handoff gets, after it, the job the helper was given, whole (its
+// prompt without what Fewer's hook added after the job: its recipe and what it read ahead), as its
+// note asks the main chat to give a fresh helper that job and the chat before held it alone. In
+// the report itself: the job was one Agent call's input in the chat before, so it fits here too.
+// Any other report, one started in this chat, or a job not noted: as it is
+async function withJob($, id, result) {
+  const job = jobs.get(id)?.prompt
+  if (!(startedIn.get(id) < freshCount) || typeof result?.text !== 'string' || typeof job !== 'string' || !handedOff(result.text)) return result
   const cut = job.indexOf(RECIPE_START)
   const words = cut === -1 ? job : job.slice(0, cut)
+  // (Claude Code writes a report's &, < and > escaped in its notification: a new helper given the
+  // job as it shows there gets it as it was, spawnJob)
+  for (const form of escapedForms(words)) carried.set(form, words)
+  for (const k of [...carried.keys()].slice(0, Math.max(0, carried.size - CARRIED_MOST))) carried.delete(k)
   await logNote($, `a helper's handoff in a fresh chat: its job added (${words.length} characters)`)
   return { ...result, text: `${result.text}\n\n${JOB_HEAD}\n${words}\n${JOB_END}` }
+}
+
+// The forms Claude Code's entity escaping may give `text` in a task notification (&, < and >; with
+// the quotes too), each one that differs from it
+function escapedForms(text) {
+  const base = text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+  const quoted = base.replace(/"/g, '&quot;').replace(/'/g, '&#39;')
+  return [...new Set([base, quoted, text.replace(/</g, '&lt;').replace(/>/g, '&gt;')])].filter((f) => f !== text)
+}
+
+// A helper's job as the main chat gives it: a job Fewer carried into a fresh chat (withJob), where
+// it holds it as Claude Code's escaping showed it, gets it back as it was, word for word
+function spawnJob(prompt) {
+  for (const [form, words] of carried) if (prompt.includes(form)) return prompt.replace(form, () => words)
+  return prompt
 }
 
 // A background task's notification, as Claude Code writes it into the chat (<task-id>, and
@@ -812,6 +847,8 @@ function backgroundSeen(list) {
   const ids = new Set(listed.map((t) => t.id))
   for (const id of [...tasks]) if (!ids.has(id)) tasks.delete(id)
   for (const id of [...running]) if (!ids.has(id)) running.delete(id)
+  // (a helper started in the foreground that Claude Code moved to the background: running)
+  for (const id of fore) if (ids.has(id)) running.add(id)
   if (ids.size === 0) background = false
   inFlight = listed.map((t) => ({ id: t.id, type: String(t.type ?? ''), description: String(t.description ?? ''), name: String(t.name ?? '') }))
 }
@@ -859,10 +896,15 @@ function busyTold() {
 
 // Work the default (no `busy` line) does not carry into a fresh chat, so the message stays while it
 // runs: a helper in the background whose job is not noted here (a named one, a fork: its handoff
-// could not get its job, withJob) and a monitor whose time limit is not known (the fresh chat could
-// not be told when it stops, with no notification, monitorOf)
+// could not get its job, withJob), a monitor whose time limit is not known (the fresh chat could
+// not be told when it stops, monitorOf), and a handoff held until the other helpers started with it
+// are done (together: Fewer's record of that helper is found only from the chat it ran in)
 function busyStays() {
-  return [...running].some((id) => typeof jobs.get(id)?.prompt !== 'string') || [...tasks].some((id) => monitors.has(id) && monitors.get(id) === null)
+  return (
+    [...running].some((id) => typeof jobs.get(id)?.prompt !== 'string') ||
+    [...tasks].some((id) => monitors.has(id) && monitors.get(id) === null) ||
+    [...batches.values()].some((b) => b.held.some((h) => handedOff(h.text)))
+  )
 }
 
 // At an end of a reply of the main chat, with `busy` on: the last one's sizes noted in the
@@ -938,7 +980,7 @@ function busyLines(kind) {
   if (!list.length) return ''
   const head =
     kind === 'fresh'
-      ? 'Fewer: this fresh chat goes on from a longer one, whose work still ran in the background at its last reply: each task reports here with a task notification when it ends (none comes for one the user stopped since, or a monitor at its time limit), and TaskStop stops it by its id.'
+      ? 'Fewer: this fresh chat goes on from a longer one, whose work still ran in the background at its last reply: each task reports here with a task notification when it ends (one the user stopped since, or a monitor at its time limit, may send none), and TaskStop stops it by its id.'
       : 'Fewer: this work, started before the compaction, still runs in the background: it reports with a task notification when it ends, and TaskStop stops it by its id.'
   const what = (t) => [t.name, t.description].filter((s) => s !== '').join(': ') || 'no description'
   return [head, ...list.map((t) => `- ${t.type || 'task'} ${t.id}: ${what(t).replace(/\s+/g, ' ').slice(0, 300)}${kind === 'fresh' ? limitOf(t.id) : ''}`)].join('\n')
@@ -952,8 +994,8 @@ function limitOf(id) {
   if (!m) return ''
   const at = (ms) => `${new Date(ms).toISOString().slice(0, 19).replace('T', ' ')} UTC`
   return m.until === null
-    ? ` (started ${at(m.at)}, persistent: it runs until TaskStop stops it or the session ends, unless the user stops it, of which no notification comes)`
-    : ` (started ${at(m.at)}: its time limit stops it by ${at(m.until)} at the latest, and no notification comes then: before waiting on it, see the time with date -u)`
+    ? ` (started ${at(m.at)}, persistent: no time limit; it ends when its command exits, TaskStop or the user stops it, or the session ends, and a notification of its end may not come)`
+    : ` (started ${at(m.at)}: it ends when its command exits, TaskStop or the user stops it, or by ${at(m.until)} at the latest, its time limit, and a notification of its end may not come: before waiting on it, see the time with date -u)`
 }
 
 // The watcher, started at the end of a reply of the main conversation: a timer of turn.complete
@@ -1780,21 +1822,24 @@ async function freshReport($, e, next) {
 // Helpers together: a background helper's report, `result` as the hooks beneath answered it. While
 // others the same turn started still run, it is held (consumed: the main chat is not woken for
 // it); the last one's carries every report held, so the main chat reads them all in one turn
-function together(e, result) {
+// (each report as it reaches the main chat: a handoff held there from before Fewer's last fresh
+// chat gets its job too, withJob)
+async function together($, e, result) {
   const at = batchOf.get(e.agentId)
-  if (!at || result?.consumed !== undefined || typeof result?.text !== 'string') return result
+  if (!at || result?.consumed !== undefined || typeof result?.text !== 'string') return withJob($, e.agentId, result)
   batchOf.delete(e.agentId)
   const batch = batches.get(at.turn)
-  if (!batch) return result
+  if (!batch) return withJob($, e.agentId, result)
   batch.open.delete(e.agentId)
-  const mine = { description: at.description, text: result.text }
+  const mine = { id: e.agentId, description: at.description, text: result.text }
   if (batch.open.size > 0) {
     batch.held.push(mine)
     return { consumed: 'Fewer holds this report until the other helpers started with it are done: they reach the main chat in one message' }
   }
   batches.delete(at.turn)
-  if (batch.held.length === 0) return result
+  if (batch.held.length === 0) return withJob($, e.agentId, result)
   const all = [...batch.held, mine]
+  for (const h of all) h.text = (await withJob($, h.id, { text: h.text })).text
   const parts = all.map((h) => `[the helper "${h.description}"]\n${h.text}`)
   return { ...result, text: `Fewer held the reports of the ${all.length} helpers started together, so they reach you in one message. Each report, as its helper wrote it:\n\n${parts.join('\n\n')}` }
 }
