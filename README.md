@@ -62,7 +62,7 @@ chats when one grows long; `--no-plugin` skips it).
 
 ## Benchmark
 
-The benchmark is <!--n:tasks-count-->9<!--/n--> everyday jobs on a made-up project, fixed in the script. Each one runs with Claude Code alone and with Fewer, on GitHub's clean Linux and Windows machines. Every answer is checked automatically against facts written in the script beforehand.
+The benchmark is <!--n:tasks-count-->9<!--/n--> everyday jobs, fixed in the script, on a test project that the script builds the same way every time. Each one runs with Claude Code alone and with Fewer, on GitHub's clean Linux and Windows machines. Every answer is checked automatically against facts written in the script beforehand.
 <!--n:rounds-->
 
 | Round | Claude Code alone | With Fewer | Fewer tokens | Answers right |

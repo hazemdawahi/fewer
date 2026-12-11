@@ -575,7 +575,7 @@ class RenderTest(unittest.TestCase):
         self.assertEqual(frames[-1][i:i + 3], bytes([0xD9, 0x77, 0x57]))
 
     def test_the_tape_and_the_bench_readme_name_the_command(self):
-        for path in (os.path.join(HERE, "race.tape"), os.path.join(render.ROOT, "bench", "README.md")):
+        for path in (os.path.join(HERE, "race.tape"), os.path.join(render.ROOT, "bench", "race", "README.md")):
             with open(path) as f:
                 text = f.read()
             self.assertIn("python3 bench/race/render.py bench/results/NAME --mp4 race.mp4", text, path)
@@ -700,10 +700,10 @@ class RenderTest(unittest.TestCase):
         self.assertEqual(told["runs"], now["runs"], "assets/race.gif replays other runs than race.py takes of bench/results/main-* today" + again)
         self.assertEqual(told, now)
         # (and it is said where the command is)
-        with open(os.path.join(render.ROOT, "bench", "README.md"), encoding="utf-8") as f:
+        with open(os.path.join(render.ROOT, "bench", "race", "README.md"), encoding="utf-8") as f:
             text = " ".join(f.read().split())
         for word in ("`assets/race.gif.json`", "`--no-runs`"):
-            self.assertIn(word, text, "bench/README.md")
+            self.assertIn(word, text, "bench/race/README.md")
 
 
 if __name__ == "__main__":

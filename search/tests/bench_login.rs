@@ -249,7 +249,7 @@ fn the_benchmarks_upload_is_gathered_and_cut() {
 
 #[test]
 fn the_readme_says_the_login_what_a_key_costs_and_the_free_check() {
-    let readme = read("bench/README.md").split_whitespace().collect::<Vec<_>>().join(" ");
+    let readme = read("bench/LOGIN.md").split_whitespace().collect::<Vec<_>>().join(" ");
     for said in [
         "take `-f login=token` or `-f login=key`, and start by hand only",
         "`SKB_ANTHROPIC_API_KEY`, given as `ANTHROPIC_API_KEY`",
@@ -269,7 +269,7 @@ fn the_readme_says_the_login_what_a_key_costs_and_the_free_check() {
         "refuse, changing nothing, when the rounds of one picture or number were made with both",
         "`python3 bench/login_wiring.py`",
     ] {
-        assert!(readme.contains(said), "bench/README.md: {said}");
+        assert!(readme.contains(said), "bench/LOGIN.md: {said}");
     }
     // the free check takes the workflow's own two steps, points Claude Code at a made-up API, and
     // its logins are made up; what a request carried is kept as yes or no, never the header's text

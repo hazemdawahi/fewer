@@ -316,8 +316,8 @@ class OwnRuns(unittest.TestCase):
         self.assertAlmostEqual(stats.priced(probe, "write_5m"), 0.2473713, places=12)
 
     def test_the_readme_says_it(self):
-        # bench/README.md, where the report's lines are described and where the login is chosen
-        with open(os.path.join(HERE, "..", "README.md"), encoding="utf-8") as f:
+        # bench/skb/README.md, where the report's lines are described and where the login is chosen
+        with open(os.path.join(HERE, "README.md"), encoding="utf-8") as f:
             readme = f.read()
         flat = lambda a, b: " ".join(readme[readme.index(a):readme.index(b)].split())  # noqa: E731
         told = flat("- **The report** (`stats.py`", "The tests are written out and checked")

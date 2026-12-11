@@ -284,12 +284,12 @@ fn both_sides_get_the_tasks_skills_and_the_fewer_side_checks_them() {
     let (o, verdict) = check("small-script", &|d| fs::write(d.join("skills").join("pdf").join("scripts").join("run.py"), "changed\n").unwrap(), &small_path);
     assert!(!o.status.success() && verdict.contains("scripts/run.py is not the run.py Harbor was given (compared with cksum)"), "{verdict}");
     // what the README says the check holds and the rule for a clean trial
-    let readme = read("bench/README.md").split_whitespace().collect::<Vec<_>>().join(" ");
+    let readme = read("bench/skb/README.md").split_whitespace().collect::<Vec<_>>().join(" ");
     for said in [
         "every file of each skill byte for byte, its scripts and references too",
         "first skill list lacks any of its skills is not clean, on either side",
     ] {
-        assert!(readme.contains(said), "bench/README.md: {said}");
+        assert!(readme.contains(said), "bench/skb/README.md: {said}");
     }
     let _ = fs::remove_dir_all(&base);
 }
@@ -646,7 +646,7 @@ fn the_workflow_runs_by_hand_and_the_files_agree() {
     assert!(run_sh.contains("\nfewer+*) args+=(--agent fewer_agent:FewerClaudeCode) ;;\n") && run_sh.contains("${arms:+arms=\"$arms\"} ${arm:+arm=\"$arm\"}"));
     assert!(agent.contains("sh {tree}/arm-check.sh {tree}/arm.conf {out}") && agent.find("install-fewer.sh {TREE}") < agent.find("command=ARM.format(tree=TREE, out=out)"));
     // the warm-up: off unless said (it warms plain's start in one working folder only, so on it
-    // leaves the start's cost on plain's side alone: bench/README.md), its switch the warm-up
+    // leaves the start's cost on plain's side alone: bench/skb/README.md), its switch the warm-up
     // job's condition only
     assert!(flow.contains("\n      warmup:\n        description: ") && flow.contains("\n          - \"on\"\n          - \"off\"\n        default: \"off\"\n      skills:\n"));
     assert!(flow.contains("[-f warmup=off]") && flow.contains("plain's only for the tasks in that task's working folder") && !flow.contains("no side's first trial"));
@@ -658,7 +658,7 @@ fn the_workflow_runs_by_hand_and_the_files_agree() {
     assert!(flow.contains("\n          SKB_SKILLS: ${{ inputs.skills }}\n        run: bash bench/skb/run.sh \"$SKB_SIDE\" \"$SKB_TASK\" \"$SKB_RUN\"\n"));
     assert!(flow.contains("\n          SKB_SKILLS: ${{ inputs.skills }}\n        run: bash bench/skb/run.sh \"$SKB_SIDE\" \"$SKB_TASK\" warmup\n"));
     // what a task's own files can do with the login, said where the login is chosen
-    let readme = read("bench/README.md");
+    let readme = read("bench/skb/README.md");
     let choose = &readme[readme.find("`login` (`key`").unwrap()..];
     let choose = choose[..choose.find("One trial a job.").unwrap()].split_whitespace().collect::<Vec<_>>().join(" ");
     // (every run step that gets the login named, the warm-up's too, and the upload it has with no
@@ -666,12 +666,12 @@ fn the_workflow_runs_by_hand_and_the_files_agree() {
     for said in ["in the environment of every process in the task's container", "a task's own files can ask for it by name", "the same secret benchmark.yml and scbench.yml use, with no usage stop",
                  "The login reaches only the step that runs the trial, the step that cuts it out of the results and, with `warmup` on, the warm-up's run step; inside each run step",
                  "The warm-up has no clean step: it uploads its record.json alone, which collect.py writes with the values given and the numbers only"] {
-        assert!(choose.contains(said), "bench/README.md, where the login is chosen: {said}");
+        assert!(choose.contains(said), "bench/skb/README.md, where the login is chosen: {said}");
     }
     // what the warm-up warms, and why it is off unless asked
     let warm_said = &readme[readme.find("- **The warm-up** (off unless asked)").unwrap()..readme.find("- **Run it**").unwrap()].split_whitespace().collect::<Vec<_>>().join(" ");
     for said in ["It warms Fewer's start for every task but plain's only for the tasks in that folder", "So `warmup` is `off` by default"] {
-        assert!(warm_said.contains(said), "bench/README.md, the warm-up: {said}");
+        assert!(warm_said.contains(said), "bench/skb/README.md, the warm-up: {said}");
     }
     assert!(readme.split_whitespace().collect::<Vec<_>>().join(" ").contains("`warmup` (`off`, the default: none; `on`:"));
     assert!(head.contains("\n          - oracle\n          - ten\n          - ten3\n          - pass\n        default: oracle\n") && head.contains("\n        default: claude-sonnet-5\n"));
@@ -684,7 +684,7 @@ fn the_workflow_runs_by_hand_and_the_files_agree() {
     let at = |what: &str| flow.find(what).unwrap_or_else(|| panic!("{what}"));
     let trial = &flow[at("\n  trial:\n")..];
     assert!(trial.matches(key).count() == 2 && trial.find(key) < trial.find("bash bench/skb/run.sh") && trial.find("bash bench/skb/run.sh") < trial.find("\n        id: clean\n        if: always()\n"));
-    // the warm-up (bench/README.md): one job a side before the trials, the login in its run step
+    // the warm-up (bench/skb/README.md): one job a side before the trials, the login in its run step
     // only (no clean step: it uploads its record alone, which keeps the numbers only, collect.py);
     // the trials start after both, whatever they did, and on the oracle step with none
     let warm = &flow[at("\n  warmup:\n")..at("\n  trial:\n")];

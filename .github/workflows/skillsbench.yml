@@ -1,5 +1,5 @@
 name: skillsbench
-# SkillsBench (github.com/benchflow-ai/skillsbench), the JetBrains-style test (bench/README.md):
+# SkillsBench (github.com/benchflow-ai/skillsbench), the JetBrains-style test (bench/skb/README.md):
 # each task run once in its own Docker container by the Harbor harness, with Claude Code 2.1.332
 # plain and with Fewer as shipped (this commit's build), compared task by task (bench/skb). One
 # step a run, its report read before the next (JetBrains' steps): oracle (each task's own
@@ -12,7 +12,7 @@ name: skillsbench
 # off: none, as the first look of 2026-12-10 ran). With warmup=on (off unless asked), one warm-up
 # a side before the trials (one request in the first trial's task, in no pair, its dollars
 # apart): it warms Fewer's start for every task but plain's only for the tasks in that task's
-# working folder (bench/README.md), so it is off by default. With arms (blank unless given: names
+# working folder (bench/skb/README.md), so it is off by default. With arms (blank unless given: names
 # of bench/skb/arms/, split by spaces), each task and run also gets one trial a side fewer+NAME, the
 # Fewer side with the arm's lines in its config, checked before Claude Code starts; the plan's log
 # says the trials and dollars by side. It runs only by hand:
@@ -109,7 +109,7 @@ jobs:
     # with warmup=on only: one request a side, in the first trial's task, before any trial. It
     # writes Fewer's whole start to the cache (the same in every task) but plain's only for the
     # tasks in that task's working folder: plain's start has a part the folder changes
-    # (bench/README.md). In no pair; its record keeps the numbers only (collect.py), so it is
+    # (bench/skb/README.md). In no pair; its record keeps the numbers only (collect.py), so it is
     # uploaded with no clean step
     needs: plan
     if: inputs.step != 'oracle' && inputs.warmup == 'on'
@@ -201,7 +201,7 @@ jobs:
           # in it cannot be read as it is), a file or folder named with the login, and a link
           # that points outside the results or names it, is not uploaded. This is for a login
           # that lands in the results by accident: a task's own files can take it anyway
-          # (bench/README.md). The upload waits for this step.)
+          # (bench/skb/README.md). The upload waits for this step.)
           python3 -I -S - "$RUNNER_TEMP/skb/out" <<'EOF'
           import base64, os, shutil, sys
           root = os.path.realpath(sys.argv[1])

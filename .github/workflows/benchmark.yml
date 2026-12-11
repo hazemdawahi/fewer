@@ -92,7 +92,7 @@ jobs:
               # starts, and the plan's token to none: measured on a Mac with a made-up key. So a
               # key's run puts the key before every task's command and each of Fewer's own hooks,
               # and a command can start a Claude Code of its own that logs in and is billed, which
-              # under the plan's token it is not given the login to do: bench/README.md, the
+              # under the plan's token it is not given the login to do: bench/LOGIN.md, the
               # login. It runs Fewer's own setups only: the five other tools' hooks and servers
               # are other people's programs, and a key's run that names one stops here, before
               # anything is fetched, and again in bench.py. Claude Code's own switch

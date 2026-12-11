@@ -7,8 +7,8 @@ name: scbench
 # the key's account), never both. A key's run is Claude Code as a person with an API key has it,
 # no switch set: Claude Code 2.1.332 gives an API key to every program it starts, here every
 # program the model writes and every package it installs, in a container with the network on, as
-# in SkillsBench (bench/README.md, the login). It uses that login's Claude usage: all 8 checkpoints took about
-# $14 for the two sides at Claude API list prices (bench/README.md), and a side starts no further
+# in SkillsBench (bench/LOGIN.md, the login). It uses that login's Claude usage: all 8 checkpoints took about
+# $14 for the two sides at Claude API list prices, and a side starts no further
 # checkpoint once it has spent $7 (bench/scb/agents). It runs only by hand:
 # gh workflow run scbench [-f setup=cli] [-f setup=deep] [-f setup=deep-thinking] [-f checkpoints=3] [-f login=key]
 on:
@@ -67,7 +67,7 @@ jobs:
               # that is every program the model writes and every package it installs, in a
               # container with the network on, as in SkillsBench; such a program could also start
               # a Claude Code of its own that logs in, outside the $7 stop; and the cut below
-              # reads the results' files, not this job's log: bench/README.md, the login. Claude
+              # reads the results' files, not this job's log: bench/LOGIN.md, the login. Claude
               # Code's own switch CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1 is not set: by its program's
               # own text it sets the permission mode to default, where this harness's agents run
               # with bypassPermissions, and it is no wall.)

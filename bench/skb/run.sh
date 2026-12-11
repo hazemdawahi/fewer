@@ -146,7 +146,7 @@ fi
 
 # the warm-up: a copy of the task with one line for its instruction (Claude Code reads it on its
 # standard input, after its start: the tools and the system prompt, Fewer's the same in every
-# task, plain's with a part the task's working folder changes, bench/README.md), the same
+# task, plain's with a part the task's working folder changes, bench/skb/README.md), the same
 # container, agent, model, effort, flags, skills and, on the Fewer side, install
 tasks_dir="$work/skillsbench/tasks"
 if [ "$run" = warmup ]; then

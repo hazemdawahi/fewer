@@ -138,11 +138,11 @@ class Plan(unittest.TestCase):
         for name in ["shared", "sure"]:
             with self.assertRaisesRegex(ValueError, "^arm %s: no file bench/skb/arms/%s.conf$" % (name, name)):
                 plan.arm_lines(name)
-        # bench/README.md, where the arms are said: the files it names are the folder's, each with
+        # bench/skb/README.md, where the arms are said: the files it names are the folder's, each with
         # its lines, and the run of both
-        with open(os.path.join(HERE, "..", "README.md"), encoding="utf-8") as f:
+        with open(os.path.join(HERE, "README.md"), encoding="utf-8") as f:
             readme = " ".join(f.read().split())
-        told = readme[readme.index("- **Arms** (none unless asked)"):readme.index("## Our runs")]
+        told = readme[readme.index("- **Arms** (none unless asked)"):]
         self.assertEqual(sorted(set(re.findall(r"`([a-z0-9_-]+\.conf)`", told))), ["defer-nolist.conf", "defer.conf"])
         for said in ["`defer.conf` is the one line `defer_tools = on`", "`defer-nolist.conf` is that line and `defer_list = off`",
                      "The plugin reads both arms' keys, `defer_tools` and `defer_list`", "40 trials: `gh workflow run skillsbench -f step=ten -f effort=low -f arms='defer defer-nolist'`"]:
